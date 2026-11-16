@@ -478,19 +478,25 @@ img.emblem-sm {
   height: 72px;
   object-fit: contain;
 }
-img.emblem-review {
-  display: block;
-  width: 180px;
-  margin: 4px 0 10px;
-}
-.campaign-head {
+.matchup {
   display: flex;
   align-items: center;
-  gap: 14px;
-  margin-bottom: 8px;
+  gap: 16px;
+  margin: 4px 0 12px;
 }
-.campaign-head img {
-  width: 120px;
+.matchup img {
+  width: 180px;
+}
+.matchup.medium img {
+  width: 140px;
+}
+.matchup .vs {
+  font-family: var(--font-heading);
+  font-size: 20px;
+  font-weight: 800;
+  text-transform: uppercase;
+  letter-spacing: 0.15em;
+  color: var(--muted);
 }
 
 @media (prefers-reduced-motion: reduce) {

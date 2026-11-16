@@ -1,6 +1,7 @@
 {
   "id": "nva_vc",
   "label": "NVA / Viet Cong",
+  "emblem": "nva-vc",
   "description": "NVA regulars and Viet Cong working together: VC guides, local forces and infrastructure supporting NVA units.",
   "forces": ["NVA", "VC"]
 }

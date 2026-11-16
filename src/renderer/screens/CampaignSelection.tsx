@@ -110,7 +110,12 @@ export function CampaignSelection({
                       </span>
                     </td>
                     <td>{getProfile(c.profileId).label}</td>
-                    <td>{getAggressor(c.aggressorId).label}</td>
+                    <td>
+                      <span className="with-emblem">
+                        <img className="emblem-sm" src={logoFor(getAggressor(c.aggressorId).emblem).emblem} alt="" />
+                        {getAggressor(c.aggressorId).label}
+                      </span>
+                    </td>
                     <td>{c.cycle}</td>
                     <td>{formatDate(c.lastOpenedAt)}</td>
                   </tr>

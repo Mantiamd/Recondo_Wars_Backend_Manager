@@ -26,7 +26,8 @@ export interface ProfileTerms {
 }
 
 // Artwork sets in src/renderer/assets/logos (a full logo and a text-free emblem crop for each).
-export const EMBLEM_IDS = ['recondo-wars', 'seal'] as const
+// Used by BLUFOR profiles and by Aggressor profiles (src/shared/aggressors).
+export const EMBLEM_IDS = ['recondo-wars', 'seal', 'nva', 'vc', 'nva-vc'] as const
 export type EmblemId = (typeof EMBLEM_IDS)[number]
 
 export interface CampaignProfile {

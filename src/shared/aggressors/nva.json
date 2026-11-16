@@ -1,6 +1,7 @@
 {
   "id": "nva",
   "label": "NVA",
+  "emblem": "nva",
   "description": "North Vietnamese Army regulars: battalions, rear services and the Trail's logistics network. Conventional, well-supplied, defends base areas.",
   "forces": ["NVA"]
 }

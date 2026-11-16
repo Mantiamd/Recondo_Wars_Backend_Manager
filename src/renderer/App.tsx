@@ -104,7 +104,11 @@ export function App() {
           {campaign.name}
         </span>
         <span className="tag">{profile.label}</span>
-        <span className="muted">vs {getAggressor(campaign.aggressorId).label}</span>
+        <span className="muted with-emblem">
+          vs
+          <img className="emblem-sm" src={logoFor(getAggressor(campaign.aggressorId).emblem).emblem} alt="" />
+          {getAggressor(campaign.aggressorId).label}
+        </span>
         <span className="muted">Cycle: {campaign.cycle}</span>
         <button className="link" onClick={() => setCampaign(undefined)}>
           Switch campaign

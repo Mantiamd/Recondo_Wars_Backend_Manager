@@ -1,6 +1,7 @@
 import nva from './nva.json'
 import nvaVc from './nva_vc.json'
 import vc from './vc.json'
+import type { EmblemId } from '../profiles'
 
 // The Aggressor profile: which enemy the campaign fights. Like campaign profiles it is data, chosen in the
 // Campaign Creation Wizard. More detail (order of battle templates, doctrine, RW_2 classnames) comes later.
@@ -11,6 +12,8 @@ export type AggressorId = (typeof AGGRESSOR_IDS)[number]
 export interface AggressorProfile {
   id: AggressorId
   label: string
+  // Which logo represents this enemy. Shown in Player mode too: players know who they fight.
+  emblem: EmblemId
   description: string
   // The enemy forces involved, for labels and later for force templates.
   forces: string[]

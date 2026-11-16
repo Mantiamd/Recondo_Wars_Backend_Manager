@@ -45,9 +45,10 @@ describe('aggressor profiles', () => {
     expect(getAggressor('nva_vc').forces).toEqual(['NVA', 'VC'])
   })
 
-  it.each(AGGRESSORS)('$label has a description and forces', (aggressor) => {
+  it.each(AGGRESSORS)('$label has a description, forces and a known emblem', (aggressor) => {
     expect(aggressor.description.trim()).not.toBe('')
     expect(aggressor.forces.length).toBeGreaterThan(0)
+    expect(EMBLEM_IDS).toContain(aggressor.emblem)
   })
 
   it('rejects unknown aggressor IDs', () => {

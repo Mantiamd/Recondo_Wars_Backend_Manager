@@ -4,6 +4,7 @@ import { cleanCampaignName, MAX_CAMPAIGN_NAME, type CampaignSummary } from '../.
 import { isWorldName, mapLabel, MAPS, MAX_CAMPAIGN_MAPS } from '../../shared/maps'
 import { getProfile, PROFILES, type ProfileId } from '../../shared/profiles'
 import { logoFor } from '../logos'
+import { Matchup } from '../Matchup'
 import type { Mode } from '../navigation'
 
 // Wireframe W2, first version: the Campaign Creation Wizard. It collects the campaign name, the BLUFOR profile,
@@ -144,8 +145,9 @@ export function CampaignWizard({
             <fieldset className="profiles">
               <legend>Aggressor profile: who the players fight</legend>
               {AGGRESSORS.map((a) => (
-                <label key={a.id} className={a.id === aggressorId ? 'profile-card chosen' : 'profile-card'}>
+                <label key={a.id} className={a.id === aggressorId ? 'profile-card has-emblem chosen' : 'profile-card has-emblem'}>
                   <input type="radio" name="aggressor" checked={a.id === aggressorId} onChange={() => setAggressorId(a.id)} />
+                  <img className="emblem-card" src={logoFor(a.emblem).emblem} alt="" />
                   <strong>{a.label}</strong>
                   <span>{a.description}</span>
                   <span className="muted">Forces: {a.forces.join(', ')}</span>
@@ -204,7 +206,7 @@ export function CampaignWizard({
           {step === 4 && (
             <>
               <h1>Review</h1>
-              <img className="emblem-review" src={logoFor(profile.emblem).full} alt={logoFor(profile.emblem).alt} />
+              <Matchup blufor={profile.emblem} aggressor={getAggressor(aggressorId).emblem} />
               <table>
                 <tbody>
                   <tr>

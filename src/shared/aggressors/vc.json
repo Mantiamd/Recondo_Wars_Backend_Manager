@@ -1,6 +1,7 @@
 {
   "id": "vc",
   "label": "Viet Cong",
+  "emblem": "vc",
   "description": "Local and main-force Viet Cong: guerrilla cells, village infrastructure, caches and boobytraps. Lighter, dispersed, rooted in the population.",
   "forces": ["VC"]
 }
