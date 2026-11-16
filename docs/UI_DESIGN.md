@@ -233,6 +233,8 @@ Each wireframe lists: layout, navigation, information, controls, interactions, d
 └──────────────────────────────────────────────────────────────────────────────┘
 ```
 
+**Built so far (2026-11-16):** the start screen's *New campaign* button opens a five-step version of this wizard: 1 Name, 2 BLUFOR profile (MACV-SOG / SEAL Teams), 3 Aggressor profile (NVA / Viet Cong / NVA-VC), 4 Area of operations (maps, pre-selected from the BLUFOR profile, plus any world name), 5 Review with *Open as*. The other stages below are added as they are built.
+
 Stages [Confirmed] with their key fields:
 
 | Stage | Key content | Defaults from profile? |

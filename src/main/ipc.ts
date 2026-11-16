@@ -1,7 +1,6 @@
 import { app, BrowserWindow, dialog, ipcMain } from 'electron'
 import type { CampaignResult, ExportExpectationInput } from '../shared/api'
-import { cleanCampaignName, isCampaignId, MAX_CAMPAIGN_NAME } from '../shared/campaign'
-import { isProfileId } from '../shared/profiles'
+import { cleanNewCampaign, isCampaignId } from '../shared/campaign'
 import { checkExportText, inspectImportFile } from './exchange'
 import type { CampaignStore } from './storage/campaignStore'
 
@@ -23,12 +22,11 @@ export function registerIpc(campaigns: CampaignStore): void {
 
   ipcMain.handle('campaigns:list', () => campaigns.list())
 
-  ipcMain.handle('campaigns:create', (_event, rawName: unknown, profileId: unknown): CampaignResult => {
-    const name = cleanCampaignName(rawName)
-    if (!name) return failure(`Give the campaign a name of 1 to ${MAX_CAMPAIGN_NAME} characters.`)
-    if (!isProfileId(profileId)) return failure('Choose MACV-SOG or SEAL Teams.')
+  ipcMain.handle('campaigns:create', (_event, input: unknown): CampaignResult => {
+    const checked = cleanNewCampaign(input)
+    if ('problem' in checked) return failure(checked.problem)
     try {
-      return { ok: true, campaign: campaigns.create(name, profileId) }
+      return { ok: true, campaign: campaigns.create(checked.campaign) }
     } catch (e) {
       return failure(`Could not create the campaign: ${(e as Error).message}`)
     }

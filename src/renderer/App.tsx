@@ -1,8 +1,10 @@
 import { useEffect, useState } from 'react'
+import { getAggressor } from '../shared/aggressors'
 import type { CampaignSummary } from '../shared/campaign'
 import { getProfile } from '../shared/profiles'
 import { GROUPS, SCREENS, type Mode } from './navigation'
 import { CampaignSelection } from './screens/CampaignSelection'
+import { CampaignWizard } from './screens/CampaignWizard'
 import { MissionExchange } from './screens/MissionExchange'
 import { Placeholder } from './screens/Placeholder'
 import { loadTheme, saveTheme, THEMES, type Theme } from './theme'
@@ -25,6 +27,7 @@ function ThemePicker({ theme, onChange }: { theme: Theme; onChange: (theme: Them
 export function App() {
   const [theme, setTheme] = useState<Theme>(loadTheme)
   const [campaign, setCampaign] = useState<CampaignSummary>()
+  const [creating, setCreating] = useState(false)
   const [mode, setMode] = useState<Mode>('dev')
   const [screenId, setScreenId] = useState('dashboard')
   const [version, setVersion] = useState('')
@@ -38,6 +41,13 @@ export function App() {
     void window.rwbm.appVersion().then(setVersion)
   }, [])
 
+  const openCampaign = (opened: CampaignSummary, openMode: Mode) => {
+    setCampaign(opened)
+    setMode(openMode)
+    setScreenId('dashboard')
+    setCreating(false)
+  }
+
   // The app always starts on the selection screen; nothing is shown until a campaign is open.
   if (!campaign) {
     return (
@@ -45,13 +55,11 @@ export function App() {
         <div className="start-theme">
           <ThemePicker theme={theme} onChange={setTheme} />
         </div>
-        <CampaignSelection
-          onOpen={(opened, openMode) => {
-            setCampaign(opened)
-            setMode(openMode)
-            setScreenId('dashboard')
-          }}
-        />
+        {creating ? (
+          <CampaignWizard onCreated={openCampaign} onCancel={() => setCreating(false)} />
+        ) : (
+          <CampaignSelection onOpen={openCampaign} onNew={() => setCreating(true)} />
+        )}
       </div>
     )
   }
@@ -72,6 +80,7 @@ export function App() {
         <strong>RW Backend Manager</strong>
         <span>{campaign.name}</span>
         <span className="tag">{profile.label}</span>
+        <span className="muted">vs {getAggressor(campaign.aggressorId).label}</span>
         <span className="muted">Cycle: {campaign.cycle}</span>
         <button className="link" onClick={() => setCampaign(undefined)}>
           Switch campaign

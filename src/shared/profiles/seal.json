@@ -11,6 +11,6 @@
     "base": "Det Base",
     "operation": "Op"
   },
-  "maps": [],
+  "maps": ["rtbf_tien_giang"],
   "missionTypes": []
 }

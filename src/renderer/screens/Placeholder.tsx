@@ -1,4 +1,6 @@
+import { getAggressor } from '../../shared/aggressors'
 import type { CampaignSummary } from '../../shared/campaign'
+import { mapLabel } from '../../shared/maps'
 import type { CampaignProfile } from '../../shared/profiles'
 import type { ScreenDef } from '../navigation'
 
@@ -34,6 +36,14 @@ export function Placeholder({ screen, campaign, profile }: { screen: ScreenDef; 
               <tr>
                 <th>Launch from</th>
                 <td>{profile.terms.base}</td>
+              </tr>
+              <tr>
+                <th>Aggressor</th>
+                <td>{getAggressor(campaign.aggressorId).label}</td>
+              </tr>
+              <tr>
+                <th>AO</th>
+                <td>{campaign.maps.length > 0 ? campaign.maps.map(mapLabel).join(', ') : 'not set'}</td>
               </tr>
               <tr>
                 <th>Campaign ID</th>

@@ -1,5 +1,5 @@
 import type { RwbmApi } from '../shared/api'
-import { cleanCampaignName, makeCampaignId, type CampaignSummary } from '../shared/campaign'
+import { cleanNewCampaign, makeCampaignId, type CampaignSummary } from '../shared/campaign'
 import { error } from '../shared/rw2/issues'
 
 // When the renderer is opened in a plain browser (the dev server URL) there is no Electron preload, so
@@ -13,11 +13,11 @@ export function installBrowserPreview(): void {
   const api: RwbmApi = {
     appVersion: async () => 'browser preview',
     listCampaigns: async () => [...campaigns].sort((a, b) => b.lastOpenedAt.localeCompare(a.lastOpenedAt)),
-    createCampaign: async (rawName, profileId) => {
-      const name = cleanCampaignName(rawName)
-      if (!name) return { ok: false, message: 'Give the campaign a name.' }
+    createCampaign: async (input) => {
+      const checked = cleanNewCampaign(input)
+      if ('problem' in checked) return { ok: false, message: checked.problem }
       const now = new Date().toISOString()
-      const campaign: CampaignSummary = { id: makeCampaignId(name), name, profileId, cycle: 0, createdAt: now, lastOpenedAt: now }
+      const campaign: CampaignSummary = { ...checked.campaign, id: makeCampaignId(checked.campaign.name), cycle: 0, createdAt: now, lastOpenedAt: now }
       campaigns.push(campaign)
       return { ok: true, campaign }
     },

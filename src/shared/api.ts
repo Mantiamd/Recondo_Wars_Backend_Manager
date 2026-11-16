@@ -1,5 +1,4 @@
-import type { CampaignSummary } from './campaign'
-import type { ProfileId } from './profiles'
+import type { CampaignSummary, NewCampaign } from './campaign'
 import type { ResultSummary } from './rw2/exportDocument'
 import type { Issue } from './rw2/issues'
 
@@ -35,7 +34,7 @@ export interface ImportInspectResult {
 export interface RwbmApi {
   appVersion: () => Promise<string>
   listCampaigns: () => Promise<CampaignSummary[]>
-  createCampaign: (name: string, profileId: ProfileId) => Promise<CampaignResult>
+  createCampaign: (campaign: NewCampaign) => Promise<CampaignResult>
   // Marks the campaign as the one in use and returns it with an updated last-opened time.
   openCampaign: (id: string) => Promise<CampaignResult>
   checkExport: (text: string, expect?: ExportExpectationInput) => Promise<ExportCheckResult>

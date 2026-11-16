@@ -11,6 +11,6 @@
     "base": "FOB",
     "operation": "Operation"
   },
-  "maps": [],
+  "maps": ["Cam_Lao_Nam", "vn_khe_sanh"],
   "missionTypes": []
 }

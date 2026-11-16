@@ -5,8 +5,9 @@ import sog from './sog.json'
 // and will change the maps and mission sets on offer. Profiles are data (the JSON files beside this one) so the
 // engine never hard-codes SOG or SEAL assumptions.
 //
-// Still to be defined per profile: maps (RW_2 world names), missionTypes (RW_2 instruction types the profile
-// offers), and later insertion/extraction methods, force templates and doctrine.
+// "maps" are the terrains the wizard suggests (pre-selected) for this profile; any terrain can still be chosen.
+// Still to be defined per profile: missionTypes (RW_2 instruction types the profile offers), and later
+// insertion/extraction methods, force templates and doctrine.
 
 export const PROFILE_IDS = ['sog', 'seal'] as const
 export type ProfileId = (typeof PROFILE_IDS)[number]

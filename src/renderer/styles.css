@@ -370,6 +370,40 @@ button.link {
   padding: 0;
 }
 
+.start-columns {
+  grid-template-columns: 2fr 1fr;
+}
+.wizard {
+  display: grid;
+  grid-template-columns: 220px 1fr;
+  gap: 16px;
+  align-items: start;
+}
+.wizard-steps {
+  padding: 8px;
+}
+.wizard-steps .nav:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+.wizard-body {
+  min-height: 360px;
+}
+.inline-add {
+  display: flex;
+  gap: 8px;
+  margin-top: 4px;
+}
+.inline-add input {
+  flex: 1;
+}
+button.secondary {
+  background: transparent;
+  color: var(--text);
+  border-color: var(--line);
+  font-weight: normal;
+}
+
 /* Player-mode lock, styled as a rubber stamp on a file. */
 .stamp {
   display: inline-block;

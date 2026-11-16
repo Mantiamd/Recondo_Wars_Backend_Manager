@@ -1,4 +1,6 @@
-import type { ProfileId } from './profiles'
+import { isAggressorId, type AggressorId } from './aggressors'
+import { cleanMapList } from './maps'
+import { isProfileId, type ProfileId } from './profiles'
 
 // What the app knows about a saved campaign before opening it. The campaign's full state will live in its own
 // database; this is the part the selection screen lists.
@@ -6,11 +8,24 @@ export interface CampaignSummary {
   // Generated, e.g. RW_RECONDO_7Q2. Typed into the mission's RW Core module CampaignId, so it must stay stable.
   id: string
   name: string
+  // BLUFOR profile: who the players portray.
   profileId: ProfileId
+  // Aggressor profile: who they fight.
+  aggressorId: AggressorId
+  // The AO: Arma world names, in the order chosen.
+  maps: string[]
   // Current cycle; 0 until the first rw_import.txt is written.
   cycle: number
   createdAt: string
   lastOpenedAt: string
+}
+
+// Everything the Campaign Creation Wizard collects.
+export interface NewCampaign {
+  name: string
+  profileId: ProfileId
+  aggressorId: AggressorId
+  maps: string[]
 }
 
 export const MAX_CAMPAIGN_NAME = 60
@@ -41,4 +56,16 @@ export function cleanCampaignName(value: unknown): string | undefined {
   if (typeof value !== 'string') return undefined
   const name = value.trim().replace(/\s+/g, ' ')
   return name.length > 0 && name.length <= MAX_CAMPAIGN_NAME ? name : undefined
+}
+
+// Checks wizard input that crosses into the main process. Returns the cleaned campaign or the first problem.
+export function cleanNewCampaign(value: unknown): { campaign: NewCampaign } | { problem: string } {
+  const v = (typeof value === 'object' && value !== null ? value : {}) as Record<string, unknown>
+  const name = cleanCampaignName(v.name)
+  if (!name) return { problem: `Give the campaign a name of 1 to ${MAX_CAMPAIGN_NAME} characters.` }
+  if (!isProfileId(v.profileId)) return { problem: 'Choose MACV-SOG or SEAL Teams.' }
+  if (!isAggressorId(v.aggressorId)) return { problem: 'Choose NVA, Viet Cong or NVA / Viet Cong.' }
+  const maps = cleanMapList(v.maps)
+  if (!maps) return { problem: 'Choose at least one map for the AO (letters, digits and underscores only).' }
+  return { campaign: { name, profileId: v.profileId, aggressorId: v.aggressorId, maps } }
 }
