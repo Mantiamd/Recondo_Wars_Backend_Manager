@@ -14,9 +14,9 @@ Every screen except Campaign Selection and the Setup Wizard sits in one shell:
 │ HQ         │                                                                 │
 │  Dashboard │                                                                 │
 │ COMMAND    │                         WORKSPACE                               │
-│  Game Mstr🔒│                                                                │
-│  BLUFOR TOC│                                                                 │
-│  OPFOR  🔒 │                                                                 │
+│  WhiteCell🔒│                                                                │
+│  S-3 Shop  │                                                                 │
+│  Aggressor🔒│                                                                │
 │ OPERATIONS │                                                                 │
 │  Operations│                                                                 │
 │  Approvals │                                                                 │
@@ -36,6 +36,14 @@ Every screen except Campaign Selection and the Setup Wizard sits in one shell:
 │ Agents: BLUFOR ● idle   OPFOR ● paused   GM ● working…   │ Last import: OP_004 ✓ │
 └──────────────────────────────────────────────────────────────────────────────┘
 ```
+
+**Display names.** The app shows era terms for the three command elements. The rest of the docs and the code use the role names.
+
+| Shown in the app | Role name in docs and code | Why |
+|---|---|---|
+| White Cell | Game Master | War-game control/umpire team that runs the scenario and adjudicates |
+| S-3 Shop | BLUFOR TOC | The operations staff section that planned missions |
+| Aggressor | OPFOR Commander | US Army name for the training opposing force, 1950s–70s ("OPFOR" came later) |
 
 Shell elements:
 

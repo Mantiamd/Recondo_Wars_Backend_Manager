@@ -88,7 +88,7 @@ export function App() {
       </main>
 
       <footer className="statusbar">
-        <span>Agents: BLUFOR — · OPFOR — · GM — (not built)</span>
+        <span>Agents: White Cell — · S-3 Shop — · Aggressor — (not built)</span>
         <span className="spacer" />
         <span>{/^\d/.test(version) ? `v${version}` : version}</span>
       </footer>
