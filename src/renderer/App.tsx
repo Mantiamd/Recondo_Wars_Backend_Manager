@@ -2,9 +2,16 @@ import { useEffect, useState } from 'react'
 import { GROUPS, SCREENS, type Mode } from './navigation'
 import { MissionExchange } from './screens/MissionExchange'
 import { Placeholder } from './screens/Placeholder'
+import { loadTheme, saveTheme, THEMES, type Theme } from './theme'
 
 export function App() {
   const [mode, setMode] = useState<Mode>('dev')
+  const [theme, setTheme] = useState<Theme>(loadTheme)
+
+  useEffect(() => {
+    document.documentElement.dataset.theme = theme
+    saveTheme(theme)
+  }, [theme])
   const [screenId, setScreenId] = useState('exchange')
   const [version, setVersion] = useState('')
 
@@ -28,6 +35,16 @@ export function App() {
         <span className="muted">No campaign loaded</span>
         <span className="muted">Cycle: —</span>
         <span className="spacer" />
+        <label>
+          Theme{' '}
+          <select value={theme} onChange={(e) => setTheme(e.target.value as Theme)}>
+            {THEMES.map((t) => (
+              <option key={t.id} value={t.id}>
+                {t.label}
+              </option>
+            ))}
+          </select>
+        </label>
         <label>
           Mode{' '}
           <select value={mode} onChange={(e) => changeMode(e.target.value as Mode)}>
@@ -60,6 +77,7 @@ export function App() {
         {locked ? (
           <div className="panel">
             <h1>{screen.label}</h1>
+            <div className="stamp">CLASSIFIED</div>
             <p>Locked in Player mode: this screen shows information your side would not have.</p>
           </div>
         ) : screen.id === 'exchange' ? (

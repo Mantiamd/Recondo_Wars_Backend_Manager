@@ -1,30 +1,75 @@
-/* Low-fidelity wireframe styling: neutral, readable, no theme yet. */
-:root {
-  --bg: #f4f4f2;
-  --panel: #ffffff;
-  --text: #1d1d1b;
-  --muted: #6b6b66;
-  --line: #cfcfca;
-  --accent: #2f5d8a;
+/*
+  Two Vietnam-era themes, chosen in the top bar (stored per machine):
+    Field TOC   dark: olive drab panels, canvas text, ERDL green accent.
+    Manila File light: manila paper, olive ink, rubber-stamp red.
+  "System" follows the operating system's light/dark setting.
+  Camo is used as a palette only; patterns behind text would hurt readability on data screens.
+*/
+
+/* Field TOC is the default and the dark theme. */
+:root,
+:root[data-theme='field'] {
+  --bg: #23271c;
+  --panel: #33392a;
+  --panel-raised: #3d4433;
+  --text: #e3dcc2;
+  --muted: #a9a58d;
+  --line: #4f5741;
+  --accent: #7d8b4a;
+  --accent-text: #15180f;
+  --brown: #6b5a3a;
+  --error: #d0654f;
+  --warning: #d9a441;
+  --ok: #9fb36a;
+  --stamp: #b4432f;
+  --input: #2a2f21;
+  color-scheme: dark;
+}
+
+:root[data-theme='manila'] {
+  --bg: #d8cba0;
+  --panel: #e8dcb5;
+  --panel-raised: #efe5c4;
+  --text: #2b2f1f;
+  --muted: #5f5c45;
+  --line: #b3a578;
+  --accent: #4b5320;
+  --accent-text: #efe5c4;
+  --brown: #7a5f3a;
   --error: #a3271f;
-  --warning: #8a6100;
-  --ok: #2c6e2f;
+  --warning: #8a5a00;
+  --ok: #3f5a1c;
+  --stamp: #a3271f;
+  --input: #f3ebcf;
   color-scheme: light;
 }
 
-@media (prefers-color-scheme: dark) {
-  :root {
-    --bg: #1b1c1e;
-    --panel: #242528;
-    --text: #e6e6e3;
-    --muted: #9a9a95;
-    --line: #3b3c40;
-    --accent: #7aa7d6;
-    --error: #ef7b72;
-    --warning: #e0b450;
-    --ok: #7cc47f;
-    color-scheme: dark;
+@media (prefers-color-scheme: light) {
+  :root:not([data-theme]),
+  :root[data-theme='system'] {
+    --bg: #d8cba0;
+    --panel: #e8dcb5;
+    --panel-raised: #efe5c4;
+    --text: #2b2f1f;
+    --muted: #5f5c45;
+    --line: #b3a578;
+    --accent: #4b5320;
+    --accent-text: #efe5c4;
+    --brown: #7a5f3a;
+    --error: #a3271f;
+    --warning: #8a5a00;
+    --ok: #3f5a1c;
+    --stamp: #a3271f;
+    --input: #f3ebcf;
+    color-scheme: light;
   }
+}
+
+:root {
+  /* A bundled stencil font is still to come; until then headings use spaced capitals. */
+  --font-heading: 'Stencil', 'Stencil Std', 'Segoe UI', system-ui, sans-serif;
+  --font-body: 'Segoe UI', system-ui, sans-serif;
+  --font-data: 'Courier New', Courier, monospace;
 }
 
 * {
@@ -35,12 +80,12 @@ body {
   margin: 0;
   background: var(--bg);
   color: var(--text);
-  font: 14px/1.45 system-ui, 'Segoe UI', sans-serif;
+  font: 14px/1.45 var(--font-body);
 }
 
 .shell {
   display: grid;
-  grid-template: 'top top' auto 'side main' 1fr 'foot foot' auto / 200px 1fr;
+  grid-template: 'top top' auto 'side main' 1fr 'foot foot' auto / 210px 1fr;
   height: 100vh;
 }
 
@@ -51,17 +96,22 @@ body {
   align-items: center;
   padding: 8px 14px;
   background: var(--panel);
-  border-bottom: 1px solid var(--line);
 }
 .topbar {
   grid-area: top;
+  border-bottom: 3px solid var(--brown);
+}
+.topbar strong {
+  font-family: var(--font-heading);
+  text-transform: uppercase;
+  letter-spacing: 0.12em;
 }
 .statusbar {
   grid-area: foot;
   border-top: 1px solid var(--line);
-  border-bottom: none;
   font-size: 12px;
   color: var(--muted);
+  font-family: var(--font-data);
 }
 .spacer {
   flex: 1;
@@ -78,10 +128,13 @@ body {
   background: var(--panel);
 }
 .sidebar h2 {
-  margin: 12px 6px 4px;
+  margin: 14px 6px 4px;
+  padding-bottom: 2px;
+  border-bottom: 1px solid var(--line);
+  font-family: var(--font-heading);
   font-size: 11px;
   text-transform: uppercase;
-  letter-spacing: 0.06em;
+  letter-spacing: 0.14em;
   color: var(--muted);
 }
 .nav {
@@ -90,18 +143,19 @@ body {
   text-align: left;
   padding: 5px 8px;
   border: 0;
-  border-radius: 4px;
+  border-radius: 2px;
   background: none;
   color: inherit;
   font: inherit;
   cursor: pointer;
 }
 .nav:hover {
-  background: var(--bg);
+  background: var(--panel-raised);
 }
 .nav.active {
   background: var(--accent);
-  color: var(--panel);
+  color: var(--accent-text);
+  font-weight: 600;
 }
 
 .workspace {
@@ -116,31 +170,41 @@ body {
   align-items: start;
 }
 .panel {
+  position: relative;
   background: var(--panel);
   border: 1px solid var(--line);
-  border-radius: 6px;
+  border-top: 3px solid var(--brown);
+  border-radius: 2px;
   padding: 14px 16px;
 }
 .panel h1 {
   margin: 0 0 8px;
-  font-size: 17px;
+  font-family: var(--font-heading);
+  font-size: 15px;
+  text-transform: uppercase;
+  letter-spacing: 0.1em;
 }
 .result h2 {
-  font-size: 15px;
+  font-size: 14px;
   margin: 12px 0 4px;
+  font-family: var(--font-data);
 }
 
 button {
   font: inherit;
   padding: 6px 12px;
-  border: 1px solid var(--line);
-  border-radius: 4px;
-  background: var(--bg);
-  color: inherit;
+  border: 1px solid var(--accent);
+  border-radius: 2px;
+  background: var(--accent);
+  color: var(--accent-text);
+  font-weight: 600;
   cursor: pointer;
 }
+button:hover:not(:disabled) {
+  filter: brightness(1.1);
+}
 button:disabled {
-  opacity: 0.5;
+  opacity: 0.45;
   cursor: default;
 }
 textarea,
@@ -148,23 +212,34 @@ input,
 select {
   font: inherit;
   color: inherit;
-  background: var(--bg);
+  background: var(--input);
   border: 1px solid var(--line);
-  border-radius: 4px;
+  border-radius: 2px;
   padding: 4px 6px;
+}
+textarea,
+input {
+  font-family: var(--font-data);
 }
 textarea {
   width: 100%;
-  font-family: Consolas, monospace;
   font-size: 12px;
+}
+:focus-visible {
+  outline: 2px solid var(--warning);
+  outline-offset: 1px;
 }
 fieldset {
   display: flex;
   flex-wrap: wrap;
   gap: 10px;
   margin: 10px 0;
-  border: 1px solid var(--line);
-  border-radius: 4px;
+  border: 1px dashed var(--line);
+  border-radius: 2px;
+}
+legend {
+  color: var(--muted);
+  font-size: 12px;
 }
 fieldset input {
   width: 140px;
@@ -181,8 +256,14 @@ td {
   padding: 3px 6px;
   border-bottom: 1px solid var(--line);
 }
+td {
+  font-family: var(--font-data);
+}
 th {
   font-weight: 600;
+  font-size: 12px;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
   color: var(--muted);
 }
 
@@ -200,5 +281,21 @@ th {
   color: var(--ok);
 }
 code {
-  font-family: Consolas, monospace;
+  font-family: var(--font-data);
+}
+
+/* Player-mode lock, styled as a rubber stamp on a file. */
+.stamp {
+  display: inline-block;
+  margin: 8px 0 12px;
+  padding: 4px 14px;
+  border: 3px solid var(--stamp);
+  border-radius: 3px;
+  color: var(--stamp);
+  font-family: var(--font-heading);
+  font-size: 22px;
+  font-weight: 800;
+  letter-spacing: 0.2em;
+  transform: rotate(-4deg);
+  opacity: 0.85;
 }
