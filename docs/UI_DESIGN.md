@@ -14,9 +14,9 @@ Every screen except Campaign Selection and the Setup Wizard sits in one shell:
 │ HQ         │                                                                 │
 │  Dashboard │                                                                 │
 │ COMMAND    │                         WORKSPACE                               │
+│  Game Mstr🔒│                                                                │
 │  BLUFOR TOC│                                                                 │
 │  OPFOR  🔒 │                                                                 │
-│  Game Mstr🔒│                                                                │
 │ OPERATIONS │                                                                 │
 │  Operations│                                                                 │
 │  Approvals │                                                                 │
@@ -63,20 +63,20 @@ Recondo Wars Backend Manager
     ├── HQ
     │   └── Headquarters Dashboard
     ├── COMMAND
+    │   ├── Game Master                          [Dev mode]
+    │   │   ├── Dashboard (requests in, world events, pending builds)
+    │   │   ├── Mission Builder
+    │   │   ├── World events / random events
+    │   │   └── Agent console ✚
     │   ├── BLUFOR TOC
     │   │   ├── Overview (situation, priorities, readiness)
     │   │   ├── Operational Planning
     │   │   │   └── Mission Request editor
     │   │   └── Agent console (config, doctrine, autonomy, pause) ✚ shared component
-    │   ├── OPFOR Commander                      [Dev mode]
-    │   │   ├── Overview
-    │   │   ├── Force Management (deployments, patrols, reinforcement)
-    │   │   ├── Logistics network
-    │   │   └── Agent console ✚
-    │   └── Game Master                          [Dev mode]
-    │       ├── Dashboard (requests in, world events, pending builds)
-    │       ├── Mission Builder
-    │       ├── World events / random events
+    │   └── OPFOR Commander                      [Dev mode]
+    │       ├── Overview
+    │       ├── Force Management (deployments, patrols, reinforcement)
+    │       ├── Logistics network
     │       └── Agent console ✚
     ├── OPERATIONS
     │   ├── Operations (all missions: drafted → requested → built → approved → exported → in play → closed)

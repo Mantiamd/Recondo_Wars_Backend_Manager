@@ -14,9 +14,9 @@ export interface ScreenDef {
 
 export const SCREENS: ScreenDef[] = [
   { id: 'dashboard', group: 'HQ', label: 'Dashboard', purpose: 'Cycle state, action items, objectives, friendly and enemy picture.' },
+  { id: 'gm', group: 'Command', label: 'Game Master', purpose: 'Requests in, world events, and the Mission Builder that writes rw_import.txt.', devOnly: true },
   { id: 'blufor', group: 'Command', label: 'BLUFOR TOC', purpose: 'Friendly priorities, intel requirements, operational planning and mission requests.' },
   { id: 'opfor', group: 'Command', label: 'OPFOR Commander', purpose: 'Enemy deployments, patrols, logistics and reactions.', devOnly: true },
-  { id: 'gm', group: 'Command', label: 'Game Master', purpose: 'Requests in, world events, and the Mission Builder that writes rw_import.txt.', devOnly: true },
   { id: 'operations', group: 'Operations', label: 'Operations', purpose: 'Every mission from draft to closed.' },
   { id: 'approvals', group: 'Operations', label: 'Approvals', purpose: 'All Level 2 and 3 decisions from every agent in one queue.' },
   { id: 'exchange', group: 'Operations', label: 'Mission Exchange', purpose: 'Write rw_import.txt to the mission folder; paste #rwexport text back.', built: true },
