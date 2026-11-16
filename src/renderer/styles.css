@@ -397,6 +397,27 @@ button.link {
 .inline-add input {
   flex: 1;
 }
+.button-row {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+button.danger {
+  background: var(--stamp);
+  border-color: var(--stamp);
+  color: #f6efdc;
+}
+.confirm-delete {
+  margin-top: 12px;
+  padding: 10px 12px;
+  border: 2px solid var(--stamp);
+  border-radius: 2px;
+}
+.confirm-delete input {
+  width: 100%;
+  margin-bottom: 8px;
+  font-family: var(--font-body);
+}
 button.secondary {
   background: transparent;
   color: var(--text);

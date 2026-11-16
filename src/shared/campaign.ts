@@ -58,6 +58,11 @@ export function cleanCampaignName(value: unknown): string | undefined {
   return name.length > 0 && name.length <= MAX_CAMPAIGN_NAME ? name : undefined
 }
 
+// Deleting needs the campaign's name typed back. Spacing and case are forgiven; the words are not.
+export function deleteConfirmed(campaignName: string, typed: unknown): boolean {
+  return cleanCampaignName(typed)?.toLowerCase() === cleanCampaignName(campaignName)?.toLowerCase()
+}
+
 // Checks wizard input that crosses into the main process. Returns the cleaned campaign or the first problem.
 export function cleanNewCampaign(value: unknown): { campaign: NewCampaign } | { problem: string } {
   const v = (typeof value === 'object' && value !== null ? value : {}) as Record<string, unknown>

@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { getAggressor } from '../../shared/aggressors'
-import type { CampaignSummary } from '../../shared/campaign'
+import { deleteConfirmed, type CampaignSummary } from '../../shared/campaign'
 import { mapLabel } from '../../shared/maps'
 import { getProfile } from '../../shared/profiles'
 import type { Mode } from '../navigation'
@@ -22,12 +22,39 @@ export function CampaignSelection({
   const [message, setMessage] = useState<string>()
   const [busy, setBusy] = useState(false)
 
+  // The ID of the campaign whose delete confirmation is showing, and the name typed into it.
+  const [deletingId, setDeletingId] = useState<string>()
+  const [typedName, setTypedName] = useState('')
+
+  const refresh = async () => {
+    const list = await window.rwbm.listCampaigns()
+    setCampaigns(list)
+    setSelectedId(list[0]?.id)
+  }
+
   useEffect(() => {
-    void window.rwbm.listCampaigns().then((list) => {
-      setCampaigns(list)
-      setSelectedId(list[0]?.id)
-    })
+    void refresh()
   }, [])
+
+  const select = (id: string) => {
+    setSelectedId(id)
+    setDeletingId(undefined)
+    setTypedName('')
+  }
+
+  const confirmDelete = async (campaign: CampaignSummary) => {
+    setBusy(true)
+    const result = await window.rwbm.deleteCampaign(campaign.id, typedName)
+    setBusy(false)
+    if (!result.ok) {
+      setMessage(result.message)
+      return
+    }
+    setMessage(undefined)
+    setDeletingId(undefined)
+    setTypedName('')
+    await refresh()
+  }
 
   const open = async (id: string) => {
     setBusy(true)
@@ -69,7 +96,7 @@ export function CampaignSelection({
                   <tr
                     key={c.id}
                     className={c.id === selectedId ? 'selected' : undefined}
-                    onClick={() => setSelectedId(c.id)}
+                    onClick={() => select(c.id)}
                     onDoubleClick={() => void open(c.id)}
                   >
                     <td>{c.name}</td>
@@ -92,9 +119,46 @@ export function CampaignSelection({
                 <br />
                 <span className="muted">Created {formatDate(selected.createdAt)}</span>
               </p>
-              <button onClick={() => void open(selected.id)} disabled={busy}>
-                Open campaign
-              </button>
+              <div className="button-row">
+                <button onClick={() => void open(selected.id)} disabled={busy || deletingId === selected.id}>
+                  Open campaign
+                </button>
+                {deletingId !== selected.id && (
+                  <button className="danger" onClick={() => setDeletingId(selected.id)} disabled={busy}>
+                    Delete…
+                  </button>
+                )}
+              </div>
+
+              {deletingId === selected.id && (
+                <div className="confirm-delete">
+                  <p>
+                    Delete <strong>{selected.name}</strong>? Its save file goes to the Windows Recycle Bin, where it can be
+                    restored. Type the campaign's name to confirm.
+                  </p>
+                  <input
+                    autoFocus
+                    value={typedName}
+                    onChange={(e) => setTypedName(e.target.value)}
+                    onKeyDown={(e) => e.key === 'Enter' && deleteConfirmed(selected.name, typedName) && void confirmDelete(selected)}
+                    placeholder={selected.name}
+                  />
+                  <div className="button-row">
+                    <button className="danger" onClick={() => void confirmDelete(selected)} disabled={busy || !deleteConfirmed(selected.name, typedName)}>
+                      Delete campaign
+                    </button>
+                    <button
+                      className="secondary"
+                      onClick={() => {
+                        setDeletingId(undefined)
+                        setTypedName('')
+                      }}
+                    >
+                      Cancel
+                    </button>
+                  </div>
+                </div>
+              )}
             </div>
           )}
         </section>

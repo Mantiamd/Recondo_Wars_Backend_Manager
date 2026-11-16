@@ -1,6 +1,6 @@
-import { app, BrowserWindow, dialog, ipcMain } from 'electron'
-import type { CampaignResult, ExportExpectationInput } from '../shared/api'
-import { cleanNewCampaign, isCampaignId } from '../shared/campaign'
+import { app, BrowserWindow, dialog, ipcMain, shell } from 'electron'
+import type { CampaignResult, DeleteResult, ExportExpectationInput } from '../shared/api'
+import { cleanNewCampaign, deleteConfirmed, isCampaignId } from '../shared/campaign'
 import { checkExportText, inspectImportFile } from './exchange'
 import type { CampaignStore } from './storage/campaignStore'
 
@@ -39,6 +39,22 @@ export function registerIpc(campaigns: CampaignStore): void {
       return campaign ? { ok: true, campaign } : failure(`Campaign ${id} was not found.`)
     } catch (e) {
       return failure(`Could not open the campaign: ${(e as Error).message}`)
+    }
+  })
+
+  ipcMain.handle('campaigns:delete', async (_event, id: unknown, confirmName: unknown): Promise<DeleteResult> => {
+    if (!isCampaignId(id)) return { ok: false, message: 'That is not a campaign ID.' }
+    const campaign = campaigns.get(id)
+    const file = campaigns.fileFor(id)
+    if (!campaign || !file) return { ok: false, message: `Campaign ${id} was not found.` }
+    // Checked here as well as in the window, so nothing can delete a campaign without its name.
+    if (!deleteConfirmed(campaign.name, confirmName)) return { ok: false, message: 'The name typed does not match the campaign.' }
+    try {
+      // Recycle Bin, not a permanent delete, so a mistake can be undone from Windows.
+      await shell.trashItem(file)
+      return { ok: true }
+    } catch (e) {
+      return { ok: false, message: `Could not move the campaign to the Recycle Bin: ${(e as Error).message}` }
     }
   })
 

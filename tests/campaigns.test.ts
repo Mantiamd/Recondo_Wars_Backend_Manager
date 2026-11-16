@@ -5,7 +5,7 @@ import { DatabaseSync } from 'node:sqlite'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { CampaignStore, schemaVersion } from '../src/main/storage/campaignStore'
 import { AGGRESSORS, getAggressor, isAggressorId } from '../src/shared/aggressors'
-import { cleanCampaignName, cleanNewCampaign, isCampaignId, makeCampaignId, type NewCampaign } from '../src/shared/campaign'
+import { cleanCampaignName, cleanNewCampaign, deleteConfirmed, isCampaignId, makeCampaignId, type NewCampaign } from '../src/shared/campaign'
 import { cleanMapList, isWorldName, mapLabel, MAPS } from '../src/shared/maps'
 import { getProfile, isProfileId, PROFILE_IDS, PROFILES } from '../src/shared/profiles'
 
@@ -118,6 +118,13 @@ describe('campaign IDs, names and wizard input', () => {
   it('rejects input that is not an object', () => {
     expect('problem' in cleanNewCampaign(null)).toBe(true)
   })
+
+  it('confirms a delete only when the name is typed back', () => {
+    expect(deleteConfirmed('Game Warden', 'game  warden ')).toBe(true)
+    expect(deleteConfirmed('Game Warden', 'Game')).toBe(false)
+    expect(deleteConfirmed('Game Warden', '')).toBe(false)
+    expect(deleteConfirmed('Game Warden', undefined)).toBe(false)
+  })
 })
 
 describe('CampaignStore', () => {
@@ -197,5 +204,15 @@ describe('CampaignStore', () => {
   it('refuses unsafe IDs and reports missing campaigns', () => {
     expect(store.get('../../etc')).toBeUndefined()
     expect(store.markOpened('RW_MISSING_AAA')).toBeUndefined()
+    expect(store.fileFor('../../etc')).toBeUndefined()
+    expect(store.fileFor('RW_MISSING_AAA')).toBeUndefined()
+  })
+
+  it('gives the file to remove for a campaign, and drops it from the list once gone', () => {
+    const { id } = store.create(newCampaign())
+    const file = store.fileFor(id)
+    expect(file).toBe(join(dir, `${id}.sqlite`))
+    rmSync(file!)
+    expect(store.list()).toEqual([])
   })
 })

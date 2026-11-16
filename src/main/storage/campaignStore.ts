@@ -141,6 +141,14 @@ export class CampaignStore {
     return this.get(id)!
   }
 
+  // The campaign's file, for removing it (the caller moves it to the Recycle Bin rather than erasing it).
+  // undefined when there is no such campaign.
+  fileFor(id: string): string | undefined {
+    if (!isCampaignId(id)) return undefined
+    const file = this.file(id)
+    return existsSync(file) ? file : undefined
+  }
+
   markOpened(id: string, now = new Date()): CampaignSummary | undefined {
     if (!this.get(id)) return undefined
     this.withDb(id, (db) => db.prepare('UPDATE campaign SET last_opened_at = ?').run(now.toISOString()))

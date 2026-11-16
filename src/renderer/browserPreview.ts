@@ -1,5 +1,5 @@
 import type { RwbmApi } from '../shared/api'
-import { cleanNewCampaign, makeCampaignId, type CampaignSummary } from '../shared/campaign'
+import { cleanNewCampaign, deleteConfirmed, makeCampaignId, type CampaignSummary } from '../shared/campaign'
 import { error } from '../shared/rw2/issues'
 
 // When the renderer is opened in a plain browser (the dev server URL) there is no Electron preload, so
@@ -26,6 +26,13 @@ export function installBrowserPreview(): void {
       if (!campaign) return { ok: false, message: 'Not found.' }
       campaign.lastOpenedAt = new Date().toISOString()
       return { ok: true, campaign: { ...campaign } }
+    },
+    deleteCampaign: async (id, confirmName) => {
+      const index = campaigns.findIndex((c) => c.id === id)
+      if (index === -1) return { ok: false, message: 'Not found.' }
+      if (!deleteConfirmed(campaigns[index]!.name, confirmName)) return { ok: false, message: 'The name typed does not match the campaign.' }
+      campaigns.splice(index, 1)
+      return { ok: true }
     },
     checkExport: async () => ({ ok: false, issues: [unavailable], results: [] }),
     inspectImportFile: async () => ({ status: 'error', issues: [unavailable], instructions: [], settingsSections: [] })
