@@ -1,30 +1,68 @@
 import { useEffect, useState } from 'react'
+import type { CampaignSummary } from '../shared/campaign'
+import { getProfile } from '../shared/profiles'
 import { GROUPS, SCREENS, type Mode } from './navigation'
+import { CampaignSelection } from './screens/CampaignSelection'
 import { MissionExchange } from './screens/MissionExchange'
 import { Placeholder } from './screens/Placeholder'
 import { loadTheme, saveTheme, THEMES, type Theme } from './theme'
 
+function ThemePicker({ theme, onChange }: { theme: Theme; onChange: (theme: Theme) => void }) {
+  return (
+    <label>
+      Theme{' '}
+      <select value={theme} onChange={(e) => onChange(e.target.value as Theme)}>
+        {THEMES.map((t) => (
+          <option key={t.id} value={t.id}>
+            {t.label}
+          </option>
+        ))}
+      </select>
+    </label>
+  )
+}
+
 export function App() {
-  const [mode, setMode] = useState<Mode>('dev')
   const [theme, setTheme] = useState<Theme>(loadTheme)
+  const [campaign, setCampaign] = useState<CampaignSummary>()
+  const [mode, setMode] = useState<Mode>('dev')
+  const [screenId, setScreenId] = useState('dashboard')
+  const [version, setVersion] = useState('')
 
   useEffect(() => {
     document.documentElement.dataset.theme = theme
     saveTheme(theme)
   }, [theme])
-  const [screenId, setScreenId] = useState('exchange')
-  const [version, setVersion] = useState('')
 
   useEffect(() => {
     void window.rwbm.appVersion().then(setVersion)
   }, [])
 
+  // The app always starts on the selection screen; nothing is shown until a campaign is open.
+  if (!campaign) {
+    return (
+      <div className="start-shell">
+        <div className="start-theme">
+          <ThemePicker theme={theme} onChange={setTheme} />
+        </div>
+        <CampaignSelection
+          onOpen={(opened, openMode) => {
+            setCampaign(opened)
+            setMode(openMode)
+            setScreenId('dashboard')
+          }}
+        />
+      </div>
+    )
+  }
+
+  const profile = getProfile(campaign.profileId)
   const screen = SCREENS.find((s) => s.id === screenId) ?? SCREENS[0]!
   const locked = mode === 'player' && screen.devOnly
 
   const changeMode = (next: Mode) => {
     // Dev mode reveals the enemy's plans and the true world, so leaving Player mode is deliberate.
-    if (next === 'dev' && mode === 'player' && !window.confirm('Dev mode shows OPFOR and Game Master information. Switch?')) return
+    if (next === 'dev' && mode === 'player' && !window.confirm('Dev mode shows White Cell and Aggressor information. Switch?')) return
     setMode(next)
   }
 
@@ -32,19 +70,14 @@ export function App() {
     <div className="shell">
       <header className="topbar">
         <strong>RW Backend Manager</strong>
-        <span className="muted">No campaign loaded</span>
-        <span className="muted">Cycle: —</span>
+        <span>{campaign.name}</span>
+        <span className="tag">{profile.label}</span>
+        <span className="muted">Cycle: {campaign.cycle}</span>
+        <button className="link" onClick={() => setCampaign(undefined)}>
+          Switch campaign
+        </button>
         <span className="spacer" />
-        <label>
-          Theme{' '}
-          <select value={theme} onChange={(e) => setTheme(e.target.value as Theme)}>
-            {THEMES.map((t) => (
-              <option key={t.id} value={t.id}>
-                {t.label}
-              </option>
-            ))}
-          </select>
-        </label>
+        <ThemePicker theme={theme} onChange={setTheme} />
         <label>
           Mode{' '}
           <select value={mode} onChange={(e) => changeMode(e.target.value as Mode)}>
@@ -81,15 +114,16 @@ export function App() {
             <p>Locked in Player mode: this screen shows information your side would not have.</p>
           </div>
         ) : screen.id === 'exchange' ? (
-          <MissionExchange />
+          <MissionExchange campaign={campaign} />
         ) : (
-          <Placeholder screen={screen} />
+          <Placeholder screen={screen} campaign={campaign} profile={profile} />
         )}
       </main>
 
       <footer className="statusbar">
         <span>Agents: White Cell — · S-3 Shop — · Aggressor — (not built)</span>
         <span className="spacer" />
+        <span>{campaign.id}</span>
         <span>{/^\d/.test(version) ? `v${version}` : version}</span>
       </footer>
     </div>

@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import type { ExportCheckResult, ImportInspectResult } from '../../shared/api'
+import type { CampaignSummary } from '../../shared/campaign'
 import type { Issue } from '../../shared/rw2/issues'
 
 // Ground-work version of wireframe W7. There are no campaigns yet, so the export is checked against values typed
@@ -18,9 +19,9 @@ function IssueList({ issues }: { issues: Issue[] }) {
   )
 }
 
-export function MissionExchange() {
+export function MissionExchange({ campaign }: { campaign: CampaignSummary }) {
   const [text, setText] = useState('')
-  const [campaignId, setCampaignId] = useState('')
+  const [campaignId, setCampaignId] = useState(campaign.id)
   const [map, setMap] = useState('')
   const [cycle, setCycle] = useState('')
   const [exportResult, setExportResult] = useState<ExportCheckResult>()

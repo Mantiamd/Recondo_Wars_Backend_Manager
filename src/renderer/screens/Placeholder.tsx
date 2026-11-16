@@ -1,11 +1,49 @@
+import type { CampaignSummary } from '../../shared/campaign'
+import type { CampaignProfile } from '../../shared/profiles'
 import type { ScreenDef } from '../navigation'
 
-export function Placeholder({ screen }: { screen: ScreenDef }) {
+export function Placeholder({ screen, campaign, profile }: { screen: ScreenDef; campaign: CampaignSummary; profile: CampaignProfile }) {
   return (
-    <div className="panel">
-      <h1>{screen.label}</h1>
-      <p>{screen.purpose}</p>
-      <p className="muted">Not built yet. See docs/UI_DESIGN.md for the wireframe.</p>
+    <div className="columns">
+      <div className="panel">
+        <h1>{screen.label}</h1>
+        <p>{screen.purpose}</p>
+        <p className="muted">Not built yet. See docs/UI_DESIGN.md for the wireframe.</p>
+      </div>
+
+      {screen.id === 'dashboard' && (
+        <div className="panel">
+          <h1>{campaign.name}</h1>
+          <p>{profile.description}</p>
+          <table>
+            <tbody>
+              <tr>
+                <th>Profile</th>
+                <td>{profile.label}</td>
+              </tr>
+              <tr>
+                <th>Force</th>
+                <td>{profile.terms.force}</td>
+              </tr>
+              <tr>
+                <th>Player elements</th>
+                <td>
+                  {profile.terms.teamPlural} ({profile.terms.teamShort})
+                </td>
+              </tr>
+              <tr>
+                <th>Launch from</th>
+                <td>{profile.terms.base}</td>
+              </tr>
+              <tr>
+                <th>Campaign ID</th>
+                <td>{campaign.id}</td>
+              </tr>
+            </tbody>
+          </table>
+          <p className="muted">Set the RW Core module's CampaignId in the mission to the ID above.</p>
+        </div>
+      )}
     </div>
   )
 }

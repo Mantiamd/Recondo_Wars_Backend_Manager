@@ -1,5 +1,9 @@
+import type { CampaignSummary } from './campaign'
+import type { ProfileId } from './profiles'
 import type { ResultSummary } from './rw2/exportDocument'
 import type { Issue } from './rw2/issues'
+
+export type CampaignResult = { ok: true; campaign: CampaignSummary } | { ok: false; message: string }
 
 // The only surface the renderer has into the main process (exposed as window.rwbm by the preload script).
 
@@ -30,6 +34,10 @@ export interface ImportInspectResult {
 
 export interface RwbmApi {
   appVersion: () => Promise<string>
+  listCampaigns: () => Promise<CampaignSummary[]>
+  createCampaign: (name: string, profileId: ProfileId) => Promise<CampaignResult>
+  // Marks the campaign as the one in use and returns it with an updated last-opened time.
+  openCampaign: (id: string) => Promise<CampaignResult>
   checkExport: (text: string, expect?: ExportExpectationInput) => Promise<ExportCheckResult>
   // Opens a file picker and validates an rw_import.txt. Only reads the file.
   inspectImportFile: () => Promise<ImportInspectResult>

@@ -1,6 +1,7 @@
 import { join } from 'node:path'
 import { app, BrowserWindow } from 'electron'
 import { registerIpc } from './ipc'
+import { CampaignStore } from './storage/campaignStore'
 
 function createWindow(): void {
   const win = new BrowserWindow({
@@ -24,7 +25,7 @@ function createWindow(): void {
 }
 
 app.whenReady().then(() => {
-  registerIpc()
+  registerIpc(new CampaignStore(join(app.getPath('userData'), 'campaigns')))
   createWindow()
   app.on('activate', () => {
     if (BrowserWindow.getAllWindows().length === 0) createWindow()

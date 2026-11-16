@@ -284,6 +284,92 @@ code {
   font-family: var(--font-data);
 }
 
+/* Campaign selection: the first screen, outside the shell. */
+.start-shell {
+  min-height: 100vh;
+  padding: 24px 32px;
+}
+.start-theme {
+  display: flex;
+  justify-content: flex-end;
+}
+.start {
+  max-width: 1200px;
+  margin: 0 auto;
+}
+.start-title {
+  border-bottom: 3px solid var(--brown);
+  margin-bottom: 18px;
+}
+.start-title h1 {
+  margin: 0 0 4px;
+  font-family: var(--font-heading);
+  font-size: 24px;
+  text-transform: uppercase;
+  letter-spacing: 0.14em;
+}
+.start-footer {
+  display: flex;
+  gap: 20px;
+  align-items: center;
+  margin-top: 16px;
+}
+.field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin-bottom: 10px;
+}
+.field input {
+  font-family: var(--font-body);
+}
+table.selectable tbody tr {
+  cursor: pointer;
+}
+table.selectable tbody tr:hover {
+  background: var(--panel-raised);
+}
+table.selectable tbody tr.selected {
+  background: var(--accent);
+  color: var(--accent-text);
+}
+.profiles {
+  flex-direction: column;
+}
+.profile-card {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 2px 10px;
+  padding: 10px;
+  border: 1px solid var(--line);
+  border-radius: 2px;
+  cursor: pointer;
+}
+.profile-card input {
+  grid-row: span 3;
+  align-self: start;
+}
+.profile-card.chosen {
+  border-color: var(--accent);
+  background: var(--panel-raised);
+}
+.tag {
+  padding: 1px 8px;
+  border: 1px solid var(--accent);
+  border-radius: 2px;
+  font-size: 12px;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+}
+button.link {
+  background: none;
+  border: none;
+  color: var(--muted);
+  font-weight: normal;
+  text-decoration: underline;
+  padding: 0;
+}
+
 /* Player-mode lock, styled as a rubber stamp on a file. */
 .stamp {
   display: inline-block;

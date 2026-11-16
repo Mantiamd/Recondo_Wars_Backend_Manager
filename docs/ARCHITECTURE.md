@@ -58,7 +58,8 @@ Three principles:
 | D10 | Duplicate and stale exports detected in the backend (content hash, cycle, result-ID match), not by mod header fields; backend-generated campaign IDs | **Decided** 2026-11-16 |
 | D11 | Friendly casualties entered in the backend debrief; a people roster in the backend that can be edited any time, so a new name can be added mid-campaign in one step | **Decided** 2026-11-16 |
 | D12 | Module Registry hand-written first, then extracted by reading (never writing) RW_2 source | Proposed |
-| D13 | SQLite library: `better-sqlite3` (mature, needs native rebuild for Electron) vs built-in `node:sqlite` (no native build; newer) | Proposed: `better-sqlite3` |
+| D13 | SQLite library: built-in `node:sqlite` (ships with Electron 45's Node 24, no native rebuild). One `.sqlite` file per campaign in the app's `campaigns` folder; schema versions via `PRAGMA user_version` | **Decided** 2026-11-16 |
+| D14 | Campaign profiles (BLUFOR mode: MACV-SOG, SEAL Teams) are JSON data in `src/shared/profiles/`, chosen when a campaign is created. Terms first; maps and mission sets to follow | **Decided** 2026-11-16 |
 
 ## 3. Architectural considerations
 
