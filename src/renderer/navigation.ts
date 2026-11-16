@@ -1,0 +1,33 @@
+// The screen tree from docs/UI_DESIGN.md §2. Screens marked devOnly show the true world or the enemy's plans and
+// are locked in Player mode.
+
+export type Mode = 'dev' | 'player'
+
+export interface ScreenDef {
+  id: string
+  label: string
+  group: string
+  purpose: string
+  devOnly?: boolean
+  built?: boolean
+}
+
+export const SCREENS: ScreenDef[] = [
+  { id: 'dashboard', group: 'HQ', label: 'Dashboard', purpose: 'Cycle state, action items, objectives, friendly and enemy picture.' },
+  { id: 'blufor', group: 'Command', label: 'BLUFOR TOC', purpose: 'Friendly priorities, intel requirements, operational planning and mission requests.' },
+  { id: 'opfor', group: 'Command', label: 'OPFOR Commander', purpose: 'Enemy deployments, patrols, logistics and reactions.', devOnly: true },
+  { id: 'gm', group: 'Command', label: 'Game Master', purpose: 'Requests in, world events, and the Mission Builder that writes rw_import.txt.', devOnly: true },
+  { id: 'operations', group: 'Operations', label: 'Operations', purpose: 'Every mission from draft to closed.' },
+  { id: 'approvals', group: 'Operations', label: 'Approvals', purpose: 'All Level 2 and 3 decisions from every agent in one queue.' },
+  { id: 'exchange', group: 'Operations', label: 'Mission Exchange', purpose: 'Write rw_import.txt to the mission folder; paste #rwexport text back.', built: true },
+  { id: 'intel', group: 'World', label: 'Intelligence', purpose: 'Knowledge records for the current lens.' },
+  { id: 'forces', group: 'World', label: 'Forces & People', purpose: 'Order of battle, assets and the people roster (add a name at any time).' },
+  { id: 'map', group: 'World', label: 'Campaign Map', purpose: 'Zones, routes and known positions, drawn from RW_2 map data.' },
+  { id: 'timeline', group: 'World', label: 'Timeline', purpose: 'Campaign clock, events and scheduled events.' },
+  { id: 'aar', group: 'Records', label: 'After Action Review', purpose: 'Results, debrief (friendly casualties) and adjudication per cycle.' },
+  { id: 'ailog', group: 'Records', label: 'AI Decision History', purpose: 'Every agent decision with reasoning, sources and approval.' },
+  { id: 'registry', group: 'System', label: 'Module Registry', purpose: 'RW_2 instruction types and their parameters, read from the mod.' },
+  { id: 'settings', group: 'System', label: 'Settings', purpose: 'Mission folder, autonomy, time rules, AI provider, Player-mode policy.' }
+]
+
+export const GROUPS = [...new Set(SCREENS.map((s) => s.group))]
