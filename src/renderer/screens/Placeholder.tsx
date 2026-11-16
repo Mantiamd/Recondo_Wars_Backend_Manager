@@ -2,6 +2,7 @@ import { getAggressor } from '../../shared/aggressors'
 import type { CampaignSummary } from '../../shared/campaign'
 import { mapLabel } from '../../shared/maps'
 import type { CampaignProfile } from '../../shared/profiles'
+import { logoFor } from '../logos'
 import type { ScreenDef } from '../navigation'
 
 export function Placeholder({ screen, campaign, profile }: { screen: ScreenDef; campaign: CampaignSummary; profile: CampaignProfile }) {
@@ -15,7 +16,10 @@ export function Placeholder({ screen, campaign, profile }: { screen: ScreenDef; 
 
       {screen.id === 'dashboard' && (
         <div className="panel">
-          <h1>{campaign.name}</h1>
+          <div className="campaign-head">
+            <img src={logoFor(profile.emblem).full} alt={logoFor(profile.emblem).alt} />
+            <h1>{campaign.name}</h1>
+          </div>
           <p>{profile.description}</p>
           <table>
             <tbody>

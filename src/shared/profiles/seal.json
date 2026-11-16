@@ -1,6 +1,7 @@
 {
   "id": "seal",
   "label": "SEAL Teams",
+  "emblem": "seal",
   "description": "Riverine and coastal direct action, ambushes and prisoner snatches by Navy SEAL platoons and squads in the Delta.",
   "period": { "start": "1966-02-01", "end": "1973-03-31" },
   "terms": {

@@ -25,9 +25,15 @@ export interface ProfileTerms {
   operation: string
 }
 
+// Artwork sets in src/renderer/assets/logos (a full logo and a text-free emblem crop for each).
+export const EMBLEM_IDS = ['recondo-wars', 'seal'] as const
+export type EmblemId = (typeof EMBLEM_IDS)[number]
+
 export interface CampaignProfile {
   id: ProfileId
   label: string
+  // Which logo represents campaigns with this profile.
+  emblem: EmblemId
   description: string
   // ISO dates bounding when a campaign with this profile can be set.
   period: { start: string; end: string }

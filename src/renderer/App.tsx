@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { getAggressor } from '../shared/aggressors'
 import type { CampaignSummary } from '../shared/campaign'
 import { getProfile } from '../shared/profiles'
+import { logoFor, MAIN_LOGO } from './logos'
 import { GROUPS, SCREENS, type Mode } from './navigation'
 import { CampaignSelection } from './screens/CampaignSelection'
 import { CampaignWizard } from './screens/CampaignWizard'
@@ -31,6 +32,17 @@ export function App() {
   const [mode, setMode] = useState<Mode>('dev')
   const [screenId, setScreenId] = useState('dashboard')
   const [version, setVersion] = useState('')
+  // Shown once per launch; fades into the start screen, or skips on click.
+  const [splash, setSplash] = useState<'showing' | 'fading' | 'done'>('showing')
+
+  useEffect(() => {
+    const fade = window.setTimeout(() => setSplash('fading'), 1400)
+    const done = window.setTimeout(() => setSplash('done'), 1800)
+    return () => {
+      window.clearTimeout(fade)
+      window.clearTimeout(done)
+    }
+  }, [])
 
   useEffect(() => {
     document.documentElement.dataset.theme = theme
@@ -46,6 +58,15 @@ export function App() {
     setMode(openMode)
     setScreenId('dashboard')
     setCreating(false)
+  }
+
+  if (splash !== 'done') {
+    return (
+      <div className={splash === 'fading' ? 'splash fading' : 'splash'} onClick={() => setSplash('done')}>
+        <img src={MAIN_LOGO.full} alt={MAIN_LOGO.alt} />
+        <p>Backend Manager</p>
+      </div>
+    )
   }
 
   // The app always starts on the selection screen; nothing is shown until a campaign is open.
@@ -78,7 +99,10 @@ export function App() {
     <div className="shell">
       <header className="topbar">
         <strong>RW Backend Manager</strong>
-        <span>{campaign.name}</span>
+        <span className="with-emblem">
+          <img className="emblem-sm" src={logoFor(profile.emblem).emblem} alt="" />
+          {campaign.name}
+        </span>
         <span className="tag">{profile.label}</span>
         <span className="muted">vs {getAggressor(campaign.aggressorId).label}</span>
         <span className="muted">Cycle: {campaign.cycle}</span>

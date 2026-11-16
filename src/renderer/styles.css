@@ -348,6 +348,8 @@ table.selectable tbody tr.selected {
 .profile-card input {
   grid-row: span 3;
   align-self: start;
+  /* Overrides the fieldset input width meant for text boxes. */
+  width: auto;
 }
 .profile-card.chosen {
   border-color: var(--accent);
@@ -423,6 +425,78 @@ button.secondary {
   color: var(--text);
   border-color: var(--line);
   font-weight: normal;
+}
+
+/* Logos. Shown as images in their own place, never as backgrounds behind content. */
+.splash {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  height: 100vh;
+  cursor: pointer;
+  transition: opacity 0.4s ease;
+}
+.splash.fading {
+  opacity: 0;
+}
+.splash img {
+  width: min(420px, 60vw);
+}
+.splash p {
+  margin: 8px 0 0;
+  font-family: var(--font-heading);
+  text-transform: uppercase;
+  letter-spacing: 0.3em;
+  color: var(--muted);
+}
+.start-hero {
+  display: flex;
+  align-items: flex-end;
+  gap: 20px;
+  padding-bottom: 12px;
+}
+.start-hero img {
+  width: 200px;
+}
+.with-emblem {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+img.emblem-sm {
+  width: 26px;
+  height: 26px;
+  object-fit: contain;
+}
+.profile-card.has-emblem {
+  grid-template-columns: auto 72px 1fr;
+}
+.profile-card.has-emblem .emblem-card {
+  grid-row: span 3;
+  width: 72px;
+  height: 72px;
+  object-fit: contain;
+}
+img.emblem-review {
+  display: block;
+  width: 180px;
+  margin: 4px 0 10px;
+}
+.campaign-head {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  margin-bottom: 8px;
+}
+.campaign-head img {
+  width: 120px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .splash {
+    transition: none;
+  }
 }
 
 /* Player-mode lock, styled as a rubber stamp on a file. */

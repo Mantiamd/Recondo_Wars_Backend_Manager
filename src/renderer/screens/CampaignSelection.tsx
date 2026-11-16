@@ -3,6 +3,7 @@ import { getAggressor } from '../../shared/aggressors'
 import { deleteConfirmed, type CampaignSummary } from '../../shared/campaign'
 import { mapLabel } from '../../shared/maps'
 import { getProfile } from '../../shared/profiles'
+import { logoFor, MAIN_LOGO } from '../logos'
 import type { Mode } from '../navigation'
 
 // Wireframe W1: the first screen. Pick a saved campaign or start the Campaign Creation Wizard.
@@ -68,9 +69,12 @@ export function CampaignSelection({
 
   return (
     <div className="start">
-      <header className="start-title">
-        <h1>Recondo Wars Backend Manager</h1>
-        <p className="muted">Select a saved campaign or start a new one.</p>
+      <header className="start-title start-hero">
+        <img src={MAIN_LOGO.full} alt={MAIN_LOGO.alt} />
+        <div>
+          <h1>Backend Manager</h1>
+          <p className="muted">Select a saved campaign or start a new one.</p>
+        </div>
       </header>
 
       <div className="columns start-columns">
@@ -99,7 +103,12 @@ export function CampaignSelection({
                     onClick={() => select(c.id)}
                     onDoubleClick={() => void open(c.id)}
                   >
-                    <td>{c.name}</td>
+                    <td>
+                      <span className="with-emblem">
+                        <img className="emblem-sm" src={logoFor(getProfile(c.profileId).emblem).emblem} alt="" />
+                        {c.name}
+                      </span>
+                    </td>
                     <td>{getProfile(c.profileId).label}</td>
                     <td>{getAggressor(c.aggressorId).label}</td>
                     <td>{c.cycle}</td>

@@ -7,7 +7,7 @@ import { CampaignStore, schemaVersion } from '../src/main/storage/campaignStore'
 import { AGGRESSORS, getAggressor, isAggressorId } from '../src/shared/aggressors'
 import { cleanCampaignName, cleanNewCampaign, deleteConfirmed, isCampaignId, makeCampaignId, type NewCampaign } from '../src/shared/campaign'
 import { cleanMapList, isWorldName, mapLabel, MAPS } from '../src/shared/maps'
-import { getProfile, isProfileId, PROFILE_IDS, PROFILES } from '../src/shared/profiles'
+import { EMBLEM_IDS, getProfile, isProfileId, PROFILE_IDS, PROFILES } from '../src/shared/profiles'
 
 const newCampaign = (overrides: Partial<NewCampaign> = {}): NewCampaign => ({
   name: 'Recondo',
@@ -29,6 +29,7 @@ describe('profiles', () => {
     expect(Date.parse(profile.period.start)).toBeLessThan(Date.parse(profile.period.end))
     expect(getProfile(profile.id)).toBe(profile)
     for (const map of profile.maps) expect(MAPS.map((m) => m.worldName)).toContain(map)
+    expect(EMBLEM_IDS).toContain(profile.emblem)
   })
 
   it('rejects unknown profile IDs', () => {

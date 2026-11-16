@@ -3,6 +3,7 @@ import { AGGRESSORS, getAggressor, type AggressorId } from '../../shared/aggress
 import { cleanCampaignName, MAX_CAMPAIGN_NAME, type CampaignSummary } from '../../shared/campaign'
 import { isWorldName, mapLabel, MAPS, MAX_CAMPAIGN_MAPS } from '../../shared/maps'
 import { getProfile, PROFILES, type ProfileId } from '../../shared/profiles'
+import { logoFor } from '../logos'
 import type { Mode } from '../navigation'
 
 // Wireframe W2, first version: the Campaign Creation Wizard. It collects the campaign name, the BLUFOR profile,
@@ -126,8 +127,9 @@ export function CampaignWizard({
             <fieldset className="profiles">
               <legend>BLUFOR profile: who the players portray</legend>
               {PROFILES.map((p) => (
-                <label key={p.id} className={p.id === profileId ? 'profile-card chosen' : 'profile-card'}>
+                <label key={p.id} className={p.id === profileId ? 'profile-card has-emblem chosen' : 'profile-card has-emblem'}>
                   <input type="radio" name="profile" checked={p.id === profileId} onChange={() => chooseProfile(p.id)} />
+                  <img className="emblem-card" src={logoFor(p.emblem).emblem} alt="" />
                   <strong>{p.label}</strong>
                   <span>{p.description}</span>
                   <span className="muted">
@@ -202,6 +204,7 @@ export function CampaignWizard({
           {step === 4 && (
             <>
               <h1>Review</h1>
+              <img className="emblem-review" src={logoFor(profile.emblem).full} alt={logoFor(profile.emblem).alt} />
               <table>
                 <tbody>
                   <tr>
