@@ -22,10 +22,10 @@ Every screen except Campaign Selection and the Setup Wizard sits in one shell:
 │  Approvals │                                                                 │
 │  Exchange  │                                                                 │
 │ WORLD      │                                                                 │
-│  Intel     │                                                                 │
-│  Forces    │                                                                 │
-│  Map       │                                                                 │
-│  Timeline  │                                                                 │
+│  S-2 Shop  │                                                                 │
+│  Task Org. │                                                                 │
+│  Sit Map   │                                                                 │
+│  Duty Log  │                                                                 │
 │ RECORDS    │                                                                 │
 │  AAR       │                                                                 │
 │  AI Log    │                                                                 │
@@ -37,13 +37,17 @@ Every screen except Campaign Selection and the Setup Wizard sits in one shell:
 └──────────────────────────────────────────────────────────────────────────────┘
 ```
 
-**Display names.** The app shows era terms for the three command elements. The rest of the docs and the code use the role names.
+**Display names.** The app shows era terms for the command elements and the World screens. The rest of the docs and the code use the role names.
 
 | Shown in the app | Role name in docs and code | Why |
 |---|---|---|
 | White Cell | Game Master | War-game control/umpire team that runs the scenario and adjudicates |
 | S-3 Shop | BLUFOR TOC | The operations staff section that planned missions |
 | Aggressor | OPFOR Commander | US Army name for the training opposing force, 1950s–70s ("OPFOR" came later) |
+| S-2 Shop (Intelligence) | Intelligence Center | The intelligence staff section |
+| Task Org. & Roster | Assets & Forces / Order of Battle | Task organization of units plus the people roster |
+| Sit Map | Campaign Map | The situation map on the TOC wall, with overlays |
+| Duty Log | Campaign Timeline | The duty officer's running log of events |
 
 Shell elements:
 
