@@ -7,6 +7,11 @@ const api: RwbmApi = {
   createCampaign: (campaign) => ipcRenderer.invoke('campaigns:create', campaign),
   openCampaign: (id) => ipcRenderer.invoke('campaigns:open', id),
   deleteCampaign: (id, confirmName) => ipcRenderer.invoke('campaigns:delete', id, confirmName),
+  aiStatus: () => ipcRenderer.invoke('ai:status'),
+  setAiKey: (key) => ipcRenderer.invoke('ai:setKey', key),
+  removeAiKey: () => ipcRenderer.invoke('ai:removeKey'),
+  updateAiSettings: (change) => ipcRenderer.invoke('ai:updateSettings', change),
+  testAiConnection: () => ipcRenderer.invoke('ai:testConnection'),
   checkExport: (text, expect) => ipcRenderer.invoke('exchange:checkExport', text, expect),
   inspectImportFile: () => ipcRenderer.invoke('exchange:inspectImportFile')
 }

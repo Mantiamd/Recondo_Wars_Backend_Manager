@@ -29,7 +29,7 @@ export const SCREENS: ScreenDef[] = [
   { id: 'aar', group: 'Records', label: 'After Action Review', purpose: 'Results, debrief (friendly casualties) and adjudication per cycle.' },
   { id: 'ailog', group: 'Records', label: 'AI Decision History', purpose: 'Every agent decision with reasoning, sources and approval.' },
   { id: 'registry', group: 'System', label: 'Module Registry', purpose: 'RW_2 instruction types and their parameters, read from the mod.' },
-  { id: 'settings', group: 'System', label: 'Settings', purpose: 'Mission folder, autonomy, time rules, AI provider, Player-mode policy.' }
+  { id: 'settings', group: 'System', label: 'Settings', purpose: 'AI connection now; later the mission folder, autonomy, time rules and Player-mode policy.', built: true }
 ]
 
 export const GROUPS = [...new Set(SCREENS.map((s) => s.group))]

@@ -1,3 +1,4 @@
+import { cleanAiSettings, cleanApiKey, DEFAULT_AI_SETTINGS, keyHint, type AiSettings, type AiStatus } from '../shared/ai'
 import type { RwbmApi } from '../shared/api'
 import { cleanNewCampaign, deleteConfirmed, makeCampaignId, type CampaignSummary } from '../shared/campaign'
 import { error } from '../shared/rw2/issues'
@@ -9,6 +10,9 @@ export function installBrowserPreview(): void {
   if (window.rwbm) return
   const unavailable = error('Not available in a browser preview: start the app with npm run dev.')
   const campaigns: CampaignSummary[] = []
+  let aiSettings: AiSettings = { ...DEFAULT_AI_SETTINGS }
+  let aiKeyHint: string | undefined
+  const aiStatus = (): AiStatus => ({ settings: aiSettings, hasKey: aiKeyHint !== undefined, keyHint: aiKeyHint, encryptionAvailable: true })
 
   const api: RwbmApi = {
     appVersion: async () => 'browser preview',
@@ -34,6 +38,23 @@ export function installBrowserPreview(): void {
       campaigns.splice(index, 1)
       return { ok: true }
     },
+    // AI connection stand-in: remembers a key's hint in memory only, and the test never calls Anthropic.
+    aiStatus: async () => aiStatus(),
+    setAiKey: async (raw) => {
+      const checked = cleanApiKey(raw)
+      if ('problem' in checked) return { ok: false, message: checked.problem }
+      aiKeyHint = keyHint(checked.key)
+      return { ok: true, status: aiStatus() }
+    },
+    removeAiKey: async () => {
+      aiKeyHint = undefined
+      return { ok: true, status: aiStatus() }
+    },
+    updateAiSettings: async (change) => {
+      aiSettings = cleanAiSettings(change, aiSettings)
+      return { ok: true, status: aiStatus() }
+    },
+    testAiConnection: async () => ({ ok: false, message: 'Not available in a browser preview: start the app with npm run dev.' }),
     checkExport: async () => ({ ok: false, issues: [unavailable], results: [] }),
     inspectImportFile: async () => ({ status: 'error', issues: [unavailable], instructions: [], settingsSections: [] })
   }

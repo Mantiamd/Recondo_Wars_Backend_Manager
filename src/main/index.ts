@@ -1,5 +1,8 @@
 import { join } from 'node:path'
-import { app, BrowserWindow } from 'electron'
+import { app, BrowserWindow, safeStorage } from 'electron'
+import { registerAiIpc } from './ai/ipc'
+import { KeyStore } from './ai/keyStore'
+import { AiSettingsStore } from './ai/settingsStore'
 import { registerIpc } from './ipc'
 import { CampaignStore } from './storage/campaignStore'
 
@@ -25,7 +28,16 @@ function createWindow(): void {
 }
 
 app.whenReady().then(() => {
-  registerIpc(new CampaignStore(join(app.getPath('userData'), 'campaigns')))
+  const dataDir = app.getPath('userData')
+  registerIpc(new CampaignStore(join(dataDir, 'campaigns')))
+  registerAiIpc(
+    new KeyStore(join(dataDir, 'ai', 'api-key.bin'), {
+      isAvailable: () => safeStorage.isEncryptionAvailable(),
+      encrypt: (plain) => safeStorage.encryptString(plain),
+      decrypt: (encrypted) => safeStorage.decryptString(encrypted)
+    }),
+    new AiSettingsStore(join(dataDir, 'ai', 'settings.json'))
+  )
   createWindow()
   app.on('activate', () => {
     if (BrowserWindow.getAllWindows().length === 0) createWindow()

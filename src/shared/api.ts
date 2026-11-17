@@ -1,3 +1,4 @@
+import type { AiActionResult, AiSettings, AiStatus, AiTestResult } from './ai'
 import type { CampaignSummary, NewCampaign } from './campaign'
 import type { ResultSummary } from './rw2/exportDocument'
 import type { Issue } from './rw2/issues'
@@ -40,6 +41,12 @@ export interface RwbmApi {
   openCampaign: (id: string) => Promise<CampaignResult>
   // Moves the campaign's file to the Recycle Bin. confirmName must match the campaign's name.
   deleteCampaign: (id: string, confirmName: string) => Promise<DeleteResult>
+  // AI connection. The key goes in through setAiKey and never comes back out; status only says whether one is set.
+  aiStatus: () => Promise<AiStatus>
+  setAiKey: (key: string) => Promise<AiActionResult>
+  removeAiKey: () => Promise<AiActionResult>
+  updateAiSettings: (change: Partial<AiSettings>) => Promise<AiActionResult>
+  testAiConnection: () => Promise<AiTestResult>
   checkExport: (text: string, expect?: ExportExpectationInput) => Promise<ExportCheckResult>
   // Opens a file picker and validates an rw_import.txt. Only reads the file.
   inspectImportFile: () => Promise<ImportInspectResult>

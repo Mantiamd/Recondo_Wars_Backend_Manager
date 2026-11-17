@@ -8,6 +8,7 @@ import { CampaignSelection } from './screens/CampaignSelection'
 import { CampaignWizard } from './screens/CampaignWizard'
 import { MissionExchange } from './screens/MissionExchange'
 import { Placeholder } from './screens/Placeholder'
+import { Settings } from './screens/Settings'
 import { loadTheme, saveTheme, THEMES, type Theme } from './theme'
 
 function ThemePicker({ theme, onChange }: { theme: Theme; onChange: (theme: Theme) => void }) {
@@ -152,6 +153,8 @@ export function App() {
           </div>
         ) : screen.id === 'exchange' ? (
           <MissionExchange campaign={campaign} />
+        ) : screen.id === 'settings' ? (
+          <Settings />
         ) : (
           <Placeholder screen={screen} campaign={campaign} profile={profile} />
         )}
