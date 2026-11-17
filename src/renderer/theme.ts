@@ -1,5 +1,6 @@
 // The colour theme is a per-machine preference, so it lives in the renderer's local storage rather than in any
-// campaign. Storage can be unavailable; the app then simply starts on the default.
+// campaign. Storage can be unavailable; the app then simply starts on the default, Field TOC (dark). index.html
+// and styles.css use Field TOC too, so the window is dark from its first paint.
 
 export type Theme = 'field' | 'manila' | 'system'
 
