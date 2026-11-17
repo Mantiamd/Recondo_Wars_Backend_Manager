@@ -26,6 +26,34 @@ const MIGRATIONS: string[] = [
    CREATE TABLE campaign_map (
      world_name TEXT PRIMARY KEY COLLATE NOCASE,
      position INTEGER NOT NULL
+   )`,
+  // 3: the briefing officer's intel reports and leads / taskings (decision D17).
+  `CREATE TABLE intel_report (
+     id INTEGER PRIMARY KEY AUTOINCREMENT,
+     cycle INTEGER NOT NULL,
+     source TEXT NOT NULL,
+     reliability TEXT NOT NULL,
+     credibility INTEGER NOT NULL,
+     map TEXT,
+     grid TEXT,
+     subject TEXT NOT NULL,
+     body TEXT NOT NULL,
+     created_at TEXT NOT NULL
+   );
+   CREATE TABLE mission_item (
+     id INTEGER PRIMARY KEY AUTOINCREMENT,
+     kind TEXT NOT NULL,
+     cycle INTEGER NOT NULL,
+     mission_type TEXT NOT NULL,
+     target TEXT NOT NULL,
+     map TEXT,
+     grid TEXT,
+     summary TEXT NOT NULL,
+     expires_cycle INTEGER,
+     status TEXT NOT NULL,
+     response TEXT,
+     created_at TEXT NOT NULL,
+     updated_at TEXT NOT NULL
    )`
 ]
 
@@ -87,7 +115,8 @@ export class CampaignStore {
     return join(this.dir, `${id}.sqlite`)
   }
 
-  private withDb<T>(id: string, fn: (db: DatabaseSync) => T): T {
+  // Opens the campaign file (upgrading its schema first) for the duration of fn.
+  withDb<T>(id: string, fn: (db: DatabaseSync) => T): T {
     const db = new DatabaseSync(this.file(id))
     try {
       migrate(db)

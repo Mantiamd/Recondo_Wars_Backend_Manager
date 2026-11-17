@@ -16,6 +16,7 @@ Every screen except Campaign Selection and the Setup Wizard sits in one shell:
 │ COMMAND    │                         WORKSPACE                               │
 │  WhiteCell🔒│                                                                │
 │  S-3 Shop  │                                                                 │
+│   › NILO Leads / Ops Officer Taskings                                         │
 │  Aggressor🔒│                                                                │
 │ OPERATIONS │                                                                 │
 │  Operations│                                                                 │
@@ -23,6 +24,7 @@ Every screen except Campaign Selection and the Setup Wizard sits in one shell:
 │  Exchange  │                                                                 │
 │ WORLD      │                                                                 │
 │  S-2 Shop  │                                                                 │
+│   › NILO / Ops Officer Reports                                                │
 │  Task Org. │                                                                 │
 │  Sit Map   │                                                                 │
 │  Duty Log  │                                                                 │
@@ -48,6 +50,14 @@ Every screen except Campaign Selection and the Setup Wizard sits in one shell:
 | Task Org. & Roster | Assets & Forces / Order of Battle | Task organization of units plus the people roster |
 | Sit Map | Campaign Map | The situation map on the TOC wall, with overlays |
 | Duty Log | Campaign Timeline | The duty officer's running log of events |
+| NILO / Ops Officer | Briefing officer | Who brings the team intel and missions, by profile (decision D17): the Naval Intelligence Liaison Officer for SEAL Teams, the FOB Operations Officer for MACV-SOG |
+
+**Briefing officer sub-sections** (decision D17). Indented under their shop, named from the campaign profile:
+- *S-2 Shop › NILO Reports / Ops Officer Reports*: intel reports with a source (from the profile's guidance), a reliability-credibility grade such as B-3, map, grid and text.
+- *S-3 Shop › NILO Leads* (SEAL, bottom-up): up to 5 open leads; the team selects one or passes with a reason; an untaken lead goes stale after its cycle.
+- *S-3 Shop › Ops Officer Taskings* (SOG, top-down): one tasking at a time; the team accepts or pushes back with a reason; the Ops Officer reissues or cancels.
+
+In Dev mode reports, leads and taskings are written by hand (later by the AI). In Player mode the team reads them and can only select, pass, accept or push back. Limits, sources and mission types come from the profile's briefing guidance file (`src/shared/guidance/`).
 
 Shell elements:
 

@@ -1,3 +1,5 @@
+import type { CampaignProfile } from '../shared/profiles'
+
 // The screen tree from docs/UI_DESIGN.md §2. Labels use era terms (White Cell = Game Master, S-3 Shop = BLUFOR
 // TOC, Aggressor = OPFOR Commander, and so on; the glossary is in UI_DESIGN.md §1). IDs keep the role names used in
 // the code and docs. Screens marked devOnly show the true world or the enemy's plans and
@@ -12,17 +14,23 @@ export interface ScreenDef {
   purpose: string
   devOnly?: boolean
   built?: boolean
+  // A sub-section shown indented under another screen.
+  parent?: string
+  // Briefing officer sub-sections (decision D17): the label comes from the campaign profile, e.g. "NILO Leads".
+  briefer?: 'reports' | 'missions'
 }
 
 export const SCREENS: ScreenDef[] = [
   { id: 'dashboard', group: 'HQ', label: 'Dashboard', purpose: 'Cycle state, action items, objectives, friendly and enemy picture.' },
   { id: 'gm', group: 'Command', label: 'White Cell', purpose: 'Requests in, world events, and the Mission Builder that writes rw_import.txt.', devOnly: true },
   { id: 'blufor', group: 'Command', label: 'S-3 Shop', purpose: 'Friendly priorities, intel requirements, operational planning and mission requests.' },
+  { id: 'blufor-briefer', group: 'Command', parent: 'blufor', briefer: 'missions', label: 'Briefer Missions', purpose: 'Leads or taskings from the briefing officer.', built: true },
   { id: 'opfor', group: 'Command', label: 'Aggressor', purpose: 'Enemy deployments, patrols, logistics and reactions.', devOnly: true },
   { id: 'operations', group: 'Operations', label: 'Operations', purpose: 'Every mission from draft to closed.' },
   { id: 'approvals', group: 'Operations', label: 'Approvals', purpose: 'All Level 2 and 3 decisions from every agent in one queue.' },
   { id: 'exchange', group: 'Operations', label: 'Mission Exchange', purpose: 'Write rw_import.txt to the mission folder; paste #rwexport text back.', built: true },
   { id: 'intel', group: 'World', label: 'S-2 Shop (Intelligence)', purpose: 'Knowledge records for the current lens.' },
+  { id: 'intel-briefer', group: 'World', parent: 'intel', briefer: 'reports', label: 'Briefer Reports', purpose: 'Graded intel reports from the briefing officer.', built: true },
   { id: 'forces', group: 'World', label: 'Task Org. & Roster', purpose: 'Order of battle, assets and the people roster (add a name at any time).' },
   { id: 'map', group: 'World', label: 'Sit Map', purpose: 'Zones, routes and known positions, drawn from RW_2 map data.' },
   { id: 'timeline', group: 'World', label: 'Duty Log', purpose: 'Campaign clock, events and scheduled events.' },
@@ -31,5 +39,12 @@ export const SCREENS: ScreenDef[] = [
   { id: 'registry', group: 'System', label: 'Module Registry', purpose: 'RW_2 instruction types and their parameters, read from the mod.' },
   { id: 'settings', group: 'System', label: 'Settings', purpose: 'AI connection now; later the mission folder, autonomy, time rules and Player-mode policy.', built: true }
 ]
+
+// "NILO Reports" / "Ops Officer Taskings" and so on; other screens keep their fixed label.
+export function screenLabel(screen: ScreenDef, profile: CampaignProfile): string {
+  if (!screen.briefer) return screen.label
+  const { title, itemPlural } = profile.briefer
+  return screen.briefer === 'reports' ? `${title} Reports` : `${title} ${itemPlural[0]!.toUpperCase()}${itemPlural.slice(1)}`
+}
 
 export const GROUPS = [...new Set(SCREENS.map((s) => s.group))]

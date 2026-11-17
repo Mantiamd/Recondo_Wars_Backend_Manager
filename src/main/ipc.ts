@@ -2,6 +2,8 @@ import { app, BrowserWindow, dialog, ipcMain, shell } from 'electron'
 import type { CampaignResult, DeleteResult, ExportExpectationInput } from '../shared/api'
 import { cleanNewCampaign, deleteConfirmed, isCampaignId } from '../shared/campaign'
 import { checkExportText, inspectImportFile } from './exchange'
+import { briefingApi } from '../shared/briefingService'
+import { BriefingStore } from './storage/briefingStore'
 import type { CampaignStore } from './storage/campaignStore'
 
 function isExpectation(v: unknown): v is ExportExpectationInput {
@@ -57,6 +59,22 @@ export function registerIpc(campaigns: CampaignStore): void {
       return { ok: false, message: `Could not move the campaign to the Recycle Bin: ${(e as Error).message}` }
     }
   })
+
+  // Briefing officer: every argument is checked in briefingApi, since anything can arrive over IPC.
+  const store = new BriefingStore(campaigns)
+  const briefing = briefingApi({
+    campaign: (id) => campaigns.get(id),
+    get: (id) => store.get(id),
+    addReport: (id, report) => store.addReport(id, report),
+    addMission: (id, item) => store.addMission(id, item),
+    updateMission: (id, itemId, change) => store.updateMission(id, itemId, change),
+    remove: (id, kind, itemId) => store.remove(id, kind, itemId)
+  })
+  ipcMain.handle('briefing:get', (_e, id) => briefing.getBriefing(id))
+  ipcMain.handle('briefing:addReport', (_e, id, report) => briefing.addIntelReport(id, report))
+  ipcMain.handle('briefing:addMission', (_e, id, item) => briefing.addMissionItem(id, item))
+  ipcMain.handle('briefing:respond', (_e, id, itemId, status, note) => briefing.respondToMission(id, itemId, status, note))
+  ipcMain.handle('briefing:remove', (_e, id, kind, itemId) => briefing.removeBriefingItem(id, kind, itemId))
 
   ipcMain.handle('exchange:checkExport', (_event, text: unknown, expect: unknown) =>
     checkExportText(text, isExpectation(expect) ? expect : undefined)

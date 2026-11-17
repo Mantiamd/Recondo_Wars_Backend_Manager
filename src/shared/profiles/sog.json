@@ -13,5 +13,13 @@
     "operation": "Operation"
   },
   "maps": ["Cam_Lao_Nam", "vn_khe_sanh"],
-  "missionTypes": []
+  "missionTypes": [],
+  "briefer": {
+    "title": "Ops Officer",
+    "fullTitle": "FOB Operations Officer (S-3)",
+    "flow": "tasking",
+    "item": "tasking",
+    "itemPlural": "taskings",
+    "packet": "mission brief"
+  }
 }

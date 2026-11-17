@@ -1,0 +1,63 @@
+import type { RwbmApi } from './api'
+import { prepareMission, prepareReport, prepareResponse, type BriefingData, type BriefingResult, type IntelReport, type MissionItem } from './briefing'
+import { isCampaignId, type CampaignSummary } from './campaign'
+
+// The briefing part of the API, written once over a storage interface so the Electron main process (SQLite) and the
+// browser preview (memory) behave the same. Every input is checked here; storage only reads and writes.
+
+export interface BriefingRepo {
+  campaign(id: string): CampaignSummary | undefined
+  get(campaignId: string): BriefingData
+  addReport(campaignId: string, report: Omit<IntelReport, 'id'>): BriefingData
+  addMission(campaignId: string, item: Omit<MissionItem, 'id'>): BriefingData
+  updateMission(campaignId: string, id: number, change: Pick<MissionItem, 'status' | 'response' | 'updatedAt'>): BriefingData
+  remove(campaignId: string, kind: 'report' | 'mission', id: number): BriefingData
+}
+
+export type BriefingApi = Pick<RwbmApi, 'getBriefing' | 'addIntelReport' | 'addMissionItem' | 'respondToMission' | 'removeBriefingItem'>
+
+const fail = (message: string): BriefingResult => ({ ok: false, message })
+
+export function briefingApi(repo: BriefingRepo): BriefingApi {
+  // Runs fn against an existing campaign, turning storage errors into a message rather than a crash.
+  const withCampaign = async (id: unknown, fn: (campaign: CampaignSummary) => BriefingResult): Promise<BriefingResult> => {
+    if (!isCampaignId(id)) return fail('That is not a campaign ID.')
+    try {
+      const campaign = repo.campaign(id)
+      return campaign ? fn(campaign) : fail(`Campaign ${id} was not found.`)
+    } catch (e) {
+      return fail(`Could not read or save the campaign: ${(e as Error).message}`)
+    }
+  }
+  const ok = (briefing: BriefingData): BriefingResult => ({ ok: true, briefing })
+
+  return {
+    getBriefing: (id) => withCampaign(id, (c) => ok(repo.get(c.id))),
+
+    addIntelReport: (id, report) =>
+      withCampaign(id, (c) => {
+        const checked = prepareReport(report, c)
+        return 'problem' in checked ? fail(checked.problem) : ok(repo.addReport(c.id, checked.value))
+      }),
+
+    addMissionItem: (id, item) =>
+      withCampaign(id, (c) => {
+        const checked = prepareMission(item, c, repo.get(c.id).missions)
+        return 'problem' in checked ? fail(checked.problem) : ok(repo.addMission(c.id, checked.value))
+      }),
+
+    respondToMission: (id, itemId, status, note) =>
+      withCampaign(id, (c) => {
+        const item = repo.get(c.id).missions.find((m) => m.id === itemId)
+        if (!item) return fail('That item no longer exists.')
+        const checked = prepareResponse(item, status, note, c.cycle)
+        return 'problem' in checked ? fail(checked.problem) : ok(repo.updateMission(c.id, item.id, checked.value))
+      }),
+
+    removeBriefingItem: (id, kind, itemId) =>
+      withCampaign(id, (c) => {
+        if ((kind !== 'report' && kind !== 'mission') || !Number.isInteger(itemId)) return fail('Nothing to remove.')
+        return ok(repo.remove(c.id, kind, itemId))
+      })
+  }
+}

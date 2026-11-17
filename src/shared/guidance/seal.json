@@ -1,0 +1,26 @@
+{
+  "profileId": "seal",
+  "status": "placeholder",
+  "summary": "Placeholder guidance. To be replaced with the rules for how the NILO develops intel and offers leads.",
+  "intelSources": [
+    { "id": "agent-net", "label": "Agent net" },
+    { "id": "pru", "label": "PRU report" },
+    { "id": "hoi-chanh", "label": "Hoi Chanh (rallier)" },
+    { "id": "pow", "label": "POW interrogation" },
+    { "id": "river-traffic", "label": "River and sampan traffic" },
+    { "id": "debrief", "label": "Squad debrief" }
+  ],
+  "missionTypes": [
+    { "id": "ambush", "label": "Ambush" },
+    { "id": "pow-snatch", "label": "Prisoner snatch" },
+    { "id": "raid", "label": "Raid" },
+    { "id": "area-recon", "label": "Area recon" },
+    { "id": "cache-search", "label": "Cache search" },
+    { "id": "river-interdiction", "label": "River interdiction" }
+  ],
+  "rules": {
+    "maxActive": 5,
+    "leadLifetimeCycles": 2
+  },
+  "guidance": []
+}

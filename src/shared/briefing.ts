@@ -1,0 +1,250 @@
+import type { CampaignSummary } from './campaign'
+import { getGuidance, type BriefingGuidance } from './guidance'
+import { getProfile, type BrieferRole } from './profiles'
+import { normalizeGrid } from './rw2/contract'
+
+// Intel reports and missions from the briefing officer (NILO for SEAL Teams, Ops Officer for MACV-SOG; decision
+// D17). Everything here is shared by the main process and the browser preview, so both apply the same checks.
+// Storage only keeps what these functions return.
+
+// Source reliability (letter) and information credibility (number), the period two-part grading, e.g. "B-3".
+export const RELIABILITY = [
+  { id: 'A', label: 'Completely reliable' },
+  { id: 'B', label: 'Usually reliable' },
+  { id: 'C', label: 'Fairly reliable' },
+  { id: 'D', label: 'Not usually reliable' },
+  { id: 'E', label: 'Unreliable' },
+  { id: 'F', label: 'Reliability cannot be judged' }
+] as const
+export type Reliability = (typeof RELIABILITY)[number]['id']
+
+export const CREDIBILITY = [
+  { id: 1, label: 'Confirmed by other sources' },
+  { id: 2, label: 'Probably true' },
+  { id: 3, label: 'Possibly true' },
+  { id: 4, label: 'Doubtfully true' },
+  { id: 5, label: 'Improbable' },
+  { id: 6, label: 'Truth cannot be judged' }
+] as const
+export type Credibility = (typeof CREDIBILITY)[number]['id']
+
+export const LIMITS = { subject: 120, body: 4000, target: 120, summary: 2000, response: 500 } as const
+
+export interface IntelReport {
+  id: number
+  cycle: number
+  source: string
+  reliability: Reliability
+  credibility: Credibility
+  map?: string
+  grid?: string
+  subject: string
+  body: string
+  createdAt: string
+}
+export type NewIntelReport = Pick<IntelReport, 'source' | 'reliability' | 'credibility' | 'map' | 'grid' | 'subject' | 'body'>
+
+// open: on offer (lead) / issued (tasking). accepted: picked by the team / accepted. declined: passed on / pushed
+// back. complete and cancelled are closed. An open lead past its expiry cycle is shown as stale (not stored).
+export const MISSION_STATUSES = ['open', 'accepted', 'declined', 'complete', 'cancelled'] as const
+export type MissionStatus = (typeof MISSION_STATUSES)[number]
+
+export interface MissionItem {
+  id: number
+  kind: BrieferRole['flow']
+  cycle: number
+  missionType: string
+  target: string
+  map?: string
+  grid?: string
+  summary: string
+  // Leads only: the last cycle the lead can still be picked up.
+  expiresCycle?: number
+  status: MissionStatus
+  // The team's reason for passing or pushing back, or a closing note.
+  response?: string
+  createdAt: string
+  updatedAt: string
+}
+export type NewMissionItem = Pick<MissionItem, 'missionType' | 'target' | 'map' | 'grid' | 'summary' | 'expiresCycle'>
+
+export interface BriefingData {
+  reports: IntelReport[]
+  missions: MissionItem[]
+}
+export type BriefingResult = { ok: true; briefing: BriefingData } | { ok: false; message: string }
+
+type Checked<T> = { value: T } | { problem: string }
+
+const STATUS_LABELS: Record<BrieferRole['flow'], Record<MissionStatus, string>> = {
+  leads: { open: 'Open', accepted: 'Selected', declined: 'Passed', complete: 'Complete', cancelled: 'Withdrawn' },
+  tasking: { open: 'Issued', accepted: 'Accepted', declined: 'Pushback', complete: 'Complete', cancelled: 'Cancelled' }
+}
+
+export function isStale(item: MissionItem, cycle: number): boolean {
+  return item.status === 'open' && item.expiresCycle !== undefined && cycle > item.expiresCycle
+}
+
+export function statusLabel(item: MissionItem, cycle: number): string {
+  return isStale(item, cycle) ? 'Stale' : STATUS_LABELS[item.kind][item.status]
+}
+
+// Counts against the guidance's maxActive: on offer (not stale), accepted, or a tasking pushed back and awaiting the
+// Ops Officer. A passed lead does not count; the NILO simply has a free slot.
+export function isActive(item: MissionItem, cycle: number): boolean {
+  if (item.status === 'open') return !isStale(item, cycle)
+  return item.status === 'accepted' || (item.status === 'declined' && item.kind === 'tasking')
+}
+
+export function grade(report: Pick<IntelReport, 'reliability' | 'credibility'>): string {
+  return `${report.reliability}-${report.credibility}`
+}
+
+function text(value: unknown, label: string, max: number, required: boolean): Checked<string | undefined> {
+  const s = typeof value === 'string' ? value.trim() : value === undefined || value === null ? '' : undefined
+  if (s === undefined) return { problem: `${label} must be text.` }
+  if (s === '') return required ? { problem: `${label} is required.` } : { value: undefined }
+  if (s.length > max) return { problem: `${label} is too long (${max} characters at most).` }
+  return { value: s }
+}
+
+// A map must be one of the campaign's AO maps (returned in the campaign's spelling); a grid is 8 digits, spaces allowed.
+function place(campaign: CampaignSummary, map: unknown, grid: unknown): Checked<{ map?: string; grid?: string }> {
+  let cleanMap: string | undefined
+  if (map !== undefined && map !== null && map !== '') {
+    cleanMap = typeof map === 'string' ? campaign.maps.find((m) => m.toLowerCase() === map.trim().toLowerCase()) : undefined
+    if (!cleanMap) return { problem: 'The map must be one of the campaign AO maps.' }
+  }
+  let cleanGrid: string | undefined
+  if (grid !== undefined && grid !== null && grid !== '') {
+    cleanGrid = typeof grid === 'string' ? normalizeGrid(grid.trim()) : undefined
+    if (!cleanGrid) return { problem: 'The grid must be 8 digits, for example 0345 1290.' }
+  }
+  return { value: { map: cleanMap, grid: cleanGrid } }
+}
+
+function record(value: unknown): Record<string, unknown> | undefined {
+  return typeof value === 'object' && value !== null ? (value as Record<string, unknown>) : undefined
+}
+
+export function prepareReport(value: unknown, campaign: CampaignSummary, now = new Date()): Checked<Omit<IntelReport, 'id'>> {
+  const input = record(value)
+  if (!input) return { problem: 'No report was given.' }
+  const guidance = getGuidance(campaign.profileId)
+  const subject = text(input.subject, 'Subject', LIMITS.subject, true)
+  if ('problem' in subject) return subject
+  const body = text(input.body, 'Report text', LIMITS.body, true)
+  if ('problem' in body) return body
+  if (!guidance.intelSources.some((s) => s.id === input.source)) return { problem: 'Choose a source from the guidance list.' }
+  if (!RELIABILITY.some((r) => r.id === input.reliability)) return { problem: 'Choose a source reliability (A to F).' }
+  if (!CREDIBILITY.some((c) => c.id === input.credibility)) return { problem: 'Choose an information credibility (1 to 6).' }
+  const where = place(campaign, input.map, input.grid)
+  if ('problem' in where) return where
+  return {
+    value: {
+      cycle: campaign.cycle,
+      source: input.source as string,
+      reliability: input.reliability as Reliability,
+      credibility: input.credibility as Credibility,
+      ...where.value,
+      subject: subject.value!,
+      body: body.value!,
+      createdAt: now.toISOString()
+    }
+  }
+}
+
+// Why the briefer cannot issue another lead or tasking right now, or undefined if they can.
+export function issueBlocked(campaign: CampaignSummary, existing: MissionItem[]): string | undefined {
+  const { briefer } = getProfile(campaign.profileId)
+  const { rules } = getGuidance(campaign.profileId)
+  const active = existing.filter((m) => isActive(m, campaign.cycle)).length
+  if (active < rules.maxActive) return undefined
+  return rules.maxActive === 1
+    ? `The ${briefer.title} has a ${briefer.item} in hand. Close or cancel it before issuing another.`
+    : `The ${briefer.title} already has ${active} active ${briefer.itemPlural} (the guidance allows ${rules.maxActive}).`
+}
+
+export function defaultExpiry(guidance: BriefingGuidance, cycle: number): number | undefined {
+  return guidance.rules.leadLifetimeCycles === null ? undefined : cycle + guidance.rules.leadLifetimeCycles
+}
+
+export function prepareMission(
+  value: unknown,
+  campaign: CampaignSummary,
+  existing: MissionItem[],
+  now = new Date()
+): Checked<Omit<MissionItem, 'id'>> {
+  const input = record(value)
+  if (!input) return { problem: 'Nothing was given to issue.' }
+  const { briefer } = getProfile(campaign.profileId)
+  const guidance = getGuidance(campaign.profileId)
+  const blocked = issueBlocked(campaign, existing)
+  if (blocked) return { problem: blocked }
+  if (!guidance.missionTypes.some((t) => t.id === input.missionType)) return { problem: 'Choose a mission type from the guidance list.' }
+  const target = text(input.target, 'Target area', LIMITS.target, true)
+  if ('problem' in target) return target
+  const summary = text(input.summary, 'Summary', LIMITS.summary, true)
+  if ('problem' in summary) return summary
+  const where = place(campaign, input.map, input.grid)
+  if ('problem' in where) return where
+  let expiresCycle: number | undefined
+  if (briefer.flow === 'leads') {
+    const raw = input.expiresCycle ?? defaultExpiry(guidance, campaign.cycle)
+    if (raw !== undefined) {
+      if (typeof raw !== 'number' || !Number.isInteger(raw) || raw < campaign.cycle) {
+        return { problem: `A lead must stay open until cycle ${campaign.cycle} or later.` }
+      }
+      expiresCycle = raw
+    }
+  }
+  const stamp = now.toISOString()
+  return {
+    value: {
+      kind: briefer.flow,
+      cycle: campaign.cycle,
+      missionType: input.missionType as string,
+      target: target.value!,
+      ...where.value,
+      summary: summary.value!,
+      expiresCycle,
+      status: 'open',
+      createdAt: stamp,
+      updatedAt: stamp
+    }
+  }
+}
+
+// open → accepted / declined / cancelled; accepted → complete / cancelled; declined → open (reissued) / cancelled.
+// A stale lead can only be withdrawn.
+export function allowedResponses(item: MissionItem, cycle: number): MissionStatus[] {
+  if (isStale(item, cycle)) return ['cancelled']
+  switch (item.status) {
+    case 'open':
+      return ['accepted', 'declined', 'cancelled']
+    case 'accepted':
+      return ['complete', 'cancelled']
+    case 'declined':
+      return ['open', 'cancelled']
+    default:
+      return []
+  }
+}
+
+export function prepareResponse(
+  item: MissionItem,
+  status: unknown,
+  note: unknown,
+  cycle: number,
+  now = new Date()
+): Checked<Pick<MissionItem, 'status' | 'response' | 'updatedAt'>> {
+  if (!allowedResponses(item, cycle).includes(status as MissionStatus)) {
+    return { problem: `That ${item.kind === 'leads' ? 'lead' : 'tasking'} cannot be changed that way now.` }
+  }
+  const response = text(note, 'Note', LIMITS.response, false)
+  if ('problem' in response) return response
+  if (status === 'declined' && !response.value) {
+    return { problem: item.kind === 'leads' ? 'Say why the lead is being passed on.' : 'Give a reason for the pushback.' }
+  }
+  return { value: { status: status as MissionStatus, response: response.value ?? item.response, updatedAt: now.toISOString() } }
+}

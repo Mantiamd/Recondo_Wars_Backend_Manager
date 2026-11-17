@@ -1,5 +1,7 @@
 import { cleanAiSettings, cleanApiKey, DEFAULT_AI_SETTINGS, keyHint, type AiSettings, type AiStatus } from '../shared/ai'
 import type { RwbmApi } from '../shared/api'
+import type { BriefingData } from '../shared/briefing'
+import { briefingApi } from '../shared/briefingService'
 import { cleanNewCampaign, deleteConfirmed, makeCampaignId, type CampaignSummary } from '../shared/campaign'
 import { error } from '../shared/rw2/issues'
 
@@ -14,7 +16,43 @@ export function installBrowserPreview(): void {
   let aiKeyHint: string | undefined
   const aiStatus = (): AiStatus => ({ settings: aiSettings, hasKey: aiKeyHint !== undefined, keyHint: aiKeyHint, encryptionAvailable: true })
 
+  // Briefing data per campaign, with one running ID per table as SQLite would give.
+  const briefings = new Map<string, BriefingData>()
+  let nextId = 1
+  const briefingOf = (id: string): BriefingData => {
+    if (!briefings.has(id)) briefings.set(id, { reports: [], missions: [] })
+    return briefings.get(id)!
+  }
+  const snapshot = (id: string): BriefingData => {
+    const b = briefingOf(id)
+    return { reports: [...b.reports], missions: b.missions.map((m) => ({ ...m })) }
+  }
+  const briefing = briefingApi({
+    campaign: (id) => campaigns.find((c) => c.id === id),
+    get: snapshot,
+    addReport: (id, report) => {
+      briefingOf(id).reports.unshift({ ...report, id: nextId++ })
+      return snapshot(id)
+    },
+    addMission: (id, item) => {
+      briefingOf(id).missions.unshift({ ...item, id: nextId++ })
+      return snapshot(id)
+    },
+    updateMission: (id, itemId, change) => {
+      const item = briefingOf(id).missions.find((m) => m.id === itemId)
+      if (item) Object.assign(item, change)
+      return snapshot(id)
+    },
+    remove: (id, kind, itemId) => {
+      const b = briefingOf(id)
+      if (kind === 'report') b.reports = b.reports.filter((r) => r.id !== itemId)
+      else b.missions = b.missions.filter((m) => m.id !== itemId)
+      return snapshot(id)
+    }
+  })
+
   const api: RwbmApi = {
+    ...briefing,
     appVersion: async () => 'browser preview',
     listCampaigns: async () => [...campaigns].sort((a, b) => b.lastOpenedAt.localeCompare(a.lastOpenedAt)),
     createCampaign: async (input) => {

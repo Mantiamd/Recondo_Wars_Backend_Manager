@@ -3,7 +3,8 @@ import { getAggressor } from '../shared/aggressors'
 import type { CampaignSummary } from '../shared/campaign'
 import { getProfile } from '../shared/profiles'
 import { logoFor, MAIN_LOGO } from './logos'
-import { GROUPS, SCREENS, type Mode } from './navigation'
+import { GROUPS, SCREENS, screenLabel, type Mode } from './navigation'
+import { BriefingMissions, BriefingReports } from './screens/Briefing'
 import { CampaignSelection } from './screens/CampaignSelection'
 import { CampaignWizard } from './screens/CampaignWizard'
 import { MissionExchange } from './screens/MissionExchange'
@@ -87,7 +88,8 @@ export function App() {
   }
 
   const profile = getProfile(campaign.profileId)
-  const screen = SCREENS.find((s) => s.id === screenId) ?? SCREENS[0]!
+  const found = SCREENS.find((s) => s.id === screenId) ?? SCREENS[0]!
+  const screen = { ...found, label: screenLabel(found, profile) }
   const locked = mode === 'player' && screen.devOnly
 
   const changeMode = (next: Mode) => {
@@ -132,11 +134,11 @@ export function App() {
             {SCREENS.filter((s) => s.group === group).map((s) => (
               <button
                 key={s.id}
-                className={s.id === screen.id ? 'nav active' : 'nav'}
+                className={['nav', s.parent && 'sub', s.id === screen.id && 'active'].filter(Boolean).join(' ')}
                 onClick={() => setScreenId(s.id)}
                 aria-current={s.id === screen.id ? 'page' : undefined}
               >
-                {s.label}
+                {screenLabel(s, profile)}
                 {mode === 'player' && s.devOnly ? ' 🔒' : ''}
               </button>
             ))}
@@ -153,6 +155,10 @@ export function App() {
           </div>
         ) : screen.id === 'exchange' ? (
           <MissionExchange campaign={campaign} />
+        ) : screen.briefer === 'reports' ? (
+          <BriefingReports campaign={campaign} profile={profile} mode={mode} />
+        ) : screen.briefer === 'missions' ? (
+          <BriefingMissions campaign={campaign} profile={profile} mode={mode} title={screen.label} />
         ) : screen.id === 'settings' ? (
           <Settings />
         ) : (

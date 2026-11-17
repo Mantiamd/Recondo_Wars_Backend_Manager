@@ -1,0 +1,25 @@
+{
+  "profileId": "sog",
+  "status": "placeholder",
+  "summary": "Placeholder guidance. To be replaced with the rules for how the Ops Officer develops intel and assigns targets.",
+  "intelSources": [
+    { "id": "covey", "label": "Covey (FAC) overflight" },
+    { "id": "rt-report", "label": "Earlier RT report" },
+    { "id": "rdf", "label": "Radio direction-finding" },
+    { "id": "photo-recon", "label": "Photo recon" },
+    { "id": "road-watch", "label": "Road-watch / agent report" }
+  ],
+  "missionTypes": [
+    { "id": "area-recon", "label": "Area recon" },
+    { "id": "road-watch", "label": "Road watch" },
+    { "id": "wiretap", "label": "Wiretap" },
+    { "id": "pow-snatch", "label": "Prisoner snatch" },
+    { "id": "bda", "label": "Bomb damage assessment" },
+    { "id": "bright-light", "label": "Bright Light (recovery)" }
+  ],
+  "rules": {
+    "maxActive": 1,
+    "leadLifetimeCycles": null
+  },
+  "guidance": []
+}

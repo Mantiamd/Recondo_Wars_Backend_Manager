@@ -13,5 +13,13 @@
     "operation": "Op"
   },
   "maps": ["rtbf_tien_giang"],
-  "missionTypes": []
+  "missionTypes": [],
+  "briefer": {
+    "title": "NILO",
+    "fullTitle": "Naval Intelligence Liaison Officer",
+    "flow": "leads",
+    "item": "lead",
+    "itemPlural": "leads",
+    "packet": "target folder"
+  }
 }

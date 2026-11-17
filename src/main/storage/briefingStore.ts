@@ -1,0 +1,138 @@
+import type { DatabaseSync } from 'node:sqlite'
+import type { BriefingData, IntelReport, MissionItem } from '../../shared/briefing'
+import type { CampaignStore } from './campaignStore'
+
+// Persists the briefing officer's intel reports and leads / taskings in the campaign file (schema version 3).
+// Validation happens before this, in src/shared/briefing.ts; this class only reads and writes rows.
+// Callers must confirm the campaign exists first (opening a missing campaign file would create it).
+
+interface ReportRow {
+  id: number
+  cycle: number
+  source: string
+  reliability: string
+  credibility: number
+  map: string | null
+  grid: string | null
+  subject: string
+  body: string
+  created_at: string
+}
+
+interface MissionRow {
+  id: number
+  kind: string
+  cycle: number
+  mission_type: string
+  target: string
+  map: string | null
+  grid: string | null
+  summary: string
+  expires_cycle: number | null
+  status: string
+  response: string | null
+  created_at: string
+  updated_at: string
+}
+
+const orUndefined = <T>(v: T | null): T | undefined => (v === null ? undefined : v)
+
+function toReport(r: ReportRow): IntelReport {
+  return {
+    id: r.id,
+    cycle: r.cycle,
+    source: r.source,
+    reliability: r.reliability as IntelReport['reliability'],
+    credibility: r.credibility as IntelReport['credibility'],
+    map: orUndefined(r.map),
+    grid: orUndefined(r.grid),
+    subject: r.subject,
+    body: r.body,
+    createdAt: r.created_at
+  }
+}
+
+function toMission(r: MissionRow): MissionItem {
+  return {
+    id: r.id,
+    kind: r.kind as MissionItem['kind'],
+    cycle: r.cycle,
+    missionType: r.mission_type,
+    target: r.target,
+    map: orUndefined(r.map),
+    grid: orUndefined(r.grid),
+    summary: r.summary,
+    expiresCycle: orUndefined(r.expires_cycle),
+    status: r.status as MissionItem['status'],
+    response: orUndefined(r.response),
+    createdAt: r.created_at,
+    updatedAt: r.updated_at
+  }
+}
+
+function read(db: DatabaseSync): BriefingData {
+  return {
+    reports: (db.prepare('SELECT * FROM intel_report ORDER BY id DESC').all() as unknown as ReportRow[]).map(toReport),
+    missions: (db.prepare('SELECT * FROM mission_item ORDER BY id DESC').all() as unknown as MissionRow[]).map(toMission)
+  }
+}
+
+export class BriefingStore {
+  constructor(private readonly campaigns: CampaignStore) {}
+
+  get(campaignId: string): BriefingData {
+    return this.campaigns.withDb(campaignId, read)
+  }
+
+  addReport(campaignId: string, r: Omit<IntelReport, 'id'>): BriefingData {
+    return this.campaigns.withDb(campaignId, (db) => {
+      db.prepare(
+        `INSERT INTO intel_report (cycle, source, reliability, credibility, map, grid, subject, body, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`
+      ).run(r.cycle, r.source, r.reliability, r.credibility, r.map ?? null, r.grid ?? null, r.subject, r.body, r.createdAt)
+      return read(db)
+    })
+  }
+
+  addMission(campaignId: string, m: Omit<MissionItem, 'id'>): BriefingData {
+    return this.campaigns.withDb(campaignId, (db) => {
+      db.prepare(
+        `INSERT INTO mission_item (kind, cycle, mission_type, target, map, grid, summary, expires_cycle, status, response, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+      ).run(
+        m.kind,
+        m.cycle,
+        m.missionType,
+        m.target,
+        m.map ?? null,
+        m.grid ?? null,
+        m.summary,
+        m.expiresCycle ?? null,
+        m.status,
+        m.response ?? null,
+        m.createdAt,
+        m.updatedAt
+      )
+      return read(db)
+    })
+  }
+
+  updateMission(campaignId: string, id: number, change: Pick<MissionItem, 'status' | 'response' | 'updatedAt'>): BriefingData {
+    return this.campaigns.withDb(campaignId, (db) => {
+      db.prepare('UPDATE mission_item SET status = ?, response = ?, updated_at = ? WHERE id = ?').run(
+        change.status,
+        change.response ?? null,
+        change.updatedAt,
+        id
+      )
+      return read(db)
+    })
+  }
+
+  remove(campaignId: string, kind: 'report' | 'mission', id: number): BriefingData {
+    return this.campaigns.withDb(campaignId, (db) => {
+      db.prepare(kind === 'report' ? 'DELETE FROM intel_report WHERE id = ?' : 'DELETE FROM mission_item WHERE id = ?').run(id)
+      return read(db)
+    })
+  }
+}

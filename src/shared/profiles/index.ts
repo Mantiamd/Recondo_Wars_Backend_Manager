@@ -30,6 +30,21 @@ export interface ProfileTerms {
 export const EMBLEM_IDS = ['recondo-wars', 'seal', 'nva', 'vc', 'nva-vc'] as const
 export type EmblemId = (typeof EMBLEM_IDS)[number]
 
+// The officer who brings the team its intel and missions (decision D17). Shown by title only.
+//   flow 'leads'   bottom-up: several graded leads on offer, the team picks one and plans it (SEAL / NILO)
+//   flow 'tasking' top-down: one assigned target area and mission type, accepted or pushed back (SOG / Ops Officer)
+// How intel and missions are decided lives in the profile's briefing guidance (src/shared/guidance).
+export interface BrieferRole {
+  title: string
+  fullTitle: string
+  flow: 'leads' | 'tasking'
+  // What one mission item is called, e.g. "lead" / "tasking", and its plural.
+  item: string
+  itemPlural: string
+  // The paperwork that goes with it, e.g. "target folder" / "mission brief".
+  packet: string
+}
+
 export interface CampaignProfile {
   id: ProfileId
   label: string
@@ -41,6 +56,7 @@ export interface CampaignProfile {
   terms: ProfileTerms
   maps: string[]
   missionTypes: string[]
+  briefer: BrieferRole
 }
 
 export const PROFILES: readonly CampaignProfile[] = [sog as CampaignProfile, seal as CampaignProfile]

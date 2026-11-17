@@ -12,6 +12,11 @@ const api: RwbmApi = {
   removeAiKey: () => ipcRenderer.invoke('ai:removeKey'),
   updateAiSettings: (change) => ipcRenderer.invoke('ai:updateSettings', change),
   testAiConnection: () => ipcRenderer.invoke('ai:testConnection'),
+  getBriefing: (campaignId) => ipcRenderer.invoke('briefing:get', campaignId),
+  addIntelReport: (campaignId, report) => ipcRenderer.invoke('briefing:addReport', campaignId, report),
+  addMissionItem: (campaignId, item) => ipcRenderer.invoke('briefing:addMission', campaignId, item),
+  respondToMission: (campaignId, itemId, status, note) => ipcRenderer.invoke('briefing:respond', campaignId, itemId, status, note),
+  removeBriefingItem: (campaignId, kind, itemId) => ipcRenderer.invoke('briefing:remove', campaignId, kind, itemId),
   checkExport: (text, expect) => ipcRenderer.invoke('exchange:checkExport', text, expect),
   inspectImportFile: () => ipcRenderer.invoke('exchange:inspectImportFile')
 }

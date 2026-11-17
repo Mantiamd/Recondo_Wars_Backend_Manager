@@ -1,4 +1,5 @@
 import type { AiActionResult, AiSettings, AiStatus, AiTestResult } from './ai'
+import type { BriefingResult, MissionStatus, NewIntelReport, NewMissionItem } from './briefing'
 import type { CampaignSummary, NewCampaign } from './campaign'
 import type { ResultSummary } from './rw2/exportDocument'
 import type { Issue } from './rw2/issues'
@@ -47,6 +48,13 @@ export interface RwbmApi {
   removeAiKey: () => Promise<AiActionResult>
   updateAiSettings: (change: Partial<AiSettings>) => Promise<AiActionResult>
   testAiConnection: () => Promise<AiTestResult>
+  // Briefing officer (NILO / Ops Officer): intel reports and leads / taskings. Each call returns the campaign's
+  // whole briefing as it stands afterwards.
+  getBriefing: (campaignId: string) => Promise<BriefingResult>
+  addIntelReport: (campaignId: string, report: NewIntelReport) => Promise<BriefingResult>
+  addMissionItem: (campaignId: string, item: NewMissionItem) => Promise<BriefingResult>
+  respondToMission: (campaignId: string, itemId: number, status: MissionStatus, note?: string) => Promise<BriefingResult>
+  removeBriefingItem: (campaignId: string, kind: 'report' | 'mission', itemId: number) => Promise<BriefingResult>
   checkExport: (text: string, expect?: ExportExpectationInput) => Promise<ExportCheckResult>
   // Opens a file picker and validates an rw_import.txt. Only reads the file.
   inspectImportFile: () => Promise<ImportInspectResult>
