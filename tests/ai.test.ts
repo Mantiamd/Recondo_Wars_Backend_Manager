@@ -39,8 +39,8 @@ describe('API key checks', () => {
 })
 
 describe('AI settings', () => {
-  it('defaults to Claude Opus 5.5 at high effort, switched off', () => {
-    expect(DEFAULT_AI_SETTINGS).toEqual({ enabled: false, provider: 'anthropic', model: 'claude-opus-5-5', effort: 'high' })
+  it('defaults to Claude Opus 5.5 at medium effort, switched off', () => {
+    expect(DEFAULT_AI_SETTINGS).toEqual({ enabled: false, provider: 'anthropic', model: 'claude-opus-5-5', effort: 'medium' })
   })
 
   it('applies valid changes and ignores invalid ones', () => {

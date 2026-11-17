@@ -60,7 +60,7 @@ Three principles:
 | D12 | Module Registry hand-written first, then extracted by reading (never writing) RW_2 source | Proposed |
 | D13 | SQLite library: built-in `node:sqlite` (ships with Electron 45's Node 24, no native rebuild). One `.sqlite` file per campaign in the app's `campaigns` folder; schema versions via `PRAGMA user_version` | **Decided** 2026-11-16 |
 | D14 | Campaign profiles (BLUFOR mode: MACV-SOG, SEAL Teams) are JSON data in `src/shared/profiles/`, chosen when a campaign is created. Terms first; maps and mission sets to follow | **Decided** 2026-11-16 |
-| D16 | AI connection: each user's own Anthropic API key, encrypted with Electron `safeStorage` (Windows DPAPI) in the app's `ai` folder, main process only, never in campaigns; official `@anthropic-ai/sdk` behind an `AiProvider` interface; default model `claude-opus-5-5` at high effort; AI off by default. Step A (connection only) built 2026-11-16 | **Decided** 2026-11-16 |
+| D16 | AI connection: each user's own Anthropic API key, encrypted with Electron `safeStorage` (Windows DPAPI) in the app's `ai` folder, main process only, never in campaigns; official `@anthropic-ai/sdk` behind an `AiProvider` interface; default model `claude-opus-5-5` at medium effort; AI off by default. Step A (connection only) built 2026-11-16 | **Decided** 2026-11-16 |
 | D15 | New campaigns are made in a Campaign Creation Wizard: name, BLUFOR profile, Aggressor profile (NVA, Viet Cong, NVA / VC; JSON in `src/shared/aggressors/`) and AO maps (Arma world names; catalogue in `src/shared/maps.json`, others by world name). Stored in schema version 2 | **Decided** 2026-11-16 |
 
 ## 3. Architectural considerations

@@ -14,7 +14,7 @@ export const AI_MODELS = [
 ] as const
 export type AiModelId = (typeof AI_MODELS)[number]['id']
 
-// How hard the model thinks. Opus 5.5 itself defaults to medium; planning work runs better at high.
+// How hard the model thinks; higher costs more. The app defaults to medium (as Opus 5.5 itself does).
 export const AI_EFFORTS = ['low', 'medium', 'high', 'xhigh', 'max'] as const
 export type AiEffort = (typeof AI_EFFORTS)[number]
 
@@ -26,7 +26,7 @@ export interface AiSettings {
   effort: AiEffort
 }
 
-export const DEFAULT_AI_SETTINGS: AiSettings = { enabled: false, provider: 'anthropic', model: 'claude-opus-5-5', effort: 'high' }
+export const DEFAULT_AI_SETTINGS: AiSettings = { enabled: false, provider: 'anthropic', model: 'claude-opus-5-5', effort: 'medium' }
 
 export interface AiStatus {
   settings: AiSettings
