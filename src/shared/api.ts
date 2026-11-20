@@ -1,3 +1,4 @@
+import type { Debrief, Mission, ResultRow } from './mission'
 import type { Change, WorldEvent, WorldState } from './world'
 import type { CampaignAssets } from './assets/campaign'
 import type { AiActionResult, AiSettings, AiStatus, AiTestResult } from './ai'
@@ -48,6 +49,24 @@ export interface WorldView {
 
 export type WorldResult = ({ ok: true } & WorldView) | { ok: false; message: string }
 
+// The mission in hand and everything the Operations screen shows about it.
+export interface MissionView {
+  // The campaign as it now stands: its cycle and game time move as the loop goes round.
+  campaign: CampaignSummary
+  mission: Mission
+  // What is wrong with a draft. Empty once it is issued.
+  issues: Issue[]
+  // The mission folder chosen for the mission's map, and why it cannot be used, if it cannot.
+  folder?: string
+  folderProblem?: string
+  // The newest pasted export, line by line, and how many pastes this cycle has had.
+  results: ResultRow[]
+  resultsPastedAt?: string
+  pastes: number
+}
+
+export type MissionResult = ({ ok: true; message?: string } & MissionView) | { ok: false; message: string }
+
 export interface RwbmApi {
   appVersion: () => Promise<string>
   listCampaigns: () => Promise<CampaignSummary[]>
@@ -60,6 +79,17 @@ export interface RwbmApi {
   world: (id: string) => Promise<WorldView | undefined>
   changeWorld: (id: string, change: Change, reason?: string) => Promise<WorldResult>
   correctWorld: (id: string, eventId: number, reason: string) => Promise<WorldResult>
+  // The manual loop: build a mission, write rw_import.txt, paste the export back, debrief and close the cycle.
+  mission: (id: string) => Promise<MissionView | undefined>
+  saveMission: (id: string, mission: Mission) => Promise<MissionResult>
+  // Opens a folder picker for the mission folder of one map. Nothing is written until the mission is issued.
+  chooseMissionFolder: (id: string, map: string) => Promise<MissionResult>
+  // Checks the draft and writes rw_import.txt into the mission folder.
+  issueMission: (id: string) => Promise<MissionResult>
+  reopenMission: (id: string) => Promise<MissionResult>
+  pasteExport: (id: string, text: string) => Promise<MissionResult>
+  closeMission: (id: string, debrief: Debrief) => Promise<MissionResult>
+  voidMission: (id: string, reason: string) => Promise<MissionResult>
   // Marks the campaign as the one in use and returns it with an updated last-opened time.
   openCampaign: (id: string) => Promise<CampaignResult>
   // Moves the campaign's file to the Recycle Bin. confirmName must match the campaign's name.

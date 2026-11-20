@@ -134,7 +134,7 @@ export function DutyLog({ campaign, mode }: Props) {
   const events = view.events.filter((e) => visibleTo(e.scope, mode === 'player' ? 'blufor' : undefined)).reverse()
   const event = events.find((e) => e.id === selected)
   const refName = (e: WorldEvent, key: string, value: FieldValue | undefined) => {
-    const field = WORLD[e.table].fields.find((f) => f.key === key)
+    const field = e.table === 'campaign' ? undefined : WORLD[e.table].fields.find((f) => f.key === key)
     if (field?.type !== 'ref') return valueText(value)
     const record = find(view.state, field.ref!, value)
     return record ? nameOf(field.ref!, record.values) : valueText(value)
@@ -215,7 +215,7 @@ export function DutyLog({ campaign, mode }: Props) {
               </tr>
             </thead>
             <tbody>
-              {WORLD[event.table].fields
+              {(event.table === 'campaign' ? [] : WORLD[event.table].fields)
                 .filter((f) => JSON.stringify(event.before?.[f.key] ?? null) !== JSON.stringify(event.after?.[f.key] ?? null))
                 .map((f) => (
                   <tr key={f.key}>
@@ -227,7 +227,7 @@ export function DutyLog({ campaign, mode }: Props) {
             </tbody>
           </table>
 
-          {event.correctedBy === null && (
+          {event.correctedBy === null && event.table !== 'campaign' && (
             <>
               <label className="field">
                 Correct this event: why was it wrong?

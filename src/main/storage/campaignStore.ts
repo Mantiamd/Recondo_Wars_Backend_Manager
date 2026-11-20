@@ -1,3 +1,4 @@
+import { isGameTime, startingGameTime } from '../../shared/mission'
 import { cleanCampaignAssets, startingCampaignAssets, type CampaignAssets } from '../../shared/assets/campaign'
 import { randomInt } from 'node:crypto'
 import { existsSync, mkdirSync, readdirSync } from 'node:fs'
@@ -5,7 +6,7 @@ import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { isAggressorId } from '../../shared/aggressors'
 import { isCampaignId, makeCampaignId, type CampaignSummary, type NewCampaign } from '../../shared/campaign'
-import { isProfileId } from '../../shared/profiles'
+import { getProfile, isProfileId } from '../../shared/profiles'
 
 // One SQLite file per campaign (<id>.sqlite in the campaigns folder), so a campaign can be copied, backed up or
 // deleted as a single file. node:sqlite ships with Electron's Node, so there is no native module to rebuild.
@@ -97,7 +98,31 @@ const MIGRATIONS: string[] = [
      game_time TEXT,
      proposal_id INTEGER
    );
-   CREATE INDEX event_record ON event (tbl, record_id)`
+   CREATE INDEX event_record ON event (tbl, record_id)`,
+  // 6: the manual loop. game_time is the campaign clock (empty until first read, then the profile's start date).
+  // mission holds one mission per cycle, kept whole as JSON (shared/mission.ts). exchange_log keeps every import
+  // written and every export pasted, word for word. setting holds per-campaign options such as mission folders.
+  `ALTER TABLE campaign ADD COLUMN game_time TEXT NOT NULL DEFAULT '';
+   CREATE TABLE mission (
+     cycle INTEGER PRIMARY KEY,
+     status TEXT NOT NULL,
+     data TEXT NOT NULL,
+     created_at TEXT NOT NULL,
+     updated_at TEXT NOT NULL
+   );
+   CREATE TABLE exchange_log (
+     id INTEGER PRIMARY KEY AUTOINCREMENT,
+     cycle INTEGER NOT NULL,
+     direction TEXT NOT NULL,
+     at TEXT NOT NULL,
+     sha256 TEXT NOT NULL,
+     text TEXT NOT NULL,
+     note TEXT NOT NULL DEFAULT ''
+   );
+   CREATE TABLE setting (
+     key TEXT PRIMARY KEY,
+     value TEXT NOT NULL
+   )`
 ]
 
 function writeAssets(db: DatabaseSync, assets: CampaignAssets, stamp: string): void {
@@ -112,6 +137,7 @@ interface CampaignRow {
   profile_id: string
   aggressor_id: string
   cycle: number
+  game_time: string
   created_at: string
   last_opened_at: string
 }
@@ -149,6 +175,7 @@ function readSummary(db: DatabaseSync): CampaignSummary | undefined {
     aggressorId: row.aggressor_id,
     maps,
     cycle: row.cycle,
+    gameTime: isGameTime(row.game_time) ? row.game_time : startingGameTime(getProfile(row.profile_id).period.start),
     createdAt: row.created_at,
     lastOpenedAt: row.last_opened_at
   }
@@ -206,8 +233,8 @@ export class CampaignStore {
       db.exec('BEGIN')
       try {
         db.prepare(
-          'INSERT INTO campaign (id, name, profile_id, aggressor_id, cycle, created_at, last_opened_at) VALUES (?, ?, ?, ?, 0, ?, ?)'
-        ).run(id, input.name, input.profileId, input.aggressorId, stamp, stamp)
+          'INSERT INTO campaign (id, name, profile_id, aggressor_id, cycle, game_time, created_at, last_opened_at) VALUES (?, ?, ?, ?, 0, ?, ?, ?)'
+        ).run(id, input.name, input.profileId, input.aggressorId, startingGameTime(getProfile(input.profileId).period.start), stamp, stamp)
         const addMap = db.prepare('INSERT INTO campaign_map (world_name, position) VALUES (?, ?)')
         input.maps.forEach((map, position) => addMap.run(map, position))
         writeAssets(db, input.assets ?? startingCampaignAssets(input.aggressorId), stamp)

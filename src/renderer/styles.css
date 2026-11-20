@@ -857,3 +857,20 @@ img.emblem-sm {
   border-color: var(--warning);
   color: var(--warning);
 }
+
+/* Operations: the mission workbench. */
+.mono {
+  font-family: Consolas, 'Courier New', monospace;
+  font-size: 12px;
+}
+textarea.mono {
+  width: 100%;
+}
+.record-form details {
+  margin: 8px 0 12px;
+}
+.record-form summary,
+.panel details > summary {
+  cursor: pointer;
+  color: var(--muted);
+}

@@ -1,3 +1,4 @@
+import { formatGameTime } from '../shared/mission'
 import { useEffect, useState } from 'react'
 import { getAggressor } from '../shared/aggressors'
 import type { CampaignSummary } from '../shared/campaign'
@@ -10,6 +11,7 @@ import { CampaignWizard } from './screens/CampaignWizard'
 import { MapLibrary } from './screens/MapLibrary'
 import { MissionExchange } from './screens/MissionExchange'
 import { EnemyAssets } from './screens/EnemyAssets'
+import { Operations } from './screens/Operations'
 import { Placeholder } from './screens/Placeholder'
 import { Registry } from './screens/Registry'
 import { AggressorScreen, DutyLog, KnowledgeScreen, RosterScreen, TheatersScreen } from './screens/World'
@@ -116,7 +118,9 @@ export function App() {
           <img className="emblem-sm" src={logoFor(getAggressor(campaign.aggressorId).emblem).emblem} alt="" />
           {getAggressor(campaign.aggressorId).label}
         </span>
-        <span className="muted">Cycle: {campaign.cycle}</span>
+        <span className="muted">
+          Cycle: {campaign.cycle} · {formatGameTime(campaign.gameTime)}
+        </span>
         <button className="link" onClick={() => setCampaign(undefined)}>
           Switch campaign
         </button>
@@ -165,6 +169,8 @@ export function App() {
           <BriefingMissions campaign={campaign} profile={profile} mode={mode} title={screen.label} />
         ) : screen.id === 'maps' ? (
           <MapLibrary campaign={campaign} />
+        ) : screen.id === 'operations' ? (
+          <Operations campaign={campaign} onCampaign={setCampaign} />
         ) : screen.id === 'theaters' ? (
           <TheatersScreen campaign={campaign} mode={mode} />
         ) : screen.id === 'opfor' ? (

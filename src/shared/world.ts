@@ -153,10 +153,11 @@ export interface WorldEvent {
   id: number
   at: string
   cycle: number
-  // What happened to the record. A correction also says which event it undoes.
-  kind: 'create' | 'update' | 'remove'
+  // What happened to the record. A correction also says which event it undoes. A "note" records something that
+  // happened to the campaign as a whole (a mission issued, time advanced) and changes no record.
+  kind: 'create' | 'update' | 'remove' | 'note'
   actor: Actor
-  table: WorldTable
+  table: WorldTable | 'campaign'
   recordId: number
   scope: Scope
   summary: string
@@ -317,7 +318,9 @@ export function describe(
 }
 
 // The change that puts a record back the way it was before an event.
-export function undoOf(event: Pick<WorldEvent, 'table' | 'recordId' | 'before' | 'after'>): Change & { restoreId?: number } {
+export function undoOf(event: { table: WorldTable; recordId: number; before: Record<string, FieldValue> | null; after: Record<string, FieldValue> | null }): Change & {
+  restoreId?: number
+} {
   if (!event.before) return { op: 'remove', table: event.table, id: event.recordId }
   if (!event.after) return { op: 'create', table: event.table, values: event.before, restoreId: event.recordId }
   return { op: 'update', table: event.table, id: event.recordId, values: event.before }
@@ -449,7 +452,8 @@ export function applyCorrection(data: WorldData, campaign: { maps: string[]; cyc
   const target = annotate(data.events).find((e) => e.id === eventId)
   if (!target) throw new ChangeRefused('That event was not found.')
   if (target.correctedBy !== null) throw new ChangeRefused('That event has already been corrected.')
-  const { restoreId, ...undo } = undoOf(target)
+  if (target.table === 'campaign') throw new ChangeRefused('That event records something that happened to the campaign, so there is no record to put back.')
+  const { restoreId, ...undo } = undoOf({ ...target, table: target.table })
   return applyChange(data, campaign, undo as Change, meta, now, { corrects: eventId, restoreId })
 }
 
@@ -464,4 +468,24 @@ export function defaultTheater(data: WorldData, campaign: { name: string; maps: 
     { actor: 'app', reason: 'Every campaign starts with one theater holding all its maps.' },
     now
   )
+}
+
+// Records something that happened to the campaign as a whole. It changes no record and cannot be undone.
+export function addNote(data: WorldData, cycle: number, summary: string, meta: ChangeMeta, now: Date): Applied {
+  const event: StoredEvent = {
+    id: (data.events[data.events.length - 1]?.id ?? 0) + 1,
+    at: now.toISOString(),
+    cycle,
+    kind: 'note',
+    actor: meta.actor,
+    table: 'campaign',
+    recordId: 0,
+    scope: 'all',
+    summary,
+    reason: (meta.reason ?? '').trim(),
+    before: null,
+    after: null,
+    corrects: null
+  }
+  return { data: { ...data, events: [...data.events, event] }, event, record: null }
 }

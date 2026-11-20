@@ -1,5 +1,6 @@
 import type { DatabaseSync } from 'node:sqlite'
 import {
+  addNote,
   annotate,
   applyChange,
   applyCorrection,
@@ -45,7 +46,7 @@ function read(db: DatabaseSync): WorldData {
     cycle: number
     kind: StoredEvent['kind']
     actor: StoredEvent['actor']
-    tbl: WorldTable
+    tbl: WorldTable | 'campaign'
     record_id: number
     scope: StoredEvent['scope']
     summary: string
@@ -74,7 +75,9 @@ function read(db: DatabaseSync): WorldData {
 
 // Writes what one applied change produced: the record as it now stands, the next free ID and the new event.
 function write(db: DatabaseSync, { data, event, record }: Applied): void {
-  if (record) {
+  if (event.table === 'campaign') {
+    // A note about the campaign: there is no record to write.
+  } else if (record) {
     db.prepare(
       `INSERT INTO world_record (tbl, id, data, created_at, updated_at) VALUES (?, ?, ?, ?, ?)
        ON CONFLICT (tbl, id) DO UPDATE SET data = excluded.data, updated_at = excluded.updated_at`
@@ -82,7 +85,7 @@ function write(db: DatabaseSync, { data, event, record }: Applied): void {
   } else {
     db.prepare('DELETE FROM world_record WHERE tbl = ? AND id = ?').run(event.table, event.recordId)
   }
-  const next = data.next[event.table]
+  const next = event.table === 'campaign' ? undefined : data.next[event.table]
   if (next !== undefined) db.prepare('INSERT INTO world_seq (tbl, next) VALUES (?, ?) ON CONFLICT (tbl) DO UPDATE SET next = excluded.next').run(event.table, next)
   db.prepare(
     `INSERT INTO event (id, at, cycle, kind, actor, tbl, record_id, scope, summary, reason, before, after, corrects)
@@ -153,6 +156,11 @@ export class WorldStore {
 
   apply(campaignId: string, change: Change, meta: ChangeMeta, now = new Date()): ApplyResult {
     return this.result(campaignId, now, (data, campaign) => applyChange(data, campaign, change, meta, now))
+  }
+
+  // Records something that happened to the campaign as a whole, such as a mission issued or time advanced.
+  note(campaignId: string, summary: string, meta: ChangeMeta, now = new Date()): void {
+    this.run(campaignId, now, (data, campaign) => addNote(data, campaign.cycle, summary, meta, now))
   }
 
   correct(campaignId: string, eventId: number, meta: ChangeMeta, now = new Date()): ApplyResult {

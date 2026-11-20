@@ -26,7 +26,7 @@ export const SCREENS: ScreenDef[] = [
   { id: 'blufor', group: 'Command', label: 'S-3 Shop', purpose: 'Friendly priorities, intel requirements, operational planning and mission requests.' },
   { id: 'blufor-briefer', group: 'Command', parent: 'blufor', briefer: 'missions', label: 'Briefer Missions', purpose: 'Leads or taskings from the briefing officer.', built: true },
   { id: 'opfor', group: 'Command', label: 'Aggressor', purpose: 'The true enemy picture: forces by area and sites. Later also patrols, logistics and reactions.', devOnly: true, built: true },
-  { id: 'operations', group: 'Operations', label: 'Operations', purpose: 'Every mission from draft to closed.' },
+  { id: 'operations', group: 'Operations', label: 'Operations', purpose: 'One cycle, start to finish: build the mission, write rw_import.txt, paste the results, debrief and close.', built: true },
   { id: 'approvals', group: 'Operations', label: 'Approvals', purpose: 'All Level 2 and 3 decisions from every agent in one queue.' },
   { id: 'exchange', group: 'Operations', label: 'Mission Exchange', purpose: 'Write rw_import.txt to the mission folder; paste #rwexport text back.', built: true },
   { id: 'intel', group: 'World', label: 'S-2 Shop (Intelligence)', purpose: 'What each side believes, kept apart from the truth.', built: true },

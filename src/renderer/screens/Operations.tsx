@@ -1,0 +1,655 @@
+import { useEffect, useState } from 'react'
+import type { MissionResult, MissionView } from '../../shared/api'
+import { assetsFor } from '../../shared/assets'
+import type { CampaignAssets } from '../../shared/assets/campaign'
+import type { CampaignSummary } from '../../shared/campaign'
+import { mapLabel } from '../../shared/maps'
+import {
+  DEFAULT_HOURS,
+  extraFields,
+  factionOverrides,
+  formatGameTime,
+  needsGrid,
+  newInstruction,
+  usesFaction,
+  type Debrief,
+  type Mission,
+  type MissionInstruction
+} from '../../shared/mission'
+import { INSTRUCTION_SYSTEMS, systemFor, type RegistrySetting, type SettingValue } from '../../shared/rw2/registry'
+import { nameOf, STRENGTHS, WORLD, type WorldState } from '../../shared/world'
+
+// Operations: one cycle of the campaign, start to finish. Build the mission and write rw_import.txt, play it in
+// Arma, paste the #rwexport text back, debrief, and close the cycle. Nothing here calls the AI: this is the loop
+// by hand, and what the AI later drafts will arrive in the same form.
+
+const STEP_LABELS = { draft: '1. Build the mission', issued: '2. In play', results: '3. Results and debrief', closed: 'Closed', void: 'Abandoned' } as const
+const WEATHER = systemFor('section', 'weather')
+
+const splitNames = (text: string) => text.split(/[\s,]+/).filter((n) => n !== '')
+
+// A list of classnames, one per line. The box keeps the text as typed and follows the list only when it changes
+// from outside, such as when another tier is chosen.
+function ListInput({ names, onChange }: { names: string[]; onChange: (names: string[]) => void }) {
+  const [text, setText] = useState(() => names.join('\n'))
+  useEffect(() => {
+    setText((current) => (splitNames(current).join('\n') === names.join('\n') ? current : names.join('\n')))
+  }, [names])
+  return (
+    <textarea
+      rows={Math.min(Math.max(names.length, 2), 8)}
+      spellCheck={false}
+      className="mono"
+      value={text}
+      onChange={(e) => {
+        setText(e.target.value)
+        onChange(splitNames(e.target.value))
+      }}
+    />
+  )
+}
+
+function SettingInput({ setting, value, onChange }: { setting: RegistrySetting; value: SettingValue; onChange: (value: SettingValue) => void }) {
+  if (setting.type === 'bool') {
+    return (
+      <select value={value ? 'on' : 'off'} onChange={(e) => onChange(e.target.value === 'on')}>
+        <option value="on">On</option>
+        <option value="off">Off</option>
+      </select>
+    )
+  }
+  if (setting.type === 'number') return <input type="number" value={String(value)} onChange={(e) => onChange(e.target.value === '' ? 0 : Number(e.target.value))} />
+  if (setting.type === 'list') {
+    return <ListInput names={Array.isArray(value) ? value : []} onChange={onChange} />
+  }
+  if (setting.allowed) {
+    return (
+      <select value={String(value)} onChange={(e) => onChange(e.target.value)}>
+        {setting.allowed.map((a) => (
+          <option key={a}>{a}</option>
+        ))}
+      </select>
+    )
+  }
+  return <input value={String(value)} onChange={(e) => onChange(e.target.value)} />
+}
+
+function InstructionEditor({
+  instruction,
+  assets,
+  world,
+  onChange,
+  onRemove
+}: {
+  instruction: MissionInstruction
+  assets: CampaignAssets
+  world?: WorldState
+  onChange: (instruction: MissionInstruction) => void
+  onRemove: () => void
+}) {
+  const system = systemFor('instruction', instruction.type)
+  if (!system) return null
+  const set = (change: Partial<MissionInstruction>) => onChange({ ...instruction, ...change })
+  const setOverride = (key: string, value: SettingValue) => set({ overrides: { ...instruction.overrides, [key]: value } })
+  const dropOverride = (key: string) => set({ overrides: Object.fromEntries(Object.entries(instruction.overrides).filter(([k]) => k !== key)) })
+  const mine = assets.find((f) => f.faction === instruction.faction)
+  const source = assetsFor(instruction.faction)
+  const unset = system.settings.filter((s) => !(s.key in instruction.overrides))
+  // Changing whose troops these are replaces the classnames and keeps every other setting the user changed.
+  const refill = (faction: string, tier: string) => {
+    const old = Object.keys(factionOverrides(system, assets, instruction.faction, instruction.tier))
+    const kept = Object.fromEntries(Object.entries(instruction.overrides).filter(([k]) => !old.includes(k)))
+    set({ faction, tier, overrides: { ...kept, ...factionOverrides(system, assets, faction, tier) } })
+  }
+
+  return (
+    <div className="record-form">
+      <h2>
+        {system.label} <span className="muted">· {system.description.split('. ')[0]}.</span>
+      </h2>
+      <div className="record-fields">
+        <label className="field">
+          <span>Your name for it</span>
+          <input value={instruction.label} maxLength={120} onChange={(e) => set({ label: e.target.value })} placeholder="e.g. Camp on the ridge" />
+        </label>
+        <label className="field">
+          <span>ID *</span>
+          <input value={instruction.id} maxLength={40} onChange={(e) => set({ id: e.target.value })} />
+          <span className="muted">Results come back under this ID.</span>
+        </label>
+        {needsGrid(system) && (
+          <label className="field">
+            <span>Grid *</span>
+            <input value={instruction.grid} onChange={(e) => set({ grid: e.target.value })} placeholder="0452 1873" />
+          </label>
+        )}
+        {world && (
+          <label className="field">
+            <span>Stands for</span>
+            <select value={instruction.entity ?? ''} onChange={(e) => set({ entity: e.target.value === '' ? null : Number(e.target.value) })}>
+              <option value="">— nothing in the world —</option>
+              {world.entity.map((r) => (
+                <option key={r.id} value={r.id}>
+                  {nameOf('entity', r.values)} ({String(r.values.side)})
+                </option>
+              ))}
+            </select>
+            <span className="muted">The world entity whose fate these results decide.</span>
+          </label>
+        )}
+        {usesFaction(system) && (
+          <label className="field">
+            <span>Whose troops</span>
+            <select value={instruction.faction} onChange={(e) => refill(e.target.value, '')}>
+              {assets.map((f) => (
+                <option key={f.faction} value={f.faction} disabled={f.unusedSystems.includes(system.id)}>
+                  {assetsFor(f.faction)?.label ?? f.faction}
+                  {f.unusedSystems.includes(system.id) ? ' (does not use this)' : ''}
+                </option>
+              ))}
+            </select>
+          </label>
+        )}
+        {usesFaction(system) && mine && mine.tiers.length > 0 && (
+          <label className="field">
+            <span>Tier</span>
+            <select value={instruction.tier} onChange={(e) => refill(instruction.faction, e.target.value)}>
+              <option value="">— default —</option>
+              {mine.tiers.map((t) => (
+                <option key={t.id} value={t.id}>
+                  {source?.tiers.find((s) => s.id === t.id)?.label ?? t.id}
+                </option>
+              ))}
+            </select>
+          </label>
+        )}
+      </div>
+
+      {extraFields(system).length > 0 && (
+        <details>
+          <summary>Other fields this instruction can carry ({extraFields(system).join(', ')})</summary>
+          <p className="muted">{system.importNotes}</p>
+          {extraFields(system).map((field) => (
+            <label key={field} className="field">
+              <span>
+                <code>{field}</code> as SQF array text
+              </span>
+              <textarea rows={3} spellCheck={false} className="mono" value={instruction.extra[field] ?? ''} onChange={(e) => set({ extra: { ...instruction.extra, [field]: e.target.value } })} />
+            </label>
+          ))}
+        </details>
+      )}
+
+      <h2>Settings changed from the mod&apos;s defaults</h2>
+      {Object.keys(instruction.overrides).length === 0 && <p className="muted">None: every setting is left to the mod.</p>}
+      {system.settings
+        .filter((s) => s.key in instruction.overrides)
+        .map((s) => (
+          <label key={s.key} className="field">
+            <span>
+              {s.label || s.key} <code>{s.key}</code>{' '}
+              <button className="link" onClick={() => dropOverride(s.key)}>
+                use the mod&apos;s default
+              </button>
+            </span>
+            <SettingInput setting={s} value={instruction.overrides[s.key]!} onChange={(value) => setOverride(s.key, value)} />
+            {s.help && <span className="muted">{s.help}</span>}
+          </label>
+        ))}
+      <div className="button-row">
+        <select
+          value=""
+          onChange={(e) => {
+            const setting = system.settings.find((s) => s.key === e.target.value)
+            if (setting) setOverride(setting.key, setting.default)
+          }}
+        >
+          <option value="">Change another setting…</option>
+          {unset.map((s) => (
+            <option key={s.key} value={s.key}>
+              {s.label || s.key}
+            </option>
+          ))}
+        </select>
+        <span className="spacer" />
+        <button className="secondary" onClick={onRemove}>
+          Remove this instruction
+        </button>
+      </div>
+    </div>
+  )
+}
+
+export function Operations({ campaign, onCampaign }: { campaign: CampaignSummary; onCampaign: (campaign: CampaignSummary) => void }) {
+  const [view, setView] = useState<MissionView>()
+  const [draft, setDraft] = useState<Mission>()
+  const [dirty, setDirty] = useState(false)
+  const [assets, setAssets] = useState<CampaignAssets>([])
+  const [world, setWorld] = useState<WorldState>()
+  const [selected, setSelected] = useState<string>()
+  const [addType, setAddType] = useState(INSTRUCTION_SYSTEMS[0]?.id ?? '')
+  const [message, setMessage] = useState<{ ok: boolean; text: string }>()
+  const [paste, setPaste] = useState('')
+  const [reason, setReason] = useState('')
+  const [debrief, setDebrief] = useState<Debrief>({ notes: '', people: [], entities: [], hours: DEFAULT_HOURS })
+  const [openRow, setOpenRow] = useState<string>()
+
+  const refreshWorld = () => void window.rwbm.world(campaign.id).then((w) => setWorld(w?.state))
+  useEffect(() => {
+    setView(undefined)
+    void window.rwbm.mission(campaign.id).then((loaded) => {
+      setView(loaded)
+      setDraft(loaded?.mission)
+      setDirty(false)
+    })
+    void window.rwbm.campaignAssets(campaign.id).then((a) => setAssets(a ?? []))
+    refreshWorld()
+  }, [campaign.id])
+
+  if (!view || !draft) return <div className="panel">Loading…</div>
+  const mission = view.mission.status === 'draft' ? draft : view.mission
+
+  const take = (result: MissionResult, done?: string): boolean => {
+    if (!result.ok) {
+      setMessage({ ok: false, text: result.message })
+      return false
+    }
+    setView(result)
+    setDraft(result.mission)
+    setDirty(false)
+    onCampaign(result.campaign)
+    refreshWorld()
+    setMessage(result.message || done ? { ok: true, text: [done, result.message].filter(Boolean).join(' ') } : undefined)
+    return true
+  }
+
+  const change = (next: Partial<Mission>) => {
+    setDraft({ ...draft, ...next })
+    setDirty(true)
+    setMessage(undefined)
+  }
+  const changeInstruction = (id: string, next: MissionInstruction) => {
+    change({ instructions: draft.instructions.map((i) => (i.id === id ? next : i)) })
+    if (selected === id) setSelected(next.id)
+  }
+  const add = () => {
+    const made = newInstruction(addType, draft, assets)
+    if (!made) return
+    change({ instructions: [...draft.instructions, made] })
+    setSelected(made.id)
+  }
+  const save = async () => take(await window.rwbm.saveMission(campaign.id, draft), 'Draft saved.')
+  const issue = async () => {
+    if (dirty && !take(await window.rwbm.saveMission(campaign.id, draft))) return
+    take(await window.rwbm.issueMission(campaign.id), 'rw_import.txt written. The mission is in play.')
+  }
+  const current = draft.instructions.find((i) => i.id === selected)
+  const errors = view.issues.filter((i) => i.level === 'error')
+
+  // The debrief form starts from the people who could have gone out and the entities the mission stood for.
+  const people = world?.person.filter((p) => p.values.status === 'active' || p.values.status === 'wounded') ?? []
+  const linked = world?.entity.filter((e) => view.mission.instructions.some((i) => i.entity === e.id)) ?? []
+  const personStatus = (id: number, now: string) => debrief.people.find((p) => p.id === id)?.status ?? now
+  const entityChange = (id: number) => debrief.entities.find((e) => e.id === id)
+  const setPerson = (id: number, status: string, now: string) =>
+    setDebrief({ ...debrief, people: [...debrief.people.filter((p) => p.id !== id), ...(status === now ? [] : [{ id, status }])] })
+  const setEntity = (id: number, key: 'status' | 'strength', value: string, now: string) => {
+    const rest = { ...(entityChange(id) ?? { id }) }
+    if (value === now) delete rest[key]
+    else rest[key] = value
+    setDebrief({ ...debrief, entities: [...debrief.entities.filter((e) => e.id !== id), ...(Object.keys(rest).length > 1 ? [rest] : [])] })
+  }
+  const close = async () => {
+    if (take(await window.rwbm.closeMission(campaign.id, debrief), 'Cycle closed.')) setDebrief({ notes: '', people: [], entities: [], hours: DEFAULT_HOURS })
+  }
+
+  return (
+    <>
+      <section className="panel">
+        <div className="panel-head">
+          <h1>
+            Cycle {mission.cycle}: {STEP_LABELS[view.mission.status]}
+          </h1>
+          <span className="muted">It is {formatGameTime(view.campaign.gameTime)}</span>
+        </div>
+        {message && <p className={message.ok ? 'ok' : 'issues error'}>{message.ok ? '✓' : '✗'} {message.text}</p>}
+
+        {view.mission.status === 'draft' && (
+          <>
+            <div className="record-fields">
+              <label className="field">
+                <span>Mission title</span>
+                <input value={draft.title} maxLength={120} onChange={(e) => change({ title: e.target.value })} placeholder="e.g. Recon of the canal junction" />
+              </label>
+              <label className="field">
+                <span>Map *</span>
+                <select value={draft.map} onChange={(e) => change({ map: e.target.value })}>
+                  {campaign.maps.map((m) => (
+                    <option key={m} value={m}>
+                      {mapLabel(m)}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <label className="field wide">
+                <span>What you want from this mission</span>
+                <textarea rows={3} value={draft.guidance} onChange={(e) => change({ guidance: e.target.value })} />
+              </label>
+              {WEATHER && (
+                <label className="field wide">
+                  <span>
+                    <input
+                      type="checkbox"
+                      checked={draft.sections.weather !== undefined}
+                      onChange={(e) => change({ sections: e.target.checked ? { weather: { defaultWeather: 'clear', defaultTime: 'none' } } : {} })}
+                    />{' '}
+                    Set the weather and time of day for this mission
+                  </span>
+                  {draft.sections.weather && (
+                    <span className="check-row">
+                      {WEATHER.settings
+                        .filter((s) => s.key === 'defaultWeather' || s.key === 'defaultTime')
+                        .map((s) => (
+                          <SettingInput
+                            key={s.key}
+                            setting={s}
+                            value={draft.sections.weather![s.key] ?? s.default}
+                            onChange={(value) => change({ sections: { weather: { ...draft.sections.weather, [s.key]: value } } })}
+                          />
+                        ))}
+                    </span>
+                  )}
+                </label>
+              )}
+            </div>
+
+            <p>
+              Mission folder for {mapLabel(draft.map)}: {view.folder ? <code>{view.folder}</code> : <span className="warning-text">not chosen yet</span>}{' '}
+              <button className="secondary" onClick={async () => take(await window.rwbm.chooseMissionFolder(campaign.id, draft.map))}>
+                Choose folder…
+              </button>
+            </p>
+            {view.folderProblem && <p className="issues error">✗ {view.folderProblem}</p>}
+            <p className="muted">
+              The folder that holds <code>mission.sqm</code>. Its RW Core module&apos;s CampaignId must be <code>{campaign.id}</code>.
+            </p>
+          </>
+        )}
+
+        {view.mission.status !== 'draft' && (
+          <p>
+            {mission.title || 'Untitled mission'} on {mapLabel(mission.map)}, {mission.instructions.length} instructions.
+            {mission.guidance ? ` ${mission.guidance}` : ''}
+          </p>
+        )}
+      </section>
+
+      <section className="panel world-records">
+        <div className="panel-head">
+          <h1>Instructions</h1>
+          {view.mission.status === 'draft' && (
+            <span className="button-row">
+              <select value={addType} onChange={(e) => setAddType(e.target.value)}>
+                {INSTRUCTION_SYSTEMS.map((s) => (
+                  <option key={s.id} value={s.id}>
+                    {s.label} ({s.category})
+                  </option>
+                ))}
+              </select>
+              <button onClick={add}>Add</button>
+            </span>
+          )}
+        </div>
+        {mission.instructions.length === 0 ? (
+          <p className="muted">None yet. Each instruction tells RW_2 to create one thing: a camp, a patrol, an objective.</p>
+        ) : (
+          <table className={view.mission.status === 'draft' ? 'selectable' : undefined}>
+            <thead>
+              <tr>
+                <th>Name</th>
+                <th>System</th>
+                <th>ID</th>
+                <th>Grid</th>
+                <th>Troops</th>
+                <th>Stands for</th>
+              </tr>
+            </thead>
+            <tbody>
+              {mission.instructions.map((i) => {
+                const entity = world?.entity.find((e) => e.id === i.entity)
+                const tier = assetsFor(i.faction)?.tiers.find((t) => t.id === i.tier)?.label
+                return (
+                  <tr key={i.id} className={selected === i.id ? 'selected' : undefined} onClick={() => view.mission.status === 'draft' && setSelected(i.id)}>
+                    <td>{i.label}</td>
+                    <td>{systemFor('instruction', i.type)?.label ?? i.type}</td>
+                    <td>
+                      <code>{i.id}</code>
+                    </td>
+                    <td>{i.grid}</td>
+                    <td>{[assetsFor(i.faction)?.label, tier].filter(Boolean).join(', ')}</td>
+                    <td>{entity ? nameOf('entity', entity.values) : ''}</td>
+                  </tr>
+                )
+              })}
+            </tbody>
+          </table>
+        )}
+        {view.mission.status === 'draft' && current && (
+          <InstructionEditor
+            key={current.id}
+            instruction={current}
+            assets={assets}
+            world={world}
+            onChange={(next) => changeInstruction(current.id, next)}
+            onRemove={() => {
+              change({ instructions: draft.instructions.filter((i) => i.id !== current.id) })
+              setSelected(undefined)
+            }}
+          />
+        )}
+      </section>
+
+      {view.mission.status === 'draft' && (
+        <section className="panel">
+          <h1>Check and send</h1>
+          {dirty ? (
+            <p className="muted">Save the draft to check it.</p>
+          ) : view.issues.length === 0 ? (
+            <p className="ok">✓ Nothing wrong. This mission can be written.</p>
+          ) : (
+            <ul className="issues">
+              {view.issues.map((issue, i) => (
+                <li key={i} className={issue.level}>
+                  {issue.message}
+                </li>
+              ))}
+            </ul>
+          )}
+          <div className="button-row">
+            <button className="secondary" onClick={() => void save()} disabled={!dirty}>
+              Save draft
+            </button>
+            <button onClick={() => void issue()} disabled={!dirty && (errors.length > 0 || !view.folder || view.folderProblem !== undefined)}>
+              Write rw_import.txt
+            </button>
+          </div>
+          <p className="muted">Writing the file puts the mission in play as cycle {mission.cycle}. It replaces any rw_import.txt already in the mission folder.</p>
+        </section>
+      )}
+
+      {(view.mission.status === 'issued' || view.mission.status === 'results') && (
+        <section className="panel">
+          <h1>Results</h1>
+          <p className="muted">
+            Play the mission. When it is over, an admin types <code>#rwexport</code> in Arma&apos;s chat; copy all of the text from the window that opens and
+            paste it here. Pasting again later replaces what was pasted before.
+          </p>
+          <textarea rows={4} className="mono" value={paste} onChange={(e) => setPaste(e.target.value)} placeholder="Paste the #rwexport text here" />
+          <div className="button-row">
+            <button
+              onClick={async () => {
+                if (take(await window.rwbm.pasteExport(campaign.id, paste), 'Results saved.')) setPaste('')
+              }}
+              disabled={paste.trim() === ''}
+            >
+              Save results
+            </button>
+            {view.mission.status === 'issued' && (
+              <button className="secondary" onClick={async () => take(await window.rwbm.reopenMission(campaign.id), 'Back to a draft. Write the file again when it is ready.')}>
+                Back to a draft
+              </button>
+            )}
+          </div>
+
+          {view.results.length > 0 && (
+            <>
+              <p className="muted">
+                Pasted {new Date(view.resultsPastedAt!).toLocaleString()} ({view.pastes} {view.pastes === 1 ? 'paste' : 'pastes'} this cycle). Click a row to read
+                every field.
+              </p>
+              <table className="selectable">
+                <thead>
+                  <tr>
+                    <th>Result</th>
+                    <th>System</th>
+                    <th>Status</th>
+                    <th>Spotted you</th>
+                    <th>Its losses</th>
+                    <th>Killed of yours</th>
+                    <th>Stands for</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {view.results.flatMap((r) => [
+                    <tr key={r.id} onClick={() => setOpenRow(openRow === r.id ? undefined : r.id)}>
+                      <td>
+                        {r.label || <code>{r.id}</code>}
+                        {!r.known && <span className="tag">not from this mission</span>}
+                      </td>
+                      <td>{systemFor('instruction', r.type)?.label ?? r.type}</td>
+                      <td>{r.status ?? ''}</td>
+                      <td>{r.detected === undefined ? '' : r.detected ? 'yes' : 'no'}</td>
+                      <td>{r.kia ?? ''}</td>
+                      <td>{r.enemyKilled ?? ''}</td>
+                      <td>{r.entityName ?? ''}</td>
+                    </tr>,
+                    openRow === r.id && (
+                      <tr key={`${r.id}-fields`}>
+                        <td colSpan={7}>
+                          {r.fields.map(([key, value]) => (
+                            <div key={key} className="mono">
+                              {key}: {value}
+                            </div>
+                          ))}
+                        </td>
+                      </tr>
+                    )
+                  ])}
+                </tbody>
+              </table>
+            </>
+          )}
+        </section>
+      )}
+
+      {(view.mission.status === 'issued' || view.mission.status === 'results') && (
+        <section className="panel">
+          <h1>Debrief</h1>
+          <p className="muted">
+            RW_2 reports nothing about your own people, so say here who came back in what state, and what became of the enemy things this mission stood for.
+            Every change is written to the Duty Log.
+          </p>
+          {people.length > 0 && (
+            <table>
+              <thead>
+                <tr>
+                  <th>Person</th>
+                  <th>Was</th>
+                  <th>Now</th>
+                </tr>
+              </thead>
+              <tbody>
+                {people.map((p) => (
+                  <tr key={p.id}>
+                    <td>
+                      {String(p.values.rank ?? '')} {nameOf('person', p.values)}
+                    </td>
+                    <td>{String(p.values.status)}</td>
+                    <td>
+                      <select value={personStatus(p.id, String(p.values.status))} onChange={(e) => setPerson(p.id, e.target.value, String(p.values.status))}>
+                        {WORLD.person.fields.find((f) => f.key === 'status')!.choices!.map((c) => (
+                          <option key={c}>{c}</option>
+                        ))}
+                      </select>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          )}
+          {people.length === 0 && <p className="muted">No one is on the roster yet. Add people under Task Org. &amp; Roster.</p>}
+          {linked.length > 0 && (
+            <table>
+              <thead>
+                <tr>
+                  <th>World entity</th>
+                  <th>Status</th>
+                  <th>Strength</th>
+                </tr>
+              </thead>
+              <tbody>
+                {linked.map((e) => (
+                  <tr key={e.id}>
+                    <td>{nameOf('entity', e.values)}</td>
+                    <td>
+                      <select value={entityChange(e.id)?.status ?? String(e.values.status)} onChange={(ev) => setEntity(e.id, 'status', ev.target.value, String(e.values.status))}>
+                        {WORLD.entity.fields.find((f) => f.key === 'status')!.choices!.map((c) => (
+                          <option key={c}>{c}</option>
+                        ))}
+                      </select>
+                    </td>
+                    <td>
+                      <select value={entityChange(e.id)?.strength ?? String(e.values.strength ?? '')} onChange={(ev) => setEntity(e.id, 'strength', ev.target.value, String(e.values.strength ?? ''))}>
+                        <option value="">—</option>
+                        {STRENGTHS.map((c) => (
+                          <option key={c}>{c}</option>
+                        ))}
+                      </select>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          )}
+          <div className="record-fields">
+            <label className="field wide">
+              <span>Debrief notes</span>
+              <textarea rows={3} value={debrief.notes} onChange={(e) => setDebrief({ ...debrief, notes: e.target.value })} />
+            </label>
+            <label className="field">
+              <span>Hours until the next mission</span>
+              <input type="number" min={1} value={debrief.hours} onChange={(e) => setDebrief({ ...debrief, hours: Number(e.target.value) })} />
+            </label>
+          </div>
+          <div className="button-row">
+            <button onClick={() => void close()} disabled={!(debrief.hours >= 1)}>
+              Close cycle {mission.cycle} and advance time
+            </button>
+            {view.mission.status === 'issued' && <span className="warning-text">No results pasted yet.</span>}
+          </div>
+
+          <details>
+            <summary>Abandon this mission instead</summary>
+            <p className="muted">For a crash or a session that never happened. Nothing in the world changes and the clock does not move.</p>
+            <div className="button-row">
+              <input value={reason} maxLength={500} onChange={(e) => setReason(e.target.value)} placeholder="Why" />
+              <button className="danger" onClick={async () => take(await window.rwbm.voidMission(campaign.id, reason), 'Mission abandoned.')}>
+                Abandon mission
+              </button>
+            </div>
+          </details>
+        </section>
+      )}
+    </>
+  )
+}

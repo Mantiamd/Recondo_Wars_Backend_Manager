@@ -17,6 +17,8 @@ export interface CampaignSummary {
   maps: string[]
   // Current cycle; 0 until the first rw_import.txt is written.
   cycle: number
+  // The date and time in the campaign's world, e.g. "1968-03-01T06:00". It moves when a cycle is closed.
+  gameTime: string
   createdAt: string
   lastOpenedAt: string
 }

@@ -31,6 +31,7 @@ const campaign = (profileId: 'sog' | 'seal', cycle = 0): CampaignSummary => ({
   aggressorId: 'nva',
   maps: ['rtbf_oscar_eight', 'rtbf_tien_giang'],
   cycle,
+  gameTime: '1968-03-01T06:00',
   createdAt: '2026-11-17T00:00:00.000Z',
   lastOpenedAt: '2026-11-17T00:00:00.000Z'
 })
@@ -194,8 +195,8 @@ describe('briefing storage and API', () => {
   })
   afterEach(() => rmSync(dir, { recursive: true, force: true }))
 
-  it('is at schema version 5', () => {
-    expect(schemaVersion()).toBe(5)
+  it('is at schema version 6', () => {
+    expect(schemaVersion()).toBe(6)
   })
 
   it('saves, answers and deletes leads and reports in the campaign file', async () => {
@@ -230,11 +231,11 @@ describe('briefing storage and API', () => {
   it('upgrades a version 2 campaign file to the current version', () => {
     const file = campaigns.fileFor(id)!
     const db = new DatabaseSync(file)
-    db.exec('DROP TABLE intel_report; DROP TABLE mission_item; DROP TABLE faction_assets; DROP TABLE world_record; DROP TABLE world_seq; DROP TABLE event; PRAGMA user_version = 2;')
+    db.exec('DROP TABLE intel_report; DROP TABLE mission_item; DROP TABLE faction_assets; DROP TABLE world_record; DROP TABLE world_seq; DROP TABLE event; DROP TABLE mission; DROP TABLE exchange_log; DROP TABLE setting; ALTER TABLE campaign DROP COLUMN game_time; PRAGMA user_version = 2;')
     db.close()
     expect(new BriefingStore(campaigns).get(id)).toEqual({ reports: [], missions: [] })
     const check = new DatabaseSync(file)
-    expect(check.prepare('PRAGMA user_version').get()).toEqual({ user_version: 5 })
+    expect(check.prepare('PRAGMA user_version').get()).toEqual({ user_version: 6 })
     check.close()
   })
 })
