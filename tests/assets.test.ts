@@ -1,4 +1,10 @@
-import { describe, expect, it } from 'vitest'
+import { mkdtempSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { CampaignStore } from '../src/main/storage/campaignStore'
+import { campaignClassnames, cleanCampaignAssets, FACTION_SYSTEMS, roleNeeded, startingAssets, startingCampaignAssets } from '../src/shared/assets/campaign'
+import { cleanNewCampaign } from '../src/shared/campaign'
 import { ASSET_ROLES, assetsFor, classnameSettings, classnamesFor, FACTION_ASSETS, roleFor, SHARED_CLASSNAME_SETTINGS } from '../src/shared/assets'
 import { REGISTRY } from '../src/shared/rw2/registry'
 
@@ -49,5 +55,91 @@ describe('faction assets', () => {
     const nva = assetsFor('nva')!
     expect(classnamesFor(nva, 'officers', 'nva68')).toEqual(['O_hssn_pavn68_officer_field'])
     expect(nva.tiers[1]!.roles.infantry).toEqual(nva.tiers[0]!.roles.infantry!.map((c) => c.replace('pavn65', 'pavn68')))
+  })
+})
+
+describe('campaign assets', () => {
+  it('start from the faction files for each force of the Aggressor profile', () => {
+    expect(startingCampaignAssets('vc').map((f) => f.faction)).toEqual(['vc'])
+    const [nva, vc] = startingCampaignAssets('nva_vc')
+    // The NVA variant is a campaign choice, so the campaign holds one variant's classnames and no tiers.
+    expect(nva).toMatchObject({ faction: 'nva', variant: 'nva65', tiers: [] })
+    expect(nva!.roles.officers).toEqual(['O_hssn_pavn65_officer_field'])
+    expect(nva!.unusedSystems).toContain('boatRoute')
+    // The Viet Cong tier is chosen per target, so the campaign keeps all three.
+    expect(vc!.variant).toBeUndefined()
+    expect(vc!.tiers.map((t) => t.id)).toEqual(['localForce', 'regionalForce', 'mainForce'])
+    expect(campaignClassnames(vc!, 'antiTank', 'mainForce')).toHaveLength(2)
+    expect(campaignClassnames(vc!, 'mortars', 'mainForce')).toEqual(['vn_o_nva_static_mortar_type53'])
+  })
+
+  it("choosing NVA '68 gives the '68 classnames", () => {
+    const nva68 = startingAssets(assetsFor('nva')!, 'nva68')
+    expect(nva68.variant).toBe('nva68')
+    expect(nva68.roles.infantry![0]).toBe('O_hssn_pavn68_squadleader_type56')
+    expect(nva68.roles.trucks![0]).toBe('vn_o_wheeled_z157_01')
+  })
+
+  it('a role is needed only while a system that asks for it is in use', () => {
+    const trucks = ASSET_ROLES.find((r) => r.id === 'trucks')!
+    expect(roleNeeded(trucks, ['convoy'])).toBe(true)
+    expect(roleNeeded(trucks, ['convoy', 'logisticsRoute'])).toBe(false)
+    expect(FACTION_SYSTEMS.map((s) => s.id)).toContain('footPatrol')
+    expect(FACTION_SYSTEMS.map((s) => s.id)).not.toContain('weather')
+  })
+
+  it('are checked before they are stored', () => {
+    const good = startingCampaignAssets('nva_vc')
+    expect(cleanCampaignAssets(good, 'nva_vc')).toEqual({ assets: good })
+    const problem = (change: (assets: ReturnType<typeof startingCampaignAssets>) => unknown, aggressor: 'nva' | 'vc' | 'nva_vc' = 'nva_vc') => {
+      const result = cleanCampaignAssets(change(structuredClone(good)), aggressor)
+      return 'problem' in result ? result.problem : undefined
+    }
+    expect(problem((a) => a.slice(0, 1))).toMatch(/Viet Cong are missing|assets for Viet Cong/)
+    expect(problem((a) => ((a[0]!.roles.infantry = ['bad name; drop']), a))).toMatch(/not a classname/)
+    expect(problem((a) => ((a[0]!.variant = 'nva70'), a))).toMatch(/Choose which NVA/)
+    expect(problem((a) => ((a[1]!.unusedSystems = ['teleporter']), a))).toMatch(/unused systems/)
+    expect(problem((a) => ((a[1]!.roles = { ...a[1]!.roles, wizards: [] }), a))).toMatch(/not a role/)
+    expect(problem(() => 'nope')).toMatch(/expected form/)
+    // A role may be empty, and classnames may repeat.
+    const edited = structuredClone(good)
+    edited[0]!.roles.trucks = []
+    edited[1]!.tiers[0]!.roles.infantry = ['a_1', 'a_1']
+    expect(cleanCampaignAssets(edited, 'nva_vc')).toEqual({ assets: edited })
+  })
+
+  it('wizard input without assets gets the faction defaults; bad assets are refused', () => {
+    const base = { name: 'X', profileId: 'sog', aggressorId: 'vc', maps: ['rtbf_tien_giang'] }
+    expect(cleanNewCampaign(base)).toMatchObject({ campaign: { assets: startingCampaignAssets('vc') } })
+    expect(cleanNewCampaign({ ...base, assets: [] })).toEqual({ problem: 'The assets for Viet Cong are missing.' })
+  })
+})
+
+describe('campaign asset storage', () => {
+  let dir: string
+  let store: CampaignStore
+  beforeEach(() => {
+    dir = mkdtempSync(join(tmpdir(), 'rwbm-assets-'))
+    store = new CampaignStore(dir)
+  })
+  afterEach(() => rmSync(dir, { recursive: true, force: true }))
+
+  it('keeps what the wizard chose and what is saved later', () => {
+    const assets = [startingAssets(assetsFor('nva')!, 'nva68')]
+    assets[0]!.unusedSystems.push('tracker')
+    const { id } = store.create({ name: 'Assets', profileId: 'sog', aggressorId: 'nva', maps: ['rtbf_oscar_eight'], assets })
+    expect(store.assets(id)).toEqual(assets)
+
+    const changed = structuredClone(assets)
+    changed[0]!.roles.scouts = ['O_my_scout']
+    expect(store.setAssets(id, changed)).toEqual(changed)
+    expect(store.assets(id)![0]!.roles.scouts).toEqual(['O_my_scout'])
+  })
+
+  it('a campaign made before assets existed uses the faction defaults', () => {
+    const { id } = store.create({ name: 'Old', profileId: 'seal', aggressorId: 'vc', maps: ['rtbf_tien_giang'] })
+    store.withDb(id, (db) => db.exec('DELETE FROM faction_assets'))
+    expect(store.assets(id)).toEqual(startingCampaignAssets('vc'))
+    expect(store.assets('RW_MISSING_AAA')).toBeUndefined()
   })
 })

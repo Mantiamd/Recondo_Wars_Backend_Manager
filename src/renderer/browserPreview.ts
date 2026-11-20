@@ -1,3 +1,4 @@
+import { cleanCampaignAssets, startingCampaignAssets, type CampaignAssets } from '../shared/assets/campaign'
 import { cleanAiSettings, cleanApiKey, DEFAULT_AI_SETTINGS, keyHint, type AiSettings, type AiStatus } from '../shared/ai'
 import type { RwbmApi } from '../shared/api'
 import type { BriefingData } from '../shared/briefing'
@@ -51,6 +52,8 @@ export function installBrowserPreview(): void {
     }
   })
 
+  const campaignAssets = new Map<string, CampaignAssets>()
+
   const api: RwbmApi = {
     ...briefing,
     appVersion: async () => 'browser preview',
@@ -59,9 +62,20 @@ export function installBrowserPreview(): void {
       const checked = cleanNewCampaign(input)
       if ('problem' in checked) return { ok: false, message: checked.problem }
       const now = new Date().toISOString()
-      const campaign: CampaignSummary = { ...checked.campaign, id: makeCampaignId(checked.campaign.name), cycle: 0, createdAt: now, lastOpenedAt: now }
+      const { assets, ...rest } = checked.campaign
+      const campaign: CampaignSummary = { ...rest, id: makeCampaignId(rest.name), cycle: 0, createdAt: now, lastOpenedAt: now }
       campaigns.push(campaign)
+      campaignAssets.set(campaign.id, assets ?? startingCampaignAssets(campaign.aggressorId))
       return { ok: true, campaign }
+    },
+    campaignAssets: async (id) => campaignAssets.get(id),
+    setCampaignAssets: async (id, assets) => {
+      const campaign = campaigns.find((c) => c.id === id)
+      if (!campaign) return { ok: false, message: 'Not found.' }
+      const checked = cleanCampaignAssets(assets, campaign.aggressorId)
+      if ('problem' in checked) return { ok: false, message: checked.problem }
+      campaignAssets.set(id, checked.assets)
+      return { ok: true, assets: checked.assets }
     },
     openCampaign: async (id) => {
       const campaign = campaigns.find((c) => c.id === id)

@@ -32,6 +32,7 @@ export const SCREENS: ScreenDef[] = [
   { id: 'intel', group: 'World', label: 'S-2 Shop (Intelligence)', purpose: 'Knowledge records for the current lens.' },
   { id: 'intel-briefer', group: 'World', parent: 'intel', briefer: 'reports', label: 'Briefer Reports', purpose: 'Graded intel reports from the briefing officer.', built: true },
   { id: 'forces', group: 'World', label: 'Task Org. & Roster', purpose: 'Order of battle, assets and the people roster (add a name at any time).' },
+  { id: 'assets', group: 'World', label: 'Enemy Assets', purpose: 'The classnames, variants and RW_2 systems this campaign\'s enemy uses.', devOnly: true, built: true },
   { id: 'map', group: 'World', label: 'Sit Map', purpose: 'Zones, routes and known positions, drawn from RW_2 map data.' },
   { id: 'timeline', group: 'World', label: 'Duty Log', purpose: 'Campaign clock, events and scheduled events.' },
   { id: 'aar', group: 'Records', label: 'After Action Review', purpose: 'Results, debrief (friendly casualties) and adjudication per cycle.' },

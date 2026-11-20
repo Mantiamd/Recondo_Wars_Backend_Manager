@@ -104,7 +104,7 @@ describe('campaign IDs, names and wizard input', () => {
   })
 
   it('accepts complete wizard input', () => {
-    expect(cleanNewCampaign(newCampaign({ name: ' Recondo ' }))).toEqual({ campaign: newCampaign() })
+    expect(cleanNewCampaign(newCampaign({ name: ' Recondo ' }))).toMatchObject({ campaign: newCampaign() })
   })
 
   it.each([

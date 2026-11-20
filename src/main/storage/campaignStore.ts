@@ -1,3 +1,4 @@
+import { cleanCampaignAssets, startingCampaignAssets, type CampaignAssets } from '../../shared/assets/campaign'
 import { randomInt } from 'node:crypto'
 import { existsSync, mkdirSync, readdirSync } from 'node:fs'
 import { join } from 'node:path'
@@ -54,8 +55,22 @@ const MIGRATIONS: string[] = [
      response TEXT,
      created_at TEXT NOT NULL,
      updated_at TEXT NOT NULL
+   )`,
+  // 4: the campaign's own copy of its enemy's assets, one row per faction, kept whole as JSON. A campaign with no
+  // rows (made before this step) uses the faction files as they are.
+  `CREATE TABLE faction_assets (
+     faction TEXT PRIMARY KEY,
+     position INTEGER NOT NULL,
+     data TEXT NOT NULL,
+     updated_at TEXT NOT NULL
    )`
 ]
+
+function writeAssets(db: DatabaseSync, assets: CampaignAssets, stamp: string): void {
+  db.exec('DELETE FROM faction_assets')
+  const add = db.prepare('INSERT INTO faction_assets (faction, position, data, updated_at) VALUES (?, ?, ?, ?)')
+  assets.forEach((faction, position) => add.run(faction.faction, position, JSON.stringify(faction), stamp))
+}
 
 interface CampaignRow {
   id: string
@@ -161,6 +176,7 @@ export class CampaignStore {
         ).run(id, input.name, input.profileId, input.aggressorId, stamp, stamp)
         const addMap = db.prepare('INSERT INTO campaign_map (world_name, position) VALUES (?, ?)')
         input.maps.forEach((map, position) => addMap.run(map, position))
+        writeAssets(db, input.assets ?? startingCampaignAssets(input.aggressorId), stamp)
         db.exec('COMMIT')
       } catch (e) {
         db.exec('ROLLBACK')
@@ -168,6 +184,31 @@ export class CampaignStore {
       }
     })
     return this.get(id)!
+  }
+
+  // The campaign's enemy assets. undefined when there is no such campaign.
+  assets(id: string): CampaignAssets | undefined {
+    const campaign = this.get(id)
+    if (!campaign) return undefined
+    const rows = this.withDb(id, (db) => db.prepare('SELECT data FROM faction_assets ORDER BY position').all() as { data: string }[])
+    const stored = cleanCampaignAssets(rows.map((r) => JSON.parse(r.data) as unknown), campaign.aggressorId)
+    return 'assets' in stored ? stored.assets : startingCampaignAssets(campaign.aggressorId)
+  }
+
+  // Expects assets already checked with cleanCampaignAssets.
+  setAssets(id: string, assets: CampaignAssets, now = new Date()): CampaignAssets | undefined {
+    if (!this.get(id)) return undefined
+    this.withDb(id, (db) => {
+      db.exec('BEGIN')
+      try {
+        writeAssets(db, assets, now.toISOString())
+        db.exec('COMMIT')
+      } catch (e) {
+        db.exec('ROLLBACK')
+        throw e
+      }
+    })
+    return this.assets(id)
   }
 
   // The campaign's file, for removing it (the caller moves it to the Recycle Bin rather than erasing it).

@@ -1,4 +1,5 @@
 import { isAggressorId, type AggressorId } from './aggressors'
+import { cleanCampaignAssets, startingCampaignAssets, type CampaignAssets } from './assets/campaign'
 import { cleanMapList } from './maps'
 import { isProfileId, type ProfileId } from './profiles'
 
@@ -26,6 +27,9 @@ export interface NewCampaign {
   profileId: ProfileId
   aggressorId: AggressorId
   maps: string[]
+  // The enemy's classnames, variants and unused systems. Left out, the campaign starts with the faction files as
+  // they are.
+  assets?: CampaignAssets
 }
 
 export const MAX_CAMPAIGN_NAME = 60
@@ -72,5 +76,7 @@ export function cleanNewCampaign(value: unknown): { campaign: NewCampaign } | { 
   if (!isAggressorId(v.aggressorId)) return { problem: 'Choose NVA, Viet Cong or NVA / Viet Cong.' }
   const maps = cleanMapList(v.maps)
   if (!maps) return { problem: 'Choose at least one map for the AO (letters, digits and underscores only).' }
-  return { campaign: { name, profileId: v.profileId, aggressorId: v.aggressorId, maps } }
+  const assets = v.assets === undefined ? { assets: startingCampaignAssets(v.aggressorId) } : cleanCampaignAssets(v.assets, v.aggressorId)
+  if ('problem' in assets) return assets
+  return { campaign: { name, profileId: v.profileId, aggressorId: v.aggressorId, maps, assets: assets.assets } }
 }

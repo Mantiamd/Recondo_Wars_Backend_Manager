@@ -759,3 +759,55 @@ img.emblem-sm {
   font-size: 12px;
   overflow-wrap: anywhere;
 }
+
+/* Enemy assets editor (wizard step and Enemy Assets screen). */
+.asset-faction {
+  margin-bottom: 20px;
+}
+.asset-faction h2 {
+  margin: 0 0 8px;
+  padding-bottom: 4px;
+  border-bottom: 1px solid var(--line);
+  font-size: 17px;
+}
+.asset-faction fieldset {
+  margin: 0 0 12px;
+  padding: 10px;
+  border: 1px solid var(--line);
+}
+.asset-faction input[type='checkbox'],
+.asset-faction input[type='radio'] {
+  width: auto;
+}
+.asset-variants label {
+  display: block;
+  margin-bottom: 4px;
+}
+.asset-systems {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(190px, 1fr));
+  gap: 4px 12px;
+}
+.asset-systems p {
+  grid-column: 1 / -1;
+  margin: 4px 0 0;
+}
+.asset-roles {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(330px, 1fr));
+  gap: 12px;
+}
+.asset-role {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.asset-role textarea {
+  width: 100%;
+  font-family: Consolas, 'Courier New', monospace;
+  font-size: 12px;
+  resize: vertical;
+}
+.wizard-body {
+  overflow-y: auto;
+}

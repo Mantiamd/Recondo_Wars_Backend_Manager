@@ -1,3 +1,4 @@
+import type { CampaignAssets } from './assets/campaign'
 import type { AiActionResult, AiSettings, AiStatus, AiTestResult } from './ai'
 import type { BriefingResult, MissionStatus, NewIntelReport, NewMissionItem } from './briefing'
 import type { CampaignSummary, NewCampaign } from './campaign'
@@ -36,10 +37,15 @@ export interface ImportInspectResult {
   settingsSections: string[]
 }
 
+export type AssetsResult = { ok: true; assets: CampaignAssets } | { ok: false; message: string }
+
 export interface RwbmApi {
   appVersion: () => Promise<string>
   listCampaigns: () => Promise<CampaignSummary[]>
   createCampaign: (campaign: NewCampaign) => Promise<CampaignResult>
+  // The campaign's own copy of its enemy's classnames, variants and unused systems.
+  campaignAssets: (id: string) => Promise<CampaignAssets | undefined>
+  setCampaignAssets: (id: string, assets: CampaignAssets) => Promise<AssetsResult>
   // Marks the campaign as the one in use and returns it with an updated last-opened time.
   openCampaign: (id: string) => Promise<CampaignResult>
   // Moves the campaign's file to the Recycle Bin. confirmName must match the campaign's name.

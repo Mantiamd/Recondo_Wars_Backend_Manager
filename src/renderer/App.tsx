@@ -9,6 +9,7 @@ import { CampaignSelection } from './screens/CampaignSelection'
 import { CampaignWizard } from './screens/CampaignWizard'
 import { MapLibrary } from './screens/MapLibrary'
 import { MissionExchange } from './screens/MissionExchange'
+import { EnemyAssets } from './screens/EnemyAssets'
 import { Placeholder } from './screens/Placeholder'
 import { Registry } from './screens/Registry'
 import { Settings } from './screens/Settings'
@@ -163,6 +164,8 @@ export function App() {
           <BriefingMissions campaign={campaign} profile={profile} mode={mode} title={screen.label} />
         ) : screen.id === 'maps' ? (
           <MapLibrary campaign={campaign} />
+        ) : screen.id === 'assets' ? (
+          <EnemyAssets campaign={campaign} />
         ) : screen.id === 'registry' ? (
           <Registry />
         ) : screen.id === 'settings' ? (

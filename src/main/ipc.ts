@@ -1,5 +1,6 @@
 import { app, BrowserWindow, dialog, ipcMain, shell } from 'electron'
-import type { CampaignResult, DeleteResult, ExportExpectationInput } from '../shared/api'
+import type { AssetsResult, CampaignResult, DeleteResult, ExportExpectationInput } from '../shared/api'
+import { cleanCampaignAssets } from '../shared/assets/campaign'
 import { cleanNewCampaign, deleteConfirmed, isCampaignId } from '../shared/campaign'
 import { checkExportText, inspectImportFile } from './exchange'
 import { briefingApi } from '../shared/briefingService'
@@ -31,6 +32,20 @@ export function registerIpc(campaigns: CampaignStore): void {
       return { ok: true, campaign: campaigns.create(checked.campaign) }
     } catch (e) {
       return failure(`Could not create the campaign: ${(e as Error).message}`)
+    }
+  })
+
+  ipcMain.handle('campaigns:assets', (_event, id: unknown) => (isCampaignId(id) ? campaigns.assets(id) : undefined))
+
+  ipcMain.handle('campaigns:setAssets', (_event, id: unknown, assets: unknown): AssetsResult => {
+    const campaign = isCampaignId(id) ? campaigns.get(id) : undefined
+    if (!campaign) return { ok: false, message: 'That campaign was not found.' }
+    const checked = cleanCampaignAssets(assets, campaign.aggressorId)
+    if ('problem' in checked) return { ok: false, message: checked.problem }
+    try {
+      return { ok: true, assets: campaigns.setAssets(campaign.id, checked.assets)! }
+    } catch (e) {
+      return { ok: false, message: `Could not save the assets: ${(e as Error).message}` }
     }
   })
 

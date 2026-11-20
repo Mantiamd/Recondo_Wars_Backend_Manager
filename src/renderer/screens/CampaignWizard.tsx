@@ -1,17 +1,20 @@
 import { useState } from 'react'
 import { AGGRESSORS, getAggressor, type AggressorId } from '../../shared/aggressors'
+import { assetsFor } from '../../shared/assets'
+import { startingCampaignAssets, type CampaignAssets } from '../../shared/assets/campaign'
 import { cleanCampaignName, MAX_CAMPAIGN_NAME, type CampaignSummary } from '../../shared/campaign'
 import { isWorldName, mapLabel, MAPS, MAX_CAMPAIGN_MAPS } from '../../shared/maps'
 import { getProfile, PROFILES, type ProfileId } from '../../shared/profiles'
+import { AssetEditor, badClassnames } from '../AssetEditor'
 import { logoFor } from '../logos'
 import { Matchup } from '../Matchup'
 import type { Mode } from '../navigation'
 
 // Wireframe W2, first version: the Campaign Creation Wizard. It collects the campaign name, the BLUFOR profile,
-// the Aggressor profile and the AO's maps. Aggressor and AO will get more detail later; the remaining stages of
+// the Aggressor profile, the enemy's assets and the AO's maps. The AO will get more detail later; the remaining stages of
 // the full design (objectives, forces, AI command, simulation rules) are added as they are built.
 
-const STEPS = ['Name', 'BLUFOR profile', 'Aggressor profile', 'Area of operations', 'Review'] as const
+const STEPS = ['Name', 'BLUFOR profile', 'Aggressor profile', 'Enemy assets', 'Area of operations', 'Review'] as const
 
 export function CampaignWizard({
   onCreated,
@@ -24,6 +27,7 @@ export function CampaignWizard({
   const [name, setName] = useState('')
   const [profileId, setProfileId] = useState<ProfileId>('sog')
   const [aggressorId, setAggressorId] = useState<AggressorId>('nva')
+  const [assets, setAssets] = useState<CampaignAssets>(() => startingCampaignAssets('nva'))
   const [maps, setMaps] = useState<string[]>(() => [...getProfile('sog').maps])
   // Once the user picks maps themselves, changing the BLUFOR profile no longer replaces their choice.
   const [mapsTouched, setMapsTouched] = useState(false)
@@ -36,6 +40,7 @@ export function CampaignWizard({
     cleanCampaignName(name) !== undefined,
     true,
     true,
+    badClassnames(assets).length === 0,
     maps.length >= 1 && maps.length <= MAX_CAMPAIGN_MAPS,
     true
   ]
@@ -45,6 +50,12 @@ export function CampaignWizard({
   const chooseProfile = (id: ProfileId) => {
     setProfileId(id)
     if (!mapsTouched) setMaps([...getProfile(id).maps])
+  }
+
+  // A different enemy means different assets, so anything edited for the previous one is dropped.
+  const chooseAggressor = (id: AggressorId) => {
+    if (id !== aggressorId) setAssets(startingCampaignAssets(id))
+    setAggressorId(id)
   }
 
   const toggleMap = (worldName: string) => {
@@ -73,7 +84,7 @@ export function CampaignWizard({
   const create = async () => {
     setBusy(true)
     setMessage(undefined)
-    const result = await window.rwbm.createCampaign({ name, profileId, aggressorId, maps })
+    const result = await window.rwbm.createCampaign({ name, profileId, aggressorId, maps, assets })
     setBusy(false)
     if (result.ok) onCreated(result.campaign, mode)
     else setMessage(result.message)
@@ -146,7 +157,7 @@ export function CampaignWizard({
               <legend>Aggressor profile: who the players fight</legend>
               {AGGRESSORS.map((a) => (
                 <label key={a.id} className={a.id === aggressorId ? 'profile-card has-emblem chosen' : 'profile-card has-emblem'}>
-                  <input type="radio" name="aggressor" checked={a.id === aggressorId} onChange={() => setAggressorId(a.id)} />
+                  <input type="radio" name="aggressor" checked={a.id === aggressorId} onChange={() => chooseAggressor(a.id)} />
                   <img className="emblem-card" src={logoFor(a.emblem).emblem} alt="" />
                   <strong>{a.label}</strong>
                   <span>{a.description}</span>
@@ -157,6 +168,17 @@ export function CampaignWizard({
           )}
 
           {step === 3 && (
+            <>
+              <h1>Enemy assets</h1>
+              <p className="muted">
+                What {getAggressor(aggressorId).label} field in this campaign: the classnames missions are built from and the RW_2 systems the enemy uses.
+                The lists start from the app&apos;s faction files. You can change them here or later on the Enemy Assets screen.
+              </p>
+              <AssetEditor assets={assets} onChange={setAssets} />
+            </>
+          )}
+
+          {step === 4 && (
             <>
               <fieldset className="profiles">
                 <legend>Area of operations: maps to involve</legend>
@@ -203,7 +225,7 @@ export function CampaignWizard({
             </>
           )}
 
-          {step === 4 && (
+          {step === 5 && (
             <>
               <h1>Review</h1>
               <Matchup blufor={profile.emblem} aggressor={getAggressor(aggressorId).emblem} />
@@ -222,6 +244,21 @@ export function CampaignWizard({
                   <tr>
                     <th>Aggressor</th>
                     <td>{getAggressor(aggressorId).label}</td>
+                  </tr>
+                  <tr>
+                    <th>Enemy assets</th>
+                    <td>
+                      {assets.map((f) => {
+                        const source = assetsFor(f.faction)
+                        const variant = source?.tiers.find((t) => t.id === f.variant)
+                        const count = new Set([...Object.values(f.roles), ...f.tiers.flatMap((t) => Object.values(t.roles))].flat()).size
+                        return (
+                          <div key={f.faction}>
+                            {variant?.label ?? source?.label}: {count} classnames, {f.unusedSystems.length} systems switched off
+                          </div>
+                        )
+                      })}
+                    </td>
                   </tr>
                   <tr>
                     <th>AO</th>
