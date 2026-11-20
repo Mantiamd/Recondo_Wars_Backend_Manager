@@ -1,3 +1,4 @@
+import type { Change, WorldEvent, WorldState } from './world'
 import type { CampaignAssets } from './assets/campaign'
 import type { AiActionResult, AiSettings, AiStatus, AiTestResult } from './ai'
 import type { BriefingResult, MissionStatus, NewIntelReport, NewMissionItem } from './briefing'
@@ -39,6 +40,14 @@ export interface ImportInspectResult {
 
 export type AssetsResult = { ok: true; assets: CampaignAssets } | { ok: false; message: string }
 
+// The campaign's world as it stands, with its full history.
+export interface WorldView {
+  state: WorldState
+  events: WorldEvent[]
+}
+
+export type WorldResult = ({ ok: true } & WorldView) | { ok: false; message: string }
+
 export interface RwbmApi {
   appVersion: () => Promise<string>
   listCampaigns: () => Promise<CampaignSummary[]>
@@ -46,6 +55,11 @@ export interface RwbmApi {
   // The campaign's own copy of its enemy's classnames, variants and unused systems.
   campaignAssets: (id: string) => Promise<CampaignAssets | undefined>
   setCampaignAssets: (id: string, assets: CampaignAssets) => Promise<AssetsResult>
+  // The campaign's world: theaters, areas, world entities, the roster and each side's beliefs. Every change is
+  // checked, applied and written to the history together; a correction undoes one event and says why.
+  world: (id: string) => Promise<WorldView | undefined>
+  changeWorld: (id: string, change: Change, reason?: string) => Promise<WorldResult>
+  correctWorld: (id: string, eventId: number, reason: string) => Promise<WorldResult>
   // Marks the campaign as the one in use and returns it with an updated last-opened time.
   openCampaign: (id: string) => Promise<CampaignResult>
   // Moves the campaign's file to the Recycle Bin. confirmName must match the campaign's name.

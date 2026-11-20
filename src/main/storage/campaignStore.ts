@@ -63,7 +63,41 @@ const MIGRATIONS: string[] = [
      position INTEGER NOT NULL,
      data TEXT NOT NULL,
      updated_at TEXT NOT NULL
-   )`
+   )`,
+  // 5: the campaign's world and its history. Every theater, area, world entity, team, person and belief is a row
+  // of world_record, kept whole as JSON and described in shared/world.ts, so a new field needs no schema step.
+  // event is the history and audit trail: it is only ever added to, by the change service (worldStore.ts).
+  // game_time and proposal_id are filled once the game clock and AI proposals exist.
+  `CREATE TABLE world_record (
+     tbl TEXT NOT NULL,
+     id INTEGER NOT NULL,
+     data TEXT NOT NULL,
+     created_at TEXT NOT NULL,
+     updated_at TEXT NOT NULL,
+     PRIMARY KEY (tbl, id)
+   ) WITHOUT ROWID;
+   CREATE TABLE world_seq (
+     tbl TEXT PRIMARY KEY,
+     next INTEGER NOT NULL
+   );
+   CREATE TABLE event (
+     id INTEGER PRIMARY KEY AUTOINCREMENT,
+     at TEXT NOT NULL,
+     cycle INTEGER NOT NULL,
+     kind TEXT NOT NULL,
+     actor TEXT NOT NULL,
+     tbl TEXT NOT NULL,
+     record_id INTEGER NOT NULL,
+     scope TEXT NOT NULL,
+     summary TEXT NOT NULL,
+     reason TEXT NOT NULL DEFAULT '',
+     before TEXT,
+     after TEXT,
+     corrects INTEGER,
+     game_time TEXT,
+     proposal_id INTEGER
+   );
+   CREATE INDEX event_record ON event (tbl, record_id)`
 ]
 
 function writeAssets(db: DatabaseSync, assets: CampaignAssets, stamp: string): void {

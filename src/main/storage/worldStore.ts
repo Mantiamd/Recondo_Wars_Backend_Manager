@@ -1,0 +1,161 @@
+import type { DatabaseSync } from 'node:sqlite'
+import {
+  annotate,
+  applyChange,
+  applyCorrection,
+  defaultTheater,
+  emptyWorldData,
+  isWorldTable,
+  type Applied,
+  type Change,
+  type ChangeMeta,
+  type StoredEvent,
+  type WorldData,
+  type WorldEvent,
+  type WorldState,
+  type WorldTable
+} from '../../shared/world'
+import type { CampaignStore } from './campaignStore'
+
+// The change service: the one door through which a campaign's world is written. The rules live in shared/world.ts;
+// this class keeps the data in the campaign file. A change's record and its history event are written in the same
+// transaction, so the history can never disagree with the state. A person uses it now; the AI's approved
+// proposals will use it too.
+
+export type ApplyResult = { ok: true; state: WorldState; event: WorldEvent } | { ok: false; message: string }
+
+function read(db: DatabaseSync): WorldData {
+  const data = emptyWorldData()
+  const records = db.prepare('SELECT tbl, id, data, created_at, updated_at FROM world_record ORDER BY id').all() as {
+    tbl: string
+    id: number
+    data: string
+    created_at: string
+    updated_at: string
+  }[]
+  for (const row of records) {
+    if (isWorldTable(row.tbl)) data.state[row.tbl].push({ id: row.id, values: JSON.parse(row.data), createdAt: row.created_at, updatedAt: row.updated_at })
+  }
+  for (const row of db.prepare('SELECT tbl, next FROM world_seq').all() as { tbl: string; next: number }[]) {
+    if (isWorldTable(row.tbl)) data.next[row.tbl] = row.next
+  }
+  const events = db.prepare('SELECT * FROM event ORDER BY id').all() as {
+    id: number
+    at: string
+    cycle: number
+    kind: StoredEvent['kind']
+    actor: StoredEvent['actor']
+    tbl: WorldTable
+    record_id: number
+    scope: StoredEvent['scope']
+    summary: string
+    reason: string
+    before: string | null
+    after: string | null
+    corrects: number | null
+  }[]
+  data.events = events.map((r) => ({
+    id: r.id,
+    at: r.at,
+    cycle: r.cycle,
+    kind: r.kind,
+    actor: r.actor,
+    table: r.tbl,
+    recordId: r.record_id,
+    scope: r.scope,
+    summary: r.summary,
+    reason: r.reason,
+    before: r.before === null ? null : JSON.parse(r.before),
+    after: r.after === null ? null : JSON.parse(r.after),
+    corrects: r.corrects
+  }))
+  return data
+}
+
+// Writes what one applied change produced: the record as it now stands, the next free ID and the new event.
+function write(db: DatabaseSync, { data, event, record }: Applied): void {
+  if (record) {
+    db.prepare(
+      `INSERT INTO world_record (tbl, id, data, created_at, updated_at) VALUES (?, ?, ?, ?, ?)
+       ON CONFLICT (tbl, id) DO UPDATE SET data = excluded.data, updated_at = excluded.updated_at`
+    ).run(event.table, record.id, JSON.stringify(record.values), record.createdAt, record.updatedAt)
+  } else {
+    db.prepare('DELETE FROM world_record WHERE tbl = ? AND id = ?').run(event.table, event.recordId)
+  }
+  const next = data.next[event.table]
+  if (next !== undefined) db.prepare('INSERT INTO world_seq (tbl, next) VALUES (?, ?) ON CONFLICT (tbl) DO UPDATE SET next = excluded.next').run(event.table, next)
+  db.prepare(
+    `INSERT INTO event (id, at, cycle, kind, actor, tbl, record_id, scope, summary, reason, before, after, corrects)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+  ).run(
+    event.id,
+    event.at,
+    event.cycle,
+    event.kind,
+    event.actor,
+    event.table,
+    event.recordId,
+    event.scope,
+    event.summary,
+    event.reason,
+    event.before && JSON.stringify(event.before),
+    event.after && JSON.stringify(event.after),
+    event.corrects
+  )
+}
+
+export class WorldStore {
+  constructor(private readonly campaigns: CampaignStore) {}
+
+  // Runs one step against the campaign's world inside a transaction and stores what it produced.
+  private run(campaignId: string, now: Date, step?: (data: WorldData, campaign: { maps: string[]; cycle: number }) => Applied): { data: WorldData; event?: StoredEvent } | undefined {
+    const campaign = this.campaigns.get(campaignId)
+    if (!campaign) return undefined
+    return this.campaigns.withDb(campaignId, (db) => {
+      db.exec('BEGIN')
+      try {
+        let data = read(db)
+        const first = defaultTheater(data, campaign, now)
+        if (first) {
+          write(db, first)
+          data = first.data
+        }
+        const applied = step?.(data, campaign)
+        if (applied) write(db, applied)
+        db.exec('COMMIT')
+        return { data: applied?.data ?? data, event: applied?.event }
+      } catch (e) {
+        db.exec('ROLLBACK')
+        throw e
+      }
+    })
+  }
+
+  private result(campaignId: string, now: Date, step: (data: WorldData, campaign: { maps: string[]; cycle: number }) => Applied): ApplyResult {
+    try {
+      const done = this.run(campaignId, now, step)
+      if (!done?.event) return { ok: false, message: 'That campaign was not found.' }
+      return { ok: true, state: done.data.state, event: annotate(done.data.events).find((e) => e.id === done.event!.id)! }
+    } catch (e) {
+      return { ok: false, message: (e as Error).message }
+    }
+  }
+
+  // The campaign's world as it stands.
+  state(campaignId: string, now = new Date()): WorldState | undefined {
+    return this.run(campaignId, now)?.data.state
+  }
+
+  // The full history, oldest first.
+  events(campaignId: string, now = new Date()): WorldEvent[] {
+    return annotate(this.run(campaignId, now)?.data.events ?? [])
+  }
+
+  apply(campaignId: string, change: Change, meta: ChangeMeta, now = new Date()): ApplyResult {
+    return this.result(campaignId, now, (data, campaign) => applyChange(data, campaign, change, meta, now))
+  }
+
+  correct(campaignId: string, eventId: number, meta: ChangeMeta, now = new Date()): ApplyResult {
+    return this.result(campaignId, now, (data, campaign) => applyCorrection(data, campaign, eventId, meta, now))
+  }
+}

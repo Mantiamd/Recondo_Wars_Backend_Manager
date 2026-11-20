@@ -1,11 +1,13 @@
 import { app, BrowserWindow, dialog, ipcMain, shell } from 'electron'
-import type { AssetsResult, CampaignResult, DeleteResult, ExportExpectationInput } from '../shared/api'
+import type { AssetsResult, CampaignResult, DeleteResult, ExportExpectationInput, WorldResult, WorldView } from '../shared/api'
+import type { Change } from '../shared/world'
 import { cleanCampaignAssets } from '../shared/assets/campaign'
 import { cleanNewCampaign, deleteConfirmed, isCampaignId } from '../shared/campaign'
 import { checkExportText, inspectImportFile } from './exchange'
 import { briefingApi } from '../shared/briefingService'
 import { BriefingStore } from './storage/briefingStore'
 import type { CampaignStore } from './storage/campaignStore'
+import { WorldStore } from './storage/worldStore'
 
 function isExpectation(v: unknown): v is ExportExpectationInput {
   if (typeof v !== 'object' || v === null) return false
@@ -47,6 +49,28 @@ export function registerIpc(campaigns: CampaignStore): void {
     } catch (e) {
       return { ok: false, message: `Could not save the assets: ${(e as Error).message}` }
     }
+  })
+
+  // The campaign's world. Every write goes through the change service and is recorded as made by a person.
+  const world = new WorldStore(campaigns)
+  const asReason = (reason: unknown) => (typeof reason === 'string' ? reason : '')
+
+  ipcMain.handle('world:state', (_event, id: unknown): WorldView | undefined => {
+    if (!isCampaignId(id)) return undefined
+    const state = world.state(id)
+    return state && { state, events: world.events(id) }
+  })
+
+  ipcMain.handle('world:apply', (_event, id: unknown, change: unknown, reason: unknown): WorldResult => {
+    if (!isCampaignId(id) || typeof change !== 'object' || change === null) return { ok: false, message: 'That change could not be read.' }
+    const result = world.apply(id, change as Change, { actor: 'human', reason: asReason(reason) })
+    return result.ok ? { ok: true, state: result.state, events: world.events(id) } : result
+  })
+
+  ipcMain.handle('world:correct', (_event, id: unknown, eventId: unknown, reason: unknown): WorldResult => {
+    if (!isCampaignId(id) || typeof eventId !== 'number') return { ok: false, message: 'That event could not be found.' }
+    const result = world.correct(id, eventId, { actor: 'human', reason: asReason(reason) })
+    return result.ok ? { ok: true, state: result.state, events: world.events(id) } : result
   })
 
   ipcMain.handle('campaigns:open', (_event, id: unknown): CampaignResult => {

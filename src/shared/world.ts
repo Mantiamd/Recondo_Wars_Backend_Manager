@@ -1,0 +1,467 @@
+import { normalizeGrid } from './rw2/contract'
+
+// The campaign's world: theaters and areas, the things in them, the BLUFOR roster, and what each side believes.
+//
+// Every kind of record is described here as data (its fields, their types and choices), and that one description
+// drives the checks, the storage and the edit forms. A new field is a line in this file, not a schema change.
+//
+// Records are only ever changed through a Change, applied by the change service in the main process, which writes
+// the record and a history event together. That is true for a person at the keyboard now and for the AI later.
+
+export const SIDES = ['blufor', 'opfor', 'civilian'] as const
+export type Side = (typeof SIDES)[number]
+
+// The loose picture of strength (decision B7): a band, with an optional rough number beside it.
+export const STRENGTHS = ['none', 'light', 'moderate', 'heavy'] as const
+
+export const WORLD_TABLES = ['theater', 'area', 'entity', 'team', 'person', 'knowledge'] as const
+export type WorldTable = (typeof WORLD_TABLES)[number]
+
+export type FieldValue = string | number | null | string[]
+
+export interface FieldDef {
+  key: string
+  label: string
+  // text: one line. long: free text. choice: one of `choices`. number: zero or more, or empty. ref: another
+  // record. grid: an 8-digit grid. map: one of the campaign's maps. maps: several of them.
+  type: 'text' | 'long' | 'choice' | 'number' | 'ref' | 'grid' | 'map' | 'maps'
+  choices?: readonly string[]
+  ref?: WorldTable
+  required?: boolean
+  help?: string
+  // Shown as a column in lists.
+  list?: boolean
+}
+
+export interface TableDef {
+  label: string
+  plural: string
+  fields: FieldDef[]
+}
+
+const NAME: FieldDef = { key: 'name', label: 'Name', type: 'text', required: true, list: true }
+
+export const WORLD: Record<WorldTable, TableDef> = {
+  theater: {
+    label: 'Theater',
+    plural: 'Theaters',
+    fields: [
+      NAME,
+      { key: 'status', label: 'Status', type: 'choice', choices: ['active', 'quiet', 'closed'], required: true, list: true },
+      { key: 'maps', label: 'Maps', type: 'maps', list: true, help: 'A theater is a named group of one or more of the campaign’s maps.' },
+      { key: 'description', label: 'Description', type: 'long' }
+    ]
+  },
+  area: {
+    label: 'Area',
+    plural: 'Areas',
+    fields: [
+      NAME,
+      { key: 'theater', label: 'Theater', type: 'ref', ref: 'theater', required: true, list: true },
+      { key: 'map', label: 'Map', type: 'map', required: true, list: true },
+      { key: 'sw', label: 'South-west corner', type: 'grid', help: 'Optional. With the north-east corner it boxes the area on the map.' },
+      { key: 'ne', label: 'North-east corner', type: 'grid' },
+      { key: 'description', label: 'Description', type: 'long' }
+    ]
+  },
+  entity: {
+    label: 'World entity',
+    plural: 'World entities',
+    fields: [
+      NAME,
+      {
+        key: 'kind',
+        label: 'Kind',
+        type: 'choice',
+        choices: ['force', 'camp', 'cache', 'base', 'installation', 'route', 'village', 'character', 'other'],
+        required: true,
+        list: true
+      },
+      { key: 'side', label: 'Side', type: 'choice', choices: SIDES, required: true, list: true },
+      { key: 'theater', label: 'Theater', type: 'ref', ref: 'theater', required: true },
+      { key: 'area', label: 'Area', type: 'ref', ref: 'area', list: true },
+      { key: 'map', label: 'Map', type: 'map' },
+      { key: 'grid', label: 'Grid', type: 'grid', help: 'Optional. Leave empty for something known only by area.' },
+      { key: 'status', label: 'Status', type: 'choice', choices: ['active', 'damaged', 'destroyed', 'withdrawn', 'unknown'], required: true, list: true },
+      { key: 'strength', label: 'Strength', type: 'choice', choices: STRENGTHS, list: true, help: 'For forces and manned sites.' },
+      { key: 'number', label: 'Rough number', type: 'number', help: 'Optional head count to go with the strength band.' },
+      { key: 'instructionId', label: 'RW_2 ID', type: 'text', help: 'The instruction ID it used the last time it was put into a mission.' },
+      { key: 'description', label: 'Description', type: 'long' }
+    ]
+  },
+  team: {
+    label: 'Team',
+    plural: 'Teams',
+    fields: [
+      NAME,
+      { key: 'status', label: 'Status', type: 'choice', choices: ['active', 'standing down', 'disbanded'], required: true, list: true },
+      { key: 'notes', label: 'Notes', type: 'long' }
+    ]
+  },
+  person: {
+    label: 'Person',
+    plural: 'People',
+    fields: [
+      NAME,
+      { key: 'rank', label: 'Rank', type: 'text', list: true },
+      { key: 'role', label: 'Role', type: 'text', list: true },
+      { key: 'team', label: 'Team', type: 'ref', ref: 'team', list: true },
+      { key: 'status', label: 'Status', type: 'choice', choices: ['active', 'wounded', 'KIA', 'MIA', 'rotated out'], required: true, list: true },
+      { key: 'notes', label: 'Notes', type: 'long' }
+    ]
+  },
+  knowledge: {
+    label: 'Belief',
+    plural: 'Beliefs',
+    fields: [
+      { key: 'side', label: 'Held by', type: 'choice', choices: ['blufor', 'opfor'], required: true },
+      { key: 'belief', label: 'Belief', type: 'long', required: true, list: true, help: 'What this side thinks is true. It may be stale or wrong.' },
+      { key: 'subject', label: 'About', type: 'ref', ref: 'entity', list: true, help: 'The world entity it concerns, if there is one.' },
+      { key: 'status', label: 'Status', type: 'choice', choices: ['confirmed', 'reported', 'estimated', 'assumed', 'superseded'], required: true, list: true },
+      { key: 'source', label: 'Source', type: 'text', list: true },
+      { key: 'reliability', label: 'Source reliability', type: 'choice', choices: ['A', 'B', 'C', 'D', 'E', 'F'] },
+      { key: 'credibility', label: 'Credibility', type: 'choice', choices: ['1', '2', '3', '4', '5', '6'] },
+      { key: 'replacedBy', label: 'Replaced by', type: 'ref', ref: 'knowledge', help: 'The newer belief that took this one’s place.' }
+    ]
+  }
+}
+
+export interface WorldRecord {
+  id: number
+  values: Record<string, FieldValue>
+  createdAt: string
+  updatedAt: string
+}
+
+export type WorldState = Record<WorldTable, WorldRecord[]>
+
+export const emptyWorld = (): WorldState => ({ theater: [], area: [], entity: [], team: [], person: [], knowledge: [] })
+
+// The only ways a record changes.
+export type Change =
+  | { op: 'create'; table: WorldTable; values: Record<string, unknown> }
+  | { op: 'update'; table: WorldTable; id: number; values: Record<string, unknown> }
+  | { op: 'remove'; table: WorldTable; id: number }
+
+export const ACTORS = ['human', 'app', 'llm'] as const
+export type Actor = (typeof ACTORS)[number]
+
+// Who may see an event. "all" is common ground (theaters, areas); the rest belong to one side's picture.
+export type Scope = 'all' | Side
+
+export interface WorldEvent {
+  id: number
+  at: string
+  cycle: number
+  // What happened to the record. A correction also says which event it undoes.
+  kind: 'create' | 'update' | 'remove'
+  actor: Actor
+  table: WorldTable
+  recordId: number
+  scope: Scope
+  summary: string
+  reason: string
+  before: Record<string, FieldValue> | null
+  after: Record<string, FieldValue> | null
+  corrects: number | null
+  // Worked out when events are read, never stored: the record of what happened is only ever added to.
+  correctedBy: number | null
+  // A later change to the same record was made on top of something since corrected.
+  needsReview: boolean
+}
+
+export const MAX_TEXT = 120
+export const MAX_LONG = 4000
+export const MAX_REASON = 500
+
+export function isWorldTable(value: unknown): value is WorldTable {
+  return typeof value === 'string' && (WORLD_TABLES as readonly string[]).includes(value)
+}
+
+export function nameOf(table: WorldTable, values: Record<string, FieldValue>): string {
+  const text = String(table === 'knowledge' ? (values.belief ?? '') : (values.name ?? ''))
+  return text.length > 60 ? `${text.slice(0, 57)}...` : text
+}
+
+export function find(state: WorldState, table: WorldTable, id: FieldValue | undefined): WorldRecord | undefined {
+  return typeof id === 'number' ? state[table].find((r) => r.id === id) : undefined
+}
+
+export function scopeOf(table: WorldTable, values: Record<string, FieldValue>): Scope {
+  if (table === 'theater' || table === 'area') return 'all'
+  if (table === 'team' || table === 'person') return 'blufor'
+  return (SIDES as readonly string[]).includes(String(values.side)) ? (values.side as Side) : 'all'
+}
+
+// What a side may see: its own picture and the common ground. Dev mode passes no side and sees everything.
+export const visibleTo = (scope: Scope, side?: Side): boolean => side === undefined || scope === 'all' || scope === side
+
+const sameMap = (a: string, b: string) => a.toLowerCase() === b.toLowerCase()
+
+function cleanField(field: FieldDef, raw: unknown, state: WorldState, maps: string[]): { value: FieldValue } | { problem: string } {
+  const empty = raw === undefined || raw === null || raw === '' || (Array.isArray(raw) && raw.length === 0)
+  if (empty) {
+    if (field.required) return { problem: `${field.label} is needed.` }
+    return { value: field.type === 'maps' ? [] : field.type === 'number' || field.type === 'ref' ? null : '' }
+  }
+  switch (field.type) {
+    case 'text':
+    case 'long': {
+      const max = field.type === 'text' ? MAX_TEXT : MAX_LONG
+      if (typeof raw !== 'string') return { problem: `${field.label} must be text.` }
+      const text = field.type === 'text' ? raw.trim().replace(/\s+/g, ' ') : raw.trim()
+      if (text.length > max) return { problem: `${field.label} can be up to ${max} characters.` }
+      if (text === '' && field.required) return { problem: `${field.label} is needed.` }
+      return { value: text }
+    }
+    case 'choice':
+      return typeof raw === 'string' && field.choices!.includes(raw) ? { value: raw } : { problem: `${field.label} must be one of: ${field.choices!.join(', ')}.` }
+    case 'number':
+      return typeof raw === 'number' && Number.isFinite(raw) && raw >= 0 ? { value: raw } : { problem: `${field.label} must be a number, zero or more.` }
+    case 'ref':
+      return find(state, field.ref!, raw as FieldValue) ? { value: raw as number } : { problem: `${field.label}: that ${WORLD[field.ref!].label.toLowerCase()} does not exist.` }
+    case 'grid': {
+      const grid = typeof raw === 'string' ? normalizeGrid(raw) : undefined
+      return grid ? { value: grid } : { problem: `${field.label} must be an 8-digit grid, such as 0452 1873.` }
+    }
+    case 'map': {
+      const map = typeof raw === 'string' ? maps.find((m) => sameMap(m, raw)) : undefined
+      return map ? { value: map } : { problem: `${field.label} must be one of this campaign's maps.` }
+    }
+    case 'maps': {
+      if (!Array.isArray(raw)) return { problem: `${field.label} must be a list of maps.` }
+      const chosen = maps.filter((m) => raw.some((r) => typeof r === 'string' && sameMap(r, m)))
+      return chosen.length === raw.length ? { value: chosen } : { problem: `${field.label} must all be this campaign's maps.` }
+    }
+  }
+}
+
+// Checks a record's values against its table. `current` holds the values it has now, when it is being changed:
+// fields the change leaves out keep them. Returns every field, cleaned, or the first problem.
+export function cleanValues(
+  table: WorldTable,
+  input: Record<string, unknown>,
+  state: WorldState,
+  maps: string[],
+  current?: { id: number; values: Record<string, FieldValue> }
+): { values: Record<string, FieldValue> } | { problem: string } {
+  const values: Record<string, FieldValue> = {}
+  for (const field of WORLD[table].fields) {
+    const raw = field.key in input ? input[field.key] : current?.values[field.key]
+    const cleaned = cleanField(field, raw, state, maps)
+    if ('problem' in cleaned) return cleaned
+    values[field.key] = cleaned.value
+  }
+  const unknown = Object.keys(input).find((key) => !WORLD[table].fields.some((f) => f.key === key))
+  if (unknown) return { problem: `'${unknown}' is not a field of a ${WORLD[table].label.toLowerCase()}.` }
+
+  // Checks that span more than one field.
+  if (table === 'area') {
+    const theaterMaps = (find(state, 'theater', values.theater)?.values.maps ?? []) as string[]
+    if (theaterMaps.length > 0 && !theaterMaps.some((m) => sameMap(m, String(values.map)))) return { problem: 'That map is not part of the area’s theater.' }
+    if ((values.sw === '') !== (values.ne === '')) return { problem: 'Give both corners of the area, or neither.' }
+    if (values.sw !== '' && !(String(values.sw).slice(0, 4) < String(values.ne).slice(0, 4) && String(values.sw).slice(4) < String(values.ne).slice(4))) {
+      return { problem: 'The north-east corner must be north and east of the south-west corner.' }
+    }
+  }
+  if (table === 'entity') {
+    const area = find(state, 'area', values.area)
+    if (area && area.values.theater !== values.theater) return { problem: 'That area is in a different theater.' }
+    if (area && values.map === '') values.map = area.values.map ?? ''
+    if (area && values.map !== '' && !sameMap(String(values.map), String(area.values.map))) return { problem: 'That area is on a different map.' }
+    if (values.grid !== '' && values.map === '') return { problem: 'A grid needs a map.' }
+  }
+  if (table === 'knowledge' && current && values.replacedBy === current.id) return { problem: 'A belief cannot replace itself.' }
+  return { values }
+}
+
+// The records that point at this one. A record others depend on is not removed from under them.
+export function dependents(state: WorldState, table: WorldTable, id: number): { table: WorldTable; record: WorldRecord }[] {
+  const found: { table: WorldTable; record: WorldRecord }[] = []
+  for (const other of WORLD_TABLES) {
+    const refs = WORLD[other].fields.filter((f) => f.type === 'ref' && f.ref === table)
+    for (const record of state[other]) {
+      if (other === table && record.id === id) continue
+      if (refs.some((f) => record.values[f.key] === id)) found.push({ table: other, record })
+    }
+  }
+  return found
+}
+
+const shown = (field: FieldDef, value: FieldValue | undefined, state: WorldState): string => {
+  if (value === undefined || value === null || value === '' || (Array.isArray(value) && value.length === 0)) return 'none'
+  if (field.type === 'ref') {
+    const record = find(state, field.ref!, value)
+    return record ? nameOf(field.ref!, record.values) : `#${String(value)}`
+  }
+  if (Array.isArray(value)) return value.join(', ')
+  const text = String(value)
+  return text.length > 40 ? `${text.slice(0, 37)}...` : text
+}
+
+// One plain sentence for the history: what was done to which record.
+export function describe(
+  table: WorldTable,
+  before: Record<string, FieldValue> | null,
+  after: Record<string, FieldValue> | null,
+  state: WorldState
+): string {
+  const label = WORLD[table].label.toLowerCase()
+  if (!before && after) return `Added ${label} "${nameOf(table, after)}".`
+  if (before && !after) return `Removed ${label} "${nameOf(table, before)}".`
+  if (!before || !after) return `Changed a ${label}.`
+  const changes = WORLD[table].fields
+    .filter((f) => JSON.stringify(before[f.key] ?? null) !== JSON.stringify(after[f.key] ?? null))
+    .map((f) => (f.type === 'long' ? f.label.toLowerCase() : `${f.label.toLowerCase()} ${shown(f, before[f.key], state)} → ${shown(f, after[f.key], state)}`))
+  return changes.length === 0 ? `Saved ${label} "${nameOf(table, after)}" unchanged.` : `${WORLD[table].label} "${nameOf(table, after)}": ${changes.join('; ')}.`
+}
+
+// The change that puts a record back the way it was before an event.
+export function undoOf(event: Pick<WorldEvent, 'table' | 'recordId' | 'before' | 'after'>): Change & { restoreId?: number } {
+  if (!event.before) return { op: 'remove', table: event.table, id: event.recordId }
+  if (!event.after) return { op: 'create', table: event.table, values: event.before, restoreId: event.recordId }
+  return { op: 'update', table: event.table, id: event.recordId, values: event.before }
+}
+
+// Fills in what is worked out from the whole record of events rather than stored: which events were corrected,
+// and which later changes to the same record were built on something since corrected.
+export function annotate(events: Omit<WorldEvent, 'correctedBy' | 'needsReview'>[]): WorldEvent[] {
+  const correctedBy = new Map<number, number>()
+  for (const e of events) if (e.corrects !== null) correctedBy.set(e.corrects, e.id)
+  return events.map((e) => {
+    const builtOnCorrected = events.some(
+      (earlier) =>
+        correctedBy.has(earlier.id) &&
+        earlier.table === e.table &&
+        earlier.recordId === e.recordId &&
+        earlier.id < e.id &&
+        e.id < correctedBy.get(earlier.id)! &&
+        e.corrects === null
+    )
+    return { ...e, correctedBy: correctedBy.get(e.id) ?? null, needsReview: builtOnCorrected && !correctedBy.has(e.id) }
+  })
+}
+
+// --- Applying changes ---------------------------------------------------------------------------------------------
+// The rules of the change service, free of any storage so the main process, the browser preview and the tests all
+// run the same code. The caller keeps the data: the main process in the campaign file, the preview in memory.
+
+export type StoredEvent = Omit<WorldEvent, 'correctedBy' | 'needsReview'>
+
+export interface WorldData {
+  state: WorldState
+  events: StoredEvent[]
+  // The next ID to give out per table. IDs are never reused, so an old event can never point at a new record.
+  next: Partial<Record<WorldTable, number>>
+}
+
+export const emptyWorldData = (): WorldData => ({ state: emptyWorld(), events: [], next: {} })
+
+export interface ChangeMeta {
+  actor: Actor
+  // Why the change was made. Optional for a person's own edits, required for a correction.
+  reason?: string
+}
+
+export interface Applied {
+  data: WorldData
+  event: StoredEvent
+  // The record as it now stands; null when the change removed it.
+  record: WorldRecord | null
+}
+
+// Thrown when a change is not allowed. The message is written for the person at the screen.
+export class ChangeRefused extends Error {}
+
+export function applyChange(
+  data: WorldData,
+  campaign: { maps: string[]; cycle: number },
+  change: Change,
+  meta: ChangeMeta,
+  now: Date,
+  extra: { corrects?: number; restoreId?: number } = {}
+): Applied {
+  const table = change.table
+  if (!isWorldTable(table)) throw new ChangeRefused('That is not a kind of record.')
+  const reason = (meta.reason ?? '').trim()
+  if (reason.length > MAX_REASON) throw new ChangeRefused(`A reason can be up to ${MAX_REASON} characters.`)
+  const stamp = now.toISOString()
+  const { state } = data
+  const next = { ...data.next }
+  let record: WorldRecord | null
+  let before: Record<string, FieldValue> | null = null
+
+  if (change.op === 'create') {
+    const cleaned = cleanValues(table, change.values, state, campaign.maps)
+    if ('problem' in cleaned) throw new ChangeRefused(cleaned.problem)
+    let id = extra.restoreId
+    if (id !== undefined) {
+      if (find(state, table, id)) throw new ChangeRefused('That record already exists again.')
+    } else {
+      id = next[table] ?? 1
+      next[table] = id + 1
+    }
+    record = { id, values: cleaned.values, createdAt: stamp, updatedAt: stamp }
+  } else {
+    const current = find(state, table, change.id)
+    if (!current) throw new ChangeRefused(`That ${WORLD[table].label.toLowerCase()} no longer exists.`)
+    before = current.values
+    if (change.op === 'update') {
+      const cleaned = cleanValues(table, change.values, state, campaign.maps, current)
+      if ('problem' in cleaned) throw new ChangeRefused(cleaned.problem)
+      record = { ...current, values: cleaned.values, updatedAt: stamp }
+    } else {
+      const used = dependents(state, table, current.id)
+      if (used.length > 0) {
+        const names = used.slice(0, 3).map((u) => `${WORLD[u.table].label.toLowerCase()} "${nameOf(u.table, u.record.values)}"`)
+        throw new ChangeRefused(`It is still used by ${names.join(', ')}${used.length > 3 ? ` and ${used.length - 3} more` : ''}. Change or remove those first.`)
+      }
+      record = null
+    }
+  }
+
+  const recordId = record?.id ?? (change as { id: number }).id
+  const rows = state[table].filter((r) => r.id !== recordId)
+  const newState: WorldState = { ...state, [table]: record ? [...rows, record].sort((a, b) => a.id - b.id) : rows }
+  const after = record?.values ?? null
+  const event: StoredEvent = {
+    id: (data.events[data.events.length - 1]?.id ?? 0) + 1,
+    at: stamp,
+    cycle: campaign.cycle,
+    kind: change.op,
+    actor: meta.actor,
+    table,
+    recordId,
+    scope: scopeOf(table, (after ?? before)!),
+    summary: describe(table, before, after, newState),
+    reason,
+    before,
+    after,
+    corrects: extra.corrects ?? null
+  }
+  return { data: { state: newState, events: [...data.events, event], next }, event, record }
+}
+
+// Undoes one event: puts the record back as it was before it. The corrected event stays in the history; the
+// correction is a new event that points at it and carries the reason.
+export function applyCorrection(data: WorldData, campaign: { maps: string[]; cycle: number }, eventId: number, meta: ChangeMeta, now: Date): Applied {
+  if ((meta.reason ?? '').trim() === '') throw new ChangeRefused('A correction needs a reason.')
+  const target = annotate(data.events).find((e) => e.id === eventId)
+  if (!target) throw new ChangeRefused('That event was not found.')
+  if (target.correctedBy !== null) throw new ChangeRefused('That event has already been corrected.')
+  const { restoreId, ...undo } = undoOf(target)
+  return applyChange(data, campaign, undo as Change, meta, now, { corrects: eventId, restoreId })
+}
+
+// A campaign with no theater yet is given one holding all its maps, so a small campaign never has to think about
+// theaters. Returns undefined when there is already a theater.
+export function defaultTheater(data: WorldData, campaign: { name: string; maps: string[]; cycle: number }, now: Date): Applied | undefined {
+  if (data.state.theater.length > 0) return undefined
+  return applyChange(
+    data,
+    campaign,
+    { op: 'create', table: 'theater', values: { name: campaign.name, status: 'active', maps: campaign.maps, description: '' } },
+    { actor: 'app', reason: 'Every campaign starts with one theater holding all its maps.' },
+    now
+  )
+}

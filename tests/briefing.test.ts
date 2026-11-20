@@ -194,8 +194,8 @@ describe('briefing storage and API', () => {
   })
   afterEach(() => rmSync(dir, { recursive: true, force: true }))
 
-  it('is at schema version 4', () => {
-    expect(schemaVersion()).toBe(4)
+  it('is at schema version 5', () => {
+    expect(schemaVersion()).toBe(5)
   })
 
   it('saves, answers and deletes leads and reports in the campaign file', async () => {
@@ -230,11 +230,11 @@ describe('briefing storage and API', () => {
   it('upgrades a version 2 campaign file to the current version', () => {
     const file = campaigns.fileFor(id)!
     const db = new DatabaseSync(file)
-    db.exec('DROP TABLE intel_report; DROP TABLE mission_item; DROP TABLE faction_assets; PRAGMA user_version = 2;')
+    db.exec('DROP TABLE intel_report; DROP TABLE mission_item; DROP TABLE faction_assets; DROP TABLE world_record; DROP TABLE world_seq; DROP TABLE event; PRAGMA user_version = 2;')
     db.close()
     expect(new BriefingStore(campaigns).get(id)).toEqual({ reports: [], missions: [] })
     const check = new DatabaseSync(file)
-    expect(check.prepare('PRAGMA user_version').get()).toEqual({ user_version: 4 })
+    expect(check.prepare('PRAGMA user_version').get()).toEqual({ user_version: 5 })
     check.close()
   })
 })

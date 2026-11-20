@@ -1,6 +1,7 @@
 import { cleanCampaignAssets, startingCampaignAssets, type CampaignAssets } from '../shared/assets/campaign'
 import { cleanAiSettings, cleanApiKey, DEFAULT_AI_SETTINGS, keyHint, type AiSettings, type AiStatus } from '../shared/ai'
-import type { RwbmApi } from '../shared/api'
+import type { RwbmApi, WorldResult, WorldView } from '../shared/api'
+import { annotate, applyChange, applyCorrection, defaultTheater, emptyWorldData, type Applied, type WorldData } from '../shared/world'
 import type { BriefingData } from '../shared/briefing'
 import { briefingApi } from '../shared/briefingService'
 import { cleanNewCampaign, deleteConfirmed, makeCampaignId, type CampaignSummary } from '../shared/campaign'
@@ -54,6 +55,27 @@ export function installBrowserPreview(): void {
 
   const campaignAssets = new Map<string, CampaignAssets>()
 
+  // The campaign world, kept in memory and run by the same rules as the app.
+  const worlds = new Map<string, WorldData>()
+  const view = (data: WorldData): WorldView => ({ state: data.state, events: annotate(data.events) })
+  const worldOf = (campaign: CampaignSummary): WorldData => {
+    let data = worlds.get(campaign.id) ?? emptyWorldData()
+    data = defaultTheater(data, campaign, new Date())?.data ?? data
+    worlds.set(campaign.id, data)
+    return data
+  }
+  const changeWorldOf = (id: string, step: (data: WorldData, campaign: CampaignSummary) => Applied): WorldResult => {
+    const campaign = campaigns.find((c) => c.id === id)
+    if (!campaign) return { ok: false, message: 'Not found.' }
+    try {
+      const { data } = step(worldOf(campaign), campaign)
+      worlds.set(id, data)
+      return { ok: true, ...view(data) }
+    } catch (e) {
+      return { ok: false, message: (e as Error).message }
+    }
+  }
+
   const api: RwbmApi = {
     ...briefing,
     appVersion: async () => 'browser preview',
@@ -68,6 +90,12 @@ export function installBrowserPreview(): void {
       campaignAssets.set(campaign.id, assets ?? startingCampaignAssets(campaign.aggressorId))
       return { ok: true, campaign }
     },
+    world: async (id) => {
+      const campaign = campaigns.find((c) => c.id === id)
+      return campaign && view(worldOf(campaign))
+    },
+    changeWorld: async (id, change, reason) => changeWorldOf(id, (data, campaign) => applyChange(data, campaign, change, { actor: 'human', reason }, new Date())),
+    correctWorld: async (id, eventId, reason) => changeWorldOf(id, (data, campaign) => applyCorrection(data, campaign, eventId, { actor: 'human', reason }, new Date())),
     campaignAssets: async (id) => campaignAssets.get(id),
     setCampaignAssets: async (id, assets) => {
       const campaign = campaigns.find((c) => c.id === id)

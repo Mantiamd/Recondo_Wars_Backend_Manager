@@ -12,6 +12,7 @@ import { MissionExchange } from './screens/MissionExchange'
 import { EnemyAssets } from './screens/EnemyAssets'
 import { Placeholder } from './screens/Placeholder'
 import { Registry } from './screens/Registry'
+import { AggressorScreen, DutyLog, KnowledgeScreen, RosterScreen, TheatersScreen } from './screens/World'
 import { Settings } from './screens/Settings'
 import { loadTheme, saveTheme, THEMES, type Theme } from './theme'
 
@@ -164,6 +165,16 @@ export function App() {
           <BriefingMissions campaign={campaign} profile={profile} mode={mode} title={screen.label} />
         ) : screen.id === 'maps' ? (
           <MapLibrary campaign={campaign} />
+        ) : screen.id === 'theaters' ? (
+          <TheatersScreen campaign={campaign} mode={mode} />
+        ) : screen.id === 'opfor' ? (
+          <AggressorScreen campaign={campaign} mode={mode} />
+        ) : screen.id === 'forces' ? (
+          <RosterScreen campaign={campaign} mode={mode} profile={profile} />
+        ) : screen.id === 'intel' ? (
+          <KnowledgeScreen campaign={campaign} mode={mode} />
+        ) : screen.id === 'timeline' ? (
+          <DutyLog campaign={campaign} mode={mode} />
         ) : screen.id === 'assets' ? (
           <EnemyAssets campaign={campaign} />
         ) : screen.id === 'registry' ? (

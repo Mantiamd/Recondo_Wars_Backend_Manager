@@ -811,3 +811,49 @@ img.emblem-sm {
 .wizard-body {
   overflow-y: auto;
 }
+
+/* World record editors (theaters, areas, entities, roster, beliefs) and the Duty Log. */
+.world-records {
+  margin-bottom: 16px;
+}
+.panel-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+.panel-head h1 {
+  margin: 0;
+}
+.record-form {
+  margin-top: 14px;
+  padding-top: 12px;
+  border-top: 1px solid var(--line);
+}
+.record-form h2 {
+  margin: 0 0 10px;
+  font-size: 15px;
+}
+.record-fields {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(230px, 1fr));
+  gap: 0 14px;
+}
+.record-fields .wide {
+  grid-column: 1 / -1;
+}
+.record-fields input[type='checkbox'] {
+  width: auto;
+}
+.check-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 16px;
+}
+.button-row .spacer {
+  flex: 1;
+}
+.tag.warn {
+  border-color: var(--warning);
+  color: var(--warning);
+}
