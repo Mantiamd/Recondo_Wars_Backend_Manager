@@ -1,6 +1,7 @@
 import type { AiActionResult, AiSettings, AiStatus, AiTestResult } from './ai'
 import type { BriefingResult, MissionStatus, NewIntelReport, NewMissionItem } from './briefing'
 import type { CampaignSummary, NewCampaign } from './campaign'
+import type { MapImportResult, MapResult, MapSummary } from './mapLibrary'
 import type { ResultSummary } from './rw2/exportDocument'
 import type { Issue } from './rw2/issues'
 
@@ -58,4 +59,9 @@ export interface RwbmApi {
   checkExport: (text: string, expect?: ExportExpectationInput) => Promise<ExportCheckResult>
   // Opens a file picker and validates an rw_import.txt. Only reads the file.
   inspectImportFile: () => Promise<ImportInspectResult>
+  // Map library: terrain data from RW_2's Map Index export, shared by every campaign on that terrain.
+  listMaps: () => Promise<MapSummary[]>
+  // Opens a file picker, reads a Map Index (or one section's export) and stores it. Only reads the file.
+  importMapIndex: () => Promise<MapImportResult>
+  setMapNotes: (worldName: string, notes: string) => Promise<MapResult>
 }

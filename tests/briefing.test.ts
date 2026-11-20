@@ -29,7 +29,7 @@ const campaign = (profileId: 'sog' | 'seal', cycle = 0): CampaignSummary => ({
   name: 'Test',
   profileId,
   aggressorId: 'nva',
-  maps: ['Cam_Lao_Nam', 'rtbf_tien_giang'],
+  maps: ['rtbf_oscar_eight', 'rtbf_tien_giang'],
   cycle,
   createdAt: '2026-11-17T00:00:00.000Z',
   lastOpenedAt: '2026-11-17T00:00:00.000Z'
@@ -40,7 +40,7 @@ const report = (o: Partial<NewIntelReport> = {}): NewIntelReport => ({
   source: 'covey',
   reliability: 'B',
   credibility: 3,
-  map: 'cam_lao_nam',
+  map: 'RTBF_OSCAR_EIGHT',
   grid: '0345 1290',
   body: 'Six trucks under canopy.',
   ...o
@@ -95,7 +95,7 @@ describe('briefer roles and guidance', () => {
 describe('intel reports', () => {
   it('accepts a graded report and tidies the map and grid', () => {
     const checked = prepareReport(report(), campaign('sog', 3))
-    expect(checked).toMatchObject({ value: { cycle: 3, map: 'Cam_Lao_Nam', grid: '03451290', reliability: 'B', credibility: 3 } })
+    expect(checked).toMatchObject({ value: { cycle: 3, map: 'rtbf_oscar_eight', grid: '03451290', reliability: 'B', credibility: 3 } })
     expect(grade({ reliability: 'B', credibility: 3 })).toBe('B-3')
   })
 

@@ -59,7 +59,7 @@ export function CampaignWizard({
   const addCustomMap = () => {
     const worldName = customMap.trim()
     if (!isWorldName(worldName)) {
-      setMessage('A world name uses only letters, digits and underscores, e.g. Cam_Lao_Nam.')
+      setMessage('A world name uses only letters, digits and underscores, e.g. rtbf_tien_giang.')
       return
     }
     setMessage(undefined)

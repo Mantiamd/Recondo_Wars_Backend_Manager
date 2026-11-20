@@ -7,6 +7,7 @@ import { GROUPS, SCREENS, screenLabel, type Mode } from './navigation'
 import { BriefingMissions, BriefingReports } from './screens/Briefing'
 import { CampaignSelection } from './screens/CampaignSelection'
 import { CampaignWizard } from './screens/CampaignWizard'
+import { MapLibrary } from './screens/MapLibrary'
 import { MissionExchange } from './screens/MissionExchange'
 import { Placeholder } from './screens/Placeholder'
 import { Settings } from './screens/Settings'
@@ -159,6 +160,8 @@ export function App() {
           <BriefingReports campaign={campaign} profile={profile} mode={mode} />
         ) : screen.briefer === 'missions' ? (
           <BriefingMissions campaign={campaign} profile={profile} mode={mode} title={screen.label} />
+        ) : screen.id === 'maps' ? (
+          <MapLibrary campaign={campaign} />
         ) : screen.id === 'settings' ? (
           <Settings />
         ) : (

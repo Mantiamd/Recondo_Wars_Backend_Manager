@@ -4,7 +4,9 @@ import { registerAiIpc } from './ai/ipc'
 import { KeyStore } from './ai/keyStore'
 import { AiSettingsStore } from './ai/settingsStore'
 import { registerIpc } from './ipc'
+import { registerMapIpc, seedBundledMaps } from './mapLibrary'
 import { CampaignStore } from './storage/campaignStore'
+import { MapStore } from './storage/mapStore'
 
 function createWindow(): void {
   const win = new BrowserWindow({
@@ -30,6 +32,9 @@ function createWindow(): void {
 app.whenReady().then(() => {
   const dataDir = app.getPath('userData')
   registerIpc(new CampaignStore(join(dataDir, 'campaigns')))
+  const maps = new MapStore(join(dataDir, 'maps'))
+  registerMapIpc(maps)
+  void seedBundledMaps(maps, join(app.getAppPath(), 'resources', 'maps'))
   registerAiIpc(
     new KeyStore(join(dataDir, 'ai', 'api-key.bin'), {
       isAvailable: () => safeStorage.isEncryptionAvailable(),

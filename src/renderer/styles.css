@@ -616,3 +616,21 @@ img.emblem-sm {
 .error-text {
   color: var(--error);
 }
+
+.map-sheet {
+  max-height: 70vh;
+  margin-bottom: 12px;
+  overflow: auto;
+  border: 1px solid var(--line);
+}
+.map-sheet img {
+  display: block;
+  width: 100%;
+  height: auto;
+  cursor: zoom-in;
+}
+.map-sheet img.zoomed {
+  width: 4096px;
+  max-width: none;
+  cursor: zoom-out;
+}

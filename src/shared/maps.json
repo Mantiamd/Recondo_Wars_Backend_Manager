@@ -1,21 +1,9 @@
 [
   {
-    "worldName": "Cam_Lao_Nam",
-    "label": "Cam Lao Nam",
-    "description": "SOG Prairie Fire: the tri-border region of Laos, Cambodia and South Vietnam. Jungle, mountains and the Trail.",
+    "worldName": "rtbf_oscar_eight",
+    "label": "Oscar Eight",
+    "description": "Laos: jungle hills and ridges above the Banghiang River valley, with a launch site in the north-east.",
     "verified": true
-  },
-  {
-    "worldName": "vn_khe_sanh",
-    "label": "Khe Sanh",
-    "description": "SOG Prairie Fire: the Khe Sanh area near the DMZ and Laotian border.",
-    "verified": false
-  },
-  {
-    "worldName": "vn_the_bra",
-    "label": "The Bra",
-    "description": "SOG Prairie Fire: the river bend in the Central Highlands.",
-    "verified": false
   },
   {
     "worldName": "rtbf_tien_giang",

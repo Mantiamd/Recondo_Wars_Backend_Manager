@@ -200,7 +200,7 @@ Each wireframe lists: layout, navigation, information, controls, interactions, d
 │ └─────────────────┴──────────┴────────┴───────────┴──────────┴─────────────┘ │
 ├───────────────────────────────────────────┬──────────────────────────────────┤
 │ SELECTED: RECONDO_001                      │ Open as:  (•) Dev mode ( ) Player │
-│ Profile MACV-SOG · CCN · Cam Lao Nam       │                                  │
+│ Profile MACV-SOG · CCN · Oscar Eight       │                                  │
 │ 4 missions · 12 KIA BLUFOR · 3 objectives  │ [ OPEN CAMPAIGN ]                │
 │ ⚠ Mission OP_005 exported, awaiting results│ [Duplicate] [Export] [Archive]   │
 │ Snapshots: 9 (latest: after OP_004 AAR)    │ [Restore snapshot ▾]  [Delete]   │
@@ -228,7 +228,7 @@ Each wireframe lists: layout, navigation, information, controls, interactions, d
 ├──────────────────┬───────────────────────────────────────────────────────────┤
 │ ✓ 1 Profile      │ STAGE 2 — THEATER & AO                                    │
 │ ▶ 2 Theater & AO │                                                           │
-│   3 Objectives   │ Map  [Cam Lao Nam ▾]   Start date [1968-03-01] [0600]     │
+│   3 Objectives   │ Map  [Oscar Eight ▾]   Start date [1968-03-01] [0600]     │
 │   4 Friendly     │ ┌──────────────────────────────────┐  ZONES               │
 │   5 Enemy        │ │                                  │  ┌──────────────────┐│
 │   6 AI Command   │ │   schematic grid of the map      │  │ AO boundary   ✓  ││

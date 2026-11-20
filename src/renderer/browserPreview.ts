@@ -94,7 +94,10 @@ export function installBrowserPreview(): void {
     },
     testAiConnection: async () => ({ ok: false, message: 'Not available in a browser preview: start the app with npm run dev.' }),
     checkExport: async () => ({ ok: false, issues: [unavailable], results: [] }),
-    inspectImportFile: async () => ({ status: 'error', issues: [unavailable], instructions: [], settingsSections: [] })
+    inspectImportFile: async () => ({ status: 'error', issues: [unavailable], instructions: [], settingsSections: [] }),
+    listMaps: async () => [],
+    importMapIndex: async () => ({ status: 'error', fileName: 'Map import', issues: [unavailable] }),
+    setMapNotes: async () => ({ ok: false, message: unavailable.message })
   }
   window.rwbm = api
 }

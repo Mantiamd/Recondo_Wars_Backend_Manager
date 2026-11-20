@@ -18,7 +18,10 @@ const api: RwbmApi = {
   respondToMission: (campaignId, itemId, status, note) => ipcRenderer.invoke('briefing:respond', campaignId, itemId, status, note),
   removeBriefingItem: (campaignId, kind, itemId) => ipcRenderer.invoke('briefing:remove', campaignId, kind, itemId),
   checkExport: (text, expect) => ipcRenderer.invoke('exchange:checkExport', text, expect),
-  inspectImportFile: () => ipcRenderer.invoke('exchange:inspectImportFile')
+  inspectImportFile: () => ipcRenderer.invoke('exchange:inspectImportFile'),
+  listMaps: () => ipcRenderer.invoke('maps:list'),
+  importMapIndex: () => ipcRenderer.invoke('maps:import'),
+  setMapNotes: (worldName, notes) => ipcRenderer.invoke('maps:setNotes', worldName, notes)
 }
 
 contextBridge.exposeInMainWorld('rwbm', api)

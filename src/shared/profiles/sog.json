@@ -12,7 +12,7 @@
     "base": "FOB",
     "operation": "Operation"
   },
-  "maps": ["Cam_Lao_Nam", "vn_khe_sanh"],
+  "maps": ["rtbf_oscar_eight"],
   "missionTypes": [],
   "briefer": {
     "title": "Ops Officer",

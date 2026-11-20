@@ -13,7 +13,7 @@ const newCampaign = (overrides: Partial<NewCampaign> = {}): NewCampaign => ({
   name: 'Recondo',
   profileId: 'sog',
   aggressorId: 'nva',
-  maps: ['Cam_Lao_Nam'],
+  maps: ['rtbf_oscar_eight'],
   ...overrides
 })
 
@@ -65,15 +65,15 @@ describe('maps', () => {
   })
 
   it('cleans a chosen map list the way RW_2 compares names', () => {
-    expect(cleanMapList([' Cam_Lao_Nam ', 'cam_lao_nam', 'rtbf_tien_giang'])).toEqual(['Cam_Lao_Nam', 'rtbf_tien_giang'])
+    expect(cleanMapList([' rtbf_oscar_eight ', 'RTBF_OSCAR_EIGHT', 'rtbf_tien_giang'])).toEqual(['rtbf_oscar_eight', 'rtbf_tien_giang'])
     expect(cleanMapList([])).toBeUndefined()
     expect(cleanMapList(['bad name'])).toBeUndefined()
     expect(cleanMapList(['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h', 'i'])).toBeUndefined()
-    expect(cleanMapList('Cam_Lao_Nam')).toBeUndefined()
+    expect(cleanMapList('rtbf_oscar_eight')).toBeUndefined()
   })
 
   it('labels known and unknown maps', () => {
-    expect(mapLabel('cam_lao_nam')).toBe('Cam Lao Nam')
+    expect(mapLabel('RTBF_OSCAR_EIGHT')).toBe('Oscar Eight')
     expect(mapLabel('Altis')).toBe('Altis')
   })
 })
@@ -145,12 +145,12 @@ describe('CampaignStore', () => {
   })
 
   it('creates a campaign and reads it back', () => {
-    const created = store.create(newCampaign({ aggressorId: 'nva_vc', maps: ['Cam_Lao_Nam', 'vn_khe_sanh'] }), new Date('2026-11-16T10:00:00Z'))
+    const created = store.create(newCampaign({ aggressorId: 'nva_vc', maps: ['rtbf_oscar_eight', 'rtbf_tien_giang'] }), new Date('2026-11-16T10:00:00Z'))
     expect(created).toMatchObject({
       name: 'Recondo',
       profileId: 'sog',
       aggressorId: 'nva_vc',
-      maps: ['Cam_Lao_Nam', 'vn_khe_sanh'],
+      maps: ['rtbf_oscar_eight', 'rtbf_tien_giang'],
       cycle: 0,
       createdAt: '2026-11-16T10:00:00.000Z'
     })
@@ -159,8 +159,8 @@ describe('CampaignStore', () => {
   })
 
   it('keeps the AO maps in the order chosen', () => {
-    const { id } = store.create(newCampaign({ maps: ['rtbf_tien_giang', 'Cam_Lao_Nam'] }))
-    expect(store.get(id)?.maps).toEqual(['rtbf_tien_giang', 'Cam_Lao_Nam'])
+    const { id } = store.create(newCampaign({ maps: ['rtbf_tien_giang', 'rtbf_oscar_eight'] }))
+    expect(store.get(id)?.maps).toEqual(['rtbf_tien_giang', 'rtbf_oscar_eight'])
   })
 
   it('keeps each campaign in its own file, at the current schema version', () => {
