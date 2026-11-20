@@ -7,22 +7,29 @@ import {
   estimateCost,
   evaluateResultsRequest,
   formatCost,
+  isWorldChange,
   readEvaluation,
   type AiJob,
+  type AiRequest,
   type AiRun,
   type AiUsage,
   type AiView,
   type Proposal,
+  type ProposalChange,
   type RunStatus
 } from '../shared/aiJobs'
+import { advanceWorldRequest, findOpportunitiesRequest, opforTurnRequest, readOpforTurn, readOpportunities, toItem, toReport, type WorldInput } from '../shared/aiWorld'
+import { isActive, prepareMission, prepareReport } from '../shared/briefing'
+import { getGuidance } from '../shared/guidance'
+import { hoursBetween } from '../shared/mission'
 import { getAggressor } from '../shared/aggressors'
 import type { AiResult } from '../shared/api'
 import type { CampaignSummary } from '../shared/campaign'
 import { getProfile } from '../shared/profiles'
-import type { Change } from '../shared/world'
 import type { AiProvider } from './ai/provider'
 import { MapTools } from './mapTools'
 import type { MissionService } from './missionService'
+import { BriefingStore } from './storage/briefingStore'
 import type { MapStore } from './storage/mapStore'
 import type { CampaignStore } from './storage/campaignStore'
 import type { WorldStore } from './storage/worldStore'
@@ -42,6 +49,8 @@ export interface AiAccess {
 }
 
 const LIMIT_KEY = 'ai.cycleLimit'
+// The game time the world was last advanced to, so the next advance covers only the time since.
+const ADVANCED_KEY = 'ai.worldAdvancedTo'
 const NO_USAGE: AiUsage = { inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0 }
 const fail = (message: string): AiResult => ({ ok: false, message })
 
@@ -104,7 +113,7 @@ const toProposal = (r: ProposalRow): Proposal => ({
   cycle: r.cycle,
   at: r.at,
   job: r.job,
-  change: JSON.parse(r.change) as Change,
+  change: JSON.parse(r.change) as ProposalChange,
   summary: r.summary,
   reason: r.reason,
   problem: r.problem,
@@ -126,9 +135,178 @@ export class AiService {
     private readonly maps: MapStore
   ) {
     this.mapTools = new MapTools(maps)
+    this.briefing = new BriefingStore(campaigns)
   }
 
   private readonly mapTools: MapTools
+  private readonly briefing: BriefingStore
+
+  private mapLookups(mapName: string): MapLookups {
+    return {
+      squares: () => this.mapTools.squares(mapName),
+      probe: (pos) => this.mapTools.probe(mapName, pos),
+      flatSites: (pos, within, minRadius) => this.mapTools.flatSites(mapName, pos, within, minRadius),
+      route: (from, to, mode) => this.mapTools.route(mapName, from, to, mode),
+      places: () => (this.maps.get(mapName)?.places ?? []).map((p) => ({ name: p.name, kind: p.kind, grid: p.grid }))
+    }
+  }
+
+  // Why a job cannot start right now, or undefined when it can.
+  private blocked(campaignId: string): string | undefined {
+    const notReady = this.notReady()
+    if (notReady) return notReady
+    if (this.running.has(campaignId)) return 'The AI is already working on this campaign. Wait for it to finish.'
+    const view = this.view(campaignId)
+    if (!view) return 'That campaign was not found.'
+    if (view.cycleLimit !== null && view.cycleCost >= view.cycleLimit) {
+      return `This cycle has reached its spending limit (${formatCost(view.cycleCost)} of ${formatCost(view.cycleLimit)}). Raise the limit to run the AI again.`
+    }
+    return undefined
+  }
+
+  // Makes one call for a job and keeps the whole exchange. Returns what the model answered, read into shape, or
+  // the reason there is nothing to use. The caller holds the running lock.
+  private async ask<T>(
+    campaign: CampaignSummary,
+    request: AiRequest,
+    read: (text: string) => T | undefined,
+    summaryOf: (value: T) => string,
+    now: Date,
+    lookups?: MapLookups
+  ): Promise<{ ok: true; value: T; runId: number; cost: number } | { ok: false; message: string }> {
+    const settings = this.access.settings()
+    const base = { at: now.toISOString(), cycle: campaign.cycle, job: request.job, effort: settings.effort, prompt: `${request.system}\n\n---\n\n${request.user}` }
+    const started = Date.now()
+    try {
+      const reply = await this.access.provider(settings).run({
+        apiKey: this.access.key()!,
+        model: settings.model,
+        effort: settings.effort,
+        request,
+        ...(lookups ? { runTool: (name: string, input: unknown) => runMapTool(lookups, name, input) } : {})
+      })
+      const cost = estimateCost(reply.model, reply.usage)
+      const value = reply.problem ? undefined : read(reply.text)
+      const error = reply.problem ?? (value === undefined ? 'The answer was not in the form asked for, so nothing was taken from it.' : '')
+      const lookedUp = reply.toolCalls.map((c) => `[${c.name} ${JSON.stringify(c.input)}]\n${c.output.slice(0, 4000)}`).join('\n\n')
+      const runId = this.record(campaign, {
+        ...base,
+        model: reply.model,
+        status: reply.refused ? 'refused' : error ? 'failed' : 'ok',
+        usage: reply.usage,
+        cost,
+        durationMs: Date.now() - started,
+        reply: lookedUp ? `${reply.text}\n\n--- What it looked up on the map (${reply.toolCalls.length} calls) ---\n\n${lookedUp}` : reply.text,
+        summary: value === undefined ? '' : summaryOf(value),
+        error
+      })
+      if (value === undefined) return { ok: false, message: `${error} It cost about ${formatCost(cost)}. The full exchange is in the AI Decision History.` }
+      return { ok: true, value, runId, cost }
+    } catch (e) {
+      const error = this.access.describeError(e, settings.model)
+      this.record(campaign, { ...base, model: settings.model, status: 'failed', usage: NO_USAGE, cost: 0, durationMs: Date.now() - started, reply: '', summary: '', error })
+      return { ok: false, message: error }
+    }
+  }
+
+  private propose(campaign: CampaignSummary, runId: number, job: AiJob, items: { change: ProposalChange; summary: string; reason: string; problem?: string }[], now: Date): void {
+    this.campaigns.withDb(campaign.id, (db) => {
+      const add = db.prepare("INSERT INTO proposal (run_id, cycle, at, job, change, summary, reason, problem, status) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'pending')")
+      for (const p of items) add.run(runId, campaign.cycle, now.toISOString(), job, JSON.stringify(p.change), p.summary, p.reason, p.problem ?? '')
+    })
+  }
+
+  private worldInput(campaign: CampaignSummary, hours: number, now: Date): WorldInput {
+    return {
+      campaign: { name: campaign.name, cycle: campaign.cycle, gameTime: campaign.gameTime, blufor: getProfile(campaign.profileId).label, enemy: getAggressor(campaign.aggressorId).label },
+      hours,
+      assets: this.campaigns.assets(campaign.id)!,
+      state: this.world.state(campaign.id, now)!
+    }
+  }
+
+  // Between missions. First the enemy commander, shown only the enemy's own forces and beliefs, says what its
+  // forces will do. Then the game master, shown everything, proposes what actually changes in the time that has
+  // passed. Every change waits for approval.
+  async advanceWorld(campaignId: string, now = new Date()): Promise<AiResult> {
+    const campaign = this.campaigns.get(campaignId)
+    if (!campaign) return fail('That campaign was not found.')
+    const blocked = this.blocked(campaignId)
+    if (blocked) return fail(blocked)
+    const waiting = this.view(campaignId)!.proposals.filter((p) => p.status === 'pending' && p.job === 'advanceWorld').length
+    if (waiting > 0) return fail(`Decide the ${waiting} world changes already waiting before advancing again.`)
+
+    const last = this.campaigns.withDb(campaignId, (db) => (db.prepare('SELECT value FROM setting WHERE key = ?').get(ADVANCED_KEY) as { value: string } | undefined)?.value)
+    // The first advance covers a day; later ones cover the game time since the last.
+    const hours = last === undefined ? 24 : hoursBetween(last, campaign.gameTime)
+    if (hours === 0) return fail('No game time has passed since the world was last advanced. Close a cycle first.')
+    const mapName = this.missions.view(campaignId)!.mission.map
+    if (!this.maps.get(mapName)) return fail(`The AI places things from map data, and ${mapName} is not in the Map Library yet. Import its Map Index first.`)
+
+    this.running.add(campaignId)
+    try {
+      const input = this.worldInput(campaign, hours, now)
+      const turn = await this.ask(campaign, opforTurnRequest(input), readOpforTurn, (v) => v.assessment, now)
+      if (!turn.ok) return fail(turn.message)
+      const advance = await this.ask(campaign, advanceWorldRequest(input, turn.value), readEvaluation, (v) => v.summary, now, this.mapLookups(mapName))
+      if (!advance.ok) return fail(`The enemy's turn was decided, but the world could not be advanced: ${advance.message}`)
+
+      const data = this.world.data(campaignId, now)!
+      const checked = advance.value.changes.map((proposed) => checkProposal(proposed, data, campaign, mapName, [], hours))
+      this.propose(campaign, advance.runId, 'advanceWorld', checked, now)
+      this.campaigns.withDb(campaignId, (db) =>
+        db.prepare('INSERT INTO setting (key, value) VALUES (?, ?) ON CONFLICT (key) DO UPDATE SET value = excluded.value').run(ADVANCED_KEY, campaign.gameTime)
+      )
+      const cost = turn.cost + advance.cost
+      this.world.note(campaignId, `The AI advanced the world by ${hours} hours: the enemy set ${turn.value.intents.length} intentions and ${checked.length} changes were proposed (about ${formatCost(cost)}).`, { actor: 'llm' }, now)
+      return this.done(campaignId, checked.length === 0 ? `The AI found nothing that changes in ${hours} hours (about ${formatCost(cost)}).` : `The AI proposed ${checked.length} changes for the ${hours} hours that passed (about ${formatCost(cost)}). They are waiting below.`)
+    } finally {
+      this.running.delete(campaignId)
+    }
+  }
+
+  // Proposes the intel reports and the leads or taskings the players' sources would now produce. Each one waits
+  // for approval before it appears on the briefing officer's screens.
+  async findOpportunities(campaignId: string, now = new Date()): Promise<AiResult> {
+    const campaign = this.campaigns.get(campaignId)
+    if (!campaign) return fail('That campaign was not found.')
+    const blocked = this.blocked(campaignId)
+    if (blocked) return fail(blocked)
+    const waiting = this.view(campaignId)!.proposals.filter((p) => p.status === 'pending' && p.job === 'findOpportunities').length
+    if (waiting > 0) return fail(`Decide the ${waiting} reports and leads already waiting before asking for more.`)
+
+    const { briefer } = getProfile(campaign.profileId)
+    const guidance = getGuidance(campaign.profileId)
+    const have = this.briefing.get(campaignId)
+    const room = Math.max(0, guidance.rules.maxActive - have.missions.filter((m) => isActive(m, campaign.cycle)).length)
+    const mapName = this.missions.view(campaignId)!.mission.map
+
+    this.running.add(campaignId)
+    try {
+      const request = findOpportunitiesRequest({ ...this.worldInput(campaign, 0, now), guidance, briefer, reports: have.reports, items: have.missions, room })
+      const asked = await this.ask(campaign, request, readOpportunities, (v) => `${v.reports.length} reports and ${v.items.length} ${briefer.itemPlural} proposed.`, now)
+      if (!asked.ok) return fail(asked.message)
+
+      // Each is tried against the briefing rules now, so the user sees which ones the app would refuse.
+      const proposals = [
+        ...asked.value.reports.map((r) => {
+          const report = toReport(r, mapName)
+          const checked = prepareReport(report, campaign, now)
+          return { change: { op: 'report' as const, report }, summary: `Intel report: ${r.subject}`, reason: r.reason, problem: 'problem' in checked ? checked.problem : undefined }
+        }),
+        ...asked.value.items.map((i, index) => {
+          const item = toItem(i, mapName)
+          const checked = prepareMission(item, campaign, have.missions, now)
+          const problem = 'problem' in checked ? checked.problem : index >= room ? `There is room for only ${room} more ${briefer.itemPlural}.` : undefined
+          return { change: { op: 'lead' as const, item }, summary: `New ${briefer.item}: ${i.target}`, reason: i.reason, problem }
+        })
+      ]
+      this.propose(campaign, asked.runId, 'findOpportunities', proposals, now)
+      return this.done(campaignId, proposals.length === 0 ? `The AI found nothing new to report (about ${formatCost(asked.cost)}).` : `The AI proposed ${asked.value.reports.length} reports and ${asked.value.items.length} ${briefer.itemPlural} (about ${formatCost(asked.cost)}). They are waiting below.`)
+    } finally {
+      this.running.delete(campaignId)
+    }
+  }
 
   private limit(db: DatabaseSync): number | null {
     const row = db.prepare('SELECT value FROM setting WHERE key = ?').get(LIMIT_KEY) as { value: string } | undefined
@@ -367,9 +545,24 @@ export class AiService {
     let eventId: number | null = null
     if (approve === true) {
       if (proposal.problem) return fail(`This proposal cannot be applied: ${proposal.problem}`)
-      const applied = this.world.apply(campaignId, proposal.change, { actor: 'llm', reason: proposal.reason.slice(0, 500) }, now)
-      if (!applied.ok) return fail(`The world has changed since this was proposed: ${applied.message}`)
-      eventId = applied.event.id
+      const change = proposal.change
+      if (isWorldChange(change)) {
+        const applied = this.world.apply(campaignId, change, { actor: 'llm', reason: proposal.reason.slice(0, 500) }, now)
+        if (!applied.ok) return fail(`The world has changed since this was proposed: ${applied.message}`)
+        eventId = applied.event.id
+      } else {
+        // A report or a lead goes onto the briefing officer's screens, through the same checks as one typed in.
+        const campaign = this.campaigns.get(campaignId)!
+        if (change.op === 'report') {
+          const checked = prepareReport(change.report, campaign, now)
+          if ('problem' in checked) return fail(checked.problem)
+          this.briefing.addReport(campaignId, checked.value)
+        } else {
+          const checked = prepareMission(change.item, campaign, this.briefing.get(campaignId).missions, now)
+          if ('problem' in checked) return fail(checked.problem)
+          this.briefing.addMission(campaignId, checked.value)
+        }
+      }
     }
     this.campaigns.withDb(campaignId, (db) =>
       db.prepare('UPDATE proposal SET status = ?, decided_at = ?, note = ?, event_id = ? WHERE id = ?').run(approve === true ? 'approved' : 'rejected', now.toISOString(), why, eventId, proposal.id)

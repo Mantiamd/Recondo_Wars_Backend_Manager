@@ -1,0 +1,246 @@
+import { mkdtempSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
+import type { AiCall, AiProvider, AiReply } from '../src/main/ai/provider'
+import { AiService } from '../src/main/aiService'
+import { seedBundledMaps } from '../src/main/mapLibrary'
+import { MissionService } from '../src/main/missionService'
+import { missionIo } from '../src/main/missions'
+import { BriefingStore } from '../src/main/storage/briefingStore'
+import { CampaignStore } from '../src/main/storage/campaignStore'
+import { MapStore } from '../src/main/storage/mapStore'
+import { WorldStore } from '../src/main/storage/worldStore'
+import { DEFAULT_AI_SETTINGS } from '../src/shared/ai'
+import { checkProposal, type ProposedChange } from '../src/shared/aiJobs'
+import { advanceWorldRequest, findOpportunitiesRequest, opforTurnRequest, readOpforTurn, readOpportunities, type OpforReply, type WorldInput } from '../src/shared/aiWorld'
+import { startingCampaignAssets } from '../src/shared/assets/campaign'
+import { getGuidance } from '../src/shared/guidance'
+import { advanceGameTime, hoursBetween } from '../src/shared/mission'
+import { getProfile } from '../src/shared/profiles'
+import { applyChange, defaultTheater, emptyWorldData, type Change, type WorldData } from '../src/shared/world'
+
+const campaign = { name: 'Rhino', maps: ['rtbf_oscar_eight'], cycle: 1 }
+const now = new Date('2026-11-20T12:00:00Z')
+const blank: Omit<ProposedChange, 'action' | 'reason'> = { entityId: null, name: null, kind: null, areaId: null, grid: null, description: null, status: null, strength: null, number: null, resultId: null, side: null, belief: null, beliefStatus: null, source: null }
+
+// A small world with something on each side and a secret on each side.
+function world(): WorldData {
+  const changes: Change[] = [
+    { op: 'create', table: 'area', values: { name: 'Target Area Hotel-9', theater: 1, map: 'rtbf_oscar_eight' } },
+    { op: 'create', table: 'entity', values: { name: 'K-25 trail patrol', kind: 'force', side: 'opfor', theater: 1, area: 1, grid: '10910805', status: 'damaged', strength: 'light', number: 3 } },
+    { op: 'create', table: 'entity', values: { name: 'FOB Kontum launch site', kind: 'base', side: 'blufor', theater: 1, map: 'rtbf_oscar_eight', grid: '17802038', status: 'active' } },
+    { op: 'create', table: 'team', values: { name: 'RT Python', status: 'active' } },
+    { op: 'create', table: 'person', values: { name: 'SFC Shriver', status: 'active', team: 1 } },
+    { op: 'create', table: 'knowledge', values: { side: 'opfor', belief: 'Enemy commandos were seen on the trail near 1089 0805.', status: 'reported', source: 'patrol report' } },
+    { op: 'create', table: 'knowledge', values: { side: 'blufor', belief: 'Covey reports cooking smoke north of the river bend.', status: 'reported', source: 'Covey' } }
+  ]
+  return changes.reduce((data, change) => applyChange(data, campaign, change, { actor: 'human' }, now).data, defaultTheater(emptyWorldData(), campaign, now)!.data)
+}
+const input = (hours = 24): WorldInput => ({ campaign: { name: 'Rhino', cycle: 1, gameTime: '1964-01-25T06:00', blufor: 'MACV-SOG', enemy: 'NVA' }, hours, assets: startingCampaignAssets('nva'), state: world().state })
+
+describe('the game clock', () => {
+  it('measures whole hours between two game times', () => {
+    expect(hoursBetween('1964-01-24T06:00', '1964-01-25T06:00')).toBe(24)
+    expect(hoursBetween('1964-01-24T06:00', advanceGameTime('1964-01-24T06:00', 60))).toBe(60)
+    expect(hoursBetween('1964-01-25T06:00', '1964-01-24T06:00')).toBe(0)
+    expect(hoursBetween('', '1964-01-24T06:00')).toBe(0)
+  })
+})
+
+describe('what each role is shown', () => {
+  it('the enemy commander is given only the enemy’s own forces and beliefs', () => {
+    const request = opforTurnRequest(input())
+    expect(request.job).toBe('opforTurn')
+    expect(request.tools).toBeUndefined()
+    expect(request.user).toContain('K-25 trail patrol')
+    expect(request.user).toContain('Enemy commandos were seen on the trail')
+    expect(request.user).toContain('Target Area Hotel-9')
+    // Nothing of the players' side: not their base, their team, their people or what they believe.
+    for (const secret of ['FOB Kontum', '17802038', 'RT Python', 'Shriver', 'Covey', 'cooking smoke', 'MACV-SOG', 'Rhino']) expect(request.user, secret).not.toContain(secret)
+    expect(request.system).toContain('You know only what you are given')
+  })
+
+  it('the game master is given everything, the enemy’s intentions and the map tools', () => {
+    const opfor: OpforReply = { assessment: 'They will come back.', intents: [{ entityId: 1, action: 'ambush', areaId: 1, nearGrid: '10890805', description: 'Lay an ambush on the trail.', reason: 'Commandos were seen there.' }] }
+    const request = advanceWorldRequest(input(48), opfor)
+    expect(request.job).toBe('advanceWorld')
+    expect(request.user).toContain('Advance the world by 48 hours.')
+    expect(request.user).toContain('Lay an ambush on the trail.')
+    expect(request.user).toContain('FOB Kontum launch site')
+    expect(request.user).toContain('cooking smoke')
+    expect(request.tools!.map((t) => t.name)).toEqual(['map_overview', 'look_at', 'flat_ground', 'route'])
+    expect(request.system).toContain('one band for each full day')
+  })
+
+  it('the briefing staff are told what the players have, what is true, and how much room there is', () => {
+    const request = findOpportunitiesRequest({ ...input(0), guidance: getGuidance('sog'), briefer: getProfile('sog').briefer, reports: [], items: [], room: 1 })
+    expect(request.job).toBe('findOpportunities')
+    expect(request.user).toContain('"taskings": 1')
+    expect(request.user).toContain('cooking smoke')
+    expect(request.user).toContain('K-25 trail patrol')
+    expect(request.system).toContain('Never state the true world outright')
+    const schema = request.schema as { properties: { reports: { items: { properties: { source: { enum: string[] } } } }; items: { items: { properties: { missionType: { enum: string[] } } } } } }
+    expect(schema.properties.reports.items.properties.source.enum).toContain('covey')
+    expect(schema.properties.items.items.properties.missionType.enum).toContain('wiretap')
+  })
+
+  it('reads only answers of the shape asked for', () => {
+    expect(readOpforTurn('{"assessment":"Quiet.","intents":[]}')).toEqual({ assessment: 'Quiet.', intents: [] })
+    expect(readOpforTurn('{"assessment":"x","intents":[{"action":"move"}]}')).toBeUndefined()
+    expect(readOpforTurn('Orders follow')).toBeUndefined()
+    expect(readOpportunities('{"reports":[],"items":[]}')).toEqual({ reports: [], items: [] })
+    expect(readOpportunities('{"reports":[{"subject":"x"}],"items":[]}')).toBeUndefined()
+  })
+})
+
+describe('checking a world advance', () => {
+  const data = world()
+  const check = (proposed: Partial<ProposedChange>, hours: number) => checkProposal({ ...blank, action: 'update_entity', entityId: 1, reason: 'r', ...proposed }, data, campaign, 'rtbf_oscar_eight', [], hours)
+
+  it('lets an entity move to a new grid and area', () => {
+    expect(check({ grid: '1160 0812', areaId: 1 }, 24)).toMatchObject({ change: { op: 'update', values: { grid: '1160 0812', area: 1 } } })
+    expect(check({ grid: '1160 0812', areaId: 1 }, 24).problem).toBeUndefined()
+    expect(check({ areaId: 9 }, 24).problem).toBe('Area: that area does not exist.')
+  })
+
+  it('holds strength to one band a day', () => {
+    expect(check({ strength: 'moderate' }, 24).problem).toBeUndefined()
+    expect(check({ strength: 'heavy' }, 24).problem).toBe('It moves strength 2 bands in 24 hours; one band a day is the most.')
+    expect(check({ strength: 'heavy' }, 48).problem).toBeUndefined()
+    expect(check({ strength: 'none' }, 6).problem).toBeUndefined()
+    // A results evaluation covers no span of time, so the rule does not apply there.
+    expect(checkProposal({ ...blank, action: 'update_entity', entityId: 1, strength: 'heavy', reason: 'r' }, data, campaign, 'rtbf_oscar_eight').problem).toBeUndefined()
+  })
+})
+
+describe('the living world, run by the AI service', () => {
+  let dir: string
+  let maps: MapStore
+  let campaigns: CampaignStore
+  let worldStore: WorldStore
+  let missions: MissionService
+  let service: AiService
+  let id: string
+  let calls: AiCall[]
+  let answers: Record<string, (call: AiCall) => string>
+  const usage = { inputTokens: 5_000, outputTokens: 1_000, cacheReadTokens: 0, cacheWriteTokens: 0 }
+  const at = (minute: number) => new Date(Date.UTC(2026, 10, 20, 12, minute))
+
+  beforeAll(async () => {
+    dir = mkdtempSync(join(tmpdir(), 'rwbm-living-'))
+    maps = new MapStore(join(dir, 'maps'))
+    await seedBundledMaps(maps, join(__dirname, '..', 'resources', 'maps'))
+  })
+  afterAll(() => rmSync(dir, { recursive: true, force: true }))
+
+  beforeEach(() => {
+    const base = mkdtempSync(join(dir, 'run-'))
+    campaigns = new CampaignStore(join(base, 'campaigns'))
+    worldStore = new WorldStore(campaigns)
+    missions = new MissionService(campaigns, worldStore, maps, missionIo(join(base, 'snapshots')))
+    id = campaigns.create({ name: 'Rhino', profileId: 'sog', aggressorId: 'nva', maps: ['rtbf_oscar_eight'] }).id
+    worldStore.apply(id, { op: 'create', table: 'entity', values: { name: 'K-25 trail patrol', kind: 'force', side: 'opfor', theater: 1, map: 'rtbf_oscar_eight', grid: '10910805', status: 'damaged', strength: 'light', number: 3 } }, { actor: 'human' })
+    worldStore.apply(id, { op: 'create', table: 'knowledge', values: { side: 'opfor', belief: 'Enemy commandos were seen on the trail near 1089 0805.', status: 'reported' } }, { actor: 'human' })
+
+    calls = []
+    answers = {
+      opforTurn: () => JSON.stringify({ assessment: 'The Americans will return to the trail.', intents: [{ entityId: 1, action: 'ambush', areaId: null, nearGrid: '10890805', description: 'Move east and lay an ambush.', reason: 'Commandos were seen there.' }] }),
+      advanceWorld: (call) => {
+        call.runTool!('look_at', { grid: '11600812' })
+        return JSON.stringify({
+          summary: 'The patrol moved east along the trail and was brought back up to strength.',
+          changes: [
+            { ...blank, action: 'update_entity', entityId: 1, grid: '11600812', status: 'active', strength: 'moderate', reason: 'The commander ordered an ambush east of the contact.' },
+            { ...blank, action: 'update_entity', entityId: 1, strength: 'heavy', reason: 'Too far in a day.' }
+          ]
+        })
+      },
+      findOpportunities: () =>
+        JSON.stringify({
+          reports: [{ source: 'covey', reliability: 'B', credibility: 3, grid: '11600812', subject: 'Movement on the trail', body: 'Covey saw fresh tracks east of the river.', reason: 'The patrol moved there; the count is a guess.' }],
+          items: [
+            { missionType: 'area-recon', target: 'Trail east of the river', grid: '11600812', summary: 'Confirm the movement Covey reported.', reason: 'Rests on the Covey report.' },
+            { missionType: 'wiretap', target: 'Trail junction', grid: null, summary: 'Tap the line.', reason: 'A second one.' }
+          ]
+        })
+    }
+    const provider: AiProvider = {
+      id: 'anthropic',
+      label: 'Recorded',
+      testConnection: async () => ({ ok: true, message: '' }),
+      run: async (call): Promise<AiReply> => {
+        calls.push(call)
+        return { text: answers[call.request.job]!(call), model: 'claude-opus-5-5', usage, refused: false, toolCalls: [] }
+      }
+    }
+    service = new AiService(campaigns, worldStore, missions, { settings: () => ({ ...DEFAULT_AI_SETTINGS, enabled: true }), key: () => 'sk-ant-test-0000000000000000', provider: () => provider, describeError: (e) => (e as Error).message }, maps)
+  })
+
+  it('runs the enemy’s turn, then the world, and holds every change for approval', async () => {
+    const result = await service.advanceWorld(id, at(1))
+    expect(result).toMatchObject({ ok: true, message: expect.stringContaining('proposed 2 changes for the 24 hours that passed (about $0.08)') })
+    expect(calls.map((c) => c.request.job)).toEqual(['opforTurn', 'advanceWorld'])
+    // The enemy commander's call has no tools and nothing of the players' side.
+    expect(calls[0]!.request.tools).toBeUndefined()
+    expect(calls[0]!.request.user).not.toContain('MACV-SOG')
+    // The game master is told what the enemy decided.
+    expect(calls[1]!.request.user).toContain('Move east and lay an ambush.')
+
+    const view = service.view(id)!
+    expect(view.runs.map((r) => [r.job, r.status])).toEqual([
+      ['advanceWorld', 'ok'],
+      ['opforTurn', 'ok']
+    ])
+    expect(view.runs[1]!.summary).toBe('The Americans will return to the trail.')
+    expect(view.proposals.map((p) => [p.job, p.status, p.problem])).toEqual([
+      ['advanceWorld', 'pending', ''],
+      ['advanceWorld', 'pending', 'It moves strength 2 bands in 24 hours; one band a day is the most.']
+    ])
+    expect(worldStore.state(id)!.entity[0]!.values).toMatchObject({ grid: '10910805', status: 'damaged' })
+
+    expect(service.decide(id, 1, true, '', at(2))).toMatchObject({ ok: true })
+    expect(worldStore.state(id)!.entity[0]!.values).toMatchObject({ grid: '11600812', status: 'active', strength: 'moderate' })
+    expect(worldStore.events(id).at(-1)).toMatchObject({ actor: 'llm', reason: 'The commander ordered an ambush east of the contact.' })
+  })
+
+  it('advances only when game time has passed, and not while changes are waiting', async () => {
+    await service.advanceWorld(id, at(1))
+    expect(await service.advanceWorld(id, at(2))).toEqual({ ok: false, message: 'Decide the 2 world changes already waiting before advancing again.' })
+    service.decide(id, 1, false, '')
+    service.decide(id, 2, false, '')
+    expect(await service.advanceWorld(id, at(3))).toEqual({ ok: false, message: 'No game time has passed since the world was last advanced. Close a cycle first.' })
+    expect(calls).toHaveLength(2)
+  })
+
+  it('stops after the enemy’s turn when that call fails, and says which step failed', async () => {
+    answers.advanceWorld = () => 'not json'
+    expect(await service.advanceWorld(id, at(1))).toMatchObject({ ok: false, message: expect.stringContaining("The enemy's turn was decided, but the world could not be advanced") })
+    expect(service.view(id)!.proposals).toEqual([])
+    // Nothing was recorded as advanced, so it can be tried again.
+    answers.advanceWorld = () => '{"summary":"Quiet.","changes":[]}'
+    expect(await service.advanceWorld(id, at(2))).toMatchObject({ ok: true, message: expect.stringContaining('nothing that changes in 24 hours') })
+  })
+
+  it('proposes reports and taskings, and an approved one appears on the briefing screens', async () => {
+    const result = await service.findOpportunities(id, at(1))
+    expect(result).toMatchObject({ ok: true, message: expect.stringContaining('1 reports and 2 taskings') })
+    const proposals = service.view(id)!.proposals
+    expect(proposals.map((p) => [p.summary, p.problem])).toEqual([
+      ['Intel report: Movement on the trail', ''],
+      ['New tasking: Trail east of the river', ''],
+      // The Ops Officer gives one tasking at a time.
+      ['New tasking: Trail junction', 'There is room for only 1 more taskings.']
+    ])
+    const briefing = new BriefingStore(campaigns)
+    expect(briefing.get(id)).toEqual({ reports: [], missions: [] })
+
+    expect(service.approveAll(id, at(2))).toMatchObject({ ok: true })
+    const after = briefing.get(id)
+    expect(after.reports).toMatchObject([{ source: 'covey', reliability: 'B', credibility: 3, grid: '11600812', map: 'rtbf_oscar_eight', subject: 'Movement on the trail' }])
+    expect(after.missions).toMatchObject([{ kind: 'tasking', missionType: 'area-recon', target: 'Trail east of the river', status: 'open' }])
+    // The game master's reasons stay with the proposal; they are not part of what the players read.
+    expect(JSON.stringify(after)).not.toContain('the count is a guess')
+    expect(service.view(id)!.proposals.map((p) => p.status)).toEqual(['approved', 'approved', 'pending'])
+  })
+})

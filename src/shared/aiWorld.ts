@@ -1,0 +1,268 @@
+import { MAP_TOOLS } from './aiDraft'
+import { EVALUATION_SCHEMA, type AiRequest, type EvaluationReply } from './aiJobs'
+import { assetsFor } from './assets'
+import type { CampaignAssets } from './assets/campaign'
+import { CREDIBILITY, RELIABILITY, type MissionItem, type IntelReport, type NewIntelReport, type NewMissionItem } from './briefing'
+import type { BriefingGuidance } from './guidance'
+import type { BrieferRole } from './profiles'
+import prompts from './prompts.json'
+import type { WorldState } from './world'
+
+// The living world: what happens between missions. Three jobs, each given a different view of the campaign.
+//
+//   opforTurn          The enemy commander. Sees only the enemy's own forces and what the enemy believes, and
+//                      says what the enemy intends to do. It is never shown the truth about the players.
+//   advanceWorld       The game master. Sees everything, takes the enemy's intentions and the time that has
+//                      passed, and proposes what actually changes in the world.
+//   findOpportunities  The briefing officer's staff. Sees the truth and what the players already believe, and
+//                      proposes the intel reports and leads the players' sources would plausibly produce.
+//
+// Fog of war comes from what each request contains, not from asking the model to ignore things: the enemy
+// commander's request is built without the players' records in it at all.
+
+export interface WorldInput {
+  campaign: { name: string; cycle: number; gameTime: string; blufor: string; enemy: string }
+  // Game hours since the world was last advanced.
+  hours: number
+  assets: CampaignAssets
+  state: WorldState
+}
+
+const current = (state: WorldState, side: string) => state.knowledge.filter((k) => k.values.side === side && k.values.status !== 'superseded')
+const areasOf = (state: WorldState) => state.area.map((a) => ({ id: a.id, name: a.values.name, map: a.values.map, southWest: a.values.sw, northEast: a.values.ne, description: a.values.description }))
+const entityOf = (e: WorldState['entity'][number]) => ({
+  id: e.id,
+  name: e.values.name,
+  kind: e.values.kind,
+  areaId: e.values.area,
+  map: e.values.map,
+  grid: e.values.grid,
+  status: e.values.status,
+  strength: e.values.strength,
+  number: e.values.number,
+  description: e.values.description
+})
+const factionsOf = (assets: CampaignAssets) =>
+  assets.map((f) => {
+    const source = assetsFor(f.faction)
+    return { faction: f.faction, name: source?.label ?? f.faction, tiers: f.tiers.map((t) => ({ tier: t.id, use: source?.tiers.find((s) => s.id === t.id)?.use ?? '' })), doesNotUse: f.unusedSystems }
+  })
+
+// --- The enemy's turn --------------------------------------------------------------------------------------------
+
+export const INTENT_ACTIONS = ['hold', 'move', 'reinforce', 'withdraw', 'establish', 'patrol', 'search', 'ambush', 'resupply', 'other'] as const
+
+export interface OpforIntent {
+  // The enemy's own entity that acts, when it is one that exists.
+  entityId: number | null
+  action: string
+  areaId: number | null
+  nearGrid: string | null
+  description: string
+  reason: string
+}
+
+export interface OpforReply {
+  assessment: string
+  intents: OpforIntent[]
+}
+
+const nullable = (schema: Record<string, unknown>) => ({ anyOf: [schema, { type: 'null' }] })
+
+const OPFOR_SCHEMA = {
+  type: 'object',
+  additionalProperties: false,
+  required: ['assessment', 'intents'],
+  properties: {
+    assessment: { type: 'string', description: 'The enemy commander’s reading of the situation, three to five sentences, from what the enemy knows.' },
+    intents: {
+      type: 'array',
+      items: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['entityId', 'action', 'areaId', 'nearGrid', 'description', 'reason'],
+        properties: {
+          entityId: nullable({ type: 'integer', description: 'One of your own entities, by the id given, when it is the one acting.' }),
+          action: { type: 'string', enum: [...INTENT_ACTIONS] },
+          areaId: nullable({ type: 'integer', description: 'An area by the id given, when the action is about one.' }),
+          nearGrid: nullable({ type: 'string', description: 'An 8-digit grid you already know of, when the action is about a place.' }),
+          description: { type: 'string', description: 'What is to be done, in one or two sentences.' },
+          reason: { type: 'string', description: 'Why, from what you know or believe.' }
+        }
+      }
+    }
+  }
+} as const
+
+// The enemy commander's view. Nothing of the players' side is in it: not their people, teams, bases or beliefs,
+// and not the truth about anything the enemy has not been told. Only the enemy's own records.
+export function opforTurnRequest(input: WorldInput): AiRequest {
+  const { state } = input
+  const view = {
+    youCommand: input.campaign.enemy,
+    dateAndTime: input.campaign.gameTime,
+    hoursSinceYouLastTookStock: input.hours,
+    yourForces: factionsOf(input.assets),
+    areas: areasOf(state),
+    yourEntities: state.entity.filter((e) => e.values.side === 'opfor').map(entityOf),
+    whatYouBelieve: current(state, 'opfor').map((k) => ({ belief: k.values.belief, aboutYourEntityId: k.values.subject, status: k.values.status, source: k.values.source }))
+  }
+  return { job: 'opforTurn', system: prompts.opforTurn.system.join('\n'), user: `Decide what your forces do next.\n\n${JSON.stringify(view, null, 1)}`, schema: OPFOR_SCHEMA }
+}
+
+export function readOpforTurn(text: string): OpforReply | undefined {
+  try {
+    const v = JSON.parse(text) as Partial<OpforReply>
+    if (typeof v?.assessment !== 'string' || !Array.isArray(v.intents)) return undefined
+    return v.intents.every((i) => typeof i === 'object' && i !== null && typeof i.action === 'string' && typeof i.description === 'string') ? (v as OpforReply) : undefined
+  } catch {
+    return undefined
+  }
+}
+
+// --- Advancing the world -----------------------------------------------------------------------------------------
+
+// The game master's view: the whole truth, both sides' beliefs, the time that has passed and what the enemy
+// intends. Its answer has the same shape as a results evaluation, so the same checks apply to it.
+export function advanceWorldRequest(input: WorldInput, opfor: OpforReply): AiRequest {
+  const { state } = input
+  const view = {
+    campaign: input.campaign,
+    hoursPassing: input.hours,
+    enemyForces: factionsOf(input.assets),
+    whatTheEnemyIntends: { assessment: opfor.assessment, intents: opfor.intents },
+    world: {
+      areas: areasOf(state),
+      entities: state.entity.map((e) => ({ ...entityOf(e), side: e.values.side })),
+      enemyBeliefs: current(state, 'opfor').map((k) => ({ belief: k.values.belief, aboutEntityId: k.values.subject, status: k.values.status })),
+      playerBeliefs: current(state, 'blufor').map((k) => ({ belief: k.values.belief, aboutEntityId: k.values.subject, status: k.values.status }))
+    }
+  }
+  return {
+    job: 'advanceWorld',
+    system: prompts.advanceWorld.system.join('\n'),
+    user: `Advance the world by ${input.hours} hours.\n\n${JSON.stringify(view, null, 1)}`,
+    schema: EVALUATION_SCHEMA,
+    tools: MAP_TOOLS
+  }
+}
+
+export type AdvanceReply = EvaluationReply
+
+// --- Opportunities -----------------------------------------------------------------------------------------------
+
+export interface OpportunitiesReply {
+  reports: { source: string; reliability: string; credibility: number; grid: string | null; subject: string; body: string; reason: string }[]
+  items: { missionType: string; target: string; grid: string | null; summary: string; reason: string }[]
+}
+
+export interface OpportunitiesInput extends WorldInput {
+  guidance: BriefingGuidance
+  briefer: BrieferRole
+  // The map reports and leads are about: the campaign's first map unless the view says otherwise.
+  reports: IntelReport[]
+  items: MissionItem[]
+  // How many more leads or taskings the briefing officer may have open.
+  room: number
+}
+
+function opportunitiesSchema(guidance: BriefingGuidance): Record<string, unknown> {
+  return {
+    type: 'object',
+    additionalProperties: false,
+    required: ['reports', 'items'],
+    properties: {
+      reports: {
+        type: 'array',
+        items: {
+          type: 'object',
+          additionalProperties: false,
+          required: ['source', 'reliability', 'credibility', 'grid', 'subject', 'body', 'reason'],
+          properties: {
+            source: { type: 'string', enum: guidance.intelSources.map((s) => s.id) },
+            reliability: { type: 'string', enum: RELIABILITY.map((r) => r.id), description: 'How reliable the source is: A completely, through F cannot be judged.' },
+            credibility: { type: 'integer', enum: CREDIBILITY.map((c) => c.id), description: 'How credible this information is: 1 confirmed by other sources, through 6 cannot be judged.' },
+            grid: nullable({ type: 'string', description: '8-digit grid the report concerns, if it names a place.' }),
+            subject: { type: 'string', description: 'A short subject line.' },
+            body: { type: 'string', description: 'The report as the players would read it, two to five sentences.' },
+            reason: { type: 'string', description: 'For the game master only, never shown to the players: what in the true world this report comes from, and how accurate it is.' }
+          }
+        }
+      },
+      items: {
+        type: 'array',
+        items: {
+          type: 'object',
+          additionalProperties: false,
+          required: ['missionType', 'target', 'grid', 'summary', 'reason'],
+          properties: {
+            missionType: { type: 'string', enum: guidance.missionTypes.map((t) => t.id) },
+            target: { type: 'string', description: 'The target or area, in a few words.' },
+            grid: nullable({ type: 'string', description: '8-digit grid, if it has one.' }),
+            summary: { type: 'string', description: 'What is wanted and why, as the briefing officer would put it, two to four sentences.' },
+            reason: { type: 'string', description: 'For the game master only: which reports or beliefs this rests on.' }
+          }
+        }
+      }
+    }
+  }
+}
+
+export function findOpportunitiesRequest(input: OpportunitiesInput): AiRequest {
+  const { state, guidance, briefer } = input
+  const view = {
+    campaign: input.campaign,
+    briefingOfficer: { title: briefer.fullTitle, gives: briefer.itemPlural, howItWorks: briefer.flow === 'leads' ? 'Offers leads; the team chooses which to take.' : 'Assigns a tasking; the team accepts it or pushes back.' },
+    intelSources: guidance.intelSources,
+    missionTypes: guidance.missionTypes,
+    authorsRules: guidance.guidance,
+    roomForNew: { [briefer.itemPlural]: input.room },
+    whatThePlayersAlreadyHave: {
+      beliefs: current(state, 'blufor').map((k) => ({ belief: k.values.belief, status: k.values.status, source: k.values.source })),
+      recentReports: input.reports.slice(-12).map((r) => ({ cycle: r.cycle, subject: r.subject, grade: `${r.reliability}-${r.credibility}`, grid: r.grid })),
+      [briefer.itemPlural]: input.items.map((m) => ({ cycle: m.cycle, type: m.missionType, target: m.target, status: m.status }))
+    },
+    theTrueWorld: {
+      areas: areasOf(state),
+      entities: state.entity.map((e) => ({ ...entityOf(e), side: e.values.side })),
+      enemyBeliefs: current(state, 'opfor').map((k) => k.values.belief)
+    }
+  }
+  return {
+    job: 'findOpportunities',
+    system: prompts.findOpportunities.system.join('\n'),
+    user: `Write the intel reports and ${briefer.itemPlural} for cycle ${input.campaign.cycle}.\n\n${JSON.stringify(view, null, 1)}`,
+    schema: opportunitiesSchema(guidance)
+  }
+}
+
+export function readOpportunities(text: string): OpportunitiesReply | undefined {
+  try {
+    const v = JSON.parse(text) as Partial<OpportunitiesReply>
+    if (!Array.isArray(v?.reports) || !Array.isArray(v.items)) return undefined
+    const ok = [...v.reports, ...v.items].every((x) => typeof x === 'object' && x !== null && typeof x.reason === 'string')
+    return ok ? (v as OpportunitiesReply) : undefined
+  } catch {
+    return undefined
+  }
+}
+
+// What a briefing proposal would add, as the briefing screens' own input shapes.
+export const toReport = (r: OpportunitiesReply['reports'][number], map: string): NewIntelReport => ({
+  source: r.source,
+  reliability: r.reliability as NewIntelReport['reliability'],
+  credibility: r.credibility as NewIntelReport['credibility'],
+  map: r.grid ? map : undefined,
+  grid: r.grid ?? undefined,
+  subject: r.subject,
+  body: r.body
+})
+
+export const toItem = (i: OpportunitiesReply['items'][number], map: string): NewMissionItem => ({
+  missionType: i.missionType,
+  target: i.target,
+  map: i.grid ? map : undefined,
+  grid: i.grid ?? undefined,
+  summary: i.summary,
+  expiresCycle: undefined
+})

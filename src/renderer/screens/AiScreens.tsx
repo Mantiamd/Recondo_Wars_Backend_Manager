@@ -97,6 +97,7 @@ export function Approvals({ campaign }: { campaign: CampaignSummary }) {
           from there it can be corrected like any other change.
         </p>
         <EvaluateCard campaign={campaign} view={view} message={message} take={take} />
+        <BetweenMissions campaign={campaign} view={view} take={take} />
         {pending.length === 0 && <p className="muted">Nothing is waiting.</p>}
         {pending.map((p) => (
           <ProposalCard key={p.id} proposal={p} world={world} onDecide={async (approve, note) => take(await window.rwbm.aiDecide(campaign.id, p.id, approve, note))} />
@@ -242,6 +243,34 @@ function EvaluateCard({ campaign, view, message, take }: { campaign: CampaignSum
         {waiting > 0 && <span className="muted">{waiting} proposals waiting under Approvals.</span>}
       </div>
       {message && <p className={message.ok ? 'ok' : 'issues error'}>{message.ok ? '✓' : '✗'} {message.text}</p>}
+    </div>
+  )
+}
+
+// The two steps that move the campaign on between missions. Each is started by the user, since each is billed.
+function BetweenMissions({ campaign, view, take }: { campaign: CampaignSummary; view: AiView; take: (result: AiResult) => boolean }) {
+  const [busy, setBusy] = useState<'world' | 'intel'>()
+  const run = async (which: 'world' | 'intel') => {
+    setBusy(which)
+    take(await (which === 'world' ? window.rwbm.aiAdvanceWorld(campaign.id) : window.rwbm.aiFindOpportunities(campaign.id)))
+    setBusy(undefined)
+  }
+  return (
+    <div className="brief-card">
+      <strong>Between missions</strong>
+      <p className="muted">
+        After a cycle is closed and time has moved on, these let the campaign move with it. First the enemy commander, who is shown only the enemy&apos;s own
+        forces and what the enemy believes, decides what those forces do; then the game master proposes what actually changes in the world. Once you have
+        decided those, ask for the intel reports and leads your own sources would now produce. Everything waits here for your decision.
+      </p>
+      <div className="button-row">
+        <button disabled={busy !== undefined || !view.ready} onClick={() => void run('world')}>
+          {busy === 'world' ? 'The enemy is taking its turn… this can take a few minutes' : '1. Run the enemy\u2019s turn and advance the world'}
+        </button>
+        <button disabled={busy !== undefined || !view.ready} onClick={() => void run('intel')}>
+          {busy === 'intel' ? 'Writing reports…' : '2. Write intel reports and leads'}
+        </button>
+      </div>
     </div>
   )
 }

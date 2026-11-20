@@ -1,4 +1,4 @@
-import { checkProposal, estimateCost, evaluateResultsRequest, readEvaluation, type AiRun, type AiView, type Proposal, type ProposedChange } from '../shared/aiJobs'
+import { isWorldChange, checkProposal, estimateCost, evaluateResultsRequest, readEvaluation, type AiRun, type AiView, type Proposal, type ProposedChange } from '../shared/aiJobs'
 import { startingGameTime } from '../shared/mission'
 import { getProfile } from '../shared/profiles'
 import { cleanCampaignAssets, startingCampaignAssets, type CampaignAssets } from '../shared/assets/campaign'
@@ -247,6 +247,8 @@ export function installBrowserPreview(): void {
       return { ok: true, ...aiViewOf(id)!, message: `The AI proposed ${changes.length} changes. They are waiting under Approvals.` }
     },
     aiDraftMission: async () => ({ ok: false, message: 'Drafting needs map data and the model, so it is not available in a browser preview: start the app with npm run dev.' }),
+    aiAdvanceWorld: async () => ({ ok: false, message: 'Advancing the world needs map data and the model, so it is not available in a browser preview: start the app with npm run dev.' }),
+    aiFindOpportunities: async () => ({ ok: false, message: 'Not available in a browser preview: start the app with npm run dev.' }),
     aiDecide: async (id, proposalId, approve, note) => {
       const campaign = campaigns.find((c) => c.id === id)
       const proposal = aiOf(id).proposals.find((x) => x.id === proposalId)
@@ -254,6 +256,7 @@ export function installBrowserPreview(): void {
       if (approve) {
         if (proposal.problem) return { ok: false, message: `This proposal cannot be applied: ${proposal.problem}` }
         try {
+          if (!isWorldChange(proposal.change)) return { ok: false, message: 'Not available in a browser preview.' }
           const applied = applyChange(worldOf(campaign), campaign, proposal.change, { actor: 'llm', reason: proposal.reason }, new Date())
           worlds.set(id, applied.data)
           proposal.eventId = applied.event.id

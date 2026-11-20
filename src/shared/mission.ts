@@ -315,6 +315,16 @@ export function advanceGameTime(gameTime: string, hours: number): string {
   return new Date(start + Math.round(hours * 60) * 60_000).toISOString().slice(0, 16)
 }
 
+// Whole game hours from one time to a later one; 0 when the second is not later.
+export function hoursBetween(from: string, to: string): number {
+  const ms = (t: string) => {
+    const m = GAME_TIME.exec(t)
+    return m ? Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3]), Number(m[4]), Number(m[5])) : NaN
+  }
+  const hours = Math.round((ms(to) - ms(from)) / 3_600_000)
+  return Number.isFinite(hours) && hours > 0 ? hours : 0
+}
+
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
 
 // "1 Mar 1968, 0600"

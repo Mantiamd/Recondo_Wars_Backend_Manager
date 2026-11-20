@@ -1,4 +1,5 @@
 import type { AiModelId } from './ai'
+import type { NewIntelReport, NewMissionItem } from './briefing'
 import type { Mission, ResultRow } from './mission'
 import prompts from './prompts.json'
 import { applyChange, ChangeRefused, find, nameOf, STRENGTHS, WORLD, type Change, type FieldValue, type WorldData, type WorldState } from './world'
@@ -9,10 +10,16 @@ import { applyChange, ChangeRefused, find, nameOf, STRENGTHS, WORLD, type Change
 // app checks every proposed change against the same rules a person's edit goes through, and holds it for
 // approval. Everything here is free of storage and of the network, so tests run it against recorded replies.
 
-export const AI_JOBS = ['evaluateResults', 'draftMission'] as const
+export const AI_JOBS = ['evaluateResults', 'draftMission', 'opforTurn', 'advanceWorld', 'findOpportunities'] as const
 export type AiJob = (typeof AI_JOBS)[number]
 
-export const JOB_LABELS: Record<AiJob, string> = { evaluateResults: 'Evaluate results', draftMission: 'Draft mission' }
+export const JOB_LABELS: Record<AiJob, string> = {
+  evaluateResults: 'Evaluate results',
+  draftMission: 'Draft mission',
+  opforTurn: 'Enemy turn',
+  advanceWorld: 'Advance world',
+  findOpportunities: 'Intel and leads'
+}
 
 // --- Cost --------------------------------------------------------------------------------------------------------
 
@@ -86,7 +93,7 @@ export interface ProposedChange {
   action: 'update_entity' | 'add_entity' | 'add_belief'
   // update_entity: the entity to change. add_belief: the entity the belief is about, if any.
   entityId: number | null
-  // add_entity only.
+  // add_entity: what it is and where. areaId and grid on update_entity move an entity that exists.
   name: string | null
   kind: string | null
   areaId: number | null
@@ -112,7 +119,7 @@ export interface EvaluationReply {
   changes: ProposedChange[]
 }
 
-const EVALUATION_SCHEMA = {
+export const EVALUATION_SCHEMA = {
   type: 'object',
   additionalProperties: false,
   required: ['summary', 'changes'],
@@ -129,8 +136,8 @@ const EVALUATION_SCHEMA = {
           entityId: nullable({ type: 'integer', description: 'An id from the world entities given. Required for update_entity; optional subject for add_belief.' }),
           name: nullable({ type: 'string', description: 'add_entity: a short name.' }),
           kind: nullable({ type: 'string', enum: [...choices('kind')] }),
-          areaId: nullable({ type: 'integer', description: 'add_entity: an id from the areas given, if it lies in one.' }),
-          grid: nullable({ type: 'string', description: 'add_entity: 8-digit grid, if known.' }),
+          areaId: nullable({ type: 'integer', description: 'An id from the areas given. add_entity: the area it lies in. update_entity: the area it moves to.' }),
+          grid: nullable({ type: 'string', description: '8-digit grid. add_entity: where it is. update_entity: where it moves to.' }),
           description: nullable({ type: 'string' }),
           status: nullable({ type: 'string', enum: [...choices('status')] }),
           strength: nullable({ type: 'string', enum: [...STRENGTHS] }),
@@ -229,17 +236,38 @@ const defined = <T extends Record<string, unknown>>(values: T) => Object.fromEnt
 // Turns one proposed change into a change the change service understands, and tries it against the world without
 // keeping the result. The rules are the same ones a person's edit goes through, plus the limits on what the
 // model may touch.
-export function checkProposal(proposed: ProposedChange, data: WorldData, campaign: { maps: string[]; cycle: number }, map: string, resultIds: string[] = []): CheckedProposal {
+// `hours`, when given, is how much game time the change covers: strength may then move one band per full day.
+export function checkProposal(
+  proposed: ProposedChange,
+  data: WorldData,
+  campaign: { maps: string[]; cycle: number },
+  map: string,
+  resultIds: string[] = [],
+  hours?: number
+): CheckedProposal {
   const { state } = data
   let change: Change
   let problem: string | undefined
   if (proposed.action === 'update_entity') {
     const entity = find(state, 'entity', proposed.entityId)
-    change = { op: 'update', table: 'entity', id: proposed.entityId ?? 0, values: defined({ status: proposed.status, strength: proposed.strength, number: proposed.number, description: proposed.description }) }
+    change = {
+      op: 'update',
+      table: 'entity',
+      id: proposed.entityId ?? 0,
+      values: defined({ status: proposed.status, strength: proposed.strength, number: proposed.number, description: proposed.description, area: proposed.areaId, grid: proposed.grid })
+    }
+    // A move to a grid puts the entity on the mission's map if it had none.
+    if (proposed.grid && entity && entity.values.map === '') change.values.map = map
     if (!entity) problem = 'It names a world entity that does not exist.'
     else if (entity.values.side === 'blufor') problem = 'It would change something of your own side, which only you do, in the debrief.'
     else if (entity.values.status === 'destroyed' && proposed.status && proposed.status !== 'destroyed') problem = 'It would bring back something that was destroyed.'
     else if (Object.keys(change.values).length === 0) problem = 'It changes nothing.'
+    else if (hours !== undefined && proposed.strength && typeof entity.values.strength === 'string' && entity.values.strength !== '') {
+      const bands = STRENGTHS as readonly string[]
+      const moved = Math.abs(bands.indexOf(proposed.strength) - bands.indexOf(entity.values.strength))
+      const allowed = Math.max(1, Math.floor(hours / 24))
+      if (bands.includes(proposed.strength) && moved > allowed) problem = `It moves strength ${moved} bands in ${hours} hours; one band a day is the most.`
+    }
   } else if (proposed.action === 'add_entity') {
     const theater = find(state, 'area', proposed.areaId)?.values.theater ?? state.theater[0]?.id ?? null
     change = {
@@ -295,13 +323,18 @@ export interface AiRun {
 
 export type ProposalStatus = 'pending' | 'approved' | 'rejected'
 
+// What an approved proposal does: a change to the world, or a new item on the briefing officer's screens.
+export type ProposalChange = Change | { op: 'report'; report: NewIntelReport } | { op: 'lead'; item: NewMissionItem }
+
+export const isWorldChange = (change: ProposalChange): change is Change => change.op === 'create' || change.op === 'update' || change.op === 'remove'
+
 export interface Proposal {
   id: number
   runId: number
   cycle: number
   at: string
   job: AiJob
-  change: Change
+  change: ProposalChange
   summary: string
   reason: string
   problem: string
@@ -329,6 +362,24 @@ export interface AiView {
 // What a proposal would change, field by field, for the approvals screen.
 export function proposalFields(proposal: Proposal, state: WorldState): { label: string; before: string; after: string }[] {
   const { change } = proposal
+  if (change.op === 'report') {
+    const r = change.report
+    return [
+      { label: 'Source', before: '', after: r.source },
+      { label: 'Grade', before: '', after: `${r.reliability}-${r.credibility}` },
+      { label: 'Grid', before: '', after: r.grid ?? '' },
+      { label: 'Report', before: '', after: r.body }
+    ]
+  }
+  if (change.op === 'lead') {
+    const m = change.item
+    return [
+      { label: 'Mission type', before: '', after: m.missionType },
+      { label: 'Target', before: '', after: m.target },
+      { label: 'Grid', before: '', after: m.grid ?? '' },
+      { label: 'Summary', before: '', after: m.summary }
+    ]
+  }
   if (change.op === 'remove') return []
   const show = (key: string, value: FieldValue | undefined): string => {
     const field = WORLD[change.table].fields.find((f) => f.key === key)

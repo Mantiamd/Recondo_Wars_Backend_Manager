@@ -101,6 +101,11 @@ export interface RwbmApi {
   // Drafts the mission in hand from its guidance. The draft is saved for review; nothing is sent to the game.
   // This is billed to the user's API key.
   aiDraftMission: (id: string) => Promise<AiResult>
+  // Between missions: the enemy commander decides what its forces do, from what the enemy knows, and the game
+  // master proposes what changes in the world in the time that has passed. Two calls, both billed.
+  aiAdvanceWorld: (id: string) => Promise<AiResult>
+  // Proposes the intel reports and leads or taskings the players' sources would now produce. Billed.
+  aiFindOpportunities: (id: string) => Promise<AiResult>
   aiDecide: (id: string, proposalId: number, approve: boolean, note?: string) => Promise<AiResult>
   aiApproveAll: (id: string) => Promise<AiResult>
   // The most one cycle may spend, in dollars; null for no limit.
