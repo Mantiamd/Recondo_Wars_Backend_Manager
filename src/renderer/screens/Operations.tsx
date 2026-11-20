@@ -335,6 +335,16 @@ export function Operations({ campaign, onCampaign }: { campaign: CampaignSummary
                 <span>What you want from this mission</span>
                 <textarea rows={3} value={draft.guidance} onChange={(e) => change({ guidance: e.target.value })} />
               </label>
+              <label className="field wide">
+                <span>
+                  <input type="checkbox" checked={draft.debug === true} onChange={(e) => change({ debug: e.target.checked || undefined })} /> Turn on RW debug
+                  for every instruction
+                </span>
+                <span className="muted">
+                  Each system logs what it does to the server RPT and draws its map markers; an admin shows them with <code>#rwdebug</code>. Leave it off
+                  for a real session.
+                </span>
+              </label>
               {WEATHER && (
                 <label className="field wide">
                   <span>

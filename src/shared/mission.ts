@@ -47,6 +47,9 @@ export interface Mission {
   instructions: MissionInstruction[]
   // Settings sections written with the mission. Only the ones in WRITABLE_SECTIONS are ever written.
   sections: Record<string, Record<string, SettingValue>>
+  // Turns on RW_2's debug for every instruction in the mission: each system logs to the server RPT and draws its
+  // map markers for admins (#rwdebug). Without it, or a Debug module placed in Eden, #rwdebug has nothing to show.
+  debug?: boolean
   // Debrief notes.
   notes: string
   issuedAt?: string
@@ -224,6 +227,7 @@ export function buildImport(campaignId: string, mission: Mission): ImportDocumen
       const params = new Map<string, SqfValue>()
       if (system && needsGrid(system)) params.set('grid', normalizeGrid(ins.grid) ?? ins.grid)
       for (const [field, text] of Object.entries(ins.extra)) if (text.trim() !== '') params.set(field, parseSqf(text))
+      if (mission.debug && system?.settings.some((s) => s.key === 'debug')) params.set('debug', true)
       for (const [key, value] of Object.entries(ins.overrides)) params.set(key, toSqf(value))
       return { type: ins.type, id: ins.id, params }
     }),
@@ -280,7 +284,7 @@ export function cleanMission(value: unknown, cycle: number): Mission | undefined
     if (!cleaned) return undefined
     sections[name] = cleaned
   }
-  return { cycle, status: 'draft', title: title.trim(), map, guidance, instructions, sections, notes }
+  return { cycle, status: 'draft', title: title.trim(), map, guidance, instructions, sections, notes, ...(v.debug === true ? { debug: true } : {}) }
 }
 
 // --- The game clock ----------------------------------------------------------------------------------------------

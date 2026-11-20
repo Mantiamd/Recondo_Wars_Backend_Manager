@@ -127,6 +127,19 @@ describe('the import document', () => {
   })
 })
 
+describe('debug', () => {
+  it('is sent to every instruction only when the mission asks for it', () => {
+    const mission = draft()
+    expect(buildImport('RW_TEST_ABC', mission).instructions[0]!.params.has('debug')).toBe(false)
+    mission.debug = true
+    expect(buildImport('RW_TEST_ABC', mission).instructions[0]!.params.get('debug')).toBe(true)
+    expect(cleanMission(JSON.parse(JSON.stringify(mission)), 3)!.debug).toBe(true)
+    // A setting the user changed by hand still wins.
+    mission.instructions[0]!.overrides.debug = false
+    expect(buildImport('RW_TEST_ABC', mission).instructions[0]!.params.get('debug')).toBe(false)
+  })
+})
+
 describe('input from the screens', () => {
   it('keeps a mission of the right shape and drops anything else', () => {
     const mission = draft()
