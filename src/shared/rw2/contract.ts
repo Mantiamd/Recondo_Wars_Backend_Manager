@@ -1,47 +1,21 @@
-// What RW_2 currently accepts and reports, read from the mod's source (never changed by this app).
-// Re-check against ..\RW_2\addons\rw_core\functions when the mod changes:
-//   instruction types: fn_init*.sqf (RW_fnc_registerInstruction)
-//   settings sections: calls to RW_fnc_getSettings
-//   fixed result IDs: RW_fnc_claimId calls with a literal ID
+import { INSTRUCTION_SYSTEMS, REGISTRY, SECTION_SYSTEMS } from './registry'
 
-export const FORMAT_VERSION = 1
+// What RW_2 currently accepts and reports. The lists come from the registry, which is built from the mod's own
+// source (see registry.ts), so they change when the registry is rebuilt and never by hand.
 
-export const INSTRUCTION_TYPES = [
-  'areaArsenal',
-  'areaPatrol',
-  'camp',
-  'convoy',
-  'destroy',
-  'disableRations',
-  'footPatrol',
-  'generic',
-  'homeBase',
-  'hvt',
-  'intelTurnIn',
-  'jip',
-  'photograph',
-  'poo',
-  'pow',
-  'reinforcements',
-  'soilSample',
-  'spectator',
-  'staticDefense',
-  'tracker',
-  'waterwayAmbience',
-  'wiretap'
-] as const
+export const FORMAT_VERSION = REGISTRY.formatVersion
 
-export type InstructionType = (typeof INSTRUCTION_TYPES)[number]
+export const INSTRUCTION_TYPES: readonly string[] = INSTRUCTION_SYSTEMS.map((s) => s.id)
 
-export const SETTINGS_SECTIONS = ['aiTweaks', 'playerOptions', 'radio', 'smarterAA', 'weather'] as const
+export const SETTINGS_SECTIONS: readonly string[] = SECTION_SYSTEMS.map((s) => s.id)
 
 // Mission-wide systems report under these IDs instead of an instruction's ID.
-export const FIXED_RESULT_IDS = ['radio', 'smarterAA'] as const
+export const FIXED_RESULT_IDS: readonly string[] = REGISTRY.fixedResultIds
 
 export const SIDES = ['east', 'west', 'independent', 'civilian'] as const
 
-export function isInstructionType(type: string): type is InstructionType {
-  return (INSTRUCTION_TYPES as readonly string[]).includes(type)
+export function isInstructionType(type: string): boolean {
+  return INSTRUCTION_TYPES.includes(type)
 }
 
 // Same rule as RW_fnc_gridToPos: eight digits once spaces are removed. Whether the square is on the map needs the

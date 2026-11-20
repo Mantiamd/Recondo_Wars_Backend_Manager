@@ -37,7 +37,7 @@ export const SCREENS: ScreenDef[] = [
   { id: 'aar', group: 'Records', label: 'After Action Review', purpose: 'Results, debrief (friendly casualties) and adjudication per cycle.' },
   { id: 'ailog', group: 'Records', label: 'AI Decision History', purpose: 'Every agent decision with reasoning, sources and approval.' },
   { id: 'maps', group: 'System', label: 'Map Library', purpose: 'Terrain data imported from RW_2 Map Index exports, one file per map.', built: true },
-  { id: 'registry', group: 'System', label: 'Module Registry', purpose: 'RW_2 instruction types and their parameters, read from the mod.' },
+  { id: 'registry', group: 'System', label: 'Module Registry', purpose: 'RW_2 instruction types and their parameters, read from the mod.', built: true },
   { id: 'settings', group: 'System', label: 'Settings', purpose: 'AI connection now; later the mission folder, autonomy, time rules and Player-mode policy.', built: true }
 ]
 

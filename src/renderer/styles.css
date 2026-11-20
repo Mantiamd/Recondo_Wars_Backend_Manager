@@ -749,3 +749,13 @@ img.emblem-sm {
   margin: 6px 0;
   padding-left: 18px;
 }
+
+/* Module Registry: long defaults (classname lists) wrap instead of widening the table. */
+.registry-settings td {
+  vertical-align: top;
+}
+.registry-default {
+  max-width: 260px;
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}

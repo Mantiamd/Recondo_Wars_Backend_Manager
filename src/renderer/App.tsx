@@ -10,6 +10,7 @@ import { CampaignWizard } from './screens/CampaignWizard'
 import { MapLibrary } from './screens/MapLibrary'
 import { MissionExchange } from './screens/MissionExchange'
 import { Placeholder } from './screens/Placeholder'
+import { Registry } from './screens/Registry'
 import { Settings } from './screens/Settings'
 import { loadTheme, saveTheme, THEMES, type Theme } from './theme'
 
@@ -162,6 +163,8 @@ export function App() {
           <BriefingMissions campaign={campaign} profile={profile} mode={mode} title={screen.label} />
         ) : screen.id === 'maps' ? (
           <MapLibrary campaign={campaign} />
+        ) : screen.id === 'registry' ? (
+          <Registry />
         ) : screen.id === 'settings' ? (
           <Settings />
         ) : (

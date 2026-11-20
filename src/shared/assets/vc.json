@@ -1,0 +1,231 @@
+{
+  "faction": "vc",
+  "label": "Viet Cong",
+  "status": "confirmed",
+  "notes": "Supplied by the user on 2026-11-20. Main Force uses the Regional Force classnames for now. With no tier chosen the faction fields its Local Force, including boat crews. The officer is the HVT when the target is an officer; a cadre HVT is drawn from the tier's riflemen. Mortars, guns, boats, packs and porters are the mod's defaults, which the user did not change; the AA guns are crewed by the NVA gunner. A classname may repeat in a list: the mod picks at random, so repeats make that class more common.",
+  "unusedSystems": [
+    "convoy",
+    "mountedQrf",
+    "tracker"
+  ],
+  "tierChoice": "mission",
+  "tiers": [
+    {
+      "id": "localForce",
+      "label": "Local Force",
+      "use": "Village guerrillas: light patrols, sentries and the defenders of minor sites.",
+      "roles": {
+        "infantry": [
+          "O_hssn_nlf68_squadleader_ak_localforce",
+          "O_hssn_nlf68_squadleader_mat49_localforce",
+          "O_hssn_nlf68_submachinegunner_m3a1_localforce",
+          "O_hssn_nlf68_submachinegunner_m1a1thompson_localforce",
+          "O_hssn_nlf68_squadleader_mat49_localforce",
+          "O_hssn_nlf68_rifleman_mas36_bayo_localforce",
+          "O_hssn_nlf68_rifleman_mas36_bayo_localforce"
+        ],
+        "scouts": [
+          "O_hssn_nlf68_scout_mat49_localforce",
+          "O_hssn_nlf68_scout_mat49_localforce"
+        ],
+        "machineGunners": [
+          "O_hssn_nlf68_machinegunner_dp27_localforce",
+          "O_hssn_nlf68_machinegunner_bar_localforce"
+        ],
+        "antiTank": [
+          "O_hssn_nlf68_antitank_rpg2_pps43_localforce"
+        ],
+        "mortarCrew": [
+          "O_hssn_nlf68_mortarcrew_barrel",
+          "O_hssn_nlf68_mortarcrew_ammo",
+          "O_hssn_nlf68_mortarcrew_tripod"
+        ],
+        "boatCrew": [
+          "O_hssn_nlf68_squadleader_ak_localforce",
+          "O_hssn_nlf68_squadleader_mat49_localforce",
+          "O_hssn_nlf68_submachinegunner_m3a1_localforce",
+          "O_hssn_nlf68_submachinegunner_m1a1thompson_localforce",
+          "O_hssn_nlf68_squadleader_mat49_localforce",
+          "O_hssn_nlf68_rifleman_mas36_bayo_localforce",
+          "O_hssn_nlf68_rifleman_mas36_bayo_localforce"
+        ]
+      }
+    },
+    {
+      "id": "regionalForce",
+      "label": "Regional Force",
+      "use": "Better armed district troops, between the village guerrillas and the main force.",
+      "roles": {
+        "infantry": [
+          "O_hssn_nlf68_squadleader_ak_regionalforce",
+          "O_hssn_nlf68_squadleader_mat49_regionalforce",
+          "O_hssn_nlf68_submachinegunner_k50m_regionalforce",
+          "O_hssn_nlf68_submachinegunner_ppsh41_regionalforce",
+          "O_hssn_nlf68_squadleader_mat49_regionalforce",
+          "O_hssn_nlf68_rifleman_sks_bayo_regionalforce",
+          "O_hssn_nlf68_rifleman_sks_bayo_regionalforce"
+        ],
+        "scouts": [
+          "O_hssn_nlf68_scout_mat49_regionalforce",
+          "O_hssn_nlf68_scout_mat49_regionalforce",
+          "O_hssn_nlf68_scout_mat49_regionalforce"
+        ],
+        "machineGunners": [
+          "O_hssn_nlf68_machinegunner_dp27_regionalforce",
+          "O_hssn_nlf68_machinegunner_bar_regionalforce"
+        ],
+        "antiTank": [
+          "O_hssn_nlf68_antitank_rpg2_pps43_regionalforce",
+          "O_hssn_nlf68_antitank_rpg7_sks_regionalforce"
+        ],
+        "mortarCrew": [
+          "O_hssn_nlf68_mortarcrew_barrel",
+          "O_hssn_nlf68_mortarcrew_ammo",
+          "O_hssn_nlf68_mortarcrew_tripod"
+        ],
+        "boatCrew": [
+          "O_hssn_nlf68_squadleader_ak_regionalforce",
+          "O_hssn_nlf68_squadleader_mat49_regionalforce",
+          "O_hssn_nlf68_submachinegunner_k50m_regionalforce",
+          "O_hssn_nlf68_submachinegunner_ppsh41_regionalforce",
+          "O_hssn_nlf68_squadleader_mat49_regionalforce",
+          "O_hssn_nlf68_rifleman_sks_bayo_regionalforce",
+          "O_hssn_nlf68_rifleman_sks_bayo_regionalforce"
+        ]
+      }
+    },
+    {
+      "id": "mainForce",
+      "label": "Main Force",
+      "use": "Full-time regulars for hard targets.",
+      "roles": {
+        "infantry": [
+          "O_hssn_nlf68_squadleader_ak_regionalforce",
+          "O_hssn_nlf68_squadleader_mat49_regionalforce",
+          "O_hssn_nlf68_submachinegunner_k50m_regionalforce",
+          "O_hssn_nlf68_submachinegunner_ppsh41_regionalforce",
+          "O_hssn_nlf68_squadleader_mat49_regionalforce",
+          "O_hssn_nlf68_rifleman_sks_bayo_regionalforce",
+          "O_hssn_nlf68_rifleman_sks_bayo_regionalforce"
+        ],
+        "scouts": [
+          "O_hssn_nlf68_scout_mat49_regionalforce",
+          "O_hssn_nlf68_scout_mat49_regionalforce",
+          "O_hssn_nlf68_scout_mat49_regionalforce"
+        ],
+        "machineGunners": [
+          "O_hssn_nlf68_machinegunner_dp27_regionalforce",
+          "O_hssn_nlf68_machinegunner_bar_regionalforce"
+        ],
+        "antiTank": [
+          "O_hssn_nlf68_antitank_rpg2_pps43_regionalforce",
+          "O_hssn_nlf68_antitank_rpg7_sks_regionalforce"
+        ],
+        "mortarCrew": [
+          "O_hssn_nlf68_mortarcrew_barrel",
+          "O_hssn_nlf68_mortarcrew_ammo",
+          "O_hssn_nlf68_mortarcrew_tripod"
+        ],
+        "boatCrew": [
+          "O_hssn_nlf68_squadleader_ak_regionalforce",
+          "O_hssn_nlf68_squadleader_mat49_regionalforce",
+          "O_hssn_nlf68_submachinegunner_k50m_regionalforce",
+          "O_hssn_nlf68_submachinegunner_ppsh41_regionalforce",
+          "O_hssn_nlf68_squadleader_mat49_regionalforce",
+          "O_hssn_nlf68_rifleman_sks_bayo_regionalforce",
+          "O_hssn_nlf68_rifleman_sks_bayo_regionalforce"
+        ]
+      }
+    }
+  ],
+  "roles": {
+    "infantry": [
+      "O_hssn_nlf68_squadleader_ak_localforce",
+      "O_hssn_nlf68_squadleader_mat49_localforce",
+      "O_hssn_nlf68_submachinegunner_m3a1_localforce",
+      "O_hssn_nlf68_submachinegunner_m1a1thompson_localforce",
+      "O_hssn_nlf68_squadleader_mat49_localforce",
+      "O_hssn_nlf68_rifleman_mas36_bayo_localforce",
+      "O_hssn_nlf68_rifleman_mas36_bayo_localforce"
+    ],
+    "scouts": [
+      "O_hssn_nlf68_scout_mat49_localforce",
+      "O_hssn_nlf68_scout_mat49_localforce"
+    ],
+    "machineGunners": [
+      "O_hssn_nlf68_machinegunner_dp27_localforce",
+      "O_hssn_nlf68_machinegunner_bar_localforce"
+    ],
+    "antiTank": [
+      "O_hssn_nlf68_antitank_rpg2_pps43_localforce"
+    ],
+    "mortarCrew": [
+      "O_hssn_nlf68_mortarcrew_barrel",
+      "O_hssn_nlf68_mortarcrew_ammo",
+      "O_hssn_nlf68_mortarcrew_tripod"
+    ],
+    "gunCrew": [
+      "O_hssn_pavn65_gunner_dshkm"
+    ],
+    "vehicleCrew": [],
+    "boatCrew": [
+      "O_hssn_nlf68_squadleader_ak_localforce",
+      "O_hssn_nlf68_squadleader_mat49_localforce",
+      "O_hssn_nlf68_submachinegunner_m3a1_localforce",
+      "O_hssn_nlf68_submachinegunner_m1a1thompson_localforce",
+      "O_hssn_nlf68_squadleader_mat49_localforce",
+      "O_hssn_nlf68_rifleman_mas36_bayo_localforce",
+      "O_hssn_nlf68_rifleman_mas36_bayo_localforce"
+    ],
+    "officers": [
+      "O_hssn_nlf68_squadleader_mat49_regionalforce"
+    ],
+    "mortars": [
+      "vn_o_nva_static_mortar_type53"
+    ],
+    "staticGuns": [
+      "vn_o_nva_static_dshkm_high_02",
+      "vn_o_nva_static_zgu1_01",
+      "vn_o_nva_static_zpu4"
+    ],
+    "trucks": [],
+    "armedVehicles": [],
+    "boats": [
+      "vn_o_boat_01_00",
+      "vn_o_boat_01_01",
+      "vn_o_boat_01_04",
+      "vn_o_boat_01_mg_01",
+      "vn_o_boat_01_mg_02",
+      "vn_o_boat_01_mg_03",
+      "vn_o_boat_01_mg_04",
+      "vn_o_boat_02_01",
+      "vn_o_boat_02_03",
+      "vn_o_boat_02_mg_03",
+      "vn_o_boat_07_01",
+      "vn_o_boat_07_02"
+    ],
+    "cargoBoats": [
+      "vn_o_boat_01_00",
+      "vn_o_boat_01_04",
+      "vn_o_boat_02_01",
+      "vn_o_boat_02_03"
+    ],
+    "packs": [
+      "vn_o_pack_01",
+      "vn_o_pack_02"
+    ],
+    "porters": [
+      "vn_c_men_01",
+      "vn_c_men_02",
+      "vn_c_men_03",
+      "vn_c_men_04",
+      "vn_c_men_15",
+      "vn_c_men_17",
+      "vn_c_men_22",
+      "vn_c_men_24",
+      "vn_c_men_26",
+      "vn_c_men_28",
+      "vn_c_men_31"
+    ]
+  }
+}

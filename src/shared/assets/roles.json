@@ -1,0 +1,243 @@
+{
+  "roles": [
+    {
+      "id": "infantry",
+      "label": "Riflemen and squad leaders",
+      "kind": "unit",
+      "description": "The general pool for patrols, sentries, site defenders, reinforcements and passengers. List leaders first: several systems make the first classname the group leader.",
+      "settings": [
+        "areaPatrol.unitClassnames",
+        "footPatrol.unitClassnames",
+        "reinforcements.unitClassnames",
+        "convoy.passengerClassnames",
+        "mountedQrf.passengerClassnames",
+        "boatRoute.passengerClassnames",
+        "camp.sentryClassnames",
+        "brightlight.defenderClassnames",
+        "brightlight.patrolClassnames",
+        "destroy.defenderClassnames",
+        "destroy.patrolClassnames",
+        "destroyComms.defenderClassnames",
+        "destroyComms.patrolClassnames",
+        "generic.defenderClassnames",
+        "generic.patrolClassnames",
+        "hvt.defenderClassnames",
+        "hvt.patrolClassnames",
+        "photograph.defenderClassnames",
+        "photograph.patrolClassnames",
+        "poo.defenderClassnames",
+        "poo.patrolClassnames",
+        "pow.defenderClassnames",
+        "pow.patrolClassnames",
+        "sr71.defenderClassnames",
+        "sr71.patrolClassnames",
+        "wiretap.defenderClassnames",
+        "wiretap.patrolClassnames",
+        "radio.patrolClassnames",
+        "logisticsRoute.escortClassnames",
+        "logisticsRoute.guardClassname"
+      ]
+    },
+    {
+      "id": "scouts",
+      "label": "Scouts, trackers and ambushers",
+      "kind": "unit",
+      "description": "Light, fast troops: tracker teams, the hunters sent after a radio, and the riflemen of near and waterway ambushes.",
+      "settings": [
+        "tracker.unitClassnames",
+        "radio.hunterClassnames",
+        "nearAmbush.unitClassnames",
+        "waterwayAmbush.unitClassnames"
+      ]
+    },
+    {
+      "id": "machineGunners",
+      "label": "Machine gunners",
+      "kind": "unit",
+      "description": "The automatic weapons of an ambush.",
+      "settings": [
+        "nearAmbush.autoRifleClassnames",
+        "waterwayAmbush.autoRifleClassnames"
+      ]
+    },
+    {
+      "id": "antiTank",
+      "label": "Rocket gunners",
+      "kind": "unit",
+      "description": "The B-40 / RPG gunner who opens a waterway ambush on a boat.",
+      "settings": [
+        "waterwayAmbush.b40Classname"
+      ]
+    },
+    {
+      "id": "mortarCrew",
+      "label": "Mortar crew",
+      "kind": "unit",
+      "description": "The men who carry and fire a mortar.",
+      "settings": [
+        "mobileMortar.crewClassnames",
+        "poo.crewClass"
+      ]
+    },
+    {
+      "id": "gunCrew",
+      "label": "Static weapon crew",
+      "kind": "unit",
+      "description": "Gunners for heavy machine guns and anti-aircraft guns.",
+      "settings": [
+        "staticDefense.crewClassnames"
+      ]
+    },
+    {
+      "id": "vehicleCrew",
+      "label": "Drivers and vehicle crew",
+      "kind": "unit",
+      "description": "Drivers and gunners of trucks and armed vehicles.",
+      "settings": [
+        "convoy.crewClassname",
+        "mountedQrf.crewClassname",
+        "logisticsRoute.crewClassname"
+      ]
+    },
+    {
+      "id": "boatCrew",
+      "label": "Boat crew",
+      "kind": "unit",
+      "description": "The men who steer and man enemy boats.",
+      "settings": [
+        "boatRoute.crewClassname"
+      ]
+    },
+    {
+      "id": "officers",
+      "label": "Officers and cadre",
+      "kind": "unit",
+      "description": "The high-value target: an officer, political cadre or tax collector.",
+      "settings": [
+        "hvt.hvtClass"
+      ]
+    },
+    {
+      "id": "mortars",
+      "label": "Mortars",
+      "kind": "weapon",
+      "description": "The mortar tube itself.",
+      "settings": [
+        "mobileMortar.mortarClass",
+        "poo.targetClass"
+      ]
+    },
+    {
+      "id": "staticGuns",
+      "label": "Heavy machine guns and anti-aircraft guns",
+      "kind": "weapon",
+      "description": "Crewed static weapons, including the guns Smarter AA controls.",
+      "settings": [
+        "staticDefense.gunClassnames",
+        "smarterAA.gunWhitelist"
+      ]
+    },
+    {
+      "id": "trucks",
+      "label": "Trucks",
+      "kind": "vehicle",
+      "description": "Unarmed transport for convoys and supply runs.",
+      "settings": [
+        "convoy.vehicleClassnames",
+        "logisticsRoute.truckClassnames"
+      ]
+    },
+    {
+      "id": "armedVehicles",
+      "label": "Armed vehicles",
+      "kind": "vehicle",
+      "description": "Vehicles with a mounted weapon, for the mounted quick reaction force.",
+      "settings": [
+        "mountedQrf.vehicleClassnames"
+      ]
+    },
+    {
+      "id": "boats",
+      "label": "Patrol boats",
+      "kind": "vehicle",
+      "description": "Boats that carry troops along waterways, armed or not.",
+      "settings": [
+        "boatRoute.boatClassnames"
+      ]
+    },
+    {
+      "id": "cargoBoats",
+      "label": "Cargo boats",
+      "kind": "vehicle",
+      "description": "Unarmed boats that move supplies.",
+      "settings": [
+        "logisticsRoute.boatClassnames"
+      ]
+    },
+    {
+      "id": "packs",
+      "label": "Porter packs",
+      "kind": "item",
+      "description": "The backpacks porters carry on a supply route.",
+      "settings": [
+        "logisticsRoute.packClassnames"
+      ]
+    },
+    {
+      "id": "porters",
+      "label": "Porters",
+      "kind": "unit",
+      "description": "The men who carry supplies on foot; usually dressed as civilians.",
+      "settings": [
+        "logisticsRoute.muleClassnames"
+      ]
+    }
+  ],
+  "shared": [
+    "aiCrew.gunnerClassnames",
+    "areaArsenal.allowedClassnames",
+    "brightlight.pilotClass",
+    "camp.badCiviClassnames",
+    "civilianActivity.civilianClassnames",
+    "civilianActivity.fishermanClassnames",
+    "civilianActivity.fieldWorkerClassnames",
+    "civilianActivity.wandererClassnames",
+    "civilianActivity.fishingObjectClassnames",
+    "civilianActivity.fieldObjectClassnames",
+    "civilianActivity.sleepMatClassnames",
+    "civilianTraffic.vehicleClassnames",
+    "civilianTraffic.driverClassnames",
+    "destroy.targetClass",
+    "destroy.badCiviClassnames",
+    "destroyComms.targetClass",
+    "destroyComms.badCiviClassnames",
+    "hvt.badCiviClassnames",
+    "intelTurnIn.objectClass",
+    "kitCarson.class",
+    "landAnimals.henClassname",
+    "landAnimals.cockClassname",
+    "landAnimals.goatClassname",
+    "landAnimals.dogClassname",
+    "logisticsRoute.pistolClassname",
+    "nearAmbush.tripFlareClassname",
+    "photograph.targetClass",
+    "photograph.filmClass",
+    "pow.badCiviClassnames",
+    "reinforcements.dogClassnames",
+    "reinforcements.ignoreClassnames",
+    "soilSample.emptyClass",
+    "soilSample.fullClass",
+    "stabo.anchorClass",
+    "tracker.ignoreClassnames",
+    "tracker.dogClassnames",
+    "waterwayAmbience.boatClassnames",
+    "waterwayAmbience.crewClassnames",
+    "waterwayAmbience.buffaloClassname",
+    "waterwayAmbience.seagullClassname",
+    "waterwayAmbush.flareClassname",
+    "wiretap.poleClass",
+    "wiretap.wireGroundClass",
+    "wiretap.tapGroundClass",
+    "wiretap.allowedClasses"
+  ]
+}

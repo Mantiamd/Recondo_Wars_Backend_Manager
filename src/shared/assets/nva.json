@@ -1,0 +1,164 @@
+{
+  "faction": "nva",
+  "label": "NVA",
+  "status": "confirmed",
+  "notes": "Supplied by the user on 2026-11-20. Two variants, NVA '65 and NVA '68, chosen once per campaign; the '68 classnames are the '65 ones with 65 replaced by 68. The squad leader the user named comes first in the riflemen list, followed by the list as given. The NVA use no water systems, mortars, HVT or POW. Scouts, gun crew, drivers, trucks, armed vehicles and AA guns are the mod's defaults, which the user kept. The officer is stored but no system the NVA use takes one yet. With no variant chosen the faction fields NVA '65.",
+  "unusedSystems": [
+    "boatRoute",
+    "waterwayAmbush",
+    "hvt",
+    "pow",
+    "poo",
+    "mobileMortar"
+  ],
+  "tierChoice": "campaign",
+  "tiers": [
+    {
+      "id": "nva65",
+      "label": "NVA '65",
+      "use": "The NVA in its 1965 equipment.",
+      "roles": {
+        "infantry": [
+          "O_hssn_pavn65_squadleader_type56",
+          "O_hssn_pavn65_squadleader_type56",
+          "O_hssn_pavn65_squadleader_k50m",
+          "O_hssn_pavn65_submachinegunner_ppsh41",
+          "O_hssn_pavn65_submachinegunner_pps43",
+          "O_hssn_pavn65_squadleader_sks",
+          "O_hssn_pavn65_rifleman_type56_bayo",
+          "O_hssn_pavn65_rifleman_type56_bayo"
+        ],
+        "scouts": [
+          "O_hssn_pavn65_scout_type56"
+        ],
+        "machineGunners": [
+          "O_hssn_pavn65_machinegunner_dp27",
+          "O_hssn_pavn65_machinegunner_rpd"
+        ],
+        "antiTank": [
+          "O_hssn_pavn65_antitank_rpg2_pps43",
+          "O_hssn_pavn65_antitank_rpg2_sks",
+          "O_hssn_pavn65_antitank_type51"
+        ],
+        "gunCrew": [
+          "O_hssn_pavn65_gunner_dshkm"
+        ],
+        "vehicleCrew": [
+          "O_hssn_pavn65_sentry_sks"
+        ],
+        "officers": [
+          "O_hssn_pavn65_officer_field"
+        ]
+      }
+    },
+    {
+      "id": "nva68",
+      "label": "NVA '68",
+      "use": "The NVA in its 1968 equipment. Same units as NVA '65 with 65 replaced by 68 in each classname.",
+      "roles": {
+        "infantry": [
+          "O_hssn_pavn68_squadleader_type56",
+          "O_hssn_pavn68_squadleader_type56",
+          "O_hssn_pavn68_squadleader_k50m",
+          "O_hssn_pavn68_submachinegunner_ppsh41",
+          "O_hssn_pavn68_submachinegunner_pps43",
+          "O_hssn_pavn68_squadleader_sks",
+          "O_hssn_pavn68_rifleman_type56_bayo",
+          "O_hssn_pavn68_rifleman_type56_bayo"
+        ],
+        "scouts": [
+          "O_hssn_pavn68_scout_type56"
+        ],
+        "machineGunners": [
+          "O_hssn_pavn68_machinegunner_dp27",
+          "O_hssn_pavn68_machinegunner_rpd"
+        ],
+        "antiTank": [
+          "O_hssn_pavn68_antitank_rpg2_pps43",
+          "O_hssn_pavn68_antitank_rpg2_sks",
+          "O_hssn_pavn68_antitank_type51"
+        ],
+        "gunCrew": [
+          "O_hssn_pavn68_gunner_dshkm"
+        ],
+        "vehicleCrew": [
+          "O_hssn_pavn68_sentry_sks"
+        ],
+        "officers": [
+          "O_hssn_pavn68_officer_field"
+        ]
+      }
+    }
+  ],
+  "roles": {
+    "infantry": [
+      "O_hssn_pavn65_squadleader_type56",
+      "O_hssn_pavn65_squadleader_type56",
+      "O_hssn_pavn65_squadleader_k50m",
+      "O_hssn_pavn65_submachinegunner_ppsh41",
+      "O_hssn_pavn65_submachinegunner_pps43",
+      "O_hssn_pavn65_squadleader_sks",
+      "O_hssn_pavn65_rifleman_type56_bayo",
+      "O_hssn_pavn65_rifleman_type56_bayo"
+    ],
+    "scouts": [
+      "O_hssn_pavn65_scout_type56"
+    ],
+    "machineGunners": [
+      "O_hssn_pavn65_machinegunner_dp27",
+      "O_hssn_pavn65_machinegunner_rpd"
+    ],
+    "antiTank": [
+      "O_hssn_pavn65_antitank_rpg2_pps43",
+      "O_hssn_pavn65_antitank_rpg2_sks",
+      "O_hssn_pavn65_antitank_type51"
+    ],
+    "mortarCrew": [],
+    "gunCrew": [
+      "O_hssn_pavn65_gunner_dshkm"
+    ],
+    "vehicleCrew": [
+      "O_hssn_pavn65_sentry_sks"
+    ],
+    "boatCrew": [],
+    "officers": [
+      "O_hssn_pavn65_officer_field"
+    ],
+    "mortars": [],
+    "staticGuns": [
+      "vn_o_nva_static_dshkm_high_02",
+      "vn_o_nva_static_zgu1_01",
+      "vn_o_nva_static_zpu4"
+    ],
+    "trucks": [
+      "vn_o_wheeled_z157_01",
+      "vn_o_wheeled_z157_02",
+      "vn_o_wheeled_z157_fuel",
+      "vn_o_wheeled_z157_repair"
+    ],
+    "armedVehicles": [
+      "vn_o_wheeled_btr40_mg_04",
+      "vn_o_wheeled_z157_mg_01",
+      "vn_o_wheeled_z157_mg_02"
+    ],
+    "boats": [],
+    "cargoBoats": [],
+    "packs": [
+      "vn_o_pack_01",
+      "vn_o_pack_02"
+    ],
+    "porters": [
+      "vn_c_men_01",
+      "vn_c_men_02",
+      "vn_c_men_03",
+      "vn_c_men_04",
+      "vn_c_men_15",
+      "vn_c_men_17",
+      "vn_c_men_22",
+      "vn_c_men_24",
+      "vn_c_men_26",
+      "vn_c_men_28",
+      "vn_c_men_31"
+    ]
+  }
+}

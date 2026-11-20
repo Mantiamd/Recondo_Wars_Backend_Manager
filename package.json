@@ -9,7 +9,8 @@
     "build": "electron-vite build",
     "start": "electron-vite preview",
     "typecheck": "tsc --noEmit -p tsconfig.json",
-    "test": "vitest run"
+    "test": "vitest run",
+    "registry": "vitest run tests/registry.test.ts -u"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^1.9.0",
