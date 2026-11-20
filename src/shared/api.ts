@@ -1,3 +1,4 @@
+import type { AiView } from './aiJobs'
 import type { Debrief, Mission, ResultRow } from './mission'
 import type { Change, WorldEvent, WorldState } from './world'
 import type { CampaignAssets } from './assets/campaign'
@@ -67,6 +68,8 @@ export interface MissionView {
 
 export type MissionResult = ({ ok: true; message?: string } & MissionView) | { ok: false; message: string }
 
+export type AiResult = ({ ok: true; message?: string } & AiView) | { ok: false; message: string }
+
 export interface RwbmApi {
   appVersion: () => Promise<string>
   listCampaigns: () => Promise<CampaignSummary[]>
@@ -90,6 +93,15 @@ export interface RwbmApi {
   pasteExport: (id: string, text: string) => Promise<MissionResult>
   closeMission: (id: string, debrief: Debrief) => Promise<MissionResult>
   voidMission: (id: string, reason: string) => Promise<MissionResult>
+  // AI jobs. Every run is kept in full with its estimated cost, and every change the model proposes waits for
+  // the user's decision. An approved change goes through the change service, recorded as made by the AI.
+  aiView: (id: string) => Promise<AiView | undefined>
+  // Asks the model what the newest pasted results changed. This is billed to the user's API key.
+  aiEvaluateResults: (id: string) => Promise<AiResult>
+  aiDecide: (id: string, proposalId: number, approve: boolean, note?: string) => Promise<AiResult>
+  aiApproveAll: (id: string) => Promise<AiResult>
+  // The most one cycle may spend, in dollars; null for no limit.
+  aiSetCycleLimit: (id: string, limit: number | null) => Promise<AiResult>
   // Marks the campaign as the one in use and returns it with an updated last-opened time.
   openCampaign: (id: string) => Promise<CampaignResult>
   // Moves the campaign's file to the Recycle Bin. confirmName must match the campaign's name.

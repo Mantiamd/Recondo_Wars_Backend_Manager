@@ -11,6 +11,7 @@ import { CampaignWizard } from './screens/CampaignWizard'
 import { MapLibrary } from './screens/MapLibrary'
 import { MissionExchange } from './screens/MissionExchange'
 import { EnemyAssets } from './screens/EnemyAssets'
+import { AiHistory, Approvals } from './screens/AiScreens'
 import { Operations } from './screens/Operations'
 import { Placeholder } from './screens/Placeholder'
 import { Registry } from './screens/Registry'
@@ -169,6 +170,10 @@ export function App() {
           <BriefingMissions campaign={campaign} profile={profile} mode={mode} title={screen.label} />
         ) : screen.id === 'maps' ? (
           <MapLibrary campaign={campaign} />
+        ) : screen.id === 'approvals' ? (
+          <Approvals campaign={campaign} />
+        ) : screen.id === 'ailog' ? (
+          <AiHistory campaign={campaign} />
         ) : screen.id === 'operations' ? (
           <Operations campaign={campaign} onCampaign={setCampaign} />
         ) : screen.id === 'theaters' ? (

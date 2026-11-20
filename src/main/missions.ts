@@ -31,7 +31,7 @@ export function missionIo(snapshotDir: string): MissionIo {
   }
 }
 
-export function registerMissionIpc(campaigns: CampaignStore, maps: MapStore, snapshotDir: string): void {
+export function registerMissionIpc(campaigns: CampaignStore, maps: MapStore, snapshotDir: string): MissionService {
   const service = new MissionService(campaigns, new WorldStore(campaigns), maps, missionIo(snapshotDir))
   const bad: MissionResult = { ok: false, message: 'That campaign was not found.' }
 
@@ -53,4 +53,5 @@ export function registerMissionIpc(campaigns: CampaignStore, maps: MapStore, sna
     if (pick.canceled || !pick.filePaths[0]) return view ? { ok: true, ...view } : bad
     return service.setFolder(id, map, pick.filePaths[0])
   })
+  return service
 }

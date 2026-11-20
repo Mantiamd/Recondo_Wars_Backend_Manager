@@ -1,0 +1,247 @@
+import { useEffect, useState } from 'react'
+import { formatCost, JOB_LABELS, proposalFields, type AiView, type Proposal } from '../../shared/aiJobs'
+import type { AiResult } from '../../shared/api'
+import type { CampaignSummary } from '../../shared/campaign'
+import type { WorldState } from '../../shared/world'
+
+// Approvals and the AI Decision History. The AI never changes the campaign on its own: what it proposes waits
+// here until the user approves or rejects it, and every call to the model is kept in full with what it cost.
+
+function useAi(campaign: CampaignSummary): { view?: AiView; world?: WorldState; message?: { ok: boolean; text: string }; take: (result: AiResult) => boolean } {
+  const [view, setView] = useState<AiView>()
+  const [world, setWorld] = useState<WorldState>()
+  const [message, setMessage] = useState<{ ok: boolean; text: string }>()
+  const loadWorld = () => void window.rwbm.world(campaign.id).then((w) => setWorld(w?.state))
+  useEffect(() => {
+    setView(undefined)
+    void window.rwbm.aiView(campaign.id).then(setView)
+    loadWorld()
+  }, [campaign.id])
+  const take = (result: AiResult): boolean => {
+    if (!result.ok) {
+      setMessage({ ok: false, text: result.message })
+      return false
+    }
+    setView(result)
+    setMessage(result.message ? { ok: true, text: result.message } : undefined)
+    loadWorld()
+    return true
+  }
+  return { view, world, message, take }
+}
+
+function ProposalCard({ proposal, world, onDecide }: { proposal: Proposal; world?: WorldState; onDecide?: (approve: boolean, note: string) => void }) {
+  const [note, setNote] = useState('')
+  const fields = world ? proposalFields(proposal, world) : []
+  return (
+    <div className="brief-card">
+      <strong>{proposal.summary}</strong>
+      <p>{proposal.reason}</p>
+      {fields.length > 0 && (
+        <table>
+          <thead>
+            <tr>
+              <th>Field</th>
+              {proposal.change.op === 'update' && <th>Now</th>}
+              <th>{proposal.change.op === 'update' ? 'Would become' : 'Value'}</th>
+            </tr>
+          </thead>
+          <tbody>
+            {fields.map((f) => (
+              <tr key={f.label}>
+                <td>{f.label}</td>
+                {proposal.change.op === 'update' && <td>{f.before || '—'}</td>}
+                <td>{f.after || '—'}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      )}
+      {proposal.problem && <p className="issues error">✗ The app will not apply this: {proposal.problem}</p>}
+      {onDecide ? (
+        <div className="button-row">
+          <button onClick={() => onDecide(true, '')} disabled={proposal.problem !== ''}>
+            Approve
+          </button>
+          <button className="secondary" onClick={() => onDecide(false, note)}>
+            Reject
+          </button>
+          <input value={note} maxLength={500} onChange={(e) => setNote(e.target.value)} placeholder="Why rejected (optional)" />
+        </div>
+      ) : (
+        <p className="muted">
+          {proposal.status === 'approved' ? `Approved; Duty Log event ${proposal.eventId}.` : `Rejected${proposal.note ? `: ${proposal.note}` : '.'}`}{' '}
+          {proposal.decidedAt && new Date(proposal.decidedAt).toLocaleString()}
+        </p>
+      )}
+    </div>
+  )
+}
+
+export function Approvals({ campaign }: { campaign: CampaignSummary }) {
+  const { view, world, message, take } = useAi(campaign)
+  if (!view) return <div className="panel">Loading…</div>
+  const pending = view.proposals.filter((p) => p.status === 'pending')
+  const decided = view.proposals.filter((p) => p.status !== 'pending').reverse()
+  const applicable = pending.filter((p) => !p.problem).length
+
+  return (
+    <>
+      <section className="panel">
+        <div className="panel-head">
+          <h1>Approvals</h1>
+          {applicable > 1 && <button onClick={async () => take(await window.rwbm.aiApproveAll(campaign.id))}>Approve all {applicable}</button>}
+        </div>
+        <p className="muted">
+          Changes the AI has proposed. Nothing here has touched the campaign yet. Approving one applies it and records it in the Duty Log as made by the AI;
+          from there it can be corrected like any other change.
+        </p>
+        <EvaluateCard campaign={campaign} view={view} message={message} take={take} />
+        {pending.length === 0 && <p className="muted">Nothing is waiting.</p>}
+        {pending.map((p) => (
+          <ProposalCard key={p.id} proposal={p} world={world} onDecide={async (approve, note) => take(await window.rwbm.aiDecide(campaign.id, p.id, approve, note))} />
+        ))}
+      </section>
+      {decided.length > 0 && (
+        <section className="panel">
+          <h1>Decided</h1>
+          {decided.map((p) => (
+            <ProposalCard key={p.id} proposal={p} />
+          ))}
+        </section>
+      )}
+    </>
+  )
+}
+
+export function AiHistory({ campaign }: { campaign: CampaignSummary }) {
+  const { view, message, take } = useAi(campaign)
+  const [selected, setSelected] = useState<number>()
+  const [limit, setLimit] = useState<string>()
+  if (!view) return <div className="panel">Loading…</div>
+  const run = view.runs.find((r) => r.id === selected)
+  const limitText = limit ?? (view.cycleLimit === null ? '' : String(view.cycleLimit))
+  const total = view.runs.reduce((sum, r) => sum + r.cost, 0)
+
+  return (
+    <div className="columns">
+      <section className="panel">
+        <h1>AI Decision History</h1>
+        <p className="muted">
+          Every call to the model, kept in full. Costs are estimates from list prices; your Anthropic bill is the real figure.
+        </p>
+        <p>
+          This cycle ({view.cycle}): <strong>{formatCost(view.cycleCost)}</strong>
+          {view.cycleLimit !== null ? ` of a ${formatCost(view.cycleLimit)} limit` : ', no limit set'} · campaign total {formatCost(total)}
+        </p>
+        <div className="button-row">
+          <label>
+            Limit per cycle, in dollars{' '}
+            <input type="number" min={0} step={0.5} value={limitText} onChange={(e) => setLimit(e.target.value)} placeholder="no limit" style={{ width: 110 }} />
+          </label>
+          <button
+            className="secondary"
+            onClick={async () => {
+              if (take(await window.rwbm.aiSetCycleLimit(campaign.id, limitText.trim() === '' ? null : Number(limitText)))) setLimit(undefined)
+            }}
+          >
+            Save limit
+          </button>
+        </div>
+        <p className="muted">Once a cycle has spent its limit, the app refuses to call the model again until the next cycle or until you raise it.</p>
+        {message && <p className={message.ok ? 'ok' : 'issues error'}>{message.ok ? '✓' : '✗'} {message.text}</p>}
+        {!view.ready && <p className="warning-text">{view.notReady}</p>}
+
+        {view.runs.length === 0 ? (
+          <p className="muted">The AI has not been asked anything yet.</p>
+        ) : (
+          <table className="selectable">
+            <thead>
+              <tr>
+                <th>When</th>
+                <th>Cycle</th>
+                <th>Job</th>
+                <th>Model</th>
+                <th>Outcome</th>
+                <th>Cost</th>
+              </tr>
+            </thead>
+            <tbody>
+              {view.runs.map((r) => (
+                <tr key={r.id} className={selected === r.id ? 'selected' : undefined} onClick={() => setSelected(r.id)}>
+                  <td>{new Date(r.at).toLocaleString()}</td>
+                  <td>{r.cycle}</td>
+                  <td>{JOB_LABELS[r.job] ?? r.job}</td>
+                  <td>{r.model}</td>
+                  <td>{r.status === 'ok' ? 'answered' : r.status}</td>
+                  <td>{formatCost(r.cost)}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        )}
+      </section>
+
+      {run && (
+        <section className="panel">
+          <h1>Run {run.id}</h1>
+          <p className="muted">
+            {run.model} at {run.effort} effort · {(run.durationMs / 1000).toFixed(1)} s · {run.usage.inputTokens.toLocaleString()} tokens in,{' '}
+            {run.usage.outputTokens.toLocaleString()} out
+            {run.usage.cacheReadTokens > 0 ? `, ${run.usage.cacheReadTokens.toLocaleString()} read from cache` : ''} · about {formatCost(run.cost)}
+          </p>
+          {run.error && <p className="issues error">✗ {run.error}</p>}
+          {run.summary && <p>{run.summary}</p>}
+          <p className="muted">
+            Proposed {view.proposals.filter((p) => p.runId === run.id).length} changes:{' '}
+            {(['approved', 'rejected', 'pending'] as const).map((s) => `${view.proposals.filter((p) => p.runId === run.id && p.status === s).length} ${s}`).join(', ')}.
+          </p>
+          <details>
+            <summary>What the model was sent</summary>
+            <pre className="mono run-text">{run.prompt}</pre>
+          </details>
+          <details>
+            <summary>What it answered</summary>
+            <pre className="mono run-text">{run.reply}</pre>
+          </details>
+        </section>
+      )}
+    </div>
+  )
+}
+
+// The button on the Operations screen that starts a results evaluation, with what it has cost so far.
+export function EvaluateResults({ campaign }: { campaign: CampaignSummary }) {
+  const { view, message, take } = useAi(campaign)
+  return view ? <EvaluateCard campaign={campaign} view={view} message={message} take={take} /> : null
+}
+
+function EvaluateCard({ campaign, view, message, take }: { campaign: CampaignSummary; view: AiView; message?: { ok: boolean; text: string }; take: (result: AiResult) => boolean }) {
+  const [busy, setBusy] = useState(false)
+  const waiting = view.proposals.filter((p) => p.status === 'pending').length
+  return (
+    <div className="brief-card">
+      <strong>Ask the AI what these results changed</strong>
+      <p className="muted">
+        The model reads the mission, the results and the campaign&apos;s world, and proposes changes to the enemy picture and to what each side believes.
+        Nothing is applied until you approve it under Approvals. This is billed to your API key; this cycle has spent {formatCost(view.cycleCost)}
+        {view.cycleLimit !== null ? ` of a ${formatCost(view.cycleLimit)} limit` : ''}.
+      </p>
+      <div className="button-row">
+        <button
+          disabled={busy || !view.ready}
+          onClick={async () => {
+            setBusy(true)
+            take(await window.rwbm.aiEvaluateResults(campaign.id))
+            setBusy(false)
+          }}
+        >
+          {busy ? 'The AI is working…' : 'Evaluate results'}
+        </button>
+        {!view.ready && <span className="warning-text">{view.notReady}</span>}
+        {waiting > 0 && <span className="muted">{waiting} proposals waiting under Approvals.</span>}
+      </div>
+      {message && <p className={message.ok ? 'ok' : 'issues error'}>{message.ok ? '✓' : '✗'} {message.text}</p>}
+    </div>
+  )
+}

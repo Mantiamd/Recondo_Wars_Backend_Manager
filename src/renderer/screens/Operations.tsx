@@ -18,6 +18,7 @@ import {
 } from '../../shared/mission'
 import { INSTRUCTION_SYSTEMS, systemFor, type RegistrySetting, type SettingValue } from '../../shared/rw2/registry'
 import { nameOf, STRENGTHS, WORLD, type WorldState } from '../../shared/world'
+import { EvaluateResults } from './AiScreens'
 
 // Operations: one cycle of the campaign, start to finish. Build the mission and write rw_import.txt, play it in
 // Arma, paste the #rwexport text back, debrief, and close the cycle. Nothing here calls the AI: this is the loop
@@ -511,6 +512,7 @@ export function Operations({ campaign, onCampaign }: { campaign: CampaignSummary
             )}
           </div>
 
+          {view.results.length > 0 && <EvaluateResults campaign={campaign} />}
           {view.results.length > 0 && (
             <>
               <p className="muted">

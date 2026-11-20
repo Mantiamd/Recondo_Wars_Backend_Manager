@@ -1,6 +1,6 @@
 import { join } from 'node:path'
 import { app, BrowserWindow, safeStorage } from 'electron'
-import { registerAiIpc } from './ai/ipc'
+import { registerAiIpc, registerAiJobsIpc } from './ai/ipc'
 import { KeyStore } from './ai/keyStore'
 import { AiSettingsStore } from './ai/settingsStore'
 import { registerIpc } from './ipc'
@@ -36,16 +36,16 @@ app.whenReady().then(() => {
   registerIpc(campaigns)
   const maps = new MapStore(join(dataDir, 'maps'))
   registerMapIpc(maps)
-  registerMissionIpc(campaigns, maps, join(dataDir, 'snapshots'))
+  const missions = registerMissionIpc(campaigns, maps, join(dataDir, 'snapshots'))
   void seedBundledMaps(maps, join(app.getAppPath(), 'resources', 'maps'))
-  registerAiIpc(
-    new KeyStore(join(dataDir, 'ai', 'api-key.bin'), {
-      isAvailable: () => safeStorage.isEncryptionAvailable(),
-      encrypt: (plain) => safeStorage.encryptString(plain),
-      decrypt: (encrypted) => safeStorage.decryptString(encrypted)
-    }),
-    new AiSettingsStore(join(dataDir, 'ai', 'settings.json'))
-  )
+  const keys = new KeyStore(join(dataDir, 'ai', 'api-key.bin'), {
+    isAvailable: () => safeStorage.isEncryptionAvailable(),
+    encrypt: (plain) => safeStorage.encryptString(plain),
+    decrypt: (encrypted) => safeStorage.decryptString(encrypted)
+  })
+  const aiSettings = new AiSettingsStore(join(dataDir, 'ai', 'settings.json'))
+  registerAiIpc(keys, aiSettings)
+  registerAiJobsIpc(campaigns, missions, keys, aiSettings)
   createWindow()
   app.on('activate', () => {
     if (BrowserWindow.getAllWindows().length === 0) createWindow()

@@ -144,6 +144,11 @@ export class WorldStore {
     }
   }
 
+  // The world with its history and ID counters, for trying a change without keeping it.
+  data(campaignId: string, now = new Date()): WorldData | undefined {
+    return this.run(campaignId, now)?.data
+  }
+
   // The campaign's world as it stands.
   state(campaignId: string, now = new Date()): WorldState | undefined {
     return this.run(campaignId, now)?.data.state

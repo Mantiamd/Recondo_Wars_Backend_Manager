@@ -1,0 +1,299 @@
+import type { DatabaseSync } from 'node:sqlite'
+import type { AiSettings } from '../shared/ai'
+import {
+  checkProposal,
+  cleanCycleLimit,
+  estimateCost,
+  evaluateResultsRequest,
+  formatCost,
+  readEvaluation,
+  type AiJob,
+  type AiRun,
+  type AiUsage,
+  type AiView,
+  type Proposal,
+  type RunStatus
+} from '../shared/aiJobs'
+import { getAggressor } from '../shared/aggressors'
+import type { AiResult } from '../shared/api'
+import type { CampaignSummary } from '../shared/campaign'
+import { getProfile } from '../shared/profiles'
+import type { Change } from '../shared/world'
+import type { AiProvider } from './ai/provider'
+import type { MissionService } from './missionService'
+import type { CampaignStore } from './storage/campaignStore'
+import type { WorldStore } from './storage/worldStore'
+
+// The AI orchestrator. It builds what the model is given, calls it, keeps the whole exchange, checks every change
+// the model proposes and holds it for the user's decision. An approved change goes through the change service
+// like any other, recorded as made by the AI. Nothing here writes to the world directly.
+
+// Where the key and the settings come from, so tests can run without either.
+export interface AiAccess {
+  settings(): AiSettings
+  // The decrypted key, or undefined when none is saved. It is passed to the provider and nowhere else.
+  key(): string | undefined
+  provider(settings: AiSettings): AiProvider
+  // Turns a failed call into plain advice for the user.
+  describeError(error: unknown, model: string): string
+}
+
+const LIMIT_KEY = 'ai.cycleLimit'
+const NO_USAGE: AiUsage = { inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0 }
+const fail = (message: string): AiResult => ({ ok: false, message })
+
+interface RunRow {
+  id: number
+  at: string
+  cycle: number
+  job: AiJob
+  model: string
+  effort: string
+  status: RunStatus
+  input_tokens: number
+  output_tokens: number
+  cache_read_tokens: number
+  cache_write_tokens: number
+  cost: number
+  duration_ms: number
+  prompt: string
+  reply: string
+  summary: string
+  error: string
+}
+
+interface ProposalRow {
+  id: number
+  run_id: number
+  cycle: number
+  at: string
+  job: AiJob
+  change: string
+  summary: string
+  reason: string
+  problem: string
+  status: Proposal['status']
+  decided_at: string | null
+  note: string
+  event_id: number | null
+}
+
+const toRun = (r: RunRow): AiRun => ({
+  id: r.id,
+  at: r.at,
+  cycle: r.cycle,
+  job: r.job,
+  model: r.model,
+  effort: r.effort,
+  status: r.status,
+  usage: { inputTokens: r.input_tokens, outputTokens: r.output_tokens, cacheReadTokens: r.cache_read_tokens, cacheWriteTokens: r.cache_write_tokens },
+  cost: r.cost,
+  durationMs: r.duration_ms,
+  prompt: r.prompt,
+  reply: r.reply,
+  summary: r.summary,
+  error: r.error
+})
+
+const toProposal = (r: ProposalRow): Proposal => ({
+  id: r.id,
+  runId: r.run_id,
+  cycle: r.cycle,
+  at: r.at,
+  job: r.job,
+  change: JSON.parse(r.change) as Change,
+  summary: r.summary,
+  reason: r.reason,
+  problem: r.problem,
+  status: r.status,
+  decidedAt: r.decided_at ?? undefined,
+  note: r.note,
+  eventId: r.event_id ?? undefined
+})
+
+export class AiService {
+  // One run per campaign at a time: a second click while the model is answering must not pay twice.
+  private readonly running = new Set<string>()
+
+  constructor(
+    private readonly campaigns: CampaignStore,
+    private readonly world: WorldStore,
+    private readonly missions: MissionService,
+    private readonly access: AiAccess
+  ) {}
+
+  private limit(db: DatabaseSync): number | null {
+    const row = db.prepare('SELECT value FROM setting WHERE key = ?').get(LIMIT_KEY) as { value: string } | undefined
+    return row ? Number(row.value) : null
+  }
+
+  private notReady(): string | undefined {
+    const settings = this.access.settings()
+    if (!settings.enabled) return 'AI is switched off. Turn it on under Settings.'
+    if (!this.access.key()) return 'No API key is saved. Add one under Settings.'
+    return undefined
+  }
+
+  view(campaignId: string): AiView | undefined {
+    const campaign = this.campaigns.get(campaignId)
+    if (!campaign) return undefined
+    const notReady = this.notReady()
+    return this.campaigns.withDb(campaignId, (db) => {
+      const runs = (db.prepare('SELECT * FROM ai_run ORDER BY id DESC').all() as unknown as RunRow[]).map(toRun)
+      const proposals = (db.prepare('SELECT * FROM proposal ORDER BY id').all() as unknown as ProposalRow[]).map(toProposal)
+      return {
+        ready: notReady === undefined,
+        notReady,
+        model: this.access.settings().model,
+        runs,
+        proposals,
+        cycle: campaign.cycle,
+        cycleCost: Math.round(runs.filter((r) => r.cycle === campaign.cycle).reduce((sum, r) => sum + r.cost, 0) * 10_000) / 10_000,
+        cycleLimit: this.limit(db)
+      }
+    })
+  }
+
+  private done(campaignId: string, message?: string): AiResult {
+    const view = this.view(campaignId)
+    return view ? { ok: true, ...view, ...(message ? { message } : {}) } : fail('That campaign was not found.')
+  }
+
+  setCycleLimit(campaignId: string, value: unknown): AiResult {
+    const limit = cleanCycleLimit(value)
+    if (limit === undefined) return fail('The limit must be an amount in dollars above zero, or empty for no limit.')
+    if (!this.campaigns.get(campaignId)) return fail('That campaign was not found.')
+    this.campaigns.withDb(campaignId, (db) => {
+      if (limit === null) db.prepare('DELETE FROM setting WHERE key = ?').run(LIMIT_KEY)
+      else db.prepare('INSERT INTO setting (key, value) VALUES (?, ?) ON CONFLICT (key) DO UPDATE SET value = excluded.value').run(LIMIT_KEY, String(limit))
+    })
+    return this.done(campaignId)
+  }
+
+  private record(campaign: CampaignSummary, run: Omit<AiRun, 'id'>): number {
+    return this.campaigns.withDb(campaign.id, (db) =>
+      Number(
+        db
+          .prepare(
+            `INSERT INTO ai_run (at, cycle, job, model, effort, status, input_tokens, output_tokens, cache_read_tokens, cache_write_tokens, cost, duration_ms, prompt, reply, summary, error)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+          )
+          .run(
+            run.at,
+            run.cycle,
+            run.job,
+            run.model,
+            run.effort,
+            run.status,
+            run.usage.inputTokens,
+            run.usage.outputTokens,
+            run.usage.cacheReadTokens,
+            run.usage.cacheWriteTokens,
+            run.cost,
+            run.durationMs,
+            run.prompt,
+            run.reply,
+            run.summary,
+            run.error
+          ).lastInsertRowid
+      )
+    )
+  }
+
+  // Asks the model what the newest pasted results changed, and holds each proposed change for approval.
+  async evaluateResults(campaignId: string, now = new Date()): Promise<AiResult> {
+    const campaign = this.campaigns.get(campaignId)
+    if (!campaign) return fail('That campaign was not found.')
+    const notReady = this.notReady()
+    if (notReady) return fail(notReady)
+    if (this.running.has(campaignId)) return fail('The AI is already working on this campaign. Wait for it to finish.')
+
+    const latest = this.missions.latestResults(campaignId)
+    if (!latest || latest.rows.length === 0) return fail('There are no pasted results to evaluate yet.')
+    const before = this.view(campaignId)!
+    if (before.cycleLimit !== null && before.cycleCost >= before.cycleLimit) {
+      return fail(`This cycle has reached its spending limit (${formatCost(before.cycleCost)} of ${formatCost(before.cycleLimit)}). Raise the limit to run the AI again.`)
+    }
+    const pending = before.proposals.filter((p) => p.status === 'pending' && p.cycle === latest.mission.cycle).length
+    if (pending > 0) return fail(`Decide the ${pending} proposals already waiting for this cycle before asking again.`)
+
+    const data = this.world.data(campaignId, now)!
+    const settings = this.access.settings()
+    const request = evaluateResultsRequest({
+      campaign: { name: campaign.name, cycle: latest.mission.cycle, gameTime: campaign.gameTime, blufor: getProfile(campaign.profileId).label, enemy: getAggressor(campaign.aggressorId).label },
+      mission: latest.mission,
+      results: latest.rows,
+      state: data.state
+    })
+    const base = { at: now.toISOString(), cycle: latest.mission.cycle, job: request.job, effort: settings.effort, prompt: `${request.system}\n\n---\n\n${request.user}` }
+
+    this.running.add(campaignId)
+    const started = Date.now()
+    try {
+      const reply = await this.access.provider(settings).run({ apiKey: this.access.key()!, model: settings.model, effort: settings.effort, request })
+      const cost = estimateCost(reply.model, reply.usage)
+      const evaluation = reply.problem ? undefined : readEvaluation(reply.text)
+      const error = reply.problem ?? (evaluation ? '' : 'The answer was not in the form asked for, so nothing was taken from it.')
+      const runId = this.record(campaign, {
+        ...base,
+        model: reply.model,
+        status: reply.refused ? 'refused' : error ? 'failed' : 'ok',
+        usage: reply.usage,
+        cost,
+        durationMs: Date.now() - started,
+        reply: reply.text,
+        summary: evaluation?.summary ?? '',
+        error
+      })
+      if (!evaluation) return fail(`${error} It cost about ${formatCost(cost)}. The full exchange is in the AI Decision History.`)
+
+      // Each proposal is tried against the world as it stands, without keeping the result, so the user sees now
+      // which ones the app would refuse.
+      const checked = evaluation.changes.map((proposed) => checkProposal(proposed, data, campaign, latest.mission.map, latest.rows.map((r) => r.id)))
+      this.campaigns.withDb(campaignId, (db) => {
+        const add = db.prepare("INSERT INTO proposal (run_id, cycle, at, job, change, summary, reason, problem, status) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'pending')")
+        for (const p of checked) add.run(runId, latest.mission.cycle, now.toISOString(), request.job, JSON.stringify(p.change), p.summary, p.reason, p.problem ?? '')
+      })
+      this.world.note(campaignId, `The AI evaluated the results of cycle ${latest.mission.cycle} and proposed ${checked.length} changes (about ${formatCost(cost)}).`, { actor: 'llm' }, now)
+      return this.done(campaignId, checked.length === 0 ? 'The AI found nothing to change.' : `The AI proposed ${checked.length} changes. They are waiting under Approvals.`)
+    } catch (e) {
+      const error = this.access.describeError(e, settings.model)
+      this.record(campaign, { ...base, model: settings.model, status: 'failed', usage: NO_USAGE, cost: 0, durationMs: Date.now() - started, reply: '', summary: '', error })
+      return fail(error)
+    } finally {
+      this.running.delete(campaignId)
+    }
+  }
+
+  // Approves or rejects one proposal. Approving applies the change through the change service, as made by the AI.
+  decide(campaignId: string, proposalId: unknown, approve: unknown, note: unknown, now = new Date()): AiResult {
+    const view = this.view(campaignId)
+    if (!view) return fail('That campaign was not found.')
+    const proposal = view.proposals.find((p) => p.id === proposalId)
+    if (!proposal) return fail('That proposal was not found.')
+    if (proposal.status !== 'pending') return fail('That proposal has already been decided.')
+    const why = typeof note === 'string' ? note.trim().slice(0, 500) : ''
+    let eventId: number | null = null
+    if (approve === true) {
+      if (proposal.problem) return fail(`This proposal cannot be applied: ${proposal.problem}`)
+      const applied = this.world.apply(campaignId, proposal.change, { actor: 'llm', reason: proposal.reason.slice(0, 500) }, now)
+      if (!applied.ok) return fail(`The world has changed since this was proposed: ${applied.message}`)
+      eventId = applied.event.id
+    }
+    this.campaigns.withDb(campaignId, (db) =>
+      db.prepare('UPDATE proposal SET status = ?, decided_at = ?, note = ?, event_id = ? WHERE id = ?').run(approve === true ? 'approved' : 'rejected', now.toISOString(), why, eventId, proposal.id)
+    )
+    return this.done(campaignId)
+  }
+
+  // Approves every waiting proposal the app can apply, in the order they were proposed.
+  approveAll(campaignId: string, now = new Date()): AiResult {
+    const view = this.view(campaignId)
+    if (!view) return fail('That campaign was not found.')
+    for (const proposal of view.proposals.filter((p) => p.status === 'pending' && !p.problem)) {
+      const result = this.decide(campaignId, proposal.id, true, '', now)
+      if (!result.ok) return result
+    }
+    return this.done(campaignId)
+  }
+}

@@ -108,6 +108,20 @@ export class MissionService {
     }
   }
 
+  // The newest mission that has a pasted export, with its results, whether or not its cycle is closed.
+  latestResults(campaignId: string): { mission: Mission; rows: ResultRow[] } | undefined {
+    const campaign = this.campaigns.get(campaignId)
+    if (!campaign) return undefined
+    return this.campaigns.withDb(campaignId, (db) => {
+      const row = db
+        .prepare("SELECT m.cycle, m.status, m.data FROM mission m WHERE EXISTS (SELECT 1 FROM exchange_log e WHERE e.cycle = m.cycle AND e.direction = 'export') ORDER BY m.cycle DESC LIMIT 1")
+        .get() as Row | undefined
+      if (!row) return undefined
+      const mission: Mission = { ...(JSON.parse(row.data) as Mission), cycle: row.cycle, status: row.status }
+      return { mission, rows: this.results(db, campaign, mission).rows }
+    })
+  }
+
   view(campaignId: string): MissionView | undefined {
     const campaign = this.campaigns.get(campaignId)
     return campaign && this.campaigns.withDb(campaignId, (db) => this.viewOf(db, campaign, this.load(db, campaign)))

@@ -1,7 +1,13 @@
 import { ipcMain } from 'electron'
 import { cleanApiKey, type AiActionResult, type AiStatus, type AiTestResult } from '../../shared/ai'
 import type { KeyStore } from './keyStore'
-import { PROVIDERS } from './provider'
+import { isCampaignId } from '../../shared/campaign'
+import type { AiResult } from '../../shared/api'
+import { AiService } from '../aiService'
+import type { MissionService } from '../missionService'
+import type { CampaignStore } from '../storage/campaignStore'
+import { WorldStore } from '../storage/worldStore'
+import { describeAnthropicError, PROVIDERS } from './provider'
 import type { AiSettingsStore } from './settingsStore'
 
 // AI connection handlers. The key arrives from the renderer once, when pasted, and is never sent back.
@@ -44,4 +50,21 @@ export function registerAiIpc(keys: KeyStore, settings: AiSettingsStore): void {
     const { provider, model } = settings.load()
     return PROVIDERS[provider].testConnection(key, model)
   })
+}
+
+// AI job handlers. The key is read here in the main process and handed only to the provider.
+export function registerAiJobsIpc(campaigns: CampaignStore, missions: MissionService, keys: KeyStore, settings: AiSettingsStore): void {
+  const service = new AiService(campaigns, new WorldStore(campaigns), missions, {
+    settings: () => settings.load(),
+    key: () => keys.load() ?? undefined,
+    provider: (current) => PROVIDERS[current.provider],
+    describeError: describeAnthropicError
+  })
+  const bad: AiResult = { ok: false, message: 'That campaign was not found.' }
+
+  ipcMain.handle('aijobs:view', (_event, id: unknown) => (isCampaignId(id) ? service.view(id) : undefined))
+  ipcMain.handle('aijobs:evaluate', (_event, id: unknown) => (isCampaignId(id) ? service.evaluateResults(id) : bad))
+  ipcMain.handle('aijobs:decide', (_event, id: unknown, proposalId: unknown, approve: unknown, note: unknown) => (isCampaignId(id) ? service.decide(id, proposalId, approve, note) : bad))
+  ipcMain.handle('aijobs:approveAll', (_event, id: unknown) => (isCampaignId(id) ? service.approveAll(id) : bad))
+  ipcMain.handle('aijobs:limit', (_event, id: unknown, limit: unknown) => (isCampaignId(id) ? service.setCycleLimit(id, limit) : bad))
 }

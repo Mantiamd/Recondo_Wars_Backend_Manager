@@ -1,0 +1,332 @@
+import type { AiModelId } from './ai'
+import type { Mission, ResultRow } from './mission'
+import prompts from './prompts.json'
+import { applyChange, ChangeRefused, find, nameOf, STRENGTHS, WORLD, type Change, type FieldValue, type WorldData, type WorldState } from './world'
+
+// AI jobs: what the model is asked, what it may answer, and how an answer becomes changes to the campaign.
+//
+// The model never writes to the campaign. A job hands it one view of the campaign and a fixed answer shape; the
+// app checks every proposed change against the same rules a person's edit goes through, and holds it for
+// approval. Everything here is free of storage and of the network, so tests run it against recorded replies.
+
+export const AI_JOBS = ['evaluateResults'] as const
+export type AiJob = (typeof AI_JOBS)[number]
+
+export const JOB_LABELS: Record<AiJob, string> = { evaluateResults: 'Evaluate results' }
+
+// --- Cost --------------------------------------------------------------------------------------------------------
+
+// US dollars per million tokens. Cache writes cost 1.25 times the input price. These are list prices as of
+// 2026-11 and are used for the estimate shown in the app; the bill from Anthropic is the real figure.
+export const MODEL_PRICES: Record<AiModelId, { input: number; output: number; cacheRead: number }> = {
+  'claude-opus-5-5': { input: 4, output: 20, cacheRead: 0.2 },
+  'claude-fable-5-2': { input: 8, output: 40, cacheRead: 0.2 },
+  'claude-sonnet-5-5': { input: 2, output: 10, cacheRead: 0.1 },
+  'claude-haiku-5-5': { input: 0.1, output: 0.5, cacheRead: 0.01 }
+}
+
+export interface AiUsage {
+  inputTokens: number
+  outputTokens: number
+  cacheReadTokens: number
+  cacheWriteTokens: number
+}
+
+export function estimateCost(model: string, usage: AiUsage): number {
+  const price = MODEL_PRICES[model as AiModelId] ?? MODEL_PRICES['claude-opus-5-5']
+  const dollars =
+    (usage.inputTokens * price.input + usage.outputTokens * price.output + usage.cacheReadTokens * price.cacheRead + usage.cacheWriteTokens * price.input * 1.25) / 1_000_000
+  return Math.round(dollars * 10_000) / 10_000
+}
+
+export const formatCost = (dollars: number): string => (dollars < 0.01 && dollars > 0 ? '<$0.01' : `$${dollars.toFixed(2)}`)
+
+// The most a cycle may spend, or undefined for no limit. A run is refused once the cycle has reached it.
+export const MAX_CYCLE_LIMIT = 1000
+export function cleanCycleLimit(value: unknown): number | null | undefined {
+  if (value === null || value === '') return null
+  return typeof value === 'number' && Number.isFinite(value) && value > 0 && value <= MAX_CYCLE_LIMIT ? Math.round(value * 100) / 100 : undefined
+}
+
+// --- What the model is asked -------------------------------------------------------------------------------------
+
+export interface AiRequest {
+  job: AiJob
+  system: string
+  // The task and the campaign view, as one message.
+  user: string
+  // The JSON schema the answer must follow.
+  schema: Record<string, unknown>
+}
+
+const nullable = (schema: Record<string, unknown>) => ({ anyOf: [schema, { type: 'null' }] })
+const ENTITY = WORLD.entity.fields
+const choices = (key: string) => ENTITY.find((f) => f.key === key)!.choices as readonly string[]
+const BELIEF_STATUSES = ['confirmed', 'reported', 'estimated', 'assumed'] as const
+
+// One proposed change. Every field is always present; the ones an action does not use are null. A flat shape
+// keeps the answer schema simple enough for the API to enforce.
+export interface ProposedChange {
+  action: 'update_entity' | 'add_entity' | 'add_belief'
+  // update_entity: the entity to change. add_belief: the entity the belief is about, if any.
+  entityId: number | null
+  // add_entity only.
+  name: string | null
+  kind: string | null
+  areaId: number | null
+  grid: string | null
+  description: string | null
+  // update_entity and add_entity.
+  status: string | null
+  strength: string | null
+  number: number | null
+  // add_entity: the id of the result that revealed it, so the new entity remembers which instruction it was.
+  resultId: string | null
+  // add_belief only.
+  side: 'opfor' | 'blufor' | null
+  belief: string | null
+  beliefStatus: string | null
+  source: string | null
+  // Why, naming the result it rests on.
+  reason: string
+}
+
+export interface EvaluationReply {
+  summary: string
+  changes: ProposedChange[]
+}
+
+const EVALUATION_SCHEMA = {
+  type: 'object',
+  additionalProperties: false,
+  required: ['summary', 'changes'],
+  properties: {
+    summary: { type: 'string', description: 'After-action account for the commander: three to six sentences of plain prose.' },
+    changes: {
+      type: 'array',
+      items: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['action', 'entityId', 'name', 'kind', 'areaId', 'grid', 'description', 'status', 'strength', 'number', 'resultId', 'side', 'belief', 'beliefStatus', 'source', 'reason'],
+        properties: {
+          action: { type: 'string', enum: ['update_entity', 'add_entity', 'add_belief'] },
+          entityId: nullable({ type: 'integer', description: 'An id from the world entities given. Required for update_entity; optional subject for add_belief.' }),
+          name: nullable({ type: 'string', description: 'add_entity: a short name.' }),
+          kind: nullable({ type: 'string', enum: [...choices('kind')] }),
+          areaId: nullable({ type: 'integer', description: 'add_entity: an id from the areas given, if it lies in one.' }),
+          grid: nullable({ type: 'string', description: 'add_entity: 8-digit grid, if known.' }),
+          description: nullable({ type: 'string' }),
+          status: nullable({ type: 'string', enum: [...choices('status')] }),
+          strength: nullable({ type: 'string', enum: [...STRENGTHS] }),
+          number: nullable({ type: 'integer', description: 'Rough head count, if one can be given.' }),
+          resultId: nullable({ type: 'string', description: 'add_entity: the id of the result this entity was met as, when it is the thing that result reports on.' }),
+          side: nullable({ type: 'string', enum: ['opfor', 'blufor'], description: 'add_belief: whose belief. opfor is the enemy, blufor the players.' }),
+          belief: nullable({ type: 'string', description: 'add_belief: what that side now thinks, in one or two sentences.' }),
+          beliefStatus: nullable({ type: 'string', enum: [...BELIEF_STATUSES] }),
+          source: nullable({ type: 'string', description: 'add_belief: how that side came to know it, e.g. "patrol report".' }),
+          reason: { type: 'string', description: 'Why, naming the result it rests on. One or two sentences for the human who approves it.' }
+        }
+      }
+    }
+  }
+} as const
+
+export interface EvaluationInput {
+  campaign: { name: string; cycle: number; gameTime: string; blufor: string; enemy: string }
+  mission: Mission
+  results: ResultRow[]
+  state: WorldState
+}
+
+const entityView = (state: WorldState) =>
+  state.entity.map((e) => ({
+    id: e.id,
+    name: e.values.name,
+    kind: e.values.kind,
+    side: e.values.side,
+    areaId: e.values.area,
+    map: e.values.map,
+    grid: e.values.grid,
+    status: e.values.status,
+    strength: e.values.strength,
+    number: e.values.number,
+    description: e.values.description
+  }))
+
+// The game master's view: the whole truth and both sides' beliefs. Roles that must not see everything (the enemy
+// commander, later) get their own builders; fog of war comes from what is put in the prompt.
+export function evaluateResultsRequest(input: EvaluationInput): AiRequest {
+  const { mission, state } = input
+  const view = {
+    campaign: input.campaign,
+    mission: {
+      title: mission.title,
+      map: mission.map,
+      whatTheUserWanted: mission.guidance,
+      debriefNotesFromTheUser: mission.notes,
+      instructions: mission.instructions.map((i) => ({ id: i.id, system: i.type, name: i.label, grid: i.grid, troops: [i.faction, i.tier].filter(Boolean).join(' '), standsForEntityId: i.entity }))
+    },
+    results: input.results.map((r) => ({ id: r.id, fromThisMission: r.known, standsForEntityId: r.entity, fields: Object.fromEntries(r.fields) })),
+    world: {
+      areas: state.area.map((a) => ({ id: a.id, name: a.values.name, map: a.values.map, southWest: a.values.sw, northEast: a.values.ne })),
+      entities: entityView(state),
+      enemyBeliefs: state.knowledge.filter((k) => k.values.side === 'opfor' && k.values.status !== 'superseded').map((k) => ({ belief: k.values.belief, aboutEntityId: k.values.subject, status: k.values.status })),
+      playerBeliefs: state.knowledge.filter((k) => k.values.side === 'blufor' && k.values.status !== 'superseded').map((k) => ({ belief: k.values.belief, aboutEntityId: k.values.subject, status: k.values.status }))
+    }
+  }
+  return {
+    job: 'evaluateResults',
+    system: prompts.evaluateResults.system.join('\n'),
+    user: `Evaluate the results of the mission for cycle ${mission.cycle}.\n\n${JSON.stringify(view, null, 1)}`,
+    schema: EVALUATION_SCHEMA
+  }
+}
+
+// --- What an answer becomes --------------------------------------------------------------------------------------
+
+// Reads the model's answer. Returns undefined when it is not the shape asked for.
+export function readEvaluation(text: string): EvaluationReply | undefined {
+  let parsed: unknown
+  try {
+    parsed = JSON.parse(text)
+  } catch {
+    return undefined
+  }
+  const v = parsed as { summary?: unknown; changes?: unknown }
+  if (typeof v?.summary !== 'string' || !Array.isArray(v.changes)) return undefined
+  const ok = v.changes.every((c) => typeof c === 'object' && c !== null && typeof (c as ProposedChange).action === 'string' && typeof (c as ProposedChange).reason === 'string')
+  return ok ? { summary: v.summary, changes: v.changes as ProposedChange[] } : undefined
+}
+
+export interface CheckedProposal {
+  // The change to the world this proposal stands for.
+  change: Change
+  // One line for the approvals list.
+  summary: string
+  reason: string
+  // Why the app will not apply it as it stands. A proposal with a problem can only be rejected.
+  problem?: string
+}
+
+const defined = <T extends Record<string, unknown>>(values: T) => Object.fromEntries(Object.entries(values).filter(([, v]) => v !== null && v !== undefined && v !== ''))
+
+// Turns one proposed change into a change the change service understands, and tries it against the world without
+// keeping the result. The rules are the same ones a person's edit goes through, plus the limits on what the
+// model may touch.
+export function checkProposal(proposed: ProposedChange, data: WorldData, campaign: { maps: string[]; cycle: number }, map: string, resultIds: string[] = []): CheckedProposal {
+  const { state } = data
+  let change: Change
+  let problem: string | undefined
+  if (proposed.action === 'update_entity') {
+    const entity = find(state, 'entity', proposed.entityId)
+    change = { op: 'update', table: 'entity', id: proposed.entityId ?? 0, values: defined({ status: proposed.status, strength: proposed.strength, number: proposed.number, description: proposed.description }) }
+    if (!entity) problem = 'It names a world entity that does not exist.'
+    else if (entity.values.side === 'blufor') problem = 'It would change something of your own side, which only you do, in the debrief.'
+    else if (entity.values.status === 'destroyed' && proposed.status && proposed.status !== 'destroyed') problem = 'It would bring back something that was destroyed.'
+    else if (Object.keys(change.values).length === 0) problem = 'It changes nothing.'
+  } else if (proposed.action === 'add_entity') {
+    const theater = find(state, 'area', proposed.areaId)?.values.theater ?? state.theater[0]?.id ?? null
+    change = {
+      op: 'create',
+      table: 'entity',
+      values: defined({ name: proposed.name, kind: proposed.kind, side: 'opfor', theater, area: proposed.areaId, map, grid: proposed.grid, status: proposed.status ?? 'active', strength: proposed.strength, number: proposed.number, description: proposed.description, instructionId: proposed.resultId && resultIds.includes(proposed.resultId) ? proposed.resultId : null })
+    }
+  } else if (proposed.action === 'add_belief') {
+    change = {
+      op: 'create',
+      table: 'knowledge',
+      values: defined({ side: proposed.side, belief: proposed.belief, subject: proposed.entityId, status: proposed.beliefStatus ?? 'reported', source: proposed.source })
+    }
+  } else {
+    return { change: { op: 'create', table: 'knowledge', values: {} }, summary: 'An unknown kind of change.', reason: proposed.reason, problem: 'The app does not know this kind of change.' }
+  }
+
+  let summary = ''
+  try {
+    summary = applyChange(data, campaign, change, { actor: 'llm' }, new Date(0)).event.summary
+  } catch (e) {
+    if (!(e instanceof ChangeRefused)) throw e
+    problem ??= e.message
+    summary = change.op === 'update' ? `Change to world entity #${change.id}` : `New ${WORLD[change.table].label.toLowerCase()}`
+  }
+  return { change, summary, reason: proposed.reason.trim(), ...(problem ? { problem } : {}) }
+}
+
+// --- Stored records ----------------------------------------------------------------------------------------------
+
+export type RunStatus = 'ok' | 'failed' | 'refused'
+
+// One call to the model, kept in full.
+export interface AiRun {
+  id: number
+  at: string
+  cycle: number
+  job: AiJob
+  model: string
+  effort: string
+  status: RunStatus
+  usage: AiUsage
+  // Estimated from list prices.
+  cost: number
+  durationMs: number
+  // What was sent and what came back, word for word. The API key is never part of either.
+  prompt: string
+  reply: string
+  // The model's own account, where the job produces one.
+  summary: string
+  error: string
+}
+
+export type ProposalStatus = 'pending' | 'approved' | 'rejected'
+
+export interface Proposal {
+  id: number
+  runId: number
+  cycle: number
+  at: string
+  job: AiJob
+  change: Change
+  summary: string
+  reason: string
+  problem: string
+  status: ProposalStatus
+  decidedAt?: string
+  // Why it was rejected, if the user said.
+  note: string
+  // The Duty Log event it became once approved.
+  eventId?: number
+}
+
+export interface AiView {
+  // Whether a run can be started: AI is switched on and a key is saved.
+  ready: boolean
+  notReady?: string
+  model: string
+  runs: AiRun[]
+  proposals: Proposal[]
+  // Spend this cycle, and the limit if one is set.
+  cycle: number
+  cycleCost: number
+  cycleLimit: number | null
+}
+
+// What a proposal would change, field by field, for the approvals screen.
+export function proposalFields(proposal: Proposal, state: WorldState): { label: string; before: string; after: string }[] {
+  const { change } = proposal
+  if (change.op === 'remove') return []
+  const show = (key: string, value: FieldValue | undefined): string => {
+    const field = WORLD[change.table].fields.find((f) => f.key === key)
+    if (value === undefined || value === null || value === '') return ''
+    if (field?.type === 'ref') {
+      const record = find(state, field.ref!, value)
+      return record ? nameOf(field.ref!, record.values) : `#${String(value)}`
+    }
+    return Array.isArray(value) ? value.join(', ') : String(value)
+  }
+  const current = change.op === 'update' ? find(state, change.table, change.id)?.values : undefined
+  return Object.entries(change.values).map(([key, value]) => ({
+    label: WORLD[change.table].fields.find((f) => f.key === key)?.label ?? key,
+    before: show(key, current?.[key]),
+    after: show(key, value as FieldValue)
+  }))
+}

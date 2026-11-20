@@ -874,3 +874,14 @@ textarea.mono {
   cursor: pointer;
   color: var(--muted);
 }
+
+/* AI Decision History: the exchange with the model, in full. */
+.run-text {
+  max-height: 50vh;
+  overflow: auto;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  padding: 8px;
+  border: 1px solid var(--line);
+  background: var(--input);
+}

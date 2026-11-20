@@ -122,6 +122,43 @@ const MIGRATIONS: string[] = [
    CREATE TABLE setting (
      key TEXT PRIMARY KEY,
      value TEXT NOT NULL
+   )`,
+  // 7: the AI core. ai_run keeps every call to the model in full: what was sent, what came back, the tokens used
+  // and the estimated cost. proposal keeps every change the model proposed and what became of it. Neither ever
+  // holds the API key.
+  `CREATE TABLE ai_run (
+     id INTEGER PRIMARY KEY AUTOINCREMENT,
+     at TEXT NOT NULL,
+     cycle INTEGER NOT NULL,
+     job TEXT NOT NULL,
+     model TEXT NOT NULL,
+     effort TEXT NOT NULL,
+     status TEXT NOT NULL,
+     input_tokens INTEGER NOT NULL DEFAULT 0,
+     output_tokens INTEGER NOT NULL DEFAULT 0,
+     cache_read_tokens INTEGER NOT NULL DEFAULT 0,
+     cache_write_tokens INTEGER NOT NULL DEFAULT 0,
+     cost REAL NOT NULL DEFAULT 0,
+     duration_ms INTEGER NOT NULL DEFAULT 0,
+     prompt TEXT NOT NULL,
+     reply TEXT NOT NULL DEFAULT '',
+     summary TEXT NOT NULL DEFAULT '',
+     error TEXT NOT NULL DEFAULT ''
+   );
+   CREATE TABLE proposal (
+     id INTEGER PRIMARY KEY AUTOINCREMENT,
+     run_id INTEGER NOT NULL,
+     cycle INTEGER NOT NULL,
+     at TEXT NOT NULL,
+     job TEXT NOT NULL,
+     change TEXT NOT NULL,
+     summary TEXT NOT NULL,
+     reason TEXT NOT NULL,
+     problem TEXT NOT NULL DEFAULT '',
+     status TEXT NOT NULL,
+     decided_at TEXT,
+     note TEXT NOT NULL DEFAULT '',
+     event_id INTEGER
    )`
 ]
 

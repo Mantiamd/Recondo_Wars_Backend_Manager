@@ -1,3 +1,4 @@
+import { checkProposal, estimateCost, evaluateResultsRequest, readEvaluation, type AiRun, type AiView, type Proposal, type ProposedChange } from '../shared/aiJobs'
 import { startingGameTime } from '../shared/mission'
 import { getProfile } from '../shared/profiles'
 import { cleanCampaignAssets, startingCampaignAssets, type CampaignAssets } from '../shared/assets/campaign'
@@ -116,6 +117,27 @@ export function installBrowserPreview(): void {
     }
   }
 
+  const ai = new Map<string, { runs: AiRun[]; proposals: Proposal[]; limit: number | null }>()
+  const aiOf = (id: string) => {
+    let held = ai.get(id)
+    if (!held) ai.set(id, (held = { runs: [], proposals: [], limit: null }))
+    return held
+  }
+  const aiViewOf = (id: string): AiView | undefined => {
+    const campaign = campaigns.find((c) => c.id === id)
+    if (!campaign) return undefined
+    const held = aiOf(id)
+    return {
+      ready: true,
+      model: 'browser-preview',
+      runs: held.runs,
+      proposals: held.proposals,
+      cycle: campaign.cycle,
+      cycleCost: held.runs.filter((r) => r.cycle === campaign.cycle).reduce((sum, r) => sum + r.cost, 0),
+      cycleLimit: held.limit
+    }
+  }
+
   const api: RwbmApi = {
     ...briefing,
     appVersion: async () => 'browser preview',
@@ -193,6 +215,67 @@ export function installBrowserPreview(): void {
         note(campaign, `Mission for cycle ${m.mission.cycle} abandoned. The world is left as it was.`)
         missions.delete(id)
       }),
+    aiView: async (id) => aiViewOf(id),
+    // The preview calls no model: it answers from a canned reply built from the pasted results, so the screens
+    // can be tried without a key or any cost.
+    aiEvaluateResults: async (id) => {
+      const campaign = campaigns.find((c) => c.id === id)
+      const view = missionView(id)
+      if (!campaign || !view) return { ok: false, message: 'Not found.' }
+      if (view.results.length === 0) return { ok: false, message: 'There are no pasted results to evaluate yet.' }
+      const held = aiOf(id)
+      const data = worldOf(campaign)
+      const request = evaluateResultsRequest({
+        campaign: { name: campaign.name, cycle: view.mission.cycle, gameTime: campaign.gameTime, blufor: getProfile(campaign.profileId).label, enemy: campaign.aggressorId },
+        mission: view.mission,
+        results: view.results,
+        state: data.state
+      })
+      const blank = { entityId: null, name: null, kind: null, areaId: null, grid: null, description: null, status: null, strength: null, number: null, resultId: null, side: null, belief: null, beliefStatus: null, source: null }
+      const changes: ProposedChange[] = view.results.flatMap((r) => [
+        ...(r.entity !== null && (r.kia ?? 0) > 0 ? [{ ...blank, action: 'update_entity' as const, entityId: r.entity, status: 'damaged', reason: `${r.id} reported ${r.kia} of its own killed.` }] : []),
+        ...(r.detected ? [{ ...blank, action: 'add_belief' as const, side: 'opfor' as const, belief: `Enemy troops were seen near where ${r.id} operated.`, beliefStatus: 'reported', source: 'patrol report', reason: `${r.id} reported that it spotted the players.` }] : [])
+      ])
+      const reply = JSON.stringify({ summary: 'Browser preview: a canned account. The patrol made contact and the results were recorded.', changes })
+      const usage = { inputTokens: 2400, outputTokens: 600, cacheReadTokens: 0, cacheWriteTokens: 0 }
+      const run: AiRun = { id: held.runs.length + 1, at: new Date().toISOString(), cycle: view.mission.cycle, job: 'evaluateResults', model: 'browser-preview', effort: 'medium', status: 'ok', usage, cost: estimateCost('claude-opus-5-5', usage), durationMs: 1200, prompt: `${request.system}\n\n---\n\n${request.user}`, reply, summary: readEvaluation(reply)!.summary, error: '' }
+      held.runs.unshift(run)
+      for (const proposed of changes) {
+        const checked = checkProposal(proposed, data, campaign, view.mission.map)
+        held.proposals.push({ id: held.proposals.length + 1, runId: run.id, cycle: run.cycle, at: run.at, job: run.job, change: checked.change, summary: checked.summary, reason: checked.reason, problem: checked.problem ?? '', status: 'pending', note: '' })
+      }
+      return { ok: true, ...aiViewOf(id)!, message: `The AI proposed ${changes.length} changes. They are waiting under Approvals.` }
+    },
+    aiDecide: async (id, proposalId, approve, note) => {
+      const campaign = campaigns.find((c) => c.id === id)
+      const proposal = aiOf(id).proposals.find((x) => x.id === proposalId)
+      if (!campaign || !proposal || proposal.status !== 'pending') return { ok: false, message: 'That proposal was not found.' }
+      if (approve) {
+        if (proposal.problem) return { ok: false, message: `This proposal cannot be applied: ${proposal.problem}` }
+        try {
+          const applied = applyChange(worldOf(campaign), campaign, proposal.change, { actor: 'llm', reason: proposal.reason }, new Date())
+          worlds.set(id, applied.data)
+          proposal.eventId = applied.event.id
+        } catch (e) {
+          return { ok: false, message: (e as Error).message }
+        }
+      }
+      proposal.status = approve ? 'approved' : 'rejected'
+      proposal.decidedAt = new Date().toISOString()
+      proposal.note = note ?? ''
+      return { ok: true, ...aiViewOf(id)! }
+    },
+    aiApproveAll: async (id) => {
+      for (const proposal of aiOf(id).proposals.filter((x) => x.status === 'pending' && !x.problem)) {
+        const result = await api.aiDecide(id, proposal.id, true)
+        if (!result.ok) return result
+      }
+      return { ok: true, ...aiViewOf(id)! }
+    },
+    aiSetCycleLimit: async (id, limit) => {
+      aiOf(id).limit = limit
+      return { ok: true, ...aiViewOf(id)! }
+    },
     campaignAssets: async (id) => campaignAssets.get(id),
     setCampaignAssets: async (id, assets) => {
       const campaign = campaigns.find((c) => c.id === id)
