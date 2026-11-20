@@ -466,6 +466,7 @@ export function Operations({ campaign, onCampaign }: { campaign: CampaignSummary
                 <th>Grid</th>
                 <th>Troops</th>
                 <th>Stands for</th>
+                {view.mission.status === 'draft' && <th />}
               </tr>
             </thead>
             <tbody>
@@ -482,11 +483,21 @@ export function Operations({ campaign, onCampaign }: { campaign: CampaignSummary
                     <td>{i.grid}</td>
                     <td>{[assetsFor(i.faction)?.label, tier].filter(Boolean).join(', ')}</td>
                     <td>{entity ? nameOf('entity', entity.values) : ''}</td>
+                    {view.mission.status === 'draft' && (
+                      <td>
+                        <button className="secondary" onClick={() => setSelected(i.id)}>
+                          {selected === i.id ? 'Editing below' : 'Edit'}
+                        </button>
+                      </td>
+                    )}
                   </tr>
                 )
               })}
             </tbody>
           </table>
+        )}
+        {view.mission.status === 'draft' && mission.instructions.length > 0 && !current && (
+          <p className="muted">Click Edit on a row to change its grid, name, troops or settings, read why the AI placed it, or remove it.</p>
         )}
         {view.mission.status === 'draft' && current && (
           <InstructionEditor
