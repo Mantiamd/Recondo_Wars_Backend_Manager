@@ -1,0 +1,227 @@
+import { mkdtempSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
+import type { AiCall, AiProvider, AiReply } from '../src/main/ai/provider'
+import { AiService } from '../src/main/aiService'
+import { seedBundledMaps } from '../src/main/mapLibrary'
+import { MapTools } from '../src/main/mapTools'
+import { MissionService } from '../src/main/missionService'
+import { missionIo } from '../src/main/missions'
+import { CampaignStore } from '../src/main/storage/campaignStore'
+import { MapStore } from '../src/main/storage/mapStore'
+import { WorldStore } from '../src/main/storage/worldStore'
+import { DEFAULT_AI_SETTINGS } from '../src/shared/ai'
+import { draftMissionRequest, DRAFTABLE, draftToMission, gridToPoint, MAP_TOOLS, readDraft, runMapTool, type DraftReply, type MapLookups } from '../src/shared/aiDraft'
+import { startingCampaignAssets } from '../src/shared/assets/campaign'
+import { checkMission, emptyMission } from '../src/shared/mission'
+import { systemFor } from '../src/shared/rw2/registry'
+import { emptyWorld } from '../src/shared/world'
+
+const assets = startingCampaignAssets('nva_vc')
+
+describe('what the AI may draft', () => {
+  it('is a list of real systems that work from a grid alone', () => {
+    expect(DRAFTABLE.length).toBeGreaterThan(20)
+    for (const entry of DRAFTABLE) {
+      const system = systemFor('instruction', entry.id)!
+      expect(system.fields, entry.id).toContain('grid')
+      expect(entry.placement.length, entry.id).toBeGreaterThan(10)
+    }
+    // Systems that need Eden objects, a sites list, stages or prisoners are left to the user.
+    for (const id of ['staticDefense', 'logisticsRoute', 'pow', 'aiCrew', 'stabo', 'homeBase']) expect(DRAFTABLE.map((s) => s.id)).not.toContain(id)
+    expect(DRAFTABLE.find((s) => s.id === 'mobileMortar')).toMatchObject({ takesTarget: true, usesTroops: true })
+    expect(DRAFTABLE.find((s) => s.id === 'ambientSound')).toMatchObject({ usesTroops: false })
+  })
+
+  it('gives the model the guidance, the enemy and the world on the mission’s map, with read-only map tools', () => {
+    const mission = { ...emptyMission(2, 'rtbf_oscar_eight'), guidance: 'A quiet trail watch near the river.' }
+    const state = emptyWorld()
+    state.entity.push(
+      { id: 1, values: { name: 'Trail patrol', kind: 'force', side: 'opfor', map: 'rtbf_oscar_eight', grid: '10910805', status: 'active' }, createdAt: '', updatedAt: '' },
+      { id: 2, values: { name: 'Delta camp', kind: 'camp', side: 'opfor', map: 'rtbf_tien_giang', status: 'active' }, createdAt: '', updatedAt: '' }
+    )
+    const request = draftMissionRequest({ campaign: { name: 'Rhino', cycle: 2, gameTime: '1964-01-25T06:00', blufor: 'MACV-SOG', enemy: 'NVA / Viet Cong' }, mission, assets, state, worldSize: 20480 })
+    expect(request.job).toBe('draftMission')
+    expect(request.user).toContain('A quiet trail watch near the river.')
+    expect(request.user).toContain('"name": "Trail patrol"')
+    expect(request.user).not.toContain('Delta camp')
+    expect(request.user).toContain('"doesNotUse"')
+    expect(request.system).toContain('never how hard anything is to fight')
+    expect(request.tools!.map((t) => t.name)).toEqual(['map_overview', 'look_at', 'flat_ground', 'route'])
+    for (const tool of MAP_TOOLS) expect(tool.schema).toMatchObject({ type: 'object', additionalProperties: false })
+    const schema = request.schema as { properties: { instructions: { items: { properties: { faction: { anyOf: { enum?: string[] }[] } } } } } }
+    expect(schema.properties.instructions.items.properties.faction.anyOf[0]!.enum).toEqual(['nva', 'vc'])
+  })
+})
+
+describe('turning a draft into a mission', () => {
+  const reply = (instructions: Partial<DraftReply['instructions'][number]>[]): DraftReply => ({
+    title: ' Trail watch ',
+    concept: 'A quiet watch.',
+    instructions: instructions.map((i) => ({ system: 'footPatrol', name: 'Patrol', grid: '1091 0805', targetGrid: null, faction: 'nva', tier: null, entityId: null, reason: 'On the trail.', ...i }))
+  })
+  const state = emptyWorld()
+  state.entity.push({ id: 7, values: { name: 'Trail patrol', side: 'opfor' }, createdAt: '', updatedAt: '' })
+  const current = { ...emptyMission(2, 'rtbf_oscar_eight'), guidance: 'Watch the trail.', debug: true }
+
+  it('builds each instruction from the campaign’s enemy assets and keeps the user’s own settings', () => {
+    const { mission, dropped } = draftToMission(reply([{ entityId: 7 }, { system: 'camp', name: 'Camp', faction: 'vc', tier: 'mainForce', grid: '11000900' }]), current, assets, state)
+    expect(dropped).toEqual([])
+    expect(mission).toMatchObject({ title: 'Trail watch', concept: 'A quiet watch.', guidance: 'Watch the trail.', debug: true, cycle: 2 })
+    expect(mission.instructions).toMatchObject([
+      { type: 'footPatrol', id: 'footPatrol_2_1', label: 'Patrol', grid: '10910805', faction: 'nva', entity: 7, note: 'On the trail.' },
+      { type: 'camp', id: 'camp_2_1', faction: 'vc', tier: 'mainForce', grid: '11000900', entity: null }
+    ])
+    expect((mission.instructions[0]!.overrides.unitClassnames as string[])[0]).toBe('O_hssn_pavn65_squadleader_type56')
+    expect((mission.instructions[1]!.overrides.sentryClassnames as string[])[0]).toBe('O_hssn_nlf68_squadleader_ak_regionalforce')
+    expect(checkMission(mission, { campaign: { id: 'RW_X', maps: ['rtbf_oscar_eight'] }, assets, worldSizes: { rtbf_oscar_eight: 20480 } })).toEqual([])
+  })
+
+  it('takes a target only for a system that has one, and ignores what it does not know', () => {
+    const { mission, dropped } = draftToMission(
+      reply([
+        { system: 'mobileMortar', targetGrid: '1200 0900' },
+        { system: 'camp', targetGrid: '1200 0900', entityId: 99, tier: 'elite' },
+        { system: 'staticDefense', name: 'Guns' },
+        { system: 'teleporter', name: 'Magic' }
+      ]),
+      current,
+      assets,
+      state
+    )
+    expect(mission.instructions.map((i) => [i.type, i.overrides.targetGrid, i.entity, i.tier])).toEqual([
+      ['mobileMortar', '12000900', null, ''],
+      ['camp', undefined, null, '']
+    ])
+    expect(dropped).toEqual(["Guns: the AI may not draft 'staticDefense'.", "Magic: the AI may not draft 'teleporter'."])
+  })
+
+  it('reads only an answer of the shape asked for', () => {
+    expect(readDraft(JSON.stringify(reply([{}])))).toMatchObject({ title: ' Trail watch ' })
+    expect(readDraft('Here is your mission')).toBeUndefined()
+    expect(readDraft('{"title":"x","concept":"y","instructions":[{"system":"camp"}]}')).toBeUndefined()
+  })
+})
+
+// The map tools against the real Oscar Eight data, and a whole drafting run with a recorded model.
+describe('drafting on a real map', () => {
+  let dir: string
+  let maps: MapStore
+  let lookups: MapLookups
+  beforeAll(async () => {
+    dir = mkdtempSync(join(tmpdir(), 'rwbm-draft-'))
+    maps = new MapStore(join(dir, 'maps'))
+    await seedBundledMaps(maps, join(__dirname, '..', 'resources', 'maps'))
+    const tools = new MapTools(maps)
+    const map = 'rtbf_oscar_eight'
+    lookups = {
+      squares: () => tools.squares(map),
+      probe: (pos) => tools.probe(map, pos),
+      flatSites: (pos, within, minRadius) => tools.flatSites(map, pos, within, minRadius),
+      route: (from, to, mode) => tools.route(map, from, to, mode),
+      places: () => [{ name: 'Launch Site', kind: 'base', grid: '17802038' }]
+    }
+  })
+  afterAll(() => rmSync(dir, { recursive: true, force: true }))
+
+  it('answers each tool in a form the model can read, small enough to send', () => {
+    expect(gridToPoint('1091 0805')).toEqual([10915, 8055])
+    const overview = JSON.parse(runMapTool(lookups, 'map_overview', {})) as { columns: string[]; rows: [string, number, ...unknown[]][]; namedPlaces: unknown[] }
+    expect(overview.columns).toHaveLength(8)
+    expect(overview.rows.length).toBeGreaterThan(100)
+    expect(overview.rows.every((r) => r.length === 8 && /^\d{4}$/.test(r[0]))).toBe(true)
+    expect(overview.rows.some((r) => r[1] > 0)).toBe(true)
+    expect(overview.namedPlaces).toHaveLength(1)
+    expect(runMapTool(lookups, 'map_overview', {}).length).toBeLessThan(20_000)
+
+    expect(JSON.parse(runMapTool(lookups, 'look_at', { grid: '18002030' }))).toMatchObject({ grid: '18002030', square: '1820' })
+    const flat = JSON.parse(runMapTool(lookups, 'flat_ground', { grid: '18002030', withinMetres: 1000, minRadius: 15 })) as { grid: string; clearRadiusMetres: number }[]
+    expect(flat.length).toBeGreaterThan(0)
+    expect(flat[0]!.grid).toMatch(/^\d{8}$/)
+    const river = JSON.parse(runMapTool(lookups, 'route', { fromGrid: '20400510', toGrid: '11000010', mode: 'boat' })) as { lengthMetres: number; gridsAlongIt: string[] }
+    expect(river.lengthMetres).toBeGreaterThan(13000)
+    expect(river.gridsAlongIt.length).toBeLessThanOrEqual(14)
+  })
+
+  it('tells the model what was wrong with a bad call instead of failing', () => {
+    expect(runMapTool(lookups, 'look_at', { grid: '12' })).toBe('"12" is not an 8-digit grid.')
+    expect(runMapTool(lookups, 'flat_ground', { grid: '18002030', withinMetres: 200, minRadius: 40 })).toMatch(/^No flat site|^\[/)
+    expect(runMapTool(lookups, 'route', { fromGrid: '00100010', toGrid: '20002000', mode: 'boat' })).toMatch(/^No boat route/)
+    expect(runMapTool(lookups, 'launch', {})).toBe('There is no tool called launch.')
+  })
+
+  describe('a whole run', () => {
+    let campaigns: CampaignStore
+    let missions: MissionService
+    let world: WorldStore
+    let service: AiService
+    let id: string
+    let calls: AiCall[]
+    let answer: (call: AiCall) => AiReply
+    const usage = { inputTokens: 20_000, outputTokens: 3_000, cacheReadTokens: 0, cacheWriteTokens: 0 }
+
+    beforeEach(() => {
+      const base = mkdtempSync(join(dir, 'run-'))
+      campaigns = new CampaignStore(join(base, 'campaigns'))
+      world = new WorldStore(campaigns)
+      missions = new MissionService(campaigns, world, maps, missionIo(join(base, 'snapshots')))
+      id = campaigns.create({ name: 'Rhino', profileId: 'sog', aggressorId: 'nva', maps: ['rtbf_oscar_eight'] }).id
+      calls = []
+      // The recorded model looks at the map twice, then places a patrol on a flat site the tool gave it.
+      answer = (call) => {
+        const overview = call.runTool!('map_overview', {})
+        const flat = JSON.parse(call.runTool!('flat_ground', { grid: '18002030', withinMetres: 1000, minRadius: 15 })) as { grid: string }[]
+        const draft: DraftReply = {
+          title: 'Trail watch',
+          concept: 'One patrol near the launch site.',
+          instructions: [{ system: 'areaPatrol', name: 'Patrol by the launch site', grid: flat[0]!.grid, targetGrid: null, faction: 'nva', tier: null, entityId: null, reason: 'Flat ground beside the site.' }]
+        }
+        return { text: JSON.stringify(draft), model: 'claude-opus-5-5', usage, refused: false, toolCalls: [{ name: 'map_overview', input: {}, output: overview }, { name: 'flat_ground', input: { grid: '18002030' }, output: JSON.stringify(flat) }] }
+      }
+      const provider: AiProvider = {
+        id: 'anthropic',
+        label: 'Recorded',
+        testConnection: async () => ({ ok: true, message: '' }),
+        run: async (call) => {
+          calls.push(call)
+          return answer(call)
+        }
+      }
+      service = new AiService(campaigns, world, missions, { settings: () => ({ ...DEFAULT_AI_SETTINGS, enabled: true }), key: () => 'sk-ant-test-0000000000000000', provider: () => provider, describeError: (e) => (e as Error).message }, maps)
+    })
+
+    it('needs guidance and a draft to work on', async () => {
+      expect(await service.draftMission(id)).toEqual({ ok: false, message: 'Say what you want from this mission first, and save the draft.' })
+      expect(calls).toEqual([])
+    })
+
+    it('saves the AI’s draft for review, sends nothing to the game, and keeps the run with what it looked up', async () => {
+      const mission = missions.view(id)!.mission
+      missions.saveDraft(id, { ...mission, guidance: 'A quiet patrol near the launch site.' })
+      const result = await service.draftMission(id)
+      expect(result).toMatchObject({ ok: true, message: expect.stringContaining('The AI drafted 1 instructions for about $0.14.') })
+
+      const view = missions.view(id)!
+      expect(view.mission).toMatchObject({ status: 'draft', title: 'Trail watch', concept: 'One patrol near the launch site.', guidance: 'A quiet patrol near the launch site.' })
+      expect(view.mission.instructions).toMatchObject([{ type: 'areaPatrol', faction: 'nva', note: 'Flat ground beside the site.' }])
+      expect(view.issues.filter((i) => i.level === 'error')).toEqual([])
+      expect(view.campaign.cycle).toBe(0)
+
+      const run = service.view(id)!.runs[0]!
+      expect(run).toMatchObject({ job: 'draftMission', status: 'ok', cost: 0.14, summary: 'One patrol near the launch site.' })
+      expect(run.reply).toContain('What it looked up on the map (2 calls)')
+      expect(world.events(id).at(-1)).toMatchObject({ actor: 'llm', kind: 'note', summary: expect.stringContaining('drafted the mission for cycle 1') })
+      expect(calls[0]!.request.tools).toHaveLength(4)
+    })
+
+    it('respects the spending limit and will not redraft a mission that is in play', async () => {
+      const mission = missions.view(id)!.mission
+      missions.saveDraft(id, { ...mission, guidance: 'A patrol.' })
+      service.setCycleLimit(id, 0.1)
+      expect(await service.draftMission(id)).toMatchObject({ ok: true })
+      expect(await service.draftMission(id)).toMatchObject({ ok: false, message: expect.stringContaining('spending limit') })
+      expect(calls).toHaveLength(1)
+    })
+  })
+})

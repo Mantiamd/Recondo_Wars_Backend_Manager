@@ -1,6 +1,6 @@
 import Anthropic from '@anthropic-ai/sdk'
 import type { AiEffort, AiProviderId, AiTestResult } from '../../shared/ai'
-import type { AiRequest, AiUsage } from '../../shared/aiJobs'
+import type { AiRequest, AiToolCall, AiUsage } from '../../shared/aiJobs'
 
 // Every AI provider the app can use implements this, so the rest of the app never depends on one vendor.
 export interface AiProvider {
@@ -18,7 +18,12 @@ export interface AiCall {
   model: string
   effort: AiEffort
   request: AiRequest
+  // Runs one of the request's tools and returns what the model reads back. Needed when the request has tools.
+  runTool?: (name: string, input: unknown) => string
 }
+
+// The most tool rounds one job may take before it is stopped, so a model that keeps looking cannot run up a bill.
+export const MAX_TOOL_ROUNDS = 16
 
 export interface AiReply {
   text: string
@@ -28,6 +33,8 @@ export interface AiReply {
   // Set when the answer cannot be used: the model declined, or ran out of room.
   problem?: string
   refused: boolean
+  // The tool calls it made on the way, in order.
+  toolCalls: AiToolCall[]
 }
 
 // Turns SDK errors into plain advice. Checked most specific first; billing (402) has no class of its own.
@@ -44,6 +51,61 @@ export function describeAnthropicError(error: unknown, model: string): string {
   return `The test failed: ${(error as Error)?.message ?? String(error)}`
 }
 
+// A job whose model looks things up as it works. Each round the model either answers or asks for tool results;
+// the app runs the tools and sends the results back, until it answers. Every tool is read-only.
+async function runWithTools({ apiKey, model, effort, request, runTool }: AiCall): Promise<AiReply> {
+  const client = new Anthropic({ apiKey, maxRetries: 2 })
+  const tools: Anthropic.Tool[] = request.tools!.map((t) => ({ name: t.name, description: t.description, input_schema: t.schema as Anthropic.Tool.InputSchema, strict: true }))
+  const messages: Anthropic.MessageParam[] = [{ role: 'user', content: request.user }]
+  const usage: AiUsage = { inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0 }
+  const toolCalls: AiToolCall[] = []
+  let answeredBy = model
+
+  for (let round = 0; ; round++) {
+    const message = await client.messages
+      .stream({
+        model,
+        max_tokens: 32_000,
+        // Each round resends everything before it. Caching the conversation so far means the rounds that follow
+        // read it back at a tenth of the price instead of paying for it again.
+        cache_control: { type: 'ephemeral' },
+        system: request.system,
+        tools,
+        messages,
+        output_config: { effort, format: { type: 'json_schema', schema: request.schema } }
+      })
+      .finalMessage()
+    answeredBy = message.model
+    usage.inputTokens += message.usage.input_tokens
+    usage.outputTokens += message.usage.output_tokens
+    usage.cacheReadTokens += message.usage.cache_read_input_tokens ?? 0
+    usage.cacheWriteTokens += message.usage.cache_creation_input_tokens ?? 0
+
+    const text = message.content.flatMap((block) => (block.type === 'text' ? [block.text] : [])).join('')
+    const done = (problem?: string, refused = false): AiReply => ({ text, model: answeredBy, usage, refused, toolCalls, ...(problem ? { problem } : {}) })
+    if (message.stop_reason === 'refusal') return done(`The model declined this request${message.stop_details?.explanation ? `: ${message.stop_details.explanation}` : '.'}`, true)
+    if (message.stop_reason === 'max_tokens') return done('The answer was cut off before it finished.')
+    if (message.stop_reason !== 'tool_use') return done()
+    if (round >= MAX_TOOL_ROUNDS) return done(`The model was still looking things up after ${MAX_TOOL_ROUNDS} rounds, so it was stopped.`)
+
+    // The whole reply goes back unchanged, thinking included, followed by every tool result in one message.
+    messages.push({ role: 'assistant', content: message.content })
+    const results: Anthropic.ToolResultBlockParam[] = []
+    for (const block of message.content) {
+      if (block.type !== 'tool_use') continue
+      let output: string
+      try {
+        output = runTool ? runTool(block.name, block.input) : 'This tool is not available.'
+      } catch (e) {
+        output = `The tool failed: ${(e as Error).message}`
+      }
+      toolCalls.push({ name: block.name, input: block.input, output })
+      results.push({ type: 'tool_result', tool_use_id: block.id, content: output })
+    }
+    messages.push({ role: 'user', content: results })
+  }
+}
+
 export const anthropicProvider: AiProvider = {
   id: 'anthropic',
   label: 'Anthropic (Claude)',
@@ -57,7 +119,9 @@ export const anthropicProvider: AiProvider = {
       return { ok: false, message: describeAnthropicError(error, model) }
     }
   },
-  async run({ apiKey, model, effort, request }) {
+  async run(call) {
+    if (call.request.tools && call.request.tools.length > 0) return runWithTools(call)
+    const { apiKey, model, effort, request } = call
     const client = new Anthropic({ apiKey, maxRetries: 2 })
     // If a safety classifier declines the request, let Anthropic retry it on another model in the same call
     // rather than failing the job. Haiku has no server-side fallback.
@@ -85,10 +149,10 @@ export const anthropicProvider: AiProvider = {
     }
     const text = message.content.flatMap((block) => (block.type === 'text' ? [block.text] : [])).join('')
     if (message.stop_reason === 'refusal') {
-      return { text, model: message.model, usage, refused: true, problem: `The model declined this request${message.stop_details?.explanation ? `: ${message.stop_details.explanation}` : '.'}` }
+      return { text, model: message.model, usage, refused: true, toolCalls: [], problem: `The model declined this request${message.stop_details?.explanation ? `: ${message.stop_details.explanation}` : '.'}` }
     }
-    if (message.stop_reason === 'max_tokens') return { text, model: message.model, usage, refused: false, problem: 'The answer was cut off before it finished.' }
-    return { text, model: message.model, usage, refused: false }
+    if (message.stop_reason === 'max_tokens') return { text, model: message.model, usage, refused: false, toolCalls: [], problem: 'The answer was cut off before it finished.' }
+    return { text, model: message.model, usage, refused: false, toolCalls: [] }
   }
 }
 

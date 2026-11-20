@@ -181,6 +181,11 @@ function InstructionEditor({
         </details>
       )}
 
+      {instruction.note && (
+        <p className="muted">
+          <strong>Why the AI put it here:</strong> {instruction.note}
+        </p>
+      )}
       <h2>Settings changed from the mod&apos;s defaults</h2>
       {Object.keys(instruction.overrides).length === 0 && <p className="muted">None: every setting is left to the mod.</p>}
       {system.settings
@@ -234,6 +239,7 @@ export function Operations({ campaign, onCampaign }: { campaign: CampaignSummary
   const [reason, setReason] = useState('')
   const [debrief, setDebrief] = useState<Debrief>({ notes: '', people: [], entities: [], hours: DEFAULT_HOURS })
   const [openRow, setOpenRow] = useState<string>()
+  const [drafting, setDrafting] = useState(false)
 
   const refreshWorld = () => void window.rwbm.world(campaign.id).then((w) => setWorld(w?.state))
   useEffect(() => {
@@ -280,6 +286,26 @@ export function Operations({ campaign, onCampaign }: { campaign: CampaignSummary
     setSelected(made.id)
   }
   const save = async () => take(await window.rwbm.saveMission(campaign.id, draft), 'Draft saved.')
+  // Asks the AI to draft the mission from the guidance. The guidance is saved first, the AI's draft replaces the
+  // instructions, and the screen then reloads the draft for review.
+  const draftWithAi = async () => {
+    if (dirty && !take(await window.rwbm.saveMission(campaign.id, draft))) return
+    setDrafting(true)
+    const result = await window.rwbm.aiDraftMission(campaign.id)
+    setDrafting(false)
+    if (!result.ok) {
+      setMessage({ ok: false, text: result.message })
+      return
+    }
+    const loaded = await window.rwbm.mission(campaign.id)
+    if (loaded) {
+      setView(loaded)
+      setDraft(loaded.mission)
+      setDirty(false)
+      setSelected(undefined)
+    }
+    setMessage(result.message ? { ok: true, text: result.message } : undefined)
+  }
   const issue = async () => {
     if (dirty && !take(await window.rwbm.saveMission(campaign.id, draft))) return
     take(await window.rwbm.issueMission(campaign.id), 'rw_import.txt written. The mission is in play.')
@@ -336,6 +362,23 @@ export function Operations({ campaign, onCampaign }: { campaign: CampaignSummary
                 <span>What you want from this mission</span>
                 <textarea rows={3} value={draft.guidance} onChange={(e) => change({ guidance: e.target.value })} />
               </label>
+              <div className="field wide">
+                <div className="button-row">
+                  <button onClick={() => void draftWithAi()} disabled={drafting || draft.guidance.trim() === ''}>
+                    {drafting ? 'The AI is drafting… this can take a minute or two' : draft.instructions.length > 0 ? 'Ask the AI to revise this draft' : 'Ask the AI to draft this mission'}
+                  </button>
+                  <span className="muted">
+                    It reads your guidance, the enemy picture and the map, and fills in the instructions below for you to review. Nothing is sent to the game.
+                    Billed to your API key.
+                  </span>
+                </div>
+                {draft.concept && (
+                  <div className="brief-card">
+                    <strong>The AI&apos;s concept</strong>
+                    <p>{draft.concept}</p>
+                  </div>
+                )}
+              </div>
               <label className="field wide">
                 <span>
                   <input type="checkbox" checked={draft.debug === true} onChange={(e) => change({ debug: e.target.checked || undefined })} /> Turn on RW debug

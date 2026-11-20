@@ -98,6 +98,9 @@ export interface RwbmApi {
   aiView: (id: string) => Promise<AiView | undefined>
   // Asks the model what the newest pasted results changed. This is billed to the user's API key.
   aiEvaluateResults: (id: string) => Promise<AiResult>
+  // Drafts the mission in hand from its guidance. The draft is saved for review; nothing is sent to the game.
+  // This is billed to the user's API key.
+  aiDraftMission: (id: string) => Promise<AiResult>
   aiDecide: (id: string, proposalId: number, approve: boolean, note?: string) => Promise<AiResult>
   aiApproveAll: (id: string) => Promise<AiResult>
   // The most one cycle may spend, in dollars; null for no limit.

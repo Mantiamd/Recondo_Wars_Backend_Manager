@@ -45,7 +45,7 @@ app.whenReady().then(() => {
   })
   const aiSettings = new AiSettingsStore(join(dataDir, 'ai', 'settings.json'))
   registerAiIpc(keys, aiSettings)
-  registerAiJobsIpc(campaigns, missions, keys, aiSettings)
+  registerAiJobsIpc(campaigns, missions, keys, aiSettings, maps)
   createWindow()
   app.on('activate', () => {
     if (BrowserWindow.getAllWindows().length === 0) createWindow()

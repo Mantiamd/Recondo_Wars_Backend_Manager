@@ -9,10 +9,10 @@ import { applyChange, ChangeRefused, find, nameOf, STRENGTHS, WORLD, type Change
 // app checks every proposed change against the same rules a person's edit goes through, and holds it for
 // approval. Everything here is free of storage and of the network, so tests run it against recorded replies.
 
-export const AI_JOBS = ['evaluateResults'] as const
+export const AI_JOBS = ['evaluateResults', 'draftMission'] as const
 export type AiJob = (typeof AI_JOBS)[number]
 
-export const JOB_LABELS: Record<AiJob, string> = { evaluateResults: 'Evaluate results' }
+export const JOB_LABELS: Record<AiJob, string> = { evaluateResults: 'Evaluate results', draftMission: 'Draft mission' }
 
 // --- Cost --------------------------------------------------------------------------------------------------------
 
@@ -57,6 +57,22 @@ export interface AiRequest {
   user: string
   // The JSON schema the answer must follow.
   schema: Record<string, unknown>
+  // Read-only tools the model may call while it works. The app runs them; none of them changes anything.
+  tools?: AiTool[]
+}
+
+export interface AiTool {
+  name: string
+  description: string
+  // JSON schema of the tool's input.
+  schema: Record<string, unknown>
+}
+
+// One tool call the model made during a run, kept for the history.
+export interface AiToolCall {
+  name: string
+  input: unknown
+  output: string
 }
 
 const nullable = (schema: Record<string, unknown>) => ({ anyOf: [schema, { type: 'null' }] })

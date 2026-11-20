@@ -1,5 +1,6 @@
 import type { DatabaseSync } from 'node:sqlite'
 import type { AiSettings } from '../shared/ai'
+import { draftMissionRequest, draftToMission, readDraft, runMapTool, type MapLookups } from '../shared/aiDraft'
 import {
   checkProposal,
   cleanCycleLimit,
@@ -20,7 +21,9 @@ import type { CampaignSummary } from '../shared/campaign'
 import { getProfile } from '../shared/profiles'
 import type { Change } from '../shared/world'
 import type { AiProvider } from './ai/provider'
+import { MapTools } from './mapTools'
 import type { MissionService } from './missionService'
+import type { MapStore } from './storage/mapStore'
 import type { CampaignStore } from './storage/campaignStore'
 import type { WorldStore } from './storage/worldStore'
 
@@ -119,8 +122,13 @@ export class AiService {
     private readonly campaigns: CampaignStore,
     private readonly world: WorldStore,
     private readonly missions: MissionService,
-    private readonly access: AiAccess
-  ) {}
+    private readonly access: AiAccess,
+    private readonly maps: MapStore
+  ) {
+    this.mapTools = new MapTools(maps)
+  }
+
+  private readonly mapTools: MapTools
 
   private limit(db: DatabaseSync): number | null {
     const row = db.prepare('SELECT value FROM setting WHERE key = ?').get(LIMIT_KEY) as { value: string } | undefined
@@ -256,6 +264,89 @@ export class AiService {
       })
       this.world.note(campaignId, `The AI evaluated the results of cycle ${latest.mission.cycle} and proposed ${checked.length} changes (about ${formatCost(cost)}).`, { actor: 'llm' }, now)
       return this.done(campaignId, checked.length === 0 ? 'The AI found nothing to change.' : `The AI proposed ${checked.length} changes. They are waiting under Approvals.`)
+    } catch (e) {
+      const error = this.access.describeError(e, settings.model)
+      this.record(campaign, { ...base, model: settings.model, status: 'failed', usage: NO_USAGE, cost: 0, durationMs: Date.now() - started, reply: '', summary: '', error })
+      return fail(error)
+    } finally {
+      this.running.delete(campaignId)
+    }
+  }
+
+  // Drafts the mission in hand from the user's guidance. The model decides what goes in and where, looking at the
+  // map through read-only tools. The result replaces the draft's instructions; nothing is sent to the game until
+  // the user writes the file themselves.
+  async draftMission(campaignId: string, now = new Date()): Promise<AiResult> {
+    const campaign = this.campaigns.get(campaignId)
+    if (!campaign) return fail('That campaign was not found.')
+    const notReady = this.notReady()
+    if (notReady) return fail(notReady)
+    if (this.running.has(campaignId)) return fail('The AI is already working on this campaign. Wait for it to finish.')
+
+    const mission = this.missions.view(campaignId)!.mission
+    if (mission.status !== 'draft') return fail('The mission has already been issued. Take it back to a draft before asking for a new one.')
+    if (mission.guidance.trim() === '') return fail('Say what you want from this mission first, and save the draft.')
+    const map = this.maps.get(mission.map)
+    if (!map) return fail(`The AI places things from map data, and ${mission.map} is not in the Map Library yet. Import its Map Index first.`)
+    const before = this.view(campaignId)!
+    if (before.cycleLimit !== null && before.cycleCost >= before.cycleLimit) {
+      return fail(`This cycle has reached its spending limit (${formatCost(before.cycleCost)} of ${formatCost(before.cycleLimit)}). Raise the limit to run the AI again.`)
+    }
+
+    const assets = this.campaigns.assets(campaignId)!
+    const state = this.world.state(campaignId, now)!
+    const settings = this.access.settings()
+    const request = draftMissionRequest({
+      campaign: { name: campaign.name, cycle: mission.cycle, gameTime: campaign.gameTime, blufor: getProfile(campaign.profileId).label, enemy: getAggressor(campaign.aggressorId).label },
+      mission,
+      assets,
+      state,
+      worldSize: map.worldSize
+    })
+    const lookups: MapLookups = {
+      squares: () => this.mapTools.squares(mission.map),
+      probe: (pos) => this.mapTools.probe(mission.map, pos),
+      flatSites: (pos, within, minRadius) => this.mapTools.flatSites(mission.map, pos, within, minRadius),
+      route: (from, to, mode) => this.mapTools.route(mission.map, from, to, mode),
+      places: () => map.places.map((p) => ({ name: p.name, kind: p.kind, grid: p.grid }))
+    }
+    // The run is filed under the campaign's current cycle, which is the one whose spending it counts against.
+    const base = { at: now.toISOString(), cycle: campaign.cycle, job: request.job, effort: settings.effort, prompt: `${request.system}\n\n---\n\n${request.user}` }
+
+    this.running.add(campaignId)
+    const started = Date.now()
+    try {
+      const reply = await this.access.provider(settings).run({ apiKey: this.access.key()!, model: settings.model, effort: settings.effort, request, runTool: (name, input) => runMapTool(lookups, name, input) })
+      const cost = estimateCost(reply.model, reply.usage)
+      const draft = reply.problem ? undefined : readDraft(reply.text)
+      const error = reply.problem ?? (draft ? '' : 'The answer was not in the form asked for, so nothing was taken from it.')
+      const lookedUp = reply.toolCalls.map((c) => `[${c.name} ${JSON.stringify(c.input)}]\n${c.output.slice(0, 4000)}`).join('\n\n')
+      this.record(campaign, {
+        ...base,
+        model: reply.model,
+        status: reply.refused ? 'refused' : error ? 'failed' : 'ok',
+        usage: reply.usage,
+        cost,
+        durationMs: Date.now() - started,
+        reply: lookedUp ? `${reply.text}\n\n--- What it looked up on the map (${reply.toolCalls.length} calls) ---\n\n${lookedUp}` : reply.text,
+        summary: draft?.concept ?? '',
+        error
+      })
+      if (!draft) return fail(`${error} It cost about ${formatCost(cost)}. The full exchange is in the AI Decision History.`)
+
+      const { mission: drafted, dropped } = draftToMission(draft, mission, assets, state)
+      const saved = this.missions.saveDraft(campaignId, drafted, now)
+      if (!saved.ok) return fail(`The AI's draft could not be saved: ${saved.message}`)
+      this.world.note(campaignId, `The AI drafted the mission for cycle ${mission.cycle}: ${drafted.instructions.length} instructions (about ${formatCost(cost)}).`, { actor: 'llm' }, now)
+      const problems = saved.issues.filter((i) => i.level === 'error').length
+      return this.done(
+        campaignId,
+        [
+          `The AI drafted ${drafted.instructions.length} instructions for about ${formatCost(cost)}.`,
+          problems > 0 ? `${problems} need fixing before the mission can be sent; they are listed under Check and send.` : 'Review them, change what you like, then write the file.',
+          ...dropped
+        ].join(' ')
+      )
     } catch (e) {
       const error = this.access.describeError(e, settings.model)
       this.record(campaign, { ...base, model: settings.model, status: 'failed', usage: NO_USAGE, cost: 0, durationMs: Date.now() - started, reply: '', summary: '', error })

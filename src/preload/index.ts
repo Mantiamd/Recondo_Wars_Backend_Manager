@@ -20,6 +20,7 @@ const api: RwbmApi = {
   voidMission: (id, reason) => ipcRenderer.invoke('missions:void', id, reason),
   aiView: (id) => ipcRenderer.invoke('aijobs:view', id),
   aiEvaluateResults: (id) => ipcRenderer.invoke('aijobs:evaluate', id),
+  aiDraftMission: (id) => ipcRenderer.invoke('aijobs:draft', id),
   aiDecide: (id, proposalId, approve, note) => ipcRenderer.invoke('aijobs:decide', id, proposalId, approve, note),
   aiApproveAll: (id) => ipcRenderer.invoke('aijobs:approveAll', id),
   aiSetCycleLimit: (id, limit) => ipcRenderer.invoke('aijobs:limit', id, limit),

@@ -101,6 +101,12 @@ export class MapTools {
     return findRoute(terrain.lists['roads.lines'] ?? [], from, to, { allow: (line) => line.kind !== undefined && kinds.includes(line.kind) })
   }
 
+  // Flat ground near a point that fits at least the radius asked for, nearest first.
+  flatSites(worldName: string, pos: Point, within: number, minRadius: number) {
+    const terrain = this.terrain(worldName)
+    return terrain ? flatSitesNear(terrain.lists['flatAreas.sites'] ?? [], pos, { within, minRadius, limit: 12 }) : []
+  }
+
   // The whole terrain, 1 km square by square.
   squares(worldName: string): SquareSummary[] {
     const terrain = this.terrain(worldName)

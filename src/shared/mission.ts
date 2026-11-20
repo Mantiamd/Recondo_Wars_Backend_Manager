@@ -35,6 +35,8 @@ export interface MissionInstruction {
   overrides: Record<string, SettingValue>
   // Other fields the instruction carries (composition, waypointGrids, sites, ...), as SQF array text.
   extra: Record<string, string>
+  // Why it is in the mission, when the AI drafted it. For the user's eyes; never sent to the game.
+  note?: string
 }
 
 export interface Mission {
@@ -44,6 +46,8 @@ export interface Mission {
   map: string
   // What the user wants from this mission, in their own words.
   guidance: string
+  // The AI's account of the draft it wrote, when it wrote one. For the user's eyes; never sent to the game.
+  concept?: string
   instructions: MissionInstruction[]
   // Settings sections written with the mission. Only the ones in WRITABLE_SECTIONS are ever written.
   sections: Record<string, Record<string, SettingValue>>
@@ -276,7 +280,9 @@ export function cleanMission(value: unknown, cycle: number): Mission | undefined
     if (!overrides || type === undefined || id === undefined || label === undefined || faction === undefined || tier === undefined || grid === undefined) return undefined
     if (!record(extra) || !Object.values(extra).every((x) => typeof x === 'string' && x.length <= 200_000)) return undefined
     if (!(raw.entity === null || raw.entity === undefined || (typeof raw.entity === 'number' && Number.isInteger(raw.entity)))) return undefined
-    instructions.push({ type, id: id.trim(), label: label.trim(), entity: (raw.entity as number | null | undefined) ?? null, faction, tier, grid: grid.trim(), overrides, extra: extra as Record<string, string> })
+    const note = text(raw.note ?? '', MAX_GUIDANCE)
+    if (note === undefined) return undefined
+    instructions.push({ type, id: id.trim(), label: label.trim(), entity: (raw.entity as number | null | undefined) ?? null, faction, tier, grid: grid.trim(), overrides, extra: extra as Record<string, string>, ...(note ? { note } : {}) })
   }
   const sections: Record<string, Record<string, SettingValue>> = {}
   for (const [name, raw] of Object.entries((v.sections ?? {}) as Record<string, unknown>)) {
@@ -284,7 +290,9 @@ export function cleanMission(value: unknown, cycle: number): Mission | undefined
     if (!cleaned) return undefined
     sections[name] = cleaned
   }
-  return { cycle, status: 'draft', title: title.trim(), map, guidance, instructions, sections, notes, ...(v.debug === true ? { debug: true } : {}) }
+  const concept = text(v.concept ?? '', MAX_GUIDANCE)
+  if (concept === undefined) return undefined
+  return { cycle, status: 'draft', title: title.trim(), map, guidance, instructions, sections, notes, ...(v.debug === true ? { debug: true } : {}), ...(concept ? { concept } : {}) }
 }
 
 // --- The game clock ----------------------------------------------------------------------------------------------

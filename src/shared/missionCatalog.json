@@ -1,0 +1,29 @@
+{
+  "note": "The RW_2 systems the AI may put into a drafted mission, each with where it must be placed. Only systems that work from a grid alone are listed: ones that need Eden objects, a sites list, stages or prisoners are built by hand for now. The description of each system comes from the registry.",
+  "systems": [
+    { "id": "footPatrol", "placement": "On or within 50 m of a trail or track. It walks out and back along the trail from there." },
+    { "id": "areaPatrol", "placement": "The centre of the area the patrol wanders. Any ground." },
+    { "id": "camp", "placement": "Flat ground, away from open view. Use flat_ground to find a site with at least a 15 m radius." },
+    { "id": "nearAmbush", "placement": "On a trail the players are likely to walk." },
+    { "id": "waterwayAmbush", "placement": "On a river or canal the players are likely to travel by boat." },
+    { "id": "boobyTrapArea", "placement": "The centre of the trapped area: a trail junction, a village edge, the approach to a site." },
+    { "id": "tracker", "placement": "The centre of a zone the players will cross. Trackers pick up their trail there." },
+    { "id": "reinforcements", "placement": "The centre of a zone. Reinforcements respond when the players are found inside it." },
+    { "id": "mountedQrf", "placement": "The centre of a zone that roads or tracks reach. Vehicles respond when the players are found inside it." },
+    { "id": "convoy", "placement": "On a road or track. The convoy starts there and drives the road network." },
+    { "id": "mobileMortar", "placement": "Flat ground within mortar range of its target. Needs targetGrid: what it shells." },
+    { "id": "destroy", "placement": "Flat ground. An objective for the players to destroy: an ammunition cache by default." },
+    { "id": "destroyComms", "placement": "Flat ground, ideally high. An objective: a radio site to destroy." },
+    { "id": "photograph", "placement": "Flat ground. An objective for the players to photograph." },
+    { "id": "wiretap", "placement": "Beside a road or trail. An objective: a telephone line for the players to tap." },
+    { "id": "soilSample", "placement": "Any ground. An objective: a soil sample to collect." },
+    { "id": "generic", "placement": "Flat ground. A general objective site with defenders." },
+    { "id": "hvt", "placement": "Flat ground or a village. An objective: a person to capture or kill. The mission must already hold a Home Base for extraction." },
+    { "id": "brightlight", "placement": "Any ground. An objective: a downed aircraft and its crew to recover." },
+    { "id": "sr71", "placement": "Any ground. An objective: a crash site with a black box to recover." },
+    { "id": "civilianActivity", "placement": "The centre of a village. Brings the village to life with civilians." },
+    { "id": "civilianTraffic", "placement": "On a road or track. Civilian vehicles and bicycles travel from there." },
+    { "id": "ambientSound", "placement": "Where the sound should come from." },
+    { "id": "landAnimals", "placement": "Any grid on the map. Animals follow the players wherever they are." }
+  ]
+}

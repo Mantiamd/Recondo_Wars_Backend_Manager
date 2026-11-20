@@ -120,6 +120,7 @@ describe('the AI service', () => {
   let campaigns: CampaignStore
   let world: WorldStore
   let missions: MissionService
+  let maps: MapStore
   let id: string
   let settings: AiSettings
   let key: string | undefined
@@ -127,7 +128,7 @@ describe('the AI service', () => {
   let answer: () => Promise<AiReply>
   let service: AiService
   const usage = { inputTokens: 3000, outputTokens: 500, cacheReadTokens: 0, cacheWriteTokens: 0 }
-  const reply = (text: string, extra: Partial<AiReply> = {}): AiReply => ({ text, model: 'claude-opus-5-5', usage, refused: false, ...extra })
+  const reply = (text: string, extra: Partial<AiReply> = {}): AiReply => ({ text, model: 'claude-opus-5-5', usage, refused: false, toolCalls: [], ...extra })
   const at = (minute: number) => new Date(Date.UTC(2026, 10, 20, 12, minute))
 
   beforeEach(() => {
@@ -137,7 +138,8 @@ describe('the AI service', () => {
     writeFileSync(join(folder, 'mission.sqm'), '')
     campaigns = new CampaignStore(join(dir, 'campaigns'))
     world = new WorldStore(campaigns)
-    missions = new MissionService(campaigns, world, new MapStore(join(dir, 'maps')), missionIo(join(dir, 'snapshots')))
+    maps = new MapStore(join(dir, 'maps'))
+    missions = new MissionService(campaigns, world, maps, missionIo(join(dir, 'snapshots')))
     id = campaigns.create({ name: 'Rhino', profileId: 'sog', aggressorId: 'nva', maps: ['rtbf_oscar_eight'] }).id
 
     // One cycle played by hand: a patrol that stands for a world entity, issued, with its export pasted.
@@ -167,7 +169,7 @@ describe('the AI service', () => {
         return answer()
       }
     }
-    service = new AiService(campaigns, world, missions, { settings: () => settings, key: () => key, provider: () => provider, describeError: (e) => `Could not reach the model: ${(e as Error).message}` })
+    service = new AiService(campaigns, world, missions, { settings: () => settings, key: () => key, provider: () => provider, describeError: (e) => `Could not reach the model: ${(e as Error).message}` }, maps)
   })
   afterEach(() => rmSync(dir, { recursive: true, force: true }))
 

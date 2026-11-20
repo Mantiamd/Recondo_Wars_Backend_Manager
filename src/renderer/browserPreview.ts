@@ -246,6 +246,7 @@ export function installBrowserPreview(): void {
       }
       return { ok: true, ...aiViewOf(id)!, message: `The AI proposed ${changes.length} changes. They are waiting under Approvals.` }
     },
+    aiDraftMission: async () => ({ ok: false, message: 'Drafting needs map data and the model, so it is not available in a browser preview: start the app with npm run dev.' }),
     aiDecide: async (id, proposalId, approve, note) => {
       const campaign = campaigns.find((c) => c.id === id)
       const proposal = aiOf(id).proposals.find((x) => x.id === proposalId)
