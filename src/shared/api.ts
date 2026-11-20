@@ -1,7 +1,8 @@
 import type { AiActionResult, AiSettings, AiStatus, AiTestResult } from './ai'
 import type { BriefingResult, MissionStatus, NewIntelReport, NewMissionItem } from './briefing'
 import type { CampaignSummary, NewCampaign } from './campaign'
-import type { MapImportResult, MapResult, MapSummary } from './mapLibrary'
+import type { MapImportResult, MapLayers, MapProbe, MapResult, MapSummary, NewMapPlace, RouteMode, RouteResult } from './mapLibrary'
+import type { Point } from './mapSearch'
 import type { ResultSummary } from './rw2/exportDocument'
 import type { Issue } from './rw2/issues'
 
@@ -64,4 +65,11 @@ export interface RwbmApi {
   // Opens a file picker, reads a Map Index (or one section's export) and stores it. Only reads the file.
   importMapIndex: () => Promise<MapImportResult>
   setMapNotes: (worldName: string, notes: string) => Promise<MapResult>
+  // The terrain's features for drawing over the map sheet.
+  mapLayers: (worldName: string) => Promise<MapLayers | undefined>
+  // What the map data says about one point, and the shortest route between two.
+  probeMap: (worldName: string, pos: Point) => Promise<MapProbe | undefined>
+  routeOnMap: (worldName: string, from: Point, to: Point, mode: RouteMode) => Promise<RouteResult>
+  addMapPlace: (worldName: string, place: NewMapPlace) => Promise<MapResult>
+  removeMapPlace: (worldName: string, id: number) => Promise<MapResult>
 }

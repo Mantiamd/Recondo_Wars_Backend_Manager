@@ -2,10 +2,21 @@ import { createHash } from 'node:crypto'
 import { readdir, readFile, stat } from 'node:fs/promises'
 import { basename, join } from 'node:path'
 import { BrowserWindow, dialog, ipcMain } from 'electron'
-import { cleanMapNotes, type MapImportResult, type MapResult } from '../shared/mapLibrary'
+import {
+  cleanMapNotes,
+  cleanPlace,
+  isPosition,
+  isRouteMode,
+  type MapImportResult,
+  type MapLayers,
+  type MapProbe,
+  type MapResult,
+  type RouteResult
+} from '../shared/mapLibrary'
 import { isWorldName } from '../shared/maps'
 import { error, hasErrors } from '../shared/rw2/issues'
 import { readMapIndex } from '../shared/rw2/mapIndex'
+import { MapTools } from './mapTools'
 import type { MapStore } from './storage/mapStore'
 
 // A Map Index for a large terrain runs to tens of MB; anything far beyond that is not one.
@@ -58,7 +69,39 @@ export async function seedBundledMaps(maps: MapStore, dir: string): Promise<stri
 }
 
 export function registerMapIpc(maps: MapStore): void {
+  const tools = new MapTools(maps)
+  const sizeOf = (worldName: unknown): number | undefined => (isWorldName(worldName) ? maps.get(worldName)?.worldSize : undefined)
+
   ipcMain.handle('maps:list', () => maps.list())
+
+  ipcMain.handle('maps:layers', (_event, worldName: unknown): MapLayers | undefined => (isWorldName(worldName) ? tools.layers(worldName) : undefined))
+
+  ipcMain.handle('maps:probe', (_event, worldName: unknown, pos: unknown): MapProbe | undefined => {
+    const size = sizeOf(worldName)
+    return size !== undefined && isPosition(pos, size) ? tools.probe(worldName as string, pos) : undefined
+  })
+
+  ipcMain.handle('maps:route', (_event, worldName: unknown, from: unknown, to: unknown, mode: unknown): RouteResult => {
+    const size = sizeOf(worldName)
+    if (size === undefined || !isPosition(from, size) || !isPosition(to, size) || !isRouteMode(mode)) {
+      return { ok: false, message: 'That is not a route this map can answer.' }
+    }
+    const route = tools.route(worldName as string, from, to, mode)
+    return route ? { ok: true, route } : { ok: false, message: 'No route: one end is more than 1 km from that network, or the two ends are not connected.' }
+  })
+
+  ipcMain.handle('maps:addPlace', (_event, worldName: unknown, place: unknown): MapResult => {
+    const size = sizeOf(worldName)
+    const clean = size === undefined ? undefined : cleanPlace(place, size)
+    if (!clean) return { ok: false, message: 'A place needs a name, a kind and a position on the map.' }
+    const map = maps.addPlace(worldName as string, clean)
+    return map ? { ok: true, map } : { ok: false, message: 'That map is not in the library.' }
+  })
+
+  ipcMain.handle('maps:removePlace', (_event, worldName: unknown, id: unknown): MapResult => {
+    const map = isWorldName(worldName) && typeof id === 'number' ? maps.removePlace(worldName, id) : undefined
+    return map ? { ok: true, map } : { ok: false, message: 'That map is not in the library.' }
+  })
 
   ipcMain.handle('maps:import', async (event): Promise<MapImportResult> => {
     const win = BrowserWindow.fromWebContents(event.sender)

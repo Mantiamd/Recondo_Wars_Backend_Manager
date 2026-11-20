@@ -1,0 +1,464 @@
+import type { Box, MapFeature } from './rw2/mapIndex'
+
+// Searches over one terrain's map data: flat ground near a point, the nearest feature of a kind, a route along
+// roads, trails or water, and a summary of what an area holds. Pure code: the main process loads the terrain
+// from the map library and the campaign engine's map tools call these.
+
+export type Point = [number, number]
+
+// Every list of the terrain's Map Index, keyed "section.list" (roads.lines, flatAreas.sites, ...).
+export interface Terrain {
+  worldName: string
+  worldSize: number
+  lists: Record<string, MapFeature[]>
+}
+
+const num = (v: unknown): number | undefined => (typeof v === 'number' && Number.isFinite(v) ? v : undefined)
+const isPoint = (v: unknown): v is number[] => Array.isArray(v) && num(v[0]) !== undefined && num(v[1]) !== undefined
+
+export const distance = (a: Point, b: Point): number => Math.hypot(a[0] - b[0], a[1] - b[1])
+
+// Arma's 8-digit grid for a position: 10 m squares, easting then northing.
+export function gridOf([x, y]: Point): string {
+  const part = (v: number) => String(Math.max(0, Math.floor(v / 10))).padStart(4, '0')
+  return part(x) + part(y)
+}
+
+// Compass bearing in degrees from one point to another (0 = north, 90 = east).
+export function bearing(from: Point, to: Point): number {
+  return (Math.round((Math.atan2(to[0] - from[0], to[1] - from[1]) * 180) / Math.PI) + 360) % 360
+}
+
+export function positionOf(f: MapFeature): Point | undefined {
+  if (isPoint(f.data.pos)) return [f.data.pos[0]!, f.data.pos[1]!]
+  return f.box ? [(f.box[0] + f.box[2]) / 2, (f.box[1] + f.box[3]) / 2] : undefined
+}
+
+// The line a road, trail or waterway follows. Water points also carry width and depth; only x and y are used.
+export function pointsOf(f: MapFeature): Point[] {
+  return Array.isArray(f.data.points) ? f.data.points.filter(isPoint).map((p) => [p[0]!, p[1]!]) : []
+}
+
+export function lengthOf(points: Point[]): number {
+  let total = 0
+  for (let i = 1; i < points.length; i++) total += distance(points[i - 1]!, points[i]!)
+  return total
+}
+
+interface Snap {
+  point: Point
+  distance: number
+  // Metres from the start of the line to the snapped point.
+  along: number
+}
+
+// The closest point on a line to p.
+function snapToLine(points: Point[], p: Point): Snap | undefined {
+  let best: Snap | undefined
+  let walked = 0
+  if (points.length === 1) return { point: points[0]!, distance: distance(points[0]!, p), along: 0 }
+  for (let i = 1; i < points.length; i++) {
+    const a = points[i - 1]!
+    const b = points[i]!
+    const dx = b[0] - a[0]
+    const dy = b[1] - a[1]
+    const len2 = dx * dx + dy * dy
+    const t = len2 === 0 ? 0 : Math.max(0, Math.min(1, ((p[0] - a[0]) * dx + (p[1] - a[1]) * dy) / len2))
+    const point: Point = [a[0] + t * dx, a[1] + t * dy]
+    const d = distance(point, p)
+    const segment = Math.sqrt(len2)
+    if (!best || d < best.distance) best = { point, distance: d, along: walked + t * segment }
+    walked += segment
+  }
+  return best
+}
+
+export function distanceTo(f: MapFeature, p: Point): number | undefined {
+  const points = pointsOf(f)
+  if (points.length > 0) return snapToLine(points, p)?.distance
+  const pos = positionOf(f)
+  return pos && distance(pos, p)
+}
+
+export interface Found {
+  feature: MapFeature
+  // The feature's position, or the closest point on it when it is a line.
+  pos: Point
+  grid: string
+  distance: number
+  bearing: number
+}
+
+export interface NearestOptions {
+  // Only features of these kinds (road type, building role, water body kind, ...).
+  kinds?: string[]
+  maxDistance?: number
+  limit?: number
+  where?: (f: MapFeature) => boolean
+}
+
+// The closest features to a point, nearest first.
+export function nearest(features: MapFeature[], p: Point, { kinds, maxDistance = Infinity, limit = 5, where }: NearestOptions = {}): Found[] {
+  const found: Found[] = []
+  for (const feature of features) {
+    if (kinds && (feature.kind === undefined || !kinds.includes(feature.kind))) continue
+    if (where && !where(feature)) continue
+    const points = pointsOf(feature)
+    const pos = points.length > 0 ? snapToLine(points, p)?.point : positionOf(feature)
+    if (!pos) continue
+    const d = distance(pos, p)
+    if (d <= maxDistance) found.push({ feature, pos, grid: gridOf(pos), distance: d, bearing: bearing(p, pos) })
+  }
+  return found.sort((a, b) => a.distance - b.distance).slice(0, limit)
+}
+
+export interface FlatSite {
+  pos: Point
+  grid: string
+  distance: number
+  bearing: number
+  // The largest clear radius the mod measured as flat here, with the height difference and slope at that radius.
+  radius: number
+  heightDiff: number
+  slope: number
+}
+
+function largestFit(f: MapFeature): [number, number, number] | undefined {
+  if (!Array.isArray(f.data.fits)) return undefined
+  let best: [number, number, number] | undefined
+  for (const fit of f.data.fits) {
+    if (!Array.isArray(fit)) continue
+    const radius = num(fit[0])
+    if (radius !== undefined && (!best || radius > best[0])) best = [radius, num(fit[1]) ?? 0, num(fit[2]) ?? 0]
+  }
+  return best
+}
+
+// Flat ground within `within` metres of a point that fits at least `minRadius`, nearest first. These are the
+// candidates for landing zones, camps and anything else that needs level ground.
+export function flatSitesNear(sites: MapFeature[], p: Point, { within = 1000, minRadius = 0, limit = 20 } = {}): FlatSite[] {
+  const found: FlatSite[] = []
+  for (const site of sites) {
+    const pos = positionOf(site)
+    const fit = largestFit(site)
+    if (!pos || !fit || fit[0] < minRadius) continue
+    const d = distance(pos, p)
+    if (d <= within) found.push({ pos, grid: gridOf(pos), distance: d, bearing: bearing(p, pos), radius: fit[0], heightDiff: fit[1], slope: fit[2] })
+  }
+  return found.sort((a, b) => a.distance - b.distance).slice(0, limit)
+}
+
+// --- Routes -----------------------------------------------------------------------------------------------------
+
+export interface RouteOptions {
+  // Which lines may be used (for example only trails, or only water at least 10 m wide). Default: all.
+  allow?: (line: MapFeature) => boolean
+  // How far from each end the network may be before there is no route. Default 1000 m.
+  maxSnap?: number
+}
+
+export interface Route {
+  // Metres along the network, between the two points where the route joins and leaves it.
+  distance: number
+  straightLine: number
+  // Where the route joins and leaves the network, and how far each is from the point asked for.
+  start: { pos: Point; grid: string; offset: number }
+  end: { pos: Point; grid: string; offset: number }
+  points: Point[]
+  lineIds: string[]
+  // Metres travelled on each kind of line. Lines without a kind (water) are counted under "water".
+  byKind: Record<string, number>
+}
+
+interface Edge {
+  feature: MapFeature
+  points: Point[]
+  length: number
+  a: string
+  b: string
+}
+
+interface Joined extends Snap {
+  edge: Edge
+}
+
+// A network is often in several parts that do not touch (a pond beside a river, a dike path that stops at a
+// canal). Returns which part each line end belongs to.
+function partsOf(edges: Edge[]): (node: string) => string {
+  const parent = new Map<string, string>()
+  const find = (node: string): string => {
+    let root = node
+    for (let up = parent.get(root); up !== undefined && up !== root; up = parent.get(root)) root = up
+    parent.set(node, root)
+    return root
+  }
+  for (const edge of edges) parent.set(find(edge.a), find(edge.b))
+  return find
+}
+
+// The closest point of each part of the network to p, within reach.
+function closestPerPart(edges: Edge[], part: (node: string) => string, p: Point, reach: number): Map<string, Joined> {
+  const best = new Map<string, Joined>()
+  for (const edge of edges) {
+    const snap = snapToLine(edge.points, p)
+    if (!snap || snap.distance > reach) continue
+    const key = part(edge.a)
+    if (snap.distance < (best.get(key)?.distance ?? Infinity)) best.set(key, { ...snap, edge })
+  }
+  return best
+}
+
+// The part of a line between two distances along it.
+function slice(points: Point[], from: number, to: number): Point[] {
+  if (from > to) return slice(points, to, from).reverse()
+  const out: Point[] = []
+  let walked = 0
+  for (let i = 1; i < points.length; i++) {
+    const a = points[i - 1]!
+    const b = points[i]!
+    const segment = distance(a, b)
+    const at = (d: number): Point => {
+      const t = segment === 0 ? 0 : (d - walked) / segment
+      return [a[0] + t * (b[0] - a[0]), a[1] + t * (b[1] - a[1])]
+    }
+    if (out.length === 0 && from <= walked + segment) out.push(at(Math.max(from, walked)))
+    if (out.length > 0) {
+      if (to <= walked + segment) {
+        out.push(at(to))
+        return out
+      }
+      out.push(b)
+    }
+    walked += segment
+  }
+  return out
+}
+
+// The shortest way along a network of lines (roads and trails, or water) between two points. Each end joins the
+// network at its closest point on a part of the network that reaches the other end, so a pond beside the start
+// does not hide the river behind it. Returns undefined when no one part of the network comes within maxSnap of
+// both ends.
+export function findRoute(lines: MapFeature[], from: Point, to: Point, { allow, maxSnap = 1000 }: RouteOptions = {}): Route | undefined {
+  const edges: Edge[] = []
+  for (const feature of lines) {
+    if (allow && !allow(feature)) continue
+    const points = pointsOf(feature)
+    const a = num(feature.data.startNode)
+    const b = num(feature.data.endNode)
+    if (points.length < 2 || a === undefined || b === undefined) continue
+    edges.push({ feature, points, length: lengthOf(points), a: String(a), b: String(b) })
+  }
+  const part = partsOf(edges)
+  const starts = closestPerPart(edges, part, from, maxSnap)
+  const ends = closestPerPart(edges, part, to, maxSnap)
+  let start: Joined | undefined
+  let end: Joined | undefined
+  for (const [key, a] of starts) {
+    const b = ends.get(key)
+    if (b && (!start || !end || a.distance + b.distance < start.distance + end.distance)) [start, end] = [a, b]
+  }
+  if (!start || !end) return undefined
+  const [joined, left] = [start, end]
+
+  const byKind: Record<string, number> = {}
+  const count = (edge: Edge, metres: number) => {
+    const kind = edge.feature.kind ?? 'water'
+    byKind[kind] = (byKind[kind] ?? 0) + metres
+  }
+  const result = (total: number, points: Point[], lineIds: string[]): Route => ({
+    distance: Math.round(total),
+    straightLine: Math.round(distance(from, to)),
+    start: { pos: joined.point, grid: gridOf(joined.point), offset: Math.round(joined.distance) },
+    end: { pos: left.point, grid: gridOf(left.point), offset: Math.round(left.distance) },
+    points,
+    lineIds,
+    byKind: Object.fromEntries(Object.entries(byKind).map(([k, v]) => [k, Math.round(v)]))
+  })
+
+  // Shortest distances between line ends, starting from the two ends of the line the route joins at.
+  const out = new Map<string, Edge[]>()
+  for (const edge of edges) {
+    for (const node of [edge.a, edge.b]) {
+      const list = out.get(node)
+      if (list) list.push(edge)
+      else out.set(node, [edge])
+    }
+  }
+  const dist = new Map<string, number>()
+  const via = new Map<string, { edge: Edge; from: string }>()
+  const queue: [number, string][] = []
+  const push = (d: number, node: string) => {
+    queue.push([d, node])
+    for (let i = queue.length - 1; i > 0; ) {
+      const parent = (i - 1) >> 1
+      if (queue[parent]![0] <= queue[i]![0]) break
+      ;[queue[parent], queue[i]] = [queue[i]!, queue[parent]!]
+      i = parent
+    }
+  }
+  const pop = (): [number, string] => {
+    const top = queue[0]!
+    const last = queue.pop()!
+    if (queue.length > 0) {
+      queue[0] = last
+      for (let i = 0; ; ) {
+        const left = 2 * i + 1
+        const right = left + 1
+        let small = i
+        if (left < queue.length && queue[left]![0] < queue[small]![0]) small = left
+        if (right < queue.length && queue[right]![0] < queue[small]![0]) small = right
+        if (small === i) break
+        ;[queue[small], queue[i]] = [queue[i]!, queue[small]!]
+        i = small
+      }
+    }
+    return top
+  }
+  const reach = (node: string, d: number, from?: { edge: Edge; from: string }) => {
+    if (d >= (dist.get(node) ?? Infinity)) return
+    dist.set(node, d)
+    if (from) via.set(node, from)
+    else via.delete(node)
+    push(d, node)
+  }
+  reach(start.edge.a, start.along)
+  reach(start.edge.b, start.edge.length - start.along)
+  while (queue.length > 0) {
+    const [d, node] = pop()
+    if (d > dist.get(node)!) continue
+    for (const edge of out.get(node) ?? []) reach(edge.a === node ? edge.b : edge.a, d + edge.length, { edge, from: node })
+  }
+
+  // The route leaves the network part-way along the end line, reached from whichever of its ends is closer.
+  const viaA = (dist.get(end.edge.a) ?? Infinity) + end.along
+  const viaB = (dist.get(end.edge.b) ?? Infinity) + (end.edge.length - end.along)
+  const direct = start.edge === end.edge ? Math.abs(start.along - end.along) : Infinity
+  const total = Math.min(viaA, viaB, direct)
+  if (!Number.isFinite(total)) return undefined
+  if (direct === total) {
+    count(start.edge, direct)
+    return result(direct, slice(start.edge.points, start.along, end.along), [start.edge.feature.id ?? ''])
+  }
+
+  const lastNode = viaA <= viaB ? end.edge.a : end.edge.b
+  const hops: { edge: Edge; from: string }[] = []
+  let node = lastNode
+  for (let hop = via.get(node); hop; hop = via.get(node)) {
+    hops.unshift(hop)
+    node = hop.from
+  }
+  const points = slice(start.edge.points, start.along, node === start.edge.a ? 0 : start.edge.length)
+  const lineIds = [start.edge.feature.id ?? '']
+  count(start.edge, node === start.edge.a ? start.along : start.edge.length - start.along)
+  for (const hop of hops) {
+    points.push(...(hop.edge.a === hop.from ? hop.edge.points : [...hop.edge.points].reverse()).slice(1))
+    lineIds.push(hop.edge.feature.id ?? '')
+    count(hop.edge, hop.edge.length)
+  }
+  const endFrom = lastNode === end.edge.a ? 0 : end.edge.length
+  points.push(...slice(end.edge.points, endFrom, end.along).slice(1))
+  lineIds.push(end.edge.feature.id ?? '')
+  count(end.edge, Math.abs(end.along - endFrom))
+  return result(total, points, lineIds)
+}
+
+// --- Area summaries ---------------------------------------------------------------------------------------------
+
+export interface AreaSummary {
+  // Metres of road and trail by type (TRAIL, TRACK, ROAD, MAIN ROAD, HIDE).
+  roadMetres: Record<string, number>
+  waterMetres: number
+  // The widest waterway point in the area, in metres.
+  widestWater: number
+  buildings: number
+  homes: number
+  villages: { name: string; grid: string; buildings: number; homes: number }[]
+  fields: number
+  // Flat sites by the largest radius that fits (15, 25, 40).
+  flatSites: Record<string, number>
+}
+
+const emptySummary = (): AreaSummary => ({ roadMetres: {}, waterMetres: 0, widestWater: 0, buildings: 0, homes: 0, villages: [], fields: 0, flatSites: {} })
+
+// Adds every feature of the terrain to the summary `pick` returns for its position (or to none). Lines are counted
+// segment by segment at each segment's midpoint, so a long trail is shared out among the areas it crosses.
+function tally(terrain: Terrain, pick: (p: Point) => AreaSummary | undefined): void {
+  const list = (name: string) => terrain.lists[name] ?? []
+  for (const line of list('roads.lines')) {
+    const points = pointsOf(line)
+    for (let i = 1; i < points.length; i++) {
+      const a = points[i - 1]!
+      const b = points[i]!
+      const area = pick([(a[0] + b[0]) / 2, (a[1] + b[1]) / 2])
+      if (area) area.roadMetres[line.kind ?? 'other'] = (area.roadMetres[line.kind ?? 'other'] ?? 0) + distance(a, b)
+    }
+  }
+  for (const line of list('water.lines')) {
+    const raw = Array.isArray(line.data.points) ? line.data.points.filter(isPoint) : []
+    for (let i = 1; i < raw.length; i++) {
+      const a = raw[i - 1]!
+      const b = raw[i]!
+      const area = pick([(a[0]! + b[0]!) / 2, (a[1]! + b[1]!) / 2])
+      if (!area) continue
+      area.waterMetres += distance([a[0]!, a[1]!], [b[0]!, b[1]!])
+      area.widestWater = Math.max(area.widestWater, num(a[2]) ?? 0, num(b[2]) ?? 0)
+    }
+  }
+  const points = (name: string, add: (area: AreaSummary, f: MapFeature, pos: Point) => void) => {
+    for (const f of list(name)) {
+      const pos = positionOf(f)
+      const area = pos && pick(pos)
+      if (area) add(area, f, pos!)
+    }
+  }
+  points('buildings.buildings', (area, f) => {
+    area.buildings++
+    if (f.kind === 'home') area.homes++
+  })
+  points('buildings.villages', (area, f, pos) => {
+    area.villages.push({ name: typeof f.data.name === 'string' ? f.data.name : '', grid: gridOf(pos), buildings: num(f.data.buildings) ?? 0, homes: num(f.data.homes) ?? 0 })
+  })
+  points('fields.fields', (area) => void area.fields++)
+  points('flatAreas.sites', (area, f) => {
+    const fit = largestFit(f)
+    if (fit) area.flatSites[fit[0]] = (area.flatSites[fit[0]] ?? 0) + 1
+  })
+}
+
+function rounded(area: AreaSummary): AreaSummary {
+  return {
+    ...area,
+    roadMetres: Object.fromEntries(Object.entries(area.roadMetres).map(([k, v]) => [k, Math.round(v)])),
+    waterMetres: Math.round(area.waterMetres)
+  }
+}
+
+// What one area of the terrain holds.
+export function summarizeArea(terrain: Terrain, [minX, minY, maxX, maxY]: Box): AreaSummary {
+  const area = emptySummary()
+  tally(terrain, ([x, y]) => (x >= minX && x < maxX && y >= minY && y < maxY ? area : undefined))
+  return rounded(area)
+}
+
+export interface SquareSummary extends AreaSummary {
+  // The square's south-west corner as map-sheet grid lines: "0512" is the square east of line 05 and north of 12.
+  square: string
+  box: Box
+}
+
+// The terrain summarised square by square (1 km unless told otherwise), leaving out squares that hold nothing.
+// This is the picture of a whole map that fits in an AI prompt.
+export function summarizeSquares(terrain: Terrain, size = 1000): SquareSummary[] {
+  const squares = new Map<string, SquareSummary>()
+  const label = (v: number) => String(Math.round(v / size)).padStart(2, '0')
+  tally(terrain, ([x, y]) => {
+    if (x < 0 || y < 0 || x >= terrain.worldSize || y >= terrain.worldSize) return undefined
+    const sx = Math.floor(x / size) * size
+    const sy = Math.floor(y / size) * size
+    const square = label(sx) + label(sy)
+    let area = squares.get(square)
+    if (!area) squares.set(square, (area = { ...emptySummary(), square, box: [sx, sy, sx + size, sy + size] }))
+    return area
+  })
+  return [...squares.values()].map((s) => ({ ...s, ...rounded(s) })).sort((a, b) => a.square.localeCompare(b.square))
+}

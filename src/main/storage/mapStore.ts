@@ -2,7 +2,8 @@ import { createHash } from 'node:crypto'
 import { existsSync, mkdirSync, readdirSync } from 'node:fs'
 import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
-import type { MapListSummary, MapSectionSummary, MapSummary } from '../../shared/mapLibrary'
+import type { MapListSummary, MapPlace, MapSectionSummary, MapSummary, NewMapPlace, PlaceKind } from '../../shared/mapLibrary'
+import { gridOf, type Terrain } from '../../shared/mapSearch'
 import { isWorldName } from '../../shared/maps'
 import type { Box, MapFeature, MapIndexDoc } from '../../shared/rw2/mapIndex'
 
@@ -48,6 +49,16 @@ const MIGRATIONS: string[] = [
      sha256 TEXT NOT NULL,
      imported_at TEXT NOT NULL,
      text TEXT NOT NULL
+   )`,
+  // 2: places the user names on the map. They are not part of the imported data, so an import leaves them alone.
+  `CREATE TABLE place (
+     id INTEGER PRIMARY KEY AUTOINCREMENT,
+     name TEXT NOT NULL,
+     kind TEXT NOT NULL,
+     x REAL NOT NULL,
+     y REAL NOT NULL,
+     notes TEXT NOT NULL DEFAULT '',
+     created_at TEXT NOT NULL
    )`
 ]
 
@@ -94,7 +105,10 @@ function readSummary(db: DatabaseSync): MapSummary | undefined {
       return { name: list, count: mine.reduce((sum, c) => sum + c.n, 0), kinds }
     })
   }))
-  return { worldName: map.world_name, worldSize: map.world_size, notes: map.notes, updatedAt: map.updated_at, sections }
+  const places = (db.prepare('SELECT id, name, kind, x, y, notes FROM place ORDER BY name, id').all() as { id: number; name: string; kind: string; x: number; y: number; notes: string }[]).map(
+    (p): MapPlace => ({ id: p.id, name: p.name, kind: p.kind as PlaceKind, pos: [p.x, p.y], grid: gridOf([p.x, p.y]), notes: p.notes })
+  )
+  return { worldName: map.world_name, worldSize: map.world_size, notes: map.notes, updatedAt: map.updated_at, sections, places }
 }
 
 export class MapStore {
@@ -208,6 +222,52 @@ export class MapStore {
     if (!this.get(worldName)) return undefined
     this.withDb(worldName, (db) => db.prepare('UPDATE map SET notes = ?, updated_at = ?').run(notes, now.toISOString()))
     return this.get(worldName)
+  }
+
+  // Expects a place already checked with cleanPlace.
+  addPlace(worldName: string, place: NewMapPlace, now = new Date()): MapSummary | undefined {
+    if (!this.get(worldName)) return undefined
+    this.withDb(worldName, (db) =>
+      db.prepare('INSERT INTO place (name, kind, x, y, notes, created_at) VALUES (?, ?, ?, ?, ?, ?)').run(place.name, place.kind, place.pos[0], place.pos[1], place.notes, now.toISOString())
+    )
+    return this.get(worldName)
+  }
+
+  removePlace(worldName: string, id: number): MapSummary | undefined {
+    if (!this.get(worldName)) return undefined
+    this.withDb(worldName, (db) => db.prepare('DELETE FROM place WHERE id = ?').run(id))
+    return this.get(worldName)
+  }
+
+  // Everything imported for the terrain, for the searches in shared/mapSearch.
+  terrain(worldName: string): Terrain | undefined {
+    const map = this.get(worldName)
+    if (!map) return undefined
+    return this.withDb(worldName, (db) => {
+      const rows = db.prepare('SELECT section, list, fid, kind, grid, min_x, min_y, max_x, max_y, data FROM feature ORDER BY section, list, position').all() as {
+        section: string
+        list: string
+        fid: string | null
+        kind: string | null
+        grid: string | null
+        min_x: number | null
+        min_y: number | null
+        max_x: number | null
+        max_y: number | null
+        data: string
+      }[]
+      const lists: Terrain['lists'] = {}
+      for (const r of rows) {
+        ;(lists[`${r.section}.${r.list}`] ??= []).push({
+          id: r.fid ?? undefined,
+          kind: r.kind ?? undefined,
+          grid: r.grid ?? undefined,
+          box: r.min_x === null ? undefined : [r.min_x, r.min_y!, r.max_x!, r.max_y!],
+          data: JSON.parse(r.data)
+        })
+      }
+      return { worldName: map.worldName, worldSize: map.worldSize, lists }
+    })
   }
 
   // Every entry of one list that touches the box, in the order the mod wrote them. The base for placement and

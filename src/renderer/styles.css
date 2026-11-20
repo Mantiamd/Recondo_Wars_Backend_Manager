@@ -617,20 +617,135 @@ img.emblem-sm {
   color: var(--error);
 }
 
-.map-sheet {
-  max-height: 70vh;
-  margin-bottom: 12px;
+/* Map view: the sheet with map data drawn over it. Colours are fixed, not themed, because they sit on the sheet. */
+.map-view {
+  margin-bottom: 16px;
+}
+.map-tools {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 14px;
+  margin-bottom: 8px;
+  font-size: 13px;
+}
+.map-scroll {
+  max-height: 75vh;
   overflow: auto;
   border: 1px solid var(--line);
 }
-.map-sheet img {
+.map-surface {
+  position: relative;
+  cursor: crosshair;
+}
+.map-surface.blank {
+  aspect-ratio: 1;
+  background: #dfe6cf;
+}
+.map-surface img {
   display: block;
   width: 100%;
   height: auto;
-  cursor: zoom-in;
+  user-select: none;
 }
-.map-sheet img.zoomed {
-  width: 4096px;
-  max-width: none;
-  cursor: zoom-out;
+.map-surface svg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+.map-surface path,
+.map-surface circle,
+.map-surface rect {
+  fill: none;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.map-surface text {
+  font-weight: 700;
+  paint-order: stroke;
+  stroke: #f4efdc;
+  stroke-width: 0.25em;
+  stroke-linejoin: round;
+}
+.map-edge {
+  stroke: #333;
+  stroke-width: 1px;
+}
+.map-trails {
+  stroke: #7a1f12;
+  stroke-width: 1.3px;
+  stroke-dasharray: 5 3;
+}
+.map-roads {
+  stroke: #7a1f12;
+  stroke-width: 2.4px;
+}
+.map-water {
+  stroke: #0d5fa8;
+  stroke-width: 1.2px;
+}
+.map-fields {
+  stroke: #8a6d00;
+  stroke-width: 1px;
+  fill: rgba(214, 178, 40, 0.3) !important;
+}
+.map-buildings {
+  stroke: #111;
+  stroke-width: 3px;
+  stroke-linecap: square !important;
+}
+.map-flat {
+  stroke: #c2185b;
+}
+.map-flat.r15 {
+  stroke-width: 2px;
+}
+.map-flat.r25 {
+  stroke-width: 4px;
+}
+.map-flat.r40 {
+  stroke-width: 6px;
+}
+.map-village circle {
+  stroke: #111;
+  stroke-width: 1.5px;
+}
+.map-village text {
+  fill: #111;
+}
+.map-route {
+  stroke: #ff6a00;
+  stroke-width: 4px;
+  opacity: 0.85;
+}
+.map-place circle {
+  stroke: #1a237e;
+  stroke-width: 2px;
+  fill: #ffd54f !important;
+}
+.map-place text {
+  fill: #1a237e;
+}
+.map-end circle {
+  stroke: #111;
+  stroke-width: 2px;
+  fill: #ff6a00 !important;
+}
+.map-end text {
+  fill: #111;
+}
+.map-point circle {
+  stroke: #d50000;
+  stroke-width: 2.5px;
+}
+.map-probe {
+  margin-top: 10px;
+}
+.map-probe h2 {
+  margin: 0 0 6px;
+  font-size: 15px;
+}
+.map-probe ul {
+  margin: 6px 0;
+  padding-left: 18px;
 }

@@ -21,7 +21,12 @@ const api: RwbmApi = {
   inspectImportFile: () => ipcRenderer.invoke('exchange:inspectImportFile'),
   listMaps: () => ipcRenderer.invoke('maps:list'),
   importMapIndex: () => ipcRenderer.invoke('maps:import'),
-  setMapNotes: (worldName, notes) => ipcRenderer.invoke('maps:setNotes', worldName, notes)
+  setMapNotes: (worldName, notes) => ipcRenderer.invoke('maps:setNotes', worldName, notes),
+  mapLayers: (worldName) => ipcRenderer.invoke('maps:layers', worldName),
+  probeMap: (worldName, pos) => ipcRenderer.invoke('maps:probe', worldName, pos),
+  routeOnMap: (worldName, from, to, mode) => ipcRenderer.invoke('maps:route', worldName, from, to, mode),
+  addMapPlace: (worldName, place) => ipcRenderer.invoke('maps:addPlace', worldName, place),
+  removeMapPlace: (worldName, id) => ipcRenderer.invoke('maps:removePlace', worldName, id)
 }
 
 contextBridge.exposeInMainWorld('rwbm', api)

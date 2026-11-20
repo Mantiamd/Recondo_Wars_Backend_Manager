@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 import type { CampaignSummary } from '../../shared/campaign'
 import { MAX_MAP_NOTES, type MapImportResult, type MapSummary } from '../../shared/mapLibrary'
 import { mapLabel } from '../../shared/maps'
-import { mapImage } from '../mapImages'
+import { MapView } from './MapView'
 
 // Map Library: what the app knows about each terrain, imported from RW_2's Map Index export. Map data belongs to
 // the app, so every campaign on the same terrain shares it.
@@ -21,7 +21,6 @@ export function MapLibrary({ campaign }: { campaign: CampaignSummary }) {
   const [selected, setSelected] = useState<string>()
   const [result, setResult] = useState<MapImportResult>()
   const [busy, setBusy] = useState(false)
-  const [zoomed, setZoomed] = useState(false)
   const [notes, setNotes] = useState('')
   const [notesMessage, setNotesMessage] = useState<{ ok: boolean; text: string }>()
 
@@ -137,17 +136,7 @@ export function MapLibrary({ campaign }: { campaign: CampaignSummary }) {
       {map && (
         <section className="panel">
           <h1>{mapLabel(map.worldName)}</h1>
-          {mapImage(map.worldName) && (
-            <div className="map-sheet">
-              <img
-                className={zoomed ? 'zoomed' : undefined}
-                src={mapImage(map.worldName)}
-                alt={`Map sheet of ${mapLabel(map.worldName)}`}
-                title={zoomed ? 'Click to fit' : 'Click to enlarge'}
-                onClick={() => setZoomed(!zoomed)}
-              />
-            </div>
-          )}
+          <MapView map={map} onChange={(changed) => setMaps((current) => current?.map((m) => (sameMap(m.worldName, changed.worldName) ? changed : m)))} />
           <table>
             <thead>
               <tr>

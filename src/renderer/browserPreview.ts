@@ -97,7 +97,12 @@ export function installBrowserPreview(): void {
     inspectImportFile: async () => ({ status: 'error', issues: [unavailable], instructions: [], settingsSections: [] }),
     listMaps: async () => [],
     importMapIndex: async () => ({ status: 'error', fileName: 'Map import', issues: [unavailable] }),
-    setMapNotes: async () => ({ ok: false, message: unavailable.message })
+    setMapNotes: async () => ({ ok: false, message: unavailable.message }),
+    mapLayers: async () => undefined,
+    probeMap: async () => undefined,
+    routeOnMap: async () => ({ ok: false, message: unavailable.message }),
+    addMapPlace: async () => ({ ok: false, message: unavailable.message }),
+    removeMapPlace: async () => ({ ok: false, message: unavailable.message })
   }
   window.rwbm = api
 }
