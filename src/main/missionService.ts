@@ -5,12 +5,14 @@ import type { CampaignSummary } from '../shared/campaign'
 import {
   advanceGameTime,
   buildImport,
+  campaignIdProblem,
   checkImport,
   cleanBrief,
   cleanDebrief,
   cleanMission,
   emptyMission,
   formatGameTime,
+  missionFileCampaignId,
   resultRows,
   type Mission,
   type MissionContext,
@@ -32,6 +34,8 @@ import type { WorldStore } from './storage/worldStore'
 export interface MissionIo {
   // Why this folder cannot take an rw_import.txt, or undefined when it can.
   folderProblem(folder: string): string | undefined
+  // The text of the folder's mission.sqm, or undefined when it cannot be read. Only ever read.
+  readMissionFile(folder: string): string | undefined
   // Writes rw_import.txt into the folder. Throws when it cannot.
   writeImport(folder: string, text: string): void
   // Copies the campaign file aside before a step that changes a lot, so a bad cycle can be rolled back by hand.
@@ -84,6 +88,13 @@ export class MissionService {
     return { campaign, assets: this.campaigns.assets(campaign.id)!, worldSizes, profileId: campaign.profileId }
   }
 
+  // Compares the Campaign ID on the mission's RW Core module with this campaign's.
+  private campaignIdProblem(folder: string | undefined, campaignId: string): string | undefined {
+    if (folder === undefined || this.io.folderProblem(folder)) return undefined
+    const text = this.io.readMissionFile(folder)
+    return text === undefined ? undefined : campaignIdProblem(missionFileCampaignId(text), campaignId)
+  }
+
   private results(db: DatabaseSync, campaign: CampaignSummary, mission: Mission): { rows: ResultRow[]; pastedAt?: string; pastes: number } {
     const exports = db.prepare("SELECT at, text FROM exchange_log WHERE cycle = ? AND direction = 'export' ORDER BY id").all(mission.cycle) as { at: string; text: string }[]
     const latest = exports[exports.length - 1]
@@ -103,6 +114,7 @@ export class MissionService {
       issues,
       folder,
       folderProblem: folder === undefined ? undefined : this.io.folderProblem(folder),
+      campaignIdProblem: this.campaignIdProblem(folder, campaign.id),
       results: rows,
       resultsPastedAt: pastedAt,
       pastes

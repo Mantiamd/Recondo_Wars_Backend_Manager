@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import type { WorldView } from '../shared/api'
 import type { CampaignSummary } from '../shared/campaign'
 import { mapLabel } from '../shared/maps'
+import { campaignChanged } from './Guide'
 import { find, nameOf, WORLD, type FieldDef, type FieldValue, type WorldRecord, type WorldTable } from '../shared/world'
 
 // One list-and-form editor for any kind of world record. The fields, their choices and their help text all come
@@ -153,6 +154,7 @@ export function WorldRecords({
   const done = (result: Awaited<ReturnType<typeof window.rwbm.changeWorld>>, then: () => void) => {
     if (result.ok) {
       onView(result)
+      campaignChanged()
       then()
     } else setMessage(result.message)
   }

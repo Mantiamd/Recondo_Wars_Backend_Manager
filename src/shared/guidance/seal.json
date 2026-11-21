@@ -3,24 +3,99 @@
   "status": "placeholder",
   "summary": "Placeholder guidance. To be replaced with the rules for how the NILO develops intel and offers leads.",
   "intelSources": [
-    { "id": "agent-net", "label": "Agent net" },
-    { "id": "pru", "label": "PRU report" },
-    { "id": "hoi-chanh", "label": "Hoi Chanh (rallier)" },
-    { "id": "pow", "label": "POW interrogation" },
-    { "id": "river-traffic", "label": "River and sampan traffic" },
-    { "id": "debrief", "label": "Squad debrief" }
+    {
+      "id": "agent-net",
+      "label": "Agent net"
+    },
+    {
+      "id": "pru",
+      "label": "PRU report"
+    },
+    {
+      "id": "hoi-chanh",
+      "label": "Hoi Chanh (rallier)"
+    },
+    {
+      "id": "pow",
+      "label": "POW interrogation"
+    },
+    {
+      "id": "river-traffic",
+      "label": "River and sampan traffic"
+    },
+    {
+      "id": "debrief",
+      "label": "Squad debrief"
+    }
   ],
   "missionTypes": [
-    { "id": "ambush", "label": "Ambush" },
-    { "id": "pow-snatch", "label": "Prisoner snatch" },
-    { "id": "raid", "label": "Raid" },
-    { "id": "area-recon", "label": "Area recon" },
-    { "id": "cache-search", "label": "Cache search" },
-    { "id": "river-interdiction", "label": "River interdiction" }
+    {
+      "id": "ambush",
+      "label": "Ambush"
+    },
+    {
+      "id": "pow-snatch",
+      "label": "Prisoner snatch"
+    },
+    {
+      "id": "raid",
+      "label": "Raid"
+    },
+    {
+      "id": "area-recon",
+      "label": "Area recon"
+    },
+    {
+      "id": "cache-search",
+      "label": "Cache search"
+    },
+    {
+      "id": "river-interdiction",
+      "label": "River interdiction"
+    }
   ],
   "rules": {
     "maxActive": 5,
     "leadLifetimeCycles": 2
   },
-  "guidance": []
+  "guidance": [],
+  "order": {
+    "document": "Patrol Leader's Order",
+    "issuedBy": "the patrol leader, from the intelligence the Naval Intelligence Liaison Officer (NILO) supplied, to the squad going out",
+    "heading": "Head it as a patrol leader's order: the operation or target name, the platoon or squad, and the date-time of issue.",
+    "paragraphs": [
+      {
+        "key": "situation",
+        "heading": "1. SITUATION",
+        "covers": "a. Enemy Forces: what is held on the enemy at and around the target, each item with its source and grade, and what is not known. b. Friendly Forces: other friendly units and boats in the area, only if given. c. Attachments: guides, interpreters or others going with the patrol, only if given. d. Weather, Tide and Light: as far as given; otherwise to be issued."
+      },
+      {
+        "key": "mission",
+        "heading": "2. MISSION",
+        "covers": "One sentence: the patrol, the task, the place and the purpose."
+      },
+      {
+        "key": "execution",
+        "heading": "3. EXECUTION",
+        "covers": "a. Concept of Operation: the patrol from insertion to extraction, in a few sentences. b. Insertion: the means and the point, as far as given. c. Movement to the Objective. d. Actions at the Objective: each task the patrol is sent to do, in order, with its grid. e. Extraction. f. Coordinating Instructions: actions on contact, rally points, handling of river traffic and civilians. Give what is known and mark the rest to be issued."
+      },
+      {
+        "key": "administration",
+        "heading": "4. ADMINISTRATION AND LOGISTICS",
+        "covers": "Weapons and ammunition, special equipment the tasks need, handling of prisoners and captured documents, casualties, as far as given."
+      },
+      {
+        "key": "command",
+        "heading": "5. COMMAND AND SIGNAL",
+        "covers": "a. Command: the chain of command within the patrol. b. Signal: radio, call signs, hand and light signals, challenge and password, the signal for emergency extraction, as far as given; otherwise to be issued."
+      }
+    ],
+    "style": [
+      "Write it as a Navy SEAL patrol leader's order of the Vietnam War: the five-paragraph order used as a patrol order, given to a squad that will be out for a night, not for days.",
+      "A SEAL patrol is a squad of about seven, put into the delta by boat or helicopter to ambush, take a prisoner or raid on fresh intelligence, and out again before daylight where it can. The order dwells on insertion, the approach, actions at the objective and extraction.",
+      "Use the unit's own terms: patrol leader, assistant patrol leader, point man, rear security; insertion and extraction points; sampan, hooch, canal; Hoi Chanh for a rallier, PRU for the Provincial Reconnaissance Units, VCI for the Viet Cong infrastructure.",
+      "Times in 24-hour form, dates as day month year, grids as given.",
+      "Boats, helicopter gunships and other support are named only if they were given. Otherwise the order says they are to be issued."
+    ]
+  }
 }

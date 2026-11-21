@@ -212,7 +212,12 @@ export function draftMissionRequest(input: DraftInput): AiRequest {
     campaign: input.campaign,
     map: { worldName: mission.map, metresAcross: input.worldSize ?? 'unknown' },
     rulesFromTheCampaignAuthor: input.rules ?? [],
-    whatTheUserWants: mission.guidance.trim() === '' ? 'Nothing further. Work from the open tasking or lead.' : mission.guidance,
+    whatTheUserWants:
+      mission.guidance.trim() !== ''
+        ? mission.guidance
+        : (input.items ?? []).length > 0
+          ? 'Nothing further. Work from the open tasking or lead.'
+          : 'Nothing given, and no tasking or lead is open. The choice is yours: pick the area and the mission the campaign’s situation makes most sensible for this team, and say in the concept why.',
     openTaskingsOrLeads: (input.items ?? []).map((m) => ({ type: m.missionType, target: m.target, grid: m.grid, summary: m.summary, status: m.status })),
     intelReportsHeld: (input.reports ?? []).slice(-8).map((r) => ({ cycle: r.cycle, grade: `${r.reliability}-${r.credibility}`, grid: r.grid, subject: r.subject, body: r.body })),
     draftSoFar: mission.instructions.map((i) => ({ system: i.type, name: i.label, grid: i.grid, troops: [i.faction, i.tier].filter(Boolean).join(' '), standsForEntityId: i.entity })),

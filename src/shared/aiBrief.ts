@@ -1,6 +1,6 @@
 import type { AiRequest } from './aiJobs'
 import { isActive, type IntelReport, type MissionItem } from './briefing'
-import { choiceLabel, type BriefingGuidance } from './guidance'
+import { choiceLabel, type BriefingGuidance, type OrderFormat } from './guidance'
 import { mapLabel } from './maps'
 import catalog from './missionCatalog.json'
 import { formatGameTime, type Mission, type MissionBrief } from './mission'
@@ -44,21 +44,19 @@ export function operatingArea(mission: Mission): { southWest: string; northEast:
   return { southWest: square(Math.min(...east), Math.min(...north)), northEast: square(Math.max(...east) + 1, Math.max(...north) + 1) }
 }
 
-const BRIEF_SCHEMA = {
-  type: 'object',
-  additionalProperties: false,
-  required: ['title', 'situationEnemy', 'situationFriendly', 'mission', 'execution', 'support', 'commandAndSignal', 'notesForTheDirector'],
-  properties: {
-    title: { type: 'string', description: 'The operation or mission name as it heads the brief.' },
-    situationEnemy: { type: 'string', description: 'What is known and believed about the enemy in the area, citing the reports it rests on with their grades.' },
-    situationFriendly: { type: 'string', description: 'Friendly forces, the team going, and anything known of terrain, weather and time of day.' },
-    mission: { type: 'string', description: 'One or two sentences: who, what, where, when and why.' },
-    execution: { type: 'string', description: 'The concept of the operation and the tasks, in order. Do not invent details that were not given.' },
-    support: { type: 'string', description: 'Service and support as far as it is known; otherwise that it is to be issued.' },
-    commandAndSignal: { type: 'string', description: 'Command and signal as far as it is known; otherwise that it is to be issued.' },
-    notesForTheDirector: { type: 'string', description: 'Never shown to the players: what you had to leave out or mark "to be issued" for lack of information, and anything in the brief the director should check.' }
+// The answer's shape follows the unit's own order: one field per paragraph, in order.
+function orderSchema(order: OrderFormat): Record<string, unknown> {
+  return {
+    type: 'object',
+    additionalProperties: false,
+    required: ['title', ...order.paragraphs.map((p) => p.key), 'notesForTheDirector'],
+    properties: {
+      title: { type: 'string', description: `The heading of the ${order.document}. ${order.heading}` },
+      ...Object.fromEntries(order.paragraphs.map((p) => [p.key, { type: 'string', description: `Paragraph ${p.heading}. ${p.covers}` }])),
+      notesForTheDirector: { type: 'string', description: 'Never shown to the players: what you had to leave out or mark "to be issued" for lack of information, and anything in the order the director should check.' }
+    }
   }
-} as const
+}
 
 // The players' side of the campaign and nothing else.
 export function writeOpordRequest(input: BriefInput): AiRequest {
@@ -67,7 +65,8 @@ export function writeOpordRequest(input: BriefInput): AiRequest {
   const open = input.items.filter((m) => isActive(m, input.campaign.cycle))
   const weather = mission.sections.weather
   const view = {
-    unit: { name: profile.terms.force, team: profile.terms.team, base: profile.terms.base, briefingOfficer: profile.briefer.fullTitle, thisDocumentIsCalled: profile.briefer.packet },
+    unit: { name: profile.terms.force, team: profile.terms.team, base: profile.terms.base, briefingOfficer: profile.briefer.fullTitle },
+    theOrder: { document: guidance.order.document, issuedBy: guidance.order.issuedBy, heading: guidance.order.heading, paragraphs: guidance.order.paragraphs.map((p) => ({ heading: p.heading, covers: p.covers })), styleAndTerms: guidance.order.style },
     campaign: input.campaign.name,
     dateAndTime: formatGameTime(input.campaign.gameTime),
     map: mapLabel(mission.map),
@@ -92,25 +91,18 @@ export function writeOpordRequest(input: BriefInput): AiRequest {
     intelReports: input.reports.slice(-10).map((r) => ({ cycle: r.cycle, source: choiceLabel(guidance.intelSources, r.source), grade: `${r.reliability}-${r.credibility}`, grid: r.grid, subject: r.subject, body: r.body })),
     rulesFromTheCampaignAuthor: [...guidance.guidance, ...(input.rules ?? [])]
   }
-  return { job: 'writeOpord', system: prompts.writeOpord.system.join('\n'), user: `Write the ${profile.briefer.packet} for cycle ${mission.cycle}.\n\n${JSON.stringify(view, null, 1)}`, schema: BRIEF_SCHEMA }
+  return { job: 'writeOpord', system: prompts.writeOpord.system.join('\n'), user: `Write the ${guidance.order.document} for cycle ${mission.cycle}.\n\n${JSON.stringify(view, null, 1)}`, schema: orderSchema(guidance.order) }
 }
 
-export function readBrief(text: string, now: Date): MissionBrief | undefined {
+export function readBrief(text: string, now: Date, order: OrderFormat): MissionBrief | undefined {
   try {
     const v = JSON.parse(text) as Record<string, unknown>
-    const keys = ['title', 'situationEnemy', 'situationFriendly', 'mission', 'execution', 'support', 'commandAndSignal', 'notesForTheDirector'] as const
+    const keys = ['title', ...order.paragraphs.map((p) => p.key), 'notesForTheDirector']
     if (!keys.every((k) => typeof v[k] === 'string')) return undefined
-    const s = (k: (typeof keys)[number]) => (v[k] as string).trim()
+    const s = (k: string) => (v[k] as string).trim()
     return {
       title: s('title'),
-      sections: [
-        { heading: '1. Situation: enemy', body: s('situationEnemy') },
-        { heading: '1. Situation: friendly', body: s('situationFriendly') },
-        { heading: '2. Mission', body: s('mission') },
-        { heading: '3. Execution', body: s('execution') },
-        { heading: '4. Service and support', body: s('support') },
-        { heading: '5. Command and signal', body: s('commandAndSignal') }
-      ],
+      sections: order.paragraphs.map((p) => ({ heading: p.heading, body: s(p.key) })),
       directorNotes: s('notesForTheDirector'),
       writtenAt: now.toISOString()
     }

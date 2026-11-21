@@ -11,6 +11,7 @@ import type { ProfileId } from '../profiles'
 //   rules         maxActive: open + accepted leads/taskings allowed at once
 //                 leadLifetimeCycles: cycles before an untaken lead goes stale (null = never; taskings don't expire)
 //   guidance      free-text rules and narrative direction, in order. Empty until the campaign author writes them.
+//   order         the form of the order given to the team: MACV-SOG and the SEAL Teams wrote theirs differently
 
 export interface GuidanceChoice {
   id: string
@@ -26,6 +27,21 @@ export interface BriefingGuidance {
   missionTypes: GuidanceChoice[]
   rules: { maxActive: number; leadLifetimeCycles: number | null }
   guidance: string[]
+  // The form of the order the team is given before a mission, as that unit wrote it in the period.
+  order: OrderFormat
+}
+
+export interface OrderFormat {
+  // What the document is called, e.g. "Operation Order" or "Patrol Leader's Order".
+  document: string
+  // Who issues it and to whom.
+  issuedBy: string
+  // How it is headed.
+  heading: string
+  // Its paragraphs in order, each with what it covers.
+  paragraphs: { key: string; heading: string; covers: string }[]
+  // How it is written: the voice, the terms and what must not be made up.
+  style: string[]
 }
 
 const GUIDANCE: readonly BriefingGuidance[] = [sog as BriefingGuidance, seal as BriefingGuidance]

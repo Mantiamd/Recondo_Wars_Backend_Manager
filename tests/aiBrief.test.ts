@@ -70,7 +70,7 @@ describe('what the briefing officer is given', () => {
     const request = writeOpordRequest(input())
     expect(request.job).toBe('writeOpord')
     expect(request.tools).toBeUndefined()
-    expect(request.user).toContain('Write the mission brief for cycle 2.')
+    expect(request.user).toContain('Write the Operation Order for cycle 2.')
     for (const known of ['MACV-SOG', 'FOB Operations Officer (S-3)', '25 Jan 1964, 0600', 'Oscar Eight', 'RT Python', 'Shriver', 'One-Zero', 'FOB Kontum launch site', 'Launch Site', 'NVA foot patrols of about four men', 'Covey (FAC) overflight', 'B-3', 'Smoke in the valley']) {
       expect(request.user, known).toContain(known)
     }
@@ -114,36 +114,71 @@ describe('what the briefing officer is given', () => {
   })
 })
 
+const ORDER = getGuidance('sog').order
+
 const REPLY = JSON.stringify({
-  title: 'Operation Rhino: trail watch',
-  situationEnemy: 'NVA foot patrols of about four men use the valley trail (confirmed, RT contact). Covey reported cooking smoke at first light (B-3).',
-  situationFriendly: 'RT Python, SFC Shriver One-Zero, launches from the launch site.',
+  title: 'OPERATION ORDER: OPERATION RHINO, RT PYTHON',
+  situation: 'a. Enemy Forces. NVA foot patrols of about four men use the valley trail (confirmed, RT contact). Covey reported cooking smoke at first light (B-3).\nb. Friendly Forces. RT Python, SFC Shriver One-Zero, launches from the launch site.\nc. Weather and Terrain. To be issued.',
   mission: 'RT Python taps the enemy telephone line near 1102 0811 to learn what moves on the valley trail.',
-  execution: 'Infiltrate into the operating area, locate the line and tap it.\nExtraction on call.',
-  support: 'To be issued.',
-  commandAndSignal: 'To be issued.',
+  execution: 'a. Concept of Operation. Infiltrate into the operating area, locate the line and tap it.\nb. Tasks. (1) Tap the line at 1102 0811.\nc. Coordinating Instructions. LZs to be issued.',
+  administration: 'To be issued.',
+  command: 'a. Command. One-Zero, then One-One.\nb. Signal. To be issued.',
   notesForTheDirector: 'No call signs, frequencies or landing zone were given.'
+})
+
+describe('the form of the order', () => {
+  it('MACV-SOG is issued an operation order by the S-3; a SEAL squad is given a patrol leader\u2019s order', () => {
+    const sog = getGuidance('sog').order
+    const seal = getGuidance('seal').order
+    expect([sog.document, seal.document]).toEqual(['Operation Order', "Patrol Leader's Order"])
+    // Both are the five-paragraph order of the period, with its fourth paragraph named as it then was.
+    for (const order of [sog, seal]) {
+      expect(order.paragraphs.map((p) => p.heading)).toEqual(['1. SITUATION', '2. MISSION', '3. EXECUTION', '4. ADMINISTRATION AND LOGISTICS', '5. COMMAND AND SIGNAL'])
+      expect(order.style.length).toBeGreaterThanOrEqual(4)
+    }
+    // What differs is what each dwells on and the words it uses.
+    expect(sog.paragraphs[2]!.covers).toContain('landing zones primary and alternate')
+    expect(sog.style.join(' ')).toContain('One-Zero')
+    expect(seal.paragraphs[2]!.covers).toContain('Actions at the Objective')
+    expect(seal.paragraphs[0]!.covers).toContain('Tide')
+    expect(seal.style.join(' ')).toContain('Hoi Chanh')
+  })
+
+  it('is given to the model with the request, and shapes the answer it must give', () => {
+    const sog = writeOpordRequest(input())
+    expect(sog.user).toContain('"document": "Operation Order"')
+    expect(sog.user).toContain('One-Zero for the team leader')
+    expect(Object.keys((sog.schema as { properties: object }).properties)).toEqual(['title', 'situation', 'mission', 'execution', 'administration', 'command', 'notesForTheDirector'])
+
+    const seal = writeOpordRequest({ ...input(), profile: getProfile('seal'), guidance: getGuidance('seal') })
+    expect(seal.user).toContain("Write the Patrol Leader's Order for cycle 2.")
+    expect(seal.user).toContain('Actions at the Objective')
+    expect(seal.user).not.toContain('One-Zero for the team leader')
+    expect(sog.system).toContain('lettered sub-paragraphs')
+  })
 })
 
 describe('the brief', () => {
   it('is read into the five paragraphs, with the director’s notes kept apart', () => {
-    const brief = readBrief(REPLY, now)!
-    expect(brief.title).toBe('Operation Rhino: trail watch')
-    expect(brief.sections.map((s) => s.heading)).toEqual(['1. Situation: enemy', '1. Situation: friendly', '2. Mission', '3. Execution', '4. Service and support', '5. Command and signal'])
+    const brief = readBrief(REPLY, now, ORDER)!
+    expect(brief.title).toBe('OPERATION ORDER: OPERATION RHINO, RT PYTHON')
+    expect(brief.sections.map((s) => s.heading)).toEqual(['1. SITUATION', '2. MISSION', '3. EXECUTION', '4. ADMINISTRATION AND LOGISTICS', '5. COMMAND AND SIGNAL'])
+    // The lettered sub-paragraphs keep their own lines.
+    expect(brief.sections[0]!.body.split('\n')).toHaveLength(3)
     expect(brief.directorNotes).toBe('No call signs, frequencies or landing zone were given.')
-    expect(readBrief('Here is your brief', now)).toBeUndefined()
-    expect(readBrief('{"title":"x","mission":"y"}', now)).toBeUndefined()
+    expect(readBrief('Here is your brief', now, ORDER)).toBeUndefined()
+    expect(readBrief('{"title":"x","mission":"y"}', now, ORDER)).toBeUndefined()
   })
 
   it('copies out as plain text without the director’s notes', () => {
-    const text = briefText(readBrief(REPLY, now)!)
-    expect(text.split('\n')[0]).toBe('OPERATION RHINO: TRAIL WATCH')
+    const text = briefText(readBrief(REPLY, now, ORDER)!)
+    expect(text.split('\n')[0]).toBe('OPERATION ORDER: OPERATION RHINO, RT PYTHON')
     expect(text).toContain('2. MISSION\nRT Python taps the enemy telephone line')
     expect(text).not.toContain('No call signs')
   })
 
   it('stays with the mission when the draft is edited', () => {
-    const m = { ...mission(), brief: readBrief(REPLY, now)! }
+    const m = { ...mission(), brief: readBrief(REPLY, now, ORDER)! }
     expect(cleanMission(JSON.parse(JSON.stringify(m)), 2)!.brief).toEqual(m.brief)
     expect(cleanMission({ ...m, brief: { title: 5 } }, 2)!.brief).toBeUndefined()
   })
@@ -188,17 +223,17 @@ describe('writing the brief', () => {
     missions.saveDraft(id, { ...draft, ...mission(), cycle: draft.cycle })
     new BriefingStore(campaigns).addReport(id, { ...report })
 
-    expect(await service.writeOpord(id, now)).toMatchObject({ ok: true, message: expect.stringContaining('The brief is written (about $0.04)') })
+    expect(await service.writeOpord(id, now)).toMatchObject({ ok: true, message: expect.stringContaining('The Operation Order is written (about $0.04)') })
     expect(calls[0]!.request.user).toContain('Smoke in the valley')
     expect(calls[0]!.request.user).not.toContain('Hidden patrol base')
     const view = missions.view(id)!
-    expect(view.mission).toMatchObject({ status: 'draft', brief: { title: 'Operation Rhino: trail watch', directorNotes: expect.stringContaining('No call signs') } })
+    expect(view.mission).toMatchObject({ status: 'draft', brief: { title: 'OPERATION ORDER: OPERATION RHINO, RT PYTHON', directorNotes: expect.stringContaining('No call signs') } })
     expect(view.mission.instructions).toHaveLength(4)
     expect(service.view(id)!.runs[0]).toMatchObject({ job: 'writeOpord', status: 'ok', summary: expect.stringContaining('taps the enemy telephone line') })
 
     // Editing the draft afterwards does not throw the brief away.
     missions.saveDraft(id, { ...view.mission, title: 'Trail watch, revised' })
-    expect(missions.view(id)!.mission.brief!.title).toBe('Operation Rhino: trail watch')
+    expect(missions.view(id)!.mission.brief!.title).toBe('OPERATION ORDER: OPERATION RHINO, RT PYTHON')
 
     const edited = { ...view.mission.brief!, title: 'Operation Rhino' }
     expect(missions.setBrief(id, edited)).toMatchObject({ ok: true, mission: { brief: { title: 'Operation Rhino' } } })

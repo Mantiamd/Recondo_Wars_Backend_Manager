@@ -21,7 +21,7 @@ export interface ScreenDef {
 }
 
 export const SCREENS: ScreenDef[] = [
-  { id: 'dashboard', group: 'HQ', label: 'Dashboard', purpose: 'Cycle state, action items, objectives, friendly and enemy picture.' },
+  { id: 'dashboard', group: 'HQ', label: 'Dashboard', purpose: 'Every step of the campaign in order: what is done, what is next, and a button to get there.', built: true },
   { id: 'gm', group: 'Command', label: 'White Cell', purpose: 'Requests in, world events, and the Mission Builder that writes rw_import.txt.', devOnly: true },
   { id: 'blufor', group: 'Command', label: 'S-3 Shop', purpose: 'The mission brief for the team. Later also friendly priorities, intel requirements and mission requests.', built: true },
   { id: 'blufor-briefer', group: 'Command', parent: 'blufor', briefer: 'missions', label: 'Briefer Missions', purpose: 'Leads or taskings from the briefing officer.', built: true },

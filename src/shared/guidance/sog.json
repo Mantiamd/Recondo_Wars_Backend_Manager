@@ -3,23 +3,95 @@
   "status": "placeholder",
   "summary": "Placeholder guidance. To be replaced with the rules for how the Ops Officer develops intel and assigns targets.",
   "intelSources": [
-    { "id": "covey", "label": "Covey (FAC) overflight" },
-    { "id": "rt-report", "label": "Earlier RT report" },
-    { "id": "rdf", "label": "Radio direction-finding" },
-    { "id": "photo-recon", "label": "Photo recon" },
-    { "id": "road-watch", "label": "Road-watch / agent report" }
+    {
+      "id": "covey",
+      "label": "Covey (FAC) overflight"
+    },
+    {
+      "id": "rt-report",
+      "label": "Earlier RT report"
+    },
+    {
+      "id": "rdf",
+      "label": "Radio direction-finding"
+    },
+    {
+      "id": "photo-recon",
+      "label": "Photo recon"
+    },
+    {
+      "id": "road-watch",
+      "label": "Road-watch / agent report"
+    }
   ],
   "missionTypes": [
-    { "id": "area-recon", "label": "Area recon" },
-    { "id": "road-watch", "label": "Road watch" },
-    { "id": "wiretap", "label": "Wiretap" },
-    { "id": "pow-snatch", "label": "Prisoner snatch" },
-    { "id": "bda", "label": "Bomb damage assessment" },
-    { "id": "bright-light", "label": "Bright Light (recovery)" }
+    {
+      "id": "area-recon",
+      "label": "Area recon"
+    },
+    {
+      "id": "road-watch",
+      "label": "Road watch"
+    },
+    {
+      "id": "wiretap",
+      "label": "Wiretap"
+    },
+    {
+      "id": "pow-snatch",
+      "label": "Prisoner snatch"
+    },
+    {
+      "id": "bda",
+      "label": "Bomb damage assessment"
+    },
+    {
+      "id": "bright-light",
+      "label": "Bright Light (recovery)"
+    }
   ],
   "rules": {
     "maxActive": 1,
     "leadLifetimeCycles": null
   },
-  "guidance": []
+  "guidance": [],
+  "order": {
+    "document": "Operation Order",
+    "issuedBy": "the FOB Operations Officer (S-3), with the S-2's intelligence, to the leader of the reconnaissance team (the One-Zero)",
+    "heading": "Head it as a reconnaissance team operation order: the operation or target name, the team, and the date-time of issue. Use a target designator only if one was given as an area or target name.",
+    "paragraphs": [
+      {
+        "key": "situation",
+        "heading": "1. SITUATION",
+        "covers": "a. Enemy Forces: what is held on the enemy in the target area, each item with its source and grade, and what is not known. b. Friendly Forces: the launch site and base, the team and its leader, and other friendly activity only if given. c. Weather and Terrain: weather, light and what is known of the ground."
+      },
+      {
+        "key": "mission",
+        "heading": "2. MISSION",
+        "covers": "One sentence: the team, the task, the target area and the purpose."
+      },
+      {
+        "key": "execution",
+        "heading": "3. EXECUTION",
+        "covers": "a. Concept of Operation: how the mission runs from insertion to extraction, in a few sentences. b. Tasks: each task the team is sent to do, in order, with its grid. c. Coordinating Instructions: insertion and extraction, landing zones primary and alternate, time on the ground, actions on contact, escape and evasion. Give what is known and mark the rest to be issued."
+      },
+      {
+        "key": "administration",
+        "heading": "4. ADMINISTRATION AND LOGISTICS",
+        "covers": "Rations and water, ammunition, special equipment the tasks need, casualties and resupply, as far as given."
+      },
+      {
+        "key": "command",
+        "heading": "5. COMMAND AND SIGNAL",
+        "covers": "a. Command: the chain of command within the team. b. Signal: radio contacts, frequencies, call signs, emergency procedures and code words, as far as given; otherwise to be issued."
+      }
+    ],
+    "style": [
+      "Write it as a US Army five-paragraph field order of the 1960s, as a Special Forces operations officer would issue it to a reconnaissance team: numbered paragraphs with lettered sub-paragraphs, short declarative sentences, nothing that does no work.",
+      "A reconnaissance team is small: a few Americans leading indigenous troops, put in by helicopter and on the ground for several days in country the enemy controls. Its first aim is to see without being seen. Let that govern the concept of operation and the actions on contact.",
+      "Use the unit's own terms: One-Zero for the team leader, One-One for his assistant, One-Two for the radio operator; Covey for the forward air controller overhead; launch site; LZ; RON for a night position; exfil for extraction.",
+      "Times in 24-hour form, dates as day month year, grids as given.",
+      "Helicopters, Covey coverage, air support and any emergency code word are named only if they were given. Otherwise the order says they are to be issued."
+    ]
+  }
 }

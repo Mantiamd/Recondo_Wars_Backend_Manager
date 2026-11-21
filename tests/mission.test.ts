@@ -18,6 +18,8 @@ import {
   emptyMission,
   formatGameTime,
   isGameTime,
+  campaignIdProblem,
+  missionFileCampaignId,
   newInstruction,
   type Mission,
   type MissionContext
@@ -279,5 +281,60 @@ describe('the manual loop', () => {
     expect(service.voidMission(id, 'Server crashed.', at(4))).toMatchObject({ ok: true, mission: { cycle: 2, status: 'draft' }, campaign: { gameTime: before } })
     expect(world.state(id)!.entity[0]!.values.status).toBe('active')
     expect(world.events(id).at(-1)).toMatchObject({ kind: 'note', reason: 'Server crashed.' })
+  })
+})
+
+describe('the campaign ID in the mission file', () => {
+  // The shape Eden writes for a module and its one changed attribute.
+  const sqm = (attribute: string) => `version=54;
+class Mission
+{
+	class Entities
+	{
+		class Item2
+		{
+			dataType="Logic";
+			type="RW_Core_Module";
+			class CustomAttributes
+			{${attribute}
+			};
+		};
+	};
+};`
+  const withId = (id: string) =>
+    sqm(`
+				class Attribute0
+				{
+					property="RW_Core_Module_CampaignId";
+					expression="_this setVariable ['CampaignId', _value, true];";
+					class Value
+					{
+						class data
+						{
+							singleType="STRING";
+							value="${id}";
+						};
+					};
+				};
+				nAttributes=1;`)
+
+  it('is read from the RW Core module', () => {
+    expect(missionFileCampaignId(withId('RW_OPERATION_RAMROD_N5X'))).toEqual({ state: 'found', id: 'RW_OPERATION_RAMROD_N5X', set: true })
+    // An attribute never changed in Eden is not written, and the mod's default applies.
+    expect(missionFileCampaignId(sqm(''))).toEqual({ state: 'found', id: 'RW_Campaign1', set: false })
+    expect(missionFileCampaignId('version=54;\nclass Mission {};')).toEqual({ state: 'noCore' })
+    expect(missionFileCampaignId('\u0000raP\u0000\u0000binarized')).toEqual({ state: 'unreadable' })
+    expect(missionFileCampaignId('')).toEqual({ state: 'unreadable' })
+  })
+
+  it('says what to change when it is not this campaign\u2019s', () => {
+    expect(campaignIdProblem(missionFileCampaignId(withId('RW_RHINO_ABC')), 'RW_RHINO_ABC')).toBeUndefined()
+    expect(campaignIdProblem(missionFileCampaignId(withId('RW_OTHER_XYZ')), 'RW_RHINO_ABC')).toBe(
+      'The mission\u2019s RW Core module has Campaign ID "RW_OTHER_XYZ", so the game will refuse this campaign\u2019s file. In Eden, open the RW Core module and set Campaign ID to RW_RHINO_ABC.'.replace(/\u2019/g, "'")
+    )
+    expect(campaignIdProblem(missionFileCampaignId(sqm('')), 'RW_RHINO_ABC')).toContain('still has its default Campaign ID')
+    expect(campaignIdProblem({ state: 'noCore' }, 'RW_RHINO_ABC')).toContain('has no RW Core module')
+    // A binarized mission cannot be read, so the app says nothing rather than guess.
+    expect(campaignIdProblem({ state: 'unreadable' }, 'RW_RHINO_ABC')).toBeUndefined()
   })
 })

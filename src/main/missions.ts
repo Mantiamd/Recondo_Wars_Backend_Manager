@@ -1,4 +1,4 @@
-import { copyFileSync, existsSync, mkdirSync, statSync, writeFileSync } from 'node:fs'
+import { copyFileSync, existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs'
 import { basename, join, resolve, sep } from 'node:path'
 import { BrowserWindow, dialog, ipcMain } from 'electron'
 import type { MissionResult } from '../shared/api'
@@ -19,6 +19,15 @@ export function missionIo(snapshotDir: string): MissionIo {
       if (resolve(folder).split(sep).some((part) => part.toLowerCase() === 'rw_2')) return 'That folder is inside the RW_2 mod, which this app never writes to. Choose your mission folder.'
       if (!existsSync(join(folder, 'mission.sqm'))) return 'That folder has no mission.sqm, so it is not a mission folder.'
       return undefined
+    },
+    readMissionFile(folder) {
+      try {
+        const file = join(folder, 'mission.sqm')
+        // A mission file is text of a few hundred KB; anything far larger is not worth reading for one value.
+        return statSync(file).size > 50 * 1024 * 1024 ? undefined : readFileSync(file, 'utf8')
+      } catch {
+        return undefined
+      }
     },
     writeImport(folder, text) {
       writeFileSync(join(folder, 'rw_import.txt'), text, 'utf8')

@@ -435,3 +435,34 @@ export function resultRows(mission: Mission, doc: ExportDocument, state?: WorldS
     }
   })
 }
+
+// --- The mission file's campaign ID ------------------------------------------------------------------------------
+
+// RW_2 refuses an import whose campaign ID differs from the CampaignId set on the mission's RW Core module, so the
+// app reads that value from mission.sqm and says so before the user finds out in the game.
+export const DEFAULT_CAMPAIGN_ID = 'RW_Campaign1'
+
+export type MissionFileId =
+  // The text could not be read: Eden saved the mission binarized.
+  | { state: 'unreadable' }
+  // The mission has no RW Core module, so it will load no import at all.
+  | { state: 'noCore' }
+  // The ID the module will use. `set` is false when the attribute was never changed and the mod's default applies.
+  | { state: 'found'; id: string; set: boolean }
+
+export function missionFileCampaignId(sqm: string): MissionFileId {
+  if (!/^\s*(version\s*=|class\s)/.test(sqm.slice(0, 200))) return { state: 'unreadable' }
+  if (!/type\s*=\s*"RW_Core_Module"/.test(sqm)) return { state: 'noCore' }
+  const match = /property\s*=\s*"RW_Core_Module_CampaignId"[\s\S]{0,600}?value\s*=\s*"((?:[^"]|"")*)"/.exec(sqm)
+  return match ? { state: 'found', id: match[1]!.split('""').join('"'), set: true } : { state: 'found', id: DEFAULT_CAMPAIGN_ID, set: false }
+}
+
+// What is wrong between the mission file and the campaign, in plain words, or undefined when they agree.
+export function campaignIdProblem(found: MissionFileId, campaignId: string): string | undefined {
+  if (found.state === 'unreadable') return undefined
+  if (found.state === 'noCore') return 'This mission has no RW Core module, so it will not load rw_import.txt. Place one in Eden and set its Campaign ID.'
+  if (found.id === campaignId) return undefined
+  return found.set
+    ? `The mission's RW Core module has Campaign ID "${found.id}", so the game will refuse this campaign's file. In Eden, open the RW Core module and set Campaign ID to ${campaignId}.`
+    : `The mission's RW Core module still has its default Campaign ID, so the game will refuse this campaign's file. In Eden, open the RW Core module and set Campaign ID to ${campaignId}.`
+}

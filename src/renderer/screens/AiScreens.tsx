@@ -4,6 +4,7 @@ import type { AiResult } from '../../shared/api'
 import type { CampaignSummary } from '../../shared/campaign'
 import { mapLabel } from '../../shared/maps'
 import type { WorldState } from '../../shared/world'
+import { campaignChanged } from '../Guide'
 
 // Approvals and the AI Decision History. The AI never changes the campaign on its own: what it proposes waits
 // here until the user approves or rejects it, and every call to the model is kept in full with what it cost.
@@ -26,6 +27,7 @@ function useAi(campaign: CampaignSummary): { view?: AiView; world?: WorldState; 
     setView(result)
     setMessage(result.message ? { ok: true, text: result.message } : undefined)
     loadWorld()
+    campaignChanged()
     return true
   }
   return { view, world, message, take }

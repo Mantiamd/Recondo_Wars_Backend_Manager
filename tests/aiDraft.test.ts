@@ -191,9 +191,9 @@ describe('drafting on a real map', () => {
       service = new AiService(campaigns, world, missions, { settings: () => ({ ...DEFAULT_AI_SETTINGS, enabled: true }), key: () => 'sk-ant-test-0000000000000000', provider: () => provider, describeError: (e) => (e as Error).message }, maps)
     })
 
-    it('needs guidance and a draft to work on', async () => {
-      expect(await service.draftMission(id)).toEqual({ ok: false, message: 'Say what you want from this mission first, or have an open tasking for it to work from.' })
-      expect(calls).toEqual([])
+    it('with no guidance and no tasking, is left to choose the area and the mission itself', async () => {
+      expect(await service.draftMission(id)).toMatchObject({ ok: true })
+      expect(calls[0]!.request.user).toContain('The choice is yours: pick the area and the mission')
     })
 
     it('saves the AI’s draft for review, sends nothing to the game, and keeps the run with what it looked up', async () => {

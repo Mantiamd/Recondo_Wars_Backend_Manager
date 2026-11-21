@@ -3,6 +3,7 @@ import { useEffect, useState } from 'react'
 import { getAggressor } from '../shared/aggressors'
 import type { CampaignSummary } from '../shared/campaign'
 import { getProfile } from '../shared/profiles'
+import { Dashboard, NextStepBar, useGuide } from './Guide'
 import { logoFor, MAIN_LOGO } from './logos'
 import { GROUPS, SCREENS, screenLabel, type Mode } from './navigation'
 import { BriefingMissions, BriefingReports } from './screens/Briefing'
@@ -55,6 +56,9 @@ export function App() {
     }
   }, [])
 
+  const openProfile = campaign && getProfile(campaign.profileId)
+  const guide = useGuide(campaign, openProfile, screenId)
+
   useEffect(() => {
     document.documentElement.dataset.theme = theme
     saveTheme(theme)
@@ -96,7 +100,7 @@ export function App() {
     )
   }
 
-  const profile = getProfile(campaign.profileId)
+  const profile = openProfile!
   const found = SCREENS.find((s) => s.id === screenId) ?? SCREENS[0]!
   const screen = { ...found, label: screenLabel(found, profile) }
   const locked = mode === 'player' && screen.devOnly
@@ -150,6 +154,7 @@ export function App() {
                 aria-current={s.id === screen.id ? 'page' : undefined}
               >
                 {screenLabel(s, profile)}
+                {s.id === 'approvals' && mode === 'dev' && guide && guide.waiting > 0 ? ` (${guide.waiting})` : ''}
                 {mode === 'player' && s.devOnly ? ' 🔒' : ''}
               </button>
             ))}
@@ -158,6 +163,7 @@ export function App() {
       </nav>
 
       <main className="workspace">
+        {mode === 'dev' && <NextStepBar guide={guide} profile={profile} screenId={screen.id} onGo={setScreenId} />}
         {locked ? (
           <div className="panel">
             <h1>{screen.label}</h1>
@@ -172,6 +178,8 @@ export function App() {
           <BriefingMissions campaign={campaign} profile={profile} mode={mode} title={screen.label} />
         ) : screen.id === 'maps' ? (
           <MapLibrary campaign={campaign} />
+        ) : screen.id === 'dashboard' ? (
+          <Dashboard campaign={campaign} profile={profile} guide={guide} mode={mode} onGo={setScreenId} />
         ) : screen.id === 'approvals' ? (
           <Approvals campaign={campaign} />
         ) : screen.id === 'ailog' ? (

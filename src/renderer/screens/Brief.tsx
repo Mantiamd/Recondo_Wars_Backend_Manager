@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { briefText } from '../../shared/aiBrief'
 import type { CampaignSummary } from '../../shared/campaign'
+import { getGuidance } from '../../shared/guidance'
 import type { Mission, MissionBrief } from '../../shared/mission'
 import type { CampaignProfile } from '../../shared/profiles'
 
@@ -14,9 +15,7 @@ function BriefBody({ brief }: { brief: MissionBrief }) {
       {brief.sections.map((section) => (
         <section key={section.heading}>
           <h3>{section.heading}</h3>
-          {section.body.split(/\n+/).map((paragraph, i) => (
-            <p key={i}>{paragraph}</p>
-          ))}
+          <p className="order-body">{section.body}</p>
         </section>
       ))}
     </div>
@@ -60,7 +59,7 @@ export function BriefPanel({
   const [busy, setBusy] = useState(false)
   const [editing, setEditing] = useState<MissionBrief>()
   const [message, setMessage] = useState<{ ok: boolean; text: string }>()
-  const name = profile.briefer.packet
+  const name = getGuidance(campaign.profileId).order.document
 
   const write = async () => {
     setMessage(undefined)
@@ -164,7 +163,7 @@ export function S3Shop({ campaign, profile }: { campaign: CampaignSummary; profi
   return (
     <section className="panel">
       <div className="panel-head">
-        <h1>S-3 Shop: {profile.briefer.packet}</h1>
+        <h1>S-3 Shop: {getGuidance(campaign.profileId).order.document}</h1>
         {brief && <CopyButton brief={brief} />}
       </div>
       {brief ? (
@@ -175,7 +174,7 @@ export function S3Shop({ campaign, profile }: { campaign: CampaignSummary; profi
           <BriefBody brief={brief} />
         </>
       ) : (
-        <p className="muted">No {profile.briefer.packet} has been issued for the next mission yet.</p>
+        <p className="muted">No {getGuidance(campaign.profileId).order.document} has been issued for the next mission yet.</p>
       )}
     </section>
   )

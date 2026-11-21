@@ -471,9 +471,6 @@ export class AiService {
     if (mission.status !== 'draft') return fail('The mission has already been issued. Take it back to a draft before asking for a new one.')
     const briefing = this.briefing.get(campaignId)
     const openItems = briefing.missions.filter((m) => isActive(m, campaign.cycle))
-    if (mission.guidance.trim() === '' && openItems.length === 0) {
-      return fail(`Say what you want from this mission first, or have an open ${getProfile(campaign.profileId).briefer.item} for it to work from.`)
-    }
     const map = this.maps.get(mission.map)
     if (!map) return fail(`The AI places things from map data, and ${mission.map} is not in the Map Library yet. Import its Map Index first.`)
     const before = this.view(campaignId)!
@@ -610,11 +607,12 @@ export class AiService {
         places: (this.maps.get(mission.map)?.places ?? []).map((p) => ({ name: p.name, kind: p.kind, grid: p.grid })),
         rules: ruleTexts(campaign.profileId, 'bluforToc')
       })
-      const asked = await this.ask(campaign, request, (text) => readBrief(text, now), (brief) => brief.sections.find((s) => s.heading.startsWith('2.'))?.body ?? brief.title, now)
+      const { order } = getGuidance(campaign.profileId)
+      const asked = await this.ask(campaign, request, (text) => readBrief(text, now, order), (brief) => brief.sections.find((s) => s.heading.startsWith('2.'))?.body ?? brief.title, now)
       if (!asked.ok) return fail(asked.message)
       const saved = this.missions.setBrief(campaignId, asked.value, now)
       if (!saved.ok) return fail(`The brief was written but could not be saved: ${saved.message}`)
-      return this.done(campaignId, `The brief is written (about ${formatCost(asked.cost)}). Read it through before it goes to the team.`)
+      return this.done(campaignId, `The ${order.document} is written (about ${formatCost(asked.cost)}). Read it through before it goes to the team.`)
     } finally {
       this.running.delete(campaignId)
     }

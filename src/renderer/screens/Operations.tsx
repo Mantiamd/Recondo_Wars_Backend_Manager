@@ -19,6 +19,7 @@ import {
 import { INSTRUCTION_SYSTEMS, systemFor, type RegistrySetting, type SettingValue } from '../../shared/rw2/registry'
 import { nameOf, STRENGTHS, WORLD, type WorldState } from '../../shared/world'
 import type { CampaignProfile } from '../../shared/profiles'
+import { campaignChanged } from '../Guide'
 import { EvaluateResults } from './AiScreens'
 import { BriefPanel } from './Brief'
 
@@ -268,6 +269,7 @@ export function Operations({ campaign, profile, onCampaign }: { campaign: Campai
     setDirty(false)
     onCampaign(result.campaign)
     refreshWorld()
+    campaignChanged()
     setMessage(result.message || done ? { ok: true, text: [done, result.message].filter(Boolean).join(' ') } : undefined)
     return true
   }
@@ -307,6 +309,7 @@ export function Operations({ campaign, profile, onCampaign }: { campaign: Campai
       setSelected(undefined)
     }
     setMessage(result.message ? { ok: true, text: result.message } : undefined)
+    campaignChanged()
   }
   const issue = async () => {
     if (dirty && !take(await window.rwbm.saveMission(campaign.id, draft))) return
@@ -347,7 +350,7 @@ export function Operations({ campaign, profile, onCampaign }: { campaign: Campai
           <>
             <div className="record-fields">
               <label className="field">
-                <span>Mission title</span>
+                <span>Mission title (optional)</span>
                 <input value={draft.title} maxLength={120} onChange={(e) => change({ title: e.target.value })} placeholder="e.g. Recon of the canal junction" />
               </label>
               <label className="field">
@@ -361,13 +364,19 @@ export function Operations({ campaign, profile, onCampaign }: { campaign: Campai
                 </select>
               </label>
               <label className="field wide">
-                <span>What you want from this mission</span>
+                <span>What you want from this mission (optional: left empty, the AI works from the open {profile.briefer.item}, or chooses the area and mission itself)</span>
                 <textarea rows={3} value={draft.guidance} onChange={(e) => change({ guidance: e.target.value })} />
               </label>
               <div className="field wide">
                 <div className="button-row">
-                  <button onClick={() => void draftWithAi()} disabled={drafting || draft.guidance.trim() === ''}>
-                    {drafting ? 'The AI is drafting… this can take a minute or two' : draft.instructions.length > 0 ? 'Ask the AI to revise this draft' : 'Ask the AI to draft this mission'}
+                  <button onClick={() => void draftWithAi()} disabled={drafting}>
+                    {drafting
+                      ? 'The AI is drafting… this can take a minute or two'
+                      : draft.instructions.length > 0
+                        ? 'Ask the AI to revise this draft'
+                        : draft.guidance.trim() === ''
+                          ? 'Ask the AI to choose and draft a mission'
+                          : 'Ask the AI to draft this mission'}
                   </button>
                   <span className="muted">
                     It reads your guidance, the enemy picture and the map, and fills in the instructions below for you to review. Nothing is sent to the game.
@@ -426,9 +435,29 @@ export function Operations({ campaign, profile, onCampaign }: { campaign: Campai
               </button>
             </p>
             {view.folderProblem && <p className="issues error">✗ {view.folderProblem}</p>}
-            <p className="muted">
-              The folder that holds <code>mission.sqm</code>. Its RW Core module&apos;s CampaignId must be <code>{campaign.id}</code>.
+            <p className="muted">The folder that holds <code>mission.sqm</code>.</p>
+            <p>
+              This campaign&apos;s ID: <code>{campaign.id}</code>{' '}
+              <button
+                className="secondary"
+                onClick={async () => {
+                  await navigator.clipboard.writeText(campaign.id)
+                  setMessage({ ok: true, text: 'Campaign ID copied.' })
+                }}
+              >
+                Copy
+              </button>
             </p>
+            {view.campaignIdProblem ? (
+              <p className="issues error">✗ {view.campaignIdProblem}</p>
+            ) : view.folder && !view.folderProblem ? (
+              <p className="ok">✓ The mission&apos;s RW Core module is set to this campaign.</p>
+            ) : (
+              <p className="muted">
+                In Eden, open the mission&apos;s RW Core module and type this into its Campaign ID field. The game refuses the file if the two differ. Once the
+                mission folder is chosen, the app checks it for you.
+              </p>
+            )}
           </>
         )}
 
@@ -527,6 +556,7 @@ export function Operations({ campaign, profile, onCampaign }: { campaign: Campai
           setView(loaded)
           setDraft(loaded.mission)
           setDirty(false)
+          campaignChanged()
         }}
       />
 
@@ -535,6 +565,11 @@ export function Operations({ campaign, profile, onCampaign }: { campaign: Campai
           <h1>Check and send</h1>
           {dirty ? (
             <p className="muted">Save the draft to check it.</p>
+          ) : mission.instructions.length === 0 ? (
+            <p className="muted">
+              Nothing to check yet. A mission is its instructions: ask the AI to draft it above, or add instructions yourself. A title and guidance are not
+              needed to send a mission.
+            </p>
           ) : view.issues.length === 0 ? (
             <p className="ok">✓ Nothing wrong. This mission can be written.</p>
           ) : (

@@ -911,3 +911,66 @@ textarea.mono {
   margin: 0 0 8px;
   line-height: 1.5;
 }
+
+.brief-doc .order-body {
+  white-space: pre-wrap;
+}
+
+/* The guide: the next-step bar on every screen and the list of steps on the Dashboard. */
+.next-step {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 12px;
+  margin-bottom: 14px;
+  padding: 10px 14px;
+  border: 1px solid var(--accent);
+  border-left-width: 4px;
+  background: var(--panel-raised);
+}
+.next-step .next-detail {
+  flex: 1 1 320px;
+  color: var(--muted);
+}
+.next-step .spacer {
+  flex: 0;
+}
+.guide-steps {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.guide-step {
+  display: grid;
+  grid-template-columns: 22px 1fr auto;
+  gap: 4px 12px;
+  align-items: start;
+  padding: 10px 0;
+  border-top: 1px solid var(--line);
+}
+.guide-step:first-child {
+  border-top: none;
+}
+.guide-step .tag {
+  margin-left: 8px;
+}
+.guide-mark {
+  font-weight: 700;
+  text-align: center;
+}
+.guide-step.done .guide-mark {
+  color: var(--ok);
+}
+.guide-step.next {
+  margin: 0 -10px;
+  padding: 10px;
+  border: 1px solid var(--accent);
+  background: var(--panel-raised);
+}
+.guide-step.next .guide-mark {
+  color: var(--accent);
+}
+.guide-step.later,
+.guide-step.skipped {
+  opacity: 0.75;
+}

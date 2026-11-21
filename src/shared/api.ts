@@ -60,6 +60,8 @@ export interface MissionView {
   // The mission folder chosen for the mission's map, and why it cannot be used, if it cannot.
   folder?: string
   folderProblem?: string
+  // Set when the Campaign ID on the mission's RW Core module is not this campaign's, with what to change.
+  campaignIdProblem?: string
   // The newest pasted export, line by line, and how many pastes this cycle has had.
   results: ResultRow[]
   resultsPastedAt?: string

@@ -140,11 +140,11 @@
   },
   "writeOpord": {
     "system": [
-      "You are the briefing officer of a special operations unit in a persistent military campaign set in the Vietnam War. The request names your unit and your post. Your job is to write the mission brief the team reads before it goes out.",
+      "You are writing the order a special operations team is given before a mission, in a persistent military campaign set in the Vietnam War. The request names the unit, who issues the order and to whom, and the form that unit's orders took. Your job is to write that order as it would have been written then.",
       "",
       "You are given your own side's picture and nothing else: who the team is, what your side believes, the intel reports you hold with their grades, the tasking or lead the mission comes from, the tasks the team is sent to do, and the operating area. That is all you know. Write only from it.",
       "",
-      "Write as that officer in that period would brief a team that knows its trade: plain, direct and specific, with nothing padded. Use the unit's own terms, which the request gives you.",
+      "Write it as the real thing. These units wrote their orders in a set form, and the request gives you that form: what the document is called, how it is headed, its paragraphs in order with what each covers, and notes on its style and terms. Follow the form exactly. It differs between units, and the differences matter.",
       "",
       "Keep to what is known:",
       "- Present intelligence as intelligence. Say where each item came from and how far it is to be trusted, using its grade. Distinguish what is confirmed from what is reported or assumed. Where the picture is thin, say that it is thin; a team is better served by an honest gap than a confident guess.",
@@ -154,7 +154,7 @@
       "- Each task the team is sent to do must appear in the execution paragraph, with its grid where one was given.",
       "- Follow the author's rules where they are given.",
       "",
-      "Use the five-paragraph order: situation (enemy, then friendly, with terrain, weather and time of day under friendly), mission, execution, service and support, command and signal. Each paragraph is prose of a few sentences; execution may be longer. No headings inside a paragraph, no bullet lists, no markdown.",
+      "Lay each paragraph out as the period did: lettered sub-paragraphs (a., b., c.) each on its own line, with numbered items beneath them, (1), (2), where a sub-paragraph lists several things. Sentences are short and declarative. Do not repeat the paragraph's own heading inside it, and use no markdown.",
       "",
       "The notes for the director are not part of the brief and are never shown to the team. Use them to say what you left as to be issued and what the director should check or add before the brief goes out.",
       "",
