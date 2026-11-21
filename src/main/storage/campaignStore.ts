@@ -200,7 +200,9 @@ const MIGRATIONS: string[] = [
      game_time TEXT NOT NULL DEFAULT '',
      created_at TEXT NOT NULL,
      UNIQUE (kind, view, cycle)
-   )`
+   )`,
+  // 11: what the file is: a campaign, or a single mission (shared/single.ts).
+  `ALTER TABLE campaign ADD COLUMN kind TEXT NOT NULL DEFAULT 'campaign'`
 ]
 
 function writeAssets(db: DatabaseSync, assets: CampaignAssets, stamp: string): void {
@@ -218,6 +220,8 @@ interface CampaignRow {
   game_time: string
   created_at: string
   last_opened_at: string
+  // Missing in a file from before schema step 11 that is being read without being upgraded.
+  kind?: string
 }
 
 export function schemaVersion(): number {
@@ -255,7 +259,8 @@ function readSummary(db: DatabaseSync): CampaignSummary | undefined {
     cycle: row.cycle,
     gameTime: isGameTime(row.game_time) ? row.game_time : startingGameTime(getProfile(row.profile_id).period.start),
     createdAt: row.created_at,
-    lastOpenedAt: row.last_opened_at
+    lastOpenedAt: row.last_opened_at,
+    ...(row.kind === 'single' ? { kind: 'single' as const } : {})
   }
 }
 
@@ -311,8 +316,8 @@ export class CampaignStore {
       db.exec('BEGIN')
       try {
         db.prepare(
-          'INSERT INTO campaign (id, name, profile_id, aggressor_id, cycle, game_time, created_at, last_opened_at) VALUES (?, ?, ?, ?, 0, ?, ?, ?)'
-        ).run(id, input.name, input.profileId, input.aggressorId, startingGameTime(getProfile(input.profileId).period.start), stamp, stamp)
+          'INSERT INTO campaign (id, name, profile_id, aggressor_id, cycle, game_time, created_at, last_opened_at, kind) VALUES (?, ?, ?, ?, 0, ?, ?, ?, ?)'
+        ).run(id, input.name, input.profileId, input.aggressorId, input.gameTime ?? startingGameTime(getProfile(input.profileId).period.start), stamp, stamp, input.kind ?? 'campaign')
         const addMap = db.prepare('INSERT INTO campaign_map (world_name, position) VALUES (?, ?)')
         input.maps.forEach((map, position) => addMap.run(map, position))
         writeAssets(db, input.assets ?? startingCampaignAssets(input.aggressorId), stamp)

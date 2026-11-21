@@ -34,6 +34,8 @@ export interface BriefInput {
   rules?: string[]
   // The unit's own background and the last entries of its journal: the players' story, never the game master's.
   story?: PlayerStory
+  // A single mission: no campaign, reports or tasking stand behind the order.
+  standAlone?: boolean
 }
 
 // The 1 km squares the mission's instructions fall in, as one box. It tells the players roughly where they are
@@ -74,6 +76,8 @@ export function writeOpordRequest(input: BriefInput): AiRequest {
     dateAndTime: formatGameTime(input.campaign.gameTime),
     map: mapLabel(mission.map),
     missionTitle: mission.title,
+    ...(input.standAlone ? { aStandAloneMission: prompts.writeOpord.standAlone } : {}),
+    ...(mission.missionType ? { typeOfMission: choiceLabel(guidance.missionTypes, mission.missionType) } : {}),
     operatingArea: operatingArea(mission) ?? 'not set',
     whatTheTeamIsSentToDo: mission.instructions
       .filter((i) => i.type in PLAYER_TASKS)

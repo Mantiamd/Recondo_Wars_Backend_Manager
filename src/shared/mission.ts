@@ -49,6 +49,9 @@ export interface Mission {
   map: string
   // What the user wants from this mission, in their own words.
   guidance: string
+  // The type of mission asked for, as an id from the profile's mission types (guidance/<profile>.json). Set on a
+  // single mission. It is the players' own choice, so the order may name it.
+  missionType?: string
   // The AI's account of the draft it wrote, when it wrote one. For the user's eyes; never sent to the game.
   concept?: string
   // The mission brief written for the players. It is not part of what is sent to the game.
@@ -468,6 +471,7 @@ export function cleanMission(value: unknown, cycle: number): Mission | undefined
     sections,
     notes,
     ...(v.debug === true ? { debug: true } : {}),
+    ...(typeof v.missionType === 'string' && v.missionType !== '' && v.missionType.length <= 40 ? { missionType: v.missionType } : {}),
     ...(concept ? { concept } : {}),
     ...(brief ? { brief } : {}),
     ...(forecast ? { forecast } : {}),

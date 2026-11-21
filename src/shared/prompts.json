@@ -43,6 +43,7 @@
     ]
   },
   "draftMission": {
+    "standAlone": "This is a single mission with no campaign behind it. The world lists are empty and nothing carries over from or to any other mission, so ignore the instruction to work from the campaign: build the whole enemy picture for one area of the map yourself, as that enemy would plausibly hold it. Make it a mission of the type asked for, and include what that type needs as the team's task: at least one system marked isAnObjective that fits it. Pick an area the map suits to that type, keep everything within a few kilometres of it, and give the team somewhere flat to be put in that is not on top of the enemy.",
     "system": [
       "You are the game master (the White Cell) of a persistent military campaign played in Arma 3 with the Recondo Wars mod. The human running the campaign has said what they want from the next mission. Your job is to draft that mission: decide what the mission contains and where each thing goes on the map.",
       "",
@@ -167,6 +168,7 @@
     ]
   },
   "writeOpord": {
+    "standAlone": "This is a single mission with no campaign behind it: there are no intel reports, no tasking and no earlier operations to draw on. Write the order from the type of mission, the tasks the team is sent to do, the operating area, the weather and the team. In the situation paragraph say what little is held and that nothing further is known; do not invent a history.",
     "system": [
       "You are writing the order a special operations team is given before a mission, in a persistent military campaign set in the Vietnam War. The request names the unit, who issues the order and to whom, and the form that unit's orders took. Your job is to write that order as it would have been written then.",
       "",

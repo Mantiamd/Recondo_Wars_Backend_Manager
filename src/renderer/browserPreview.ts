@@ -186,7 +186,7 @@ export function installBrowserPreview(): void {
       if ('problem' in checked) return { ok: false, message: checked.problem }
       const now = new Date().toISOString()
       const { assets, ...rest } = checked.campaign
-      const gameTime = startingGameTime(getProfile(rest.profileId).period.start)
+      const gameTime = rest.gameTime ?? startingGameTime(getProfile(rest.profileId).period.start)
       const campaign: CampaignSummary = { ...rest, id: makeCampaignId(rest.name), cycle: 0, gameTime, createdAt: now, lastOpenedAt: now }
       campaigns.push(campaign)
       campaignAssets.set(campaign.id, assets ?? startingCampaignAssets(campaign.aggressorId))

@@ -6,6 +6,7 @@ import { storyView, type AiRequest, type AiTool, type GmStory } from './aiJobs'
 import type { MapProbe } from './mapLibrary'
 import type { FlatSite, Point, Route, SquareSummary } from './mapSearch'
 import type { IntelReport, MissionItem } from './briefing'
+import { choiceLabel, getGuidance } from './guidance'
 import catalog from './missionCatalog.json'
 import type { ProfileId } from './profiles'
 import { forbiddenSystems, isObjective, type RuleHistory } from './rules'
@@ -227,6 +228,8 @@ export interface DraftInput {
   team?: string
   // The game master's record of the campaign so far.
   story?: GmStory
+  // A single mission: there is no campaign world, so the whole enemy picture is made for this mission alone.
+  standAlone?: boolean
 }
 
 export function draftMissionRequest(input: DraftInput): AiRequest {
@@ -240,12 +243,16 @@ export function draftMissionRequest(input: DraftInput): AiRequest {
     ...(input.history ? { aReconTeamHasBeenDetectedInAnEarlierMission: input.history.playersDetected } : {}),
     ...(input.team ? { theMissionIsFor: input.team } : {}),
     ...((input.history?.otherTeams ?? []).length > 0 ? { otherTeamsAreWorkingAt: input.history!.otherTeams } : {}),
+    ...(input.standAlone ? { aStandAloneMission: prompts.draftMission.standAlone } : {}),
+    ...(mission.missionType ? { typeOfMissionAskedFor: input.profileId ? choiceLabel(getGuidance(input.profileId).missionTypes, mission.missionType) : mission.missionType } : {}),
     whatTheUserWants:
       mission.guidance.trim() !== ''
         ? mission.guidance
-        : (input.items ?? []).length > 0
+        : mission.missionType
+          ? 'Nothing further. Build a mission of the type asked for.'
+          : (input.items ?? []).length > 0
           ? 'Nothing further. Work from the open tasking or lead.'
-          : 'Nothing given, and no tasking or lead is open. The choice is yours: pick the area and the mission the campaign’s situation makes most sensible for this team, and say in the concept why.',
+            : 'Nothing given, and no tasking or lead is open. The choice is yours: pick the area and the mission the campaign’s situation makes most sensible for this team, and say in the concept why.',
     openTaskingsOrLeads: (input.items ?? []).map((m) => ({ type: m.missionType, target: m.target, grid: m.grid, summary: m.summary, status: m.status })),
     intelReportsHeld: (input.reports ?? []).slice(-8).map((r) => ({ cycle: r.cycle, grade: `${r.reliability}-${r.credibility}`, grid: r.grid, subject: r.subject, body: r.body })),
     ...(dayOf(mission) > 1

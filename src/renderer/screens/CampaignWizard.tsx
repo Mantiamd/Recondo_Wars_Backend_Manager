@@ -3,7 +3,10 @@ import { AGGRESSORS, getAggressor, type AggressorId } from '../../shared/aggress
 import { assetsFor } from '../../shared/assets'
 import { startingCampaignAssets, type CampaignAssets } from '../../shared/assets/campaign'
 import { cleanCampaignName, MAX_CAMPAIGN_NAME, type CampaignSummary } from '../../shared/campaign'
+import { getGuidance } from '../../shared/guidance'
 import { isWorldName, mapLabel, MAPS, MAX_CAMPAIGN_MAPS } from '../../shared/maps'
+import { formatGameTime, isGameTime, MAX_GUIDANCE, startingGameTime } from '../../shared/mission'
+import { membersFrom, setUpSingle, singleSetupProblem, type SingleSetup } from '../../shared/single'
 import { getProfile, PROFILES, type ProfileId } from '../../shared/profiles'
 import { AssetEditor, badClassnames } from '../AssetEditor'
 import { logoFor } from '../logos'
@@ -14,21 +17,38 @@ import type { Mode } from '../navigation'
 // the Aggressor profile, the enemy's assets and the AO's maps. The AO will get more detail later; the remaining stages of
 // the full design (objectives, forces, AI command, simulation rules) are added as they are built.
 
-const STEPS = ['Name', 'BLUFOR profile', 'Aggressor profile', 'Enemy assets', 'Area of operations', 'Review'] as const
+//
+// With `single` it is the Single Mission generator's wizard (shared/single.ts): the same steps with one map in
+// place of the AO, and one more step for the mission itself: its type, the team and when it is set.
+
+const CAMPAIGN_STEPS = ['Name', 'BLUFOR profile', 'Aggressor profile', 'Enemy assets', 'Area of operations', 'Review'] as const
+const SINGLE_STEPS = ['Name', 'BLUFOR profile', 'Aggressor profile', 'Enemy assets', 'Map', 'Mission', 'Review'] as const
 
 export function CampaignWizard({
+  single = false,
   onCreated,
   onCancel
 }: {
+  single?: boolean
   onCreated: (campaign: CampaignSummary, mode: Mode) => void
   onCancel: () => void
 }) {
+  const STEPS: readonly string[] = single ? SINGLE_STEPS : CAMPAIGN_STEPS
+  const what = single ? 'mission' : 'campaign'
   const [step, setStep] = useState(0)
   const [name, setName] = useState('')
   const [profileId, setProfileId] = useState<ProfileId>('sog')
   const [aggressorId, setAggressorId] = useState<AggressorId>('nva')
   const [assets, setAssets] = useState<CampaignAssets>(() => startingCampaignAssets('nva'))
-  const [maps, setMaps] = useState<string[]>(() => [...getProfile('sog').maps])
+  const [maps, setMaps] = useState<string[]>(() => (single ? getProfile('sog').maps.slice(0, 1) : [...getProfile('sog').maps]))
+  // The single mission's own step.
+  const [missionType, setMissionType] = useState('')
+  const [notes, setNotes] = useState('')
+  const [team, setTeam] = useState('')
+  const [membersText, setMembersText] = useState('')
+  const [gameTime, setGameTime] = useState(() => startingGameTime(getProfile('sog').period.start))
+  const [timeTouched, setTimeTouched] = useState(false)
+  const setup: SingleSetup = { missionType, notes, team, members: membersFrom(membersText) }
   // Once the user picks maps themselves, changing the BLUFOR profile no longer replaces their choice.
   const [mapsTouched, setMapsTouched] = useState(false)
   const [customMap, setCustomMap] = useState('')
@@ -36,20 +56,24 @@ export function CampaignWizard({
   const [message, setMessage] = useState<string>()
   const [busy, setBusy] = useState(false)
 
-  const valid = [
-    cleanCampaignName(name) !== undefined,
-    true,
-    true,
-    badClassnames(assets).length === 0,
-    maps.length >= 1 && maps.length <= MAX_CAMPAIGN_MAPS,
-    true
-  ]
+  const stepValid: Record<string, boolean> = {
+    Name: cleanCampaignName(name) !== undefined,
+    'Enemy assets': badClassnames(assets).length === 0,
+    'Area of operations': maps.length >= 1 && maps.length <= MAX_CAMPAIGN_MAPS,
+    Map: maps.length === 1,
+    Mission: singleSetupProblem(setup) === undefined && isGameTime(gameTime)
+  }
+  const valid = STEPS.map((label) => stepValid[label] ?? true)
   const allValid = valid.every(Boolean)
   const profile = getProfile(profileId)
+  const at = STEPS[step]
 
   const chooseProfile = (id: ProfileId) => {
     setProfileId(id)
-    if (!mapsTouched) setMaps([...getProfile(id).maps])
+    if (!mapsTouched) setMaps(single ? getProfile(id).maps.slice(0, 1) : [...getProfile(id).maps])
+    // The mission types and the period are the profile's own.
+    setMissionType('')
+    if (!timeTouched) setGameTime(startingGameTime(getProfile(id).period.start))
   }
 
   // A different enemy means different assets, so anything edited for the previous one is dropped.
@@ -60,6 +84,7 @@ export function CampaignWizard({
 
   const toggleMap = (worldName: string) => {
     setMapsTouched(true)
+    if (single) return setMaps([worldName])
     setMaps((current) =>
       current.some((m) => m.toLowerCase() === worldName.toLowerCase())
         ? current.filter((m) => m.toLowerCase() !== worldName.toLowerCase())
@@ -76,7 +101,7 @@ export function CampaignWizard({
     setMessage(undefined)
     if (!maps.some((m) => m.toLowerCase() === worldName.toLowerCase())) {
       setMapsTouched(true)
-      setMaps([...maps, worldName])
+      setMaps(single ? [worldName] : [...maps, worldName])
     }
     setCustomMap('')
   }
@@ -84,12 +109,19 @@ export function CampaignWizard({
   const create = async () => {
     setBusy(true)
     setMessage(undefined)
-    const result = await window.rwbm.createCampaign({ name, profileId, aggressorId, maps, assets })
+    const result = await window.rwbm.createCampaign({ name, profileId, aggressorId, maps, assets, ...(single ? { kind: 'single' as const, gameTime } : {}) })
+    if (!result.ok) {
+      setBusy(false)
+      return setMessage(result.message)
+    }
+    // A single mission has no Player mode. Its team and what was asked for are put into it before it opens.
+    const openAs: Mode = single ? 'dev' : mode
+    const filled = single ? await setUpSingle(window.rwbm, result.campaign, setup) : { ok: true as const }
     // A new campaign has no passwords yet; this tells the app which mode it is open in.
-    if (result.ok) await window.rwbm.enterCampaign(result.campaign.id, mode)
+    await window.rwbm.enterCampaign(result.campaign.id, openAs)
     setBusy(false)
-    if (result.ok) onCreated(result.campaign, mode)
-    else setMessage(result.message)
+    if (!filled.ok) window.alert(`The mission was created, but not everything you entered could be saved: ${filled.message}`)
+    onCreated(result.campaign, openAs)
   }
 
   const customMaps = maps.filter((m) => !MAPS.some((known) => known.worldName.toLowerCase() === m.toLowerCase()))
@@ -97,7 +129,7 @@ export function CampaignWizard({
   return (
     <div className="start">
       <header className="start-title">
-        <h1>Campaign Creation Wizard</h1>
+        <h1>{single ? 'Single Mission Generator' : 'Campaign Creation Wizard'}</h1>
         <p className="muted">
           Step {step + 1} of {STEPS.length}: {STEPS[step]}
         </p>
@@ -120,9 +152,9 @@ export function CampaignWizard({
         </nav>
 
         <section className="panel wizard-body">
-          {step === 0 && (
+          {at === 'Name' && (
             <>
-              <h1>Campaign name</h1>
+              <h1>{single ? 'Mission name' : 'Campaign name'}</h1>
               <label className="field">
                 Name
                 <input
@@ -130,14 +162,19 @@ export function CampaignWizard({
                   value={name}
                   maxLength={MAX_CAMPAIGN_NAME}
                   onChange={(e) => setName(e.target.value)}
-                  placeholder="e.g. Operation Prairie Fire"
+                  placeholder={single ? 'e.g. Road watch on Route 92' : 'e.g. Operation Prairie Fire'}
                 />
               </label>
               <p className="muted">The campaign ID used in the mission's RW Core module is made from this name.</p>
+              {single && (
+                <p className="muted">
+                  A single mission is one mission and its order with no campaign around it. It is saved, so you can open it again from the main menu.
+                </p>
+              )}
             </>
           )}
 
-          {step === 1 && (
+          {at === 'BLUFOR profile' && (
             <fieldset className="profiles">
               <legend>BLUFOR profile: who the players portray</legend>
               {PROFILES.map((p) => (
@@ -154,7 +191,7 @@ export function CampaignWizard({
             </fieldset>
           )}
 
-          {step === 2 && (
+          {at === 'Aggressor profile' && (
             <fieldset className="profiles">
               <legend>Aggressor profile: who the players fight</legend>
               {AGGRESSORS.map((a) => (
@@ -169,26 +206,26 @@ export function CampaignWizard({
             </fieldset>
           )}
 
-          {step === 3 && (
+          {at === 'Enemy assets' && (
             <>
               <h1>Enemy assets</h1>
               <p className="muted">
-                What {getAggressor(aggressorId).label} field in this campaign: the classnames missions are built from and the RW_2 systems the enemy uses.
-                The lists start from the app&apos;s faction files. You can change them here or later on the Enemy Assets screen.
+                What {getAggressor(aggressorId).label} field in this {what}: the classnames missions are built from and the RW_2 systems the enemy uses.
+                The lists start from the app&apos;s faction files. You can change them here or later on the Enemy {single ? 'assets' : 'Assets'} screen.
               </p>
               <AssetEditor assets={assets} onChange={setAssets} />
             </>
           )}
 
-          {step === 4 && (
+          {(at === 'Area of operations' || at === 'Map') && (
             <>
               <fieldset className="profiles">
-                <legend>Area of operations: maps to involve</legend>
+                <legend>{single ? 'Map: where the mission is played' : 'Area of operations: maps to involve'}</legend>
                 {MAPS.map((m) => {
                   const chosen = maps.some((c) => c.toLowerCase() === m.worldName.toLowerCase())
                   return (
                     <label key={m.worldName} className={chosen ? 'profile-card chosen' : 'profile-card'}>
-                      <input type="checkbox" checked={chosen} onChange={() => toggleMap(m.worldName)} />
+                      <input type={single ? 'radio' : 'checkbox'} name="map" checked={chosen} onChange={() => toggleMap(m.worldName)} />
                       <strong>
                         {m.label}
                         {profile.maps.includes(m.worldName) ? ` · suggested for ${profile.label}` : ''}
@@ -203,7 +240,7 @@ export function CampaignWizard({
                 })}
                 {customMaps.map((m) => (
                   <label key={m} className="profile-card chosen">
-                    <input type="checkbox" checked onChange={() => toggleMap(m)} />
+                    <input type={single ? 'radio' : 'checkbox'} name="map" checked onChange={() => toggleMap(m)} />
                     <strong>{m}</strong>
                     <span>Added by world name.</span>
                     <span />
@@ -218,16 +255,63 @@ export function CampaignWizard({
                   placeholder="Other map's world name"
                 />
                 <button onClick={addCustomMap} disabled={customMap.trim() === ''}>
-                  Add map
+                  {single ? 'Use this map' : 'Add map'}
                 </button>
               </div>
               <p className="muted">
-                Choose 1 to {MAX_CAMPAIGN_MAPS}. The world name must match Arma's <code>worldName</code> for that terrain.
+                {single ? 'Choose one.' : `Choose 1 to ${MAX_CAMPAIGN_MAPS}.`} The world name must match Arma's <code>worldName</code> for that terrain.
+                {single ? ' The mission is planned from map data: a map other than the official ones must first be imported in the Map Library, which you can open once the mission is created.' : ''}
               </p>
             </>
           )}
 
-          {step === 5 && (
+          {at === 'Mission' && (
+            <>
+              <h1>The mission</h1>
+              <label className="field">
+                Type of mission
+                <select value={missionType} onChange={(e) => setMissionType(e.target.value)}>
+                  <option value="">Planner&apos;s choice</option>
+                  {getGuidance(profileId).missionTypes.map((t) => (
+                    <option key={t.id} value={t.id}>
+                      {t.label}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <label className="field">
+                Anything else you want in it (optional)
+                <textarea rows={3} maxLength={MAX_GUIDANCE} value={notes} onChange={(e) => setNotes(e.target.value)} placeholder="e.g. A quiet one in the hills in the north-west, with a river to cross." />
+              </label>
+              <p className="muted">The type and your notes go to the planner. The order names the type of mission, never your notes.</p>
+              <label className="field">
+                {profile.terms.team} going out
+                <input value={team} maxLength={60} onChange={(e) => setTeam(e.target.value)} placeholder={`e.g. ${profile.terms.teamShort} Python`} />
+              </label>
+              <label className="field">
+                Who goes, one name to a line (optional)
+                <textarea rows={4} value={membersText} onChange={(e) => setMembersText(e.target.value)} placeholder={'e.g.\nSFC Miller\nSSG Ortiz'} />
+              </label>
+              <label className="field">
+                Date and time of the mission
+                <input
+                  type="datetime-local"
+                  value={gameTime}
+                  min={`${profile.period.start}T00:00`}
+                  max={`${profile.period.end}T23:59`}
+                  onChange={(e) => {
+                    setTimeTouched(true)
+                    setGameTime(e.target.value)
+                  }}
+                />
+              </label>
+              <p className="muted">
+                {profile.label} served {profile.period.start.slice(0, 4)}–{profile.period.end.slice(0, 4)}. The game starts at this date and time, and the weather is forecast for it.
+              </p>
+            </>
+          )}
+
+          {at === 'Review' && (
             <>
               <h1>Review</h1>
               <Matchup blufor={profile.emblem} aggressor={getAggressor(aggressorId).emblem} />
@@ -263,12 +347,35 @@ export function CampaignWizard({
                     </td>
                   </tr>
                   <tr>
-                    <th>AO</th>
+                    <th>{single ? 'Map' : 'AO'}</th>
                     <td>{maps.map(mapLabel).join(', ')}</td>
                   </tr>
+                  {single && (
+                    <>
+                      <tr>
+                        <th>Mission</th>
+                        <td>
+                          {getGuidance(profileId).missionTypes.find((t) => t.id === missionType)?.label ?? 'Planner’s choice'}
+                          {notes.trim() ? ` · ${notes.trim()}` : ''}
+                        </td>
+                      </tr>
+                      <tr>
+                        <th>Going out</th>
+                        <td>
+                          {team.trim()}
+                          {setup.members.length > 0 ? `: ${setup.members.join(', ')}` : ''}
+                        </td>
+                      </tr>
+                      <tr>
+                        <th>Set at</th>
+                        <td>{isGameTime(gameTime) ? formatGameTime(gameTime) : ''}</td>
+                      </tr>
+                    </>
+                  )}
                 </tbody>
               </table>
-              <label className="field">
+              {single && <p className="muted">Nothing is billed yet. The mission is generated on the next screen, when you press its button.</p>}
+              <label className="field" hidden={single}>
                 Open as
                 <select value={mode} onChange={(e) => setMode(e.target.value as Mode)}>
                   <option value="dev">Dev mode (sees everything)</option>
@@ -295,7 +402,7 @@ export function CampaignWizard({
           </button>
         ) : (
           <button onClick={() => void create()} disabled={busy || !allValid}>
-            Create campaign
+            Create {what}
           </button>
         )}
       </footer>

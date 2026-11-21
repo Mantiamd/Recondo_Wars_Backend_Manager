@@ -31,12 +31,12 @@ interface Props {
 
 type Note = { ok: boolean; text: string }
 
-const Message = ({ note }: { note: Note | undefined }) => (note ? <p className={note.ok ? 'ok' : 'issues error'}>{note.ok ? '✓' : '✗'} {note.text}</p> : null)
+export const Message = ({ note }: { note: Note | undefined }) => (note ? <p className={note.ok ? 'ok' : 'issues error'}>{note.ok ? '✓' : '✗'} {note.text}</p> : null)
 
 const withCost = (result: RunResult): Note => ({ ok: result.ok, text: result.cost > 0 ? `${result.message} (about $${result.cost.toFixed(2)})` : result.message })
 
 // The mission in hand and the AI's state, loaded together and again after anything changes.
-function usePlay(campaign: CampaignSummary): { mission?: MissionView; ai?: AiView; reload: () => Promise<void> } {
+export function usePlay(campaign: CampaignSummary): { mission?: MissionView; ai?: AiView; reload: () => Promise<void> } {
   const [mission, setMission] = useState<MissionView>()
   const [ai, setAi] = useState<AiView>()
   const reload = async () => {
@@ -52,7 +52,7 @@ function usePlay(campaign: CampaignSummary): { mission?: MissionView; ai?: AiVie
 }
 
 // A long-running chain: one at a time, with the line it is on shown while it works.
-function useRun(): { busy: string | undefined; note: Note | undefined; setNote: (note: Note | undefined) => void; run: (work: (say: (line: string) => void) => Promise<RunResult>) => Promise<RunResult | undefined> } {
+export function useRun(): { busy: string | undefined; note: Note | undefined; setNote: (note: Note | undefined) => void; run: (work: (say: (line: string) => void) => Promise<RunResult>) => Promise<RunResult | undefined> } {
   const [busy, setBusy] = useState<string>()
   const [note, setNote] = useState<Note>()
   const run = async (work: (say: (line: string) => void) => Promise<RunResult>) => {
@@ -74,7 +74,7 @@ function useRun(): { busy: string | undefined; note: Note | undefined; setNote: 
   return { busy, note, setNote, run }
 }
 
-const Working = ({ line }: { line: string | undefined }) =>
+export const Working = ({ line }: { line: string | undefined }) =>
   line === undefined ? null : (
     <p className="working">
       <Busy>{line}</Busy>
@@ -82,7 +82,7 @@ const Working = ({ line }: { line: string | undefined }) =>
   )
 
 // The mission folder and the Campaign ID check, shared by Campaign Setup and the S-3 Shop.
-function MissionFolder({ campaign, mission, reload }: { campaign: CampaignSummary; mission: MissionView; reload: () => Promise<void> }) {
+export function MissionFolder({ campaign, mission, reload }: { campaign: CampaignSummary; mission: MissionView; reload: () => Promise<void> }) {
   const [note, setNote] = useState<Note>()
   const map = mission.mission.map
   return (
@@ -132,7 +132,7 @@ function MissionFolder({ campaign, mission, reload }: { campaign: CampaignSummar
   )
 }
 
-const folderReady = (mission: MissionView): boolean => mission.folder !== undefined && !mission.folderProblem && !mission.campaignIdProblem
+export const folderReady = (mission: MissionView): boolean => mission.folder !== undefined && !mission.folderProblem && !mission.campaignIdProblem
 
 function Step({ n, title, done, children }: { n: number; title: string; done: boolean; children: ReactNode }) {
   return (

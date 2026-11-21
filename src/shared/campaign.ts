@@ -1,6 +1,7 @@
 import { isAggressorId, type AggressorId } from './aggressors'
 import { cleanCampaignAssets, startingCampaignAssets, type CampaignAssets } from './assets/campaign'
 import { cleanMapList } from './maps'
+import { isGameTime } from './mission'
 import { isProfileId, type ProfileId } from './profiles'
 
 // What the app knows about a saved campaign before opening it. The campaign's full state will live in its own
@@ -21,6 +22,9 @@ export interface CampaignSummary {
   gameTime: string
   createdAt: string
   lastOpenedAt: string
+  // Set on a single mission (shared/single.ts): one mission and its order on one map, with no campaign behind it.
+  // It is kept in a file of the same kind as a campaign and listed apart from the campaigns.
+  kind?: 'single'
 }
 
 // Everything the Campaign Creation Wizard collects.
@@ -32,6 +36,9 @@ export interface NewCampaign {
   // The enemy's classnames, variants and unused systems. Left out, the campaign starts with the faction files as
   // they are.
   assets?: CampaignAssets
+  // A single mission instead of a campaign: exactly one map, and it may name the date and time it is set at.
+  kind?: 'single'
+  gameTime?: string
 }
 
 export const MAX_CAMPAIGN_NAME = 60
@@ -80,5 +87,9 @@ export function cleanNewCampaign(value: unknown): { campaign: NewCampaign } | { 
   if (!maps) return { problem: 'Choose at least one map for the AO (letters, digits and underscores only).' }
   const assets = v.assets === undefined ? { assets: startingCampaignAssets(v.aggressorId) } : cleanCampaignAssets(v.assets, v.aggressorId)
   if ('problem' in assets) return assets
-  return { campaign: { name, profileId: v.profileId, aggressorId: v.aggressorId, maps, assets: assets.assets } }
+  const campaign: NewCampaign = { name, profileId: v.profileId, aggressorId: v.aggressorId, maps, assets: assets.assets }
+  if (v.kind !== 'single') return { campaign }
+  if (maps.length !== 1) return { problem: 'A single mission is played on one map. Choose one.' }
+  if (v.gameTime !== undefined && !isGameTime(v.gameTime)) return { problem: 'Give the date and time of the mission.' }
+  return { campaign: { ...campaign, kind: 'single', ...(typeof v.gameTime === 'string' ? { gameTime: v.gameTime } : {}) } }
 }

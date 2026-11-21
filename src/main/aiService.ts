@@ -623,7 +623,8 @@ export class AiService {
       items: openItems,
       reports: briefing.reports,
       history,
-      story: gmStoryOf(this.story.all(campaignId))
+      story: gmStoryOf(this.story.all(campaignId)),
+      standAlone: campaign.kind === 'single'
     })
     const lookups: MapLookups = {
       squares: () => this.mapTools.squares(mission.map),
@@ -740,7 +741,8 @@ export class AiService {
         items: have.missions.filter((m) => forTeam(m, mission.team)),
         places: (this.maps.get(mission.map)?.places ?? []).map((p) => ({ name: p.name, kind: p.kind, grid: p.grid })),
         rules: ruleTexts(campaign.profileId, 'bluforToc'),
-        story: playerStoryOf(this.story.all(campaignId))
+        story: playerStoryOf(this.story.all(campaignId)),
+        standAlone: campaign.kind === 'single'
       })
       const { order } = getGuidance(campaign.profileId)
       const asked = await this.ask(campaign, request, (text) => readBrief(text, now, order), (brief) => brief.sections.find((s) => s.heading.startsWith('2.'))?.body ?? brief.title, now)

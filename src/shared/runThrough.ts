@@ -34,7 +34,7 @@ export interface Words {
 class Stopped extends Error {}
 
 // Runs one billed stage, then applies what it proposed. A stage that fails stops the chain with its message.
-async function stage(api: Api, id: string, say: (line: string) => void, line: string, call: () => Promise<AiResult>): Promise<void> {
+async function stage(api: Pick<RwbmApi, 'aiSettle'>, id: string, say: (line: string) => void, line: string, call: () => Promise<AiResult>): Promise<void> {
   say(line)
   const result = await call()
   if (!result.ok) throw new Stopped(result.message)
@@ -42,7 +42,7 @@ async function stage(api: Api, id: string, say: (line: string) => void, line: st
   if (!settled.ok) throw new Stopped(settled.message)
 }
 
-async function spentSince(api: Api, id: string, lastRun: number): Promise<number> {
+async function spentSince(api: Pick<RwbmApi, 'aiView'>, id: string, lastRun: number): Promise<number> {
   const view = await api.aiView(id)
   const cost = (view?.runs ?? []).filter((r) => r.id > lastRun).reduce((sum, r) => sum + r.cost, 0)
   return Math.round(cost * 100) / 100
@@ -82,6 +82,45 @@ export async function prepareMission(api: Api, id: string, words: Words, say: (l
     const problems = mission.issues.filter((i) => i.level === 'error').length
     if (mission.mission.instructions.length === 0) return done(false, 'No mission could be planned. Try again.')
     if (problems > 0) return done(false, `The mission was planned, but ${problems === 1 ? 'one thing in it has' : `${problems} things in it have`} to be fixed before it can be sent to the game. ${NEEDS_GM}`)
+
+    if (!mission.mission.brief) await stage(api, id, say, `The ${words.briefer} is writing the ${words.order}…`, () => api.aiWriteOpord(id))
+    return done(true, `The ${words.order} is ready.`)
+  } catch (e) {
+    if (e instanceof Stopped) return done(false, e.message)
+    throw e
+  }
+}
+
+// A single mission (shared/single.ts): the mission is planned from the type and notes the user gave, then its order
+// is written. There is no world to bring up to date and no reports or tasking. With `again` the mission and order
+// already there are thrown away first. Like the others it picks up where it left off.
+export type SingleApi = Pick<RwbmApi, 'aiView' | 'mission' | 'saveMission' | 'aiDraftMission' | 'aiWriteOpord' | 'aiSettle'>
+
+const SINGLE_NEEDS_FIX = 'Open Enemy placements to put it right; that screen shows where the enemy is.'
+
+export async function generateSingle(api: SingleApi, id: string, words: Words, say: (line: string) => void, again = false): Promise<RunResult> {
+  const [ai, view] = await Promise.all([api.aiView(id), api.mission(id)])
+  if (!ai || !view) return { ok: false, message: 'That mission was not found.', cost: 0 }
+  if (!ai.ready) return { ok: false, message: ai.notReady ?? 'The AI is not connected.', cost: 0 }
+  if (view.mission.status !== 'draft') return { ok: false, message: 'The mission has already been sent to the game. Take it back first to change it.', cost: 0 }
+  const before = lastRunOf(ai.runs)
+  const done = async (ok: boolean, message: string): Promise<RunResult> => ({ ok, message, cost: await spentSince(api, id, before) })
+
+  try {
+    let mission = view
+    if (again && (mission.mission.instructions.length > 0 || mission.mission.brief)) {
+      const { brief: _brief, concept: _concept, forecast: _forecast, ...kept } = mission.mission
+      const cleared = await api.saveMission(id, { ...kept, title: '', instructions: [] })
+      if (!cleared.ok) return done(false, cleared.message)
+      mission = cleared
+    }
+    if (mission.mission.instructions.length === 0) {
+      await stage(api, id, say, 'The mission is being planned… this can take a few minutes', () => api.aiDraftMission(id))
+      mission = (await api.mission(id)) ?? mission
+    }
+    const problems = mission.issues.filter((i) => i.level === 'error').length
+    if (mission.mission.instructions.length === 0) return done(false, 'No mission could be planned. Try again.')
+    if (problems > 0) return done(false, `The mission was planned, but ${problems === 1 ? 'one thing in it has' : `${problems} things in it have`} to be fixed before it can be sent to the game. ${SINGLE_NEEDS_FIX}`)
 
     if (!mission.mission.brief) await stage(api, id, say, `The ${words.briefer} is writing the ${words.order}…`, () => api.aiWriteOpord(id))
     return done(true, `The ${words.order} is ready.`)

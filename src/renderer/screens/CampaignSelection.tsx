@@ -13,10 +13,12 @@ const formatDate = (iso: string): string => new Date(iso).toLocaleString(undefin
 
 export function CampaignSelection({
   onOpen,
-  onNew
+  onNew,
+  onNewSingle
 }: {
   onOpen: (campaign: CampaignSummary, mode: Mode) => void
   onNew: () => void
+  onNewSingle: () => void
 }) {
   const [campaigns, setCampaigns] = useState<CampaignSummary[]>()
   const [selectedId, setSelectedId] = useState<string>()
@@ -95,7 +97,9 @@ export function CampaignSelection({
   const open = async (id: string) => {
     setBusy(true)
     setNote(undefined)
-    const entered = await window.rwbm.enterCampaign(id, mode, password)
+    // A single mission has no Player mode: it opens whole, with the enemy's placements kept behind a button.
+    const openMode: Mode = campaigns?.find((c) => c.id === id)?.kind === 'single' ? 'dev' : mode
+    const entered = await window.rwbm.enterCampaign(id, openMode, password)
     if (!entered.ok) {
       setBusy(false)
       setSelectedId(id)
@@ -106,11 +110,36 @@ export function CampaignSelection({
     }
     const result = await window.rwbm.openCampaign(id)
     setBusy(false)
-    if (result.ok) onOpen(result.campaign, mode)
+    if (result.ok) onOpen(result.campaign, openMode)
     else setMessage(result.message)
   }
 
   const selected = campaigns?.find((c) => c.id === selectedId)
+  const single = selected?.kind === 'single'
+  const what = single ? 'mission' : 'campaign'
+  const saved = (campaigns ?? []).filter((c) => c.kind !== 'single')
+  const singles = (campaigns ?? []).filter((c) => c.kind === 'single')
+
+  const rows = (list: CampaignSummary[], last: 'cycle' | 'map') =>
+    list.map((c) => (
+      <tr key={c.id} className={c.id === selectedId ? 'selected' : undefined} onClick={() => select(c.id)} onDoubleClick={() => void open(c.id)}>
+        <td>
+          <span className="with-emblem">
+            <img className="emblem-sm" src={logoFor(getProfile(c.profileId).emblem).emblem} alt="" />
+            {c.name}
+          </span>
+        </td>
+        <td>{getProfile(c.profileId).label}</td>
+        <td>
+          <span className="with-emblem">
+            <img className="emblem-sm" src={logoFor(getAggressor(c.aggressorId).emblem).emblem} alt="" />
+            {getAggressor(c.aggressorId).label}
+          </span>
+        </td>
+        <td>{last === 'cycle' ? c.cycle : c.maps.map(mapLabel).join(', ')}</td>
+        <td>{formatDate(c.lastOpenedAt)}</td>
+      </tr>
+    ))
 
   return (
     <div className="start">
@@ -118,7 +147,7 @@ export function CampaignSelection({
         <img src={MAIN_LOGO.full} alt={MAIN_LOGO.alt} />
         <div>
           <h1>Backend Manager</h1>
-          <p className="muted">Select a saved campaign or start a new one.</p>
+          <p className="muted">Select a saved campaign, start a new one, or generate a single mission.</p>
         </div>
       </header>
 
@@ -127,7 +156,7 @@ export function CampaignSelection({
           <h1>Saved campaigns</h1>
           {campaigns === undefined ? (
             <p className="muted">Loading…</p>
-          ) : campaigns.length === 0 ? (
+          ) : saved.length === 0 ? (
             <p className="muted">No campaigns yet. Start one with New campaign.</p>
           ) : (
             <table className="selectable">
@@ -140,39 +169,32 @@ export function CampaignSelection({
                   <th>Last opened</th>
                 </tr>
               </thead>
-              <tbody>
-                {campaigns.map((c) => (
-                  <tr
-                    key={c.id}
-                    className={c.id === selectedId ? 'selected' : undefined}
-                    onClick={() => select(c.id)}
-                    onDoubleClick={() => void open(c.id)}
-                  >
-                    <td>
-                      <span className="with-emblem">
-                        <img className="emblem-sm" src={logoFor(getProfile(c.profileId).emblem).emblem} alt="" />
-                        {c.name}
-                      </span>
-                    </td>
-                    <td>{getProfile(c.profileId).label}</td>
-                    <td>
-                      <span className="with-emblem">
-                        <img className="emblem-sm" src={logoFor(getAggressor(c.aggressorId).emblem).emblem} alt="" />
-                        {getAggressor(c.aggressorId).label}
-                      </span>
-                    </td>
-                    <td>{c.cycle}</td>
-                    <td>{formatDate(c.lastOpenedAt)}</td>
-                  </tr>
-                ))}
-              </tbody>
+              <tbody>{rows(saved, 'cycle')}</tbody>
             </table>
+          )}
+
+          {singles.length > 0 && (
+            <>
+              <h1>Single missions</h1>
+              <table className="selectable">
+                <thead>
+                  <tr>
+                    <th>Name</th>
+                    <th>BLUFOR</th>
+                    <th>Aggressor</th>
+                    <th>Map</th>
+                    <th>Last opened</th>
+                  </tr>
+                </thead>
+                <tbody>{rows(singles, 'map')}</tbody>
+              </table>
+            </>
           )}
 
           {selected && (
             <div className="result">
               <p>
-                Campaign ID <code>{selected.id}</code>
+                <strong>{selected.name}</strong> · {single ? 'Mission' : 'Campaign'} ID <code>{selected.id}</code>
                 <br />
                 AO: {selected.maps.length > 0 ? selected.maps.map(mapLabel).join(', ') : 'not set'}
                 <br />
@@ -180,7 +202,7 @@ export function CampaignSelection({
               </p>
               {asking && (
                 <label className="field">
-                  {MODE_LABEL[mode]} password
+                  {MODE_LABEL[single ? 'dev' : mode]} password
                   <input
                     type="password"
                     autoFocus
@@ -193,9 +215,9 @@ export function CampaignSelection({
               )}
               <div className="button-row">
                 <button onClick={() => void open(selected.id)} disabled={busy || deletingId === selected.id || (asking && password === '')}>
-                  Open campaign
+                  Open {what}
                 </button>
-                <button className="secondary" onClick={() => void saveCopy(selected.id)} disabled={busy} title="Save a copy of this campaign's save file to send to someone else">
+                <button className="secondary" onClick={() => void saveCopy(selected.id)} disabled={busy} title="Save a copy of this save file to send to someone else">
                   Save a copy…
                 </button>
                 {deletingId !== selected.id && (
@@ -209,7 +231,7 @@ export function CampaignSelection({
                 <div className="confirm-delete">
                   <p>
                     Delete <strong>{selected.name}</strong>? Its save file goes to the Windows Recycle Bin, where it can be
-                    restored. Type the campaign's name to confirm.
+                    restored. Type its name to confirm.
                   </p>
                   <input
                     autoFocus
@@ -220,7 +242,7 @@ export function CampaignSelection({
                   />
                   <div className="button-row">
                     <button className="danger" onClick={() => void confirmDelete(selected)} disabled={busy || !deleteConfirmed(selected.name, typedName)}>
-                      Delete campaign
+                      Delete {what}
                     </button>
                     <button
                       className="secondary"
@@ -242,6 +264,13 @@ export function CampaignSelection({
           <h1>New campaign</h1>
           <p>The Campaign Creation Wizard walks through the name, BLUFOR profile, Aggressor profile and AO.</p>
           <button onClick={onNew}>New campaign ▶</button>
+
+          <h1>Single mission</h1>
+          <p>
+            One mission and its order, with no campaign around it: choose who you are, who you fight, the map and the type of mission, and the app plans the
+            mission and writes the order.
+          </p>
+          <button onClick={onNewSingle}>Single Mission generator ▶</button>
 
           <h1>Import a campaign</h1>
           <p>

@@ -19,6 +19,7 @@ import { Registry } from './screens/Registry'
 import { Rules } from './screens/Rules'
 import { AggressorScreen, DutyLog, KnowledgeScreen, TaskOrganizationScreen, TheatersScreen } from './screens/World'
 import { Settings } from './screens/Settings'
+import { SingleMissionShell } from './screens/SingleMission'
 import { TocMap } from './screens/TocMap'
 import { CampaignRecordScreen, UnitJournal } from './screens/Journal'
 import { loadTheme, saveTheme, THEMES, type Theme } from './theme'
@@ -41,7 +42,7 @@ function ThemePicker({ theme, onChange }: { theme: Theme; onChange: (theme: Them
 export function App() {
   const [theme, setTheme] = useState<Theme>(loadTheme)
   const [campaign, setCampaign] = useState<CampaignSummary>()
-  const [creating, setCreating] = useState(false)
+  const [creating, setCreating] = useState<'campaign' | 'single'>()
   const [mode, setMode] = useState<Mode>('dev')
   const [screenId, setScreenId] = useState('dashboard')
   const [version, setVersion] = useState('')
@@ -71,7 +72,8 @@ export function App() {
   }, [])
 
   const openProfile = campaign && getProfile(campaign.profileId)
-  const guide = useGuide(campaign, openProfile, screenId)
+  // A single mission has no loop to guide.
+  const guide = useGuide(campaign?.kind === 'single' ? undefined : campaign, openProfile, screenId)
 
   useEffect(() => {
     document.documentElement.dataset.theme = theme
@@ -86,7 +88,7 @@ export function App() {
     setCampaign(opened)
     setMode(openMode)
     setScreenId('dashboard')
-    setCreating(false)
+    setCreating(undefined)
   }
 
   if (splash !== 'done') {
@@ -106,15 +108,32 @@ export function App() {
           <ThemePicker theme={theme} onChange={setTheme} />
         </div>
         {creating ? (
-          <CampaignWizard onCreated={openCampaign} onCancel={() => setCreating(false)} />
+          <CampaignWizard key={creating} single={creating === 'single'} onCreated={openCampaign} onCancel={() => setCreating(undefined)} />
         ) : (
-          <CampaignSelection onOpen={openCampaign} onNew={() => setCreating(true)} />
+          <CampaignSelection onOpen={openCampaign} onNew={() => setCreating('campaign')} onNewSingle={() => setCreating('single')} />
         )}
       </div>
     )
   }
 
   const profile = openProfile!
+
+  if (campaign.kind === 'single') {
+    return (
+      <SingleMissionShell
+        campaign={campaign}
+        profile={profile}
+        version={version}
+        themePicker={<ThemePicker theme={theme} onChange={setTheme} />}
+        onCampaign={setCampaign}
+        onLeave={() => {
+          void window.rwbm.leaveCampaign(campaign.id)
+          setCampaign(undefined)
+        }}
+      />
+    )
+  }
+
   const found = SCREENS.find((s) => s.id === screenId) ?? SCREENS[0]!
   const screen = { ...found, label: screenLabel(found, profile) }
   const locked = mode === 'player' && screen.devOnly
