@@ -59,7 +59,7 @@ export function CampaignWizard({
   const stepValid: Record<string, boolean> = {
     Name: cleanCampaignName(name) !== undefined,
     'Enemy assets': badClassnames(assets).length === 0,
-    'Area of operations': maps.length >= 1 && maps.length <= MAX_CAMPAIGN_MAPS,
+    'Area of operations': maps.length >= 1 && maps.length <= MAX_CAMPAIGN_MAPS && isGameTime(gameTime),
     Map: maps.length === 1,
     Mission: singleSetupProblem(setup) === undefined && isGameTime(gameTime)
   }
@@ -109,7 +109,7 @@ export function CampaignWizard({
   const create = async () => {
     setBusy(true)
     setMessage(undefined)
-    const result = await window.rwbm.createCampaign({ name, profileId, aggressorId, maps, assets, ...(single ? { kind: 'single' as const, gameTime } : {}) })
+    const result = await window.rwbm.createCampaign({ name, profileId, aggressorId, maps, assets, gameTime, ...(single ? { kind: 'single' as const } : {}) })
     if (!result.ok) {
       setBusy(false)
       return setMessage(result.message)
@@ -262,6 +262,25 @@ export function CampaignWizard({
                 {single ? 'Choose one.' : `Choose 1 to ${MAX_CAMPAIGN_MAPS}.`} The world name must match Arma's <code>worldName</code> for that terrain.
                 {single ? ' The mission is planned from map data: a map other than the official ones must first be imported in the Map Library, which you can open once the mission is created.' : ''}
               </p>
+              {!single && (
+                <>
+                  <label className="field">
+                    Campaign start date and time
+                    <input
+                      type="datetime-local"
+                      value={gameTime}
+                      onChange={(e) => {
+                        setTimeTouched(true)
+                        setGameTime(e.target.value)
+                      }}
+                    />
+                  </label>
+                  <p className="muted">
+                    {profile.label} served {profile.period.start.slice(0, 4)}–{profile.period.end.slice(0, 4)}, but any date may be chosen. The campaign&apos;s clock starts
+                    here; orders, reports and the weather all count from it.
+                  </p>
+                </>
+              )}
             </>
           )}
 
@@ -297,8 +316,6 @@ export function CampaignWizard({
                 <input
                   type="datetime-local"
                   value={gameTime}
-                  min={`${profile.period.start}T00:00`}
-                  max={`${profile.period.end}T23:59`}
                   onChange={(e) => {
                     setTimeTouched(true)
                     setGameTime(e.target.value)
@@ -306,7 +323,7 @@ export function CampaignWizard({
                 />
               </label>
               <p className="muted">
-                {profile.label} served {profile.period.start.slice(0, 4)}–{profile.period.end.slice(0, 4)}. The game starts at this date and time, and the weather is forecast for it.
+                {profile.label} served {profile.period.start.slice(0, 4)}–{profile.period.end.slice(0, 4)}, but any date may be chosen. The game starts at this date and time, and the weather is forecast for it.
               </p>
             </>
           )}
@@ -350,6 +367,12 @@ export function CampaignWizard({
                     <th>{single ? 'Map' : 'AO'}</th>
                     <td>{maps.map(mapLabel).join(', ')}</td>
                   </tr>
+                  {!single && (
+                    <tr>
+                      <th>Starts</th>
+                      <td>{isGameTime(gameTime) ? formatGameTime(gameTime) : ''}</td>
+                    </tr>
+                  )}
                   {single && (
                     <>
                       <tr>

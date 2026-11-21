@@ -26,10 +26,12 @@ describe('a single mission is a save of its own kind', () => {
     expect(cleanNewCampaign(NEW)).toMatchObject({ campaign: { kind: 'single', gameTime: '1968-11-02T04:30', maps: ['rtbf_oscar_eight'] } })
     expect(cleanNewCampaign({ ...NEW, maps: ['rtbf_oscar_eight', 'rtbf_tien_giang'] })).toMatchObject({ problem: expect.stringContaining('one map') })
     expect(cleanNewCampaign({ ...NEW, gameTime: 'tomorrow' })).toMatchObject({ problem: expect.stringContaining('date and time') })
-    // A campaign is not given either.
+    // A campaign is not a single mission, but it may name the day it starts.
     const campaign = cleanNewCampaign({ ...NEW, kind: undefined })
     expect('campaign' in campaign && campaign.campaign).not.toHaveProperty('kind')
-    expect('campaign' in campaign && campaign.campaign).not.toHaveProperty('gameTime')
+    expect('campaign' in campaign && campaign.campaign).toMatchObject({ gameTime: '1968-11-02T04:30' })
+    expect(cleanNewCampaign({ ...NEW, kind: undefined, gameTime: '1968-02-30T06:00' })).toMatchObject({ problem: expect.stringContaining('campaign starts') })
+    expect('campaign' in cleanNewCampaign({ ...NEW, kind: undefined, gameTime: undefined }) && cleanNewCampaign({ ...NEW, kind: undefined, gameTime: undefined })).not.toHaveProperty('campaign.gameTime')
   })
 
   it('is kept in the file and listed with its kind, beside campaigns that have none', () => {

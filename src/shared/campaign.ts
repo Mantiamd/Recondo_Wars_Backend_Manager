@@ -36,8 +36,10 @@ export interface NewCampaign {
   // The enemy's classnames, variants and unused systems. Left out, the campaign starts with the faction files as
   // they are.
   assets?: CampaignAssets
-  // A single mission instead of a campaign: exactly one map, and it may name the date and time it is set at.
+  // A single mission instead of a campaign: exactly one map.
   kind?: 'single'
+  // When the game starts: the campaign's first morning, or the single mission's date and time. Left out, it is 0600
+  // on the first day of the profile's period.
   gameTime?: string
 }
 
@@ -87,9 +89,17 @@ export function cleanNewCampaign(value: unknown): { campaign: NewCampaign } | { 
   if (!maps) return { problem: 'Choose at least one map for the AO (letters, digits and underscores only).' }
   const assets = v.assets === undefined ? { assets: startingCampaignAssets(v.aggressorId) } : cleanCampaignAssets(v.assets, v.aggressorId)
   if ('problem' in assets) return assets
-  const campaign: NewCampaign = { name, profileId: v.profileId, aggressorId: v.aggressorId, maps, assets: assets.assets }
-  if (v.kind !== 'single') return { campaign }
+  const single = v.kind === 'single'
+  if (v.gameTime !== undefined && !isGameTime(v.gameTime)) return { problem: single ? 'Give the date and time of the mission.' : 'Give the date and time the campaign starts.' }
+  const campaign: NewCampaign = {
+    name,
+    profileId: v.profileId,
+    aggressorId: v.aggressorId,
+    maps,
+    assets: assets.assets,
+    ...(typeof v.gameTime === 'string' ? { gameTime: v.gameTime } : {})
+  }
+  if (!single) return { campaign }
   if (maps.length !== 1) return { problem: 'A single mission is played on one map. Choose one.' }
-  if (v.gameTime !== undefined && !isGameTime(v.gameTime)) return { problem: 'Give the date and time of the mission.' }
-  return { campaign: { ...campaign, kind: 'single', ...(typeof v.gameTime === 'string' ? { gameTime: v.gameTime } : {}) } }
+  return { campaign: { ...campaign, kind: 'single' } }
 }
