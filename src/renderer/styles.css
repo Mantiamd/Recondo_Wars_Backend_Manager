@@ -417,6 +417,20 @@ button.danger {
   border-color: var(--stamp);
   color: #f6efdc;
 }
+.unlock-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 50;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(0, 0, 0, 0.55);
+}
+.unlock {
+  width: 420px;
+  max-width: calc(100vw - 32px);
+  border: 2px solid var(--stamp);
+}
 .confirm-delete {
   margin-top: 12px;
   padding: 10px 12px;
@@ -896,6 +910,7 @@ textarea.mono {
 }
 .brief-doc h2 {
   margin: 0 0 12px;
+  white-space: pre-line;
   font-size: 17px;
   letter-spacing: 0.06em;
   text-transform: uppercase;
@@ -912,8 +927,20 @@ textarea.mono {
   line-height: 1.5;
 }
 
-.brief-doc .order-body {
+/* The order's outline, indented as the period wrote it: a. under the paragraph, (1) under a., (a) under (1). A
+   line that runs on wraps under its own text, not under its letter. */
+.brief-doc .order-line {
+  margin: 0 0 4px;
   white-space: pre-wrap;
+}
+.brief-doc .order-line.depth-1 {
+  padding-left: 1.5em;
+}
+.brief-doc .order-line.depth-2 {
+  padding-left: 3em;
+}
+.brief-doc .order-line.depth-3 {
+  padding-left: 4.5em;
 }
 
 /* The guide: the next-step bar on every screen and the list of steps on the Dashboard. */
@@ -973,4 +1000,62 @@ textarea.mono {
 .guide-step.later,
 .guide-step.skipped {
   opacity: 0.75;
+}
+
+.press {
+  padding: 1px 6px;
+  border: 1px solid var(--line);
+  white-space: nowrap;
+}
+
+/* A chain of AI work in progress on the player's screens. */
+.working {
+  padding: 8px 12px;
+  border-left: 4px solid var(--accent);
+  background: var(--panel-raised);
+}
+
+/* The hourglass beside anything still working: it turns over every two seconds. */
+.busy {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4em;
+}
+.hourglass {
+  flex: none;
+  vertical-align: -0.125em;
+  animation: hourglass-turn 2s ease-in-out infinite;
+}
+@keyframes hourglass-turn {
+  0%,
+  70% {
+    transform: rotate(0deg);
+  }
+  100% {
+    transform: rotate(180deg);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .hourglass {
+    animation: none;
+  }
+}
+
+/* The SALUTE hints above a spot report. */
+.salute {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 16px;
+  margin: 0 0 10px;
+  padding: 8px 12px;
+  border-left: 4px solid var(--accent);
+  background: var(--panel-raised);
+}
+
+/* Who goes out: the team, and a tick for each person. */
+.party .check-column {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin: 6px 0 10px;
 }

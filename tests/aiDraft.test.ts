@@ -78,6 +78,35 @@ describe('turning a draft into a mission', () => {
     expect(checkMission(mission, { campaign: { id: 'RW_X', maps: ['rtbf_oscar_eight'] }, assets, worldSizes: { rtbf_oscar_eight: 20480 } })).toEqual([])
   })
 
+  it('takes the five-day forecast and plays the first day in its weather', () => {
+    const forecast = [{ weather: 'fog', note: 'Valley fog until mid-morning.' }, { weather: 'clear', note: '' }, { weather: 'lightrain', note: '' }, { weather: 'overcast', note: '' }, { weather: 'clear', note: '' }]
+    const { mission } = draftToMission({ ...reply([{}]), forecast }, current, assets, state)
+    expect(mission.forecast).toEqual(forecast)
+    expect(mission.sections.weather).toEqual({ defaultWeather: 'fog', defaultTime: 'none' })
+    // A forecast with weather the game does not have is left out, not guessed at.
+    expect(draftToMission({ ...reply([{}]), forecast: [{ weather: 'blizzard', note: '' }] }, current, assets, state).mission.forecast).toBeUndefined()
+    const request = draftMissionRequest({ campaign: { name: 'Rhino', cycle: 2, gameTime: '1964-01-25T06:00', blufor: 'MACV-SOG', enemy: 'NVA' }, mission: current, assets, state })
+    const schema = request.schema as { required: string[]; properties: { forecast: { items: { properties: { weather: { enum: string[] } } } } } }
+    expect(schema.required).toContain('forecast')
+    expect(schema.properties.forecast.items.properties.weather.enum).toEqual(['clear', 'overcast', 'lightrain', 'thunderstorm', 'fog', 'densefog'])
+    expect(request.system).toContain('Give a forecast of five days')
+  })
+
+  it('on the next day of a mission, only adds to what is carried over', () => {
+    const dayOne = draftToMission(reply([{ system: 'destroy', name: 'Cache', grid: '11000900', faction: null }]), current, assets, state).mission
+    const dayTwo = { ...dayOne, cycle: 3, day: 2, firstCycle: 2, title: 'Trail watch', forecast: [{ weather: 'clear', note: '' }] }
+    const request = draftMissionRequest({ campaign: { name: 'Rhino', cycle: 3, gameTime: '1964-01-26T06:00', blufor: 'MACV-SOG', enemy: 'NVA' }, mission: dayTwo, assets, state })
+    expect(request.user).toContain('"continuingTheMission"')
+    expect(request.user).toContain('"carriedOver"')
+    expect(request.user).not.toContain('"draftSoFar"')
+    expect(request.system).toContain('Return only what is to be ADDED for the new day')
+    const { mission } = draftToMission({ ...reply([{ system: 'tracker', name: 'Trackers', grid: '11200910' }]), title: 'Something else' }, dayTwo, assets, state)
+    expect(mission.title).toBe('Trail watch')
+    expect(mission.instructions.map((i) => i.id)).toEqual(['destroy_2_1', 'tracker_3_1'])
+    // Nothing added leaves the day as it was carried over.
+    expect(draftToMission(reply([]), dayTwo, assets, state).mission.instructions.map((i) => i.id)).toEqual(['destroy_2_1'])
+  })
+
   it('takes a target only for a system that has one, and ignores what it does not know', () => {
     const { mission, dropped } = draftToMission(
       reply([

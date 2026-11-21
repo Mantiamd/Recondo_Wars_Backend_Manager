@@ -26,6 +26,18 @@
     {
       "id": "debrief",
       "label": "Squad debrief"
+    },
+    {
+      "id": "boat-support",
+      "label": "Boat support unit"
+    },
+    {
+      "id": "seawolf",
+      "label": "Seawolf gunship crew"
+    },
+    {
+      "id": "toc-radio",
+      "label": "TOC radio watch"
     }
   ],
   "missionTypes": [
@@ -97,5 +109,10 @@
       "Times in 24-hour form, dates as day month year, grids as given.",
       "Boats, helicopter gunships and other support are named only if they were given. Otherwise the order says they are to be issued."
     ]
-  }
+  },
+  "enablers": [
+    "boat-support",
+    "seawolf",
+    "toc-radio"
+  ]
 }

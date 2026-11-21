@@ -1,3 +1,4 @@
+import { WEATHER_LABELS } from './mission'
 import type { AiRequest } from './aiJobs'
 import { isActive, type IntelReport, type MissionItem } from './briefing'
 import { choiceLabel, type BriefingGuidance, type OrderFormat } from './guidance'
@@ -77,10 +78,13 @@ export function writeOpordRequest(input: BriefInput): AiRequest {
       .map((i) => ({ task: PLAYER_TASKS[i.type], what: systemFor('instruction', i.type)?.label ?? i.type, name: i.label, grid: normalizeGrid(i.grid) ?? '' })),
     [profile.briefer.itemPlural]: open.map((m) => ({ type: choiceLabel(guidance.missionTypes, m.missionType), target: m.target, grid: m.grid, summary: m.summary, status: m.status })),
     weatherAndTimeOfDay: weather ? { weather: weather.defaultWeather, timeOfDay: weather.defaultTime } : 'not set',
+    ...(mission.forecast ? { weatherForecast: mission.forecast.map((f, i) => ({ day: i + 1, weather: WEATHER_LABELS[f.weather] ?? f.weather, forecasterAdds: f.note })) } : {}),
     friendly: {
-      teams: state.team.filter((t) => t.values.status === 'active').map((t) => ({ name: t.values.name, notes: t.values.notes })),
+      // The team going out and its people, when they have been chosen; otherwise every active team and person.
+      ...(mission.team !== undefined && find(state, 'team', mission.team) ? { theTeamGoingOut: nameOf('team', find(state, 'team', mission.team)!.values) } : {}),
+      teams: state.team.filter((t) => (mission.team !== undefined ? t.id === mission.team : t.values.status === 'active')).map((t) => ({ name: t.values.name, notes: t.values.notes })),
       people: state.person
-        .filter((p) => p.values.status === 'active')
+        .filter((p) => (mission.party ? mission.party.includes(p.id) : p.values.status === 'active'))
         .map((p) => ({ name: p.values.name, rank: p.values.rank, role: p.values.role, team: find(state, 'team', p.values.team) ? nameOf('team', find(state, 'team', p.values.team)!.values) : '' })),
       basesAndAssets: state.entity.filter((e) => e.values.side === 'blufor' && onMap(e.values.map)).map((e) => ({ name: e.values.name, kind: e.values.kind, grid: e.values.grid, status: e.values.status, description: e.values.description }))
     },
@@ -111,7 +115,33 @@ export function readBrief(text: string, now: Date, order: OrderFormat): MissionB
   }
 }
 
-// The brief as plain text, for pasting to the players.
+// The outline of a paragraph of the order, as the period wrote it: lettered sub-paragraphs (a., b.) under the
+// numbered paragraph, numbered ones in brackets ((1), (2)) under those, and lettered ones in brackets ((a), (b))
+// under those. Each line is given its depth so it can be indented. A line that is not the start of a
+// sub-paragraph keeps the depth of the one before it. A bracketed letter is read as its own level only under a
+// bracketed number, so "(i)" or "(a)" written at the top stays where it is.
+export interface OrderLine {
+  // 0 for plain text under the paragraph heading, 1 for a., 2 for (1), 3 for (a).
+  depth: number
+  text: string
+}
+
+export function orderLines(body: string): OrderLine[] {
+  const lines: OrderLine[] = []
+  let depth = 0
+  for (const raw of body.split('\n')) {
+    const text = raw.trim()
+    if (text === '') continue
+    if (/^[a-z]\.\s/.test(text)) depth = 1
+    else if (/^\(\d+\)\s/.test(text)) depth = 2
+    else if (/^\([a-z]\)\s/.test(text) && depth >= 2) depth = 3
+    lines.push({ depth, text })
+  }
+  return lines
+}
+
+// The brief as plain text, for pasting to the players, indented by the same outline.
 export function briefText(brief: MissionBrief): string {
-  return [brief.title.toUpperCase(), '', ...brief.sections.flatMap((s) => [s.heading.toUpperCase(), s.body, ''])].join('\n').trimEnd()
+  const body = (text: string) => orderLines(text).map((l) => `${'    '.repeat(Math.max(0, l.depth - 1) + (l.depth > 0 ? 1 : 0))}${l.text}`)
+  return [brief.title.toUpperCase(), '', ...brief.sections.flatMap((s) => [s.heading.toUpperCase(), ...body(s.body), ''])].join('\n').trimEnd()
 }

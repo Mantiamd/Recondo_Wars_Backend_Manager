@@ -1,0 +1,176 @@
+import type { AiResult, RwbmApi } from './api'
+import type { CampaignSummary } from './campaign'
+import type { Debrief, RonReport } from './mission'
+
+// Running straight through (decision B19). The user plays in the missions, so the game master's work is done
+// behind the scenes: each of these runs a chain of AI jobs one after another, applies what they propose without
+// stopping, and tells the player only what their own side would know. Nothing here names what the enemy has or
+// does; the messages and progress lines are safe to show in Player mode.
+//
+// Each chain picks up where it left off: a stage already done for this cycle is not run, or paid for, again.
+
+export type Api = Pick<
+  RwbmApi,
+  'aiView' | 'mission' | 'aiAdvanceWorld' | 'aiFindOpportunities' | 'aiDraftMission' | 'aiWriteOpord' | 'aiSetupCampaign' | 'aiEvaluateResults' | 'aiSettle' | 'closeMission' | 'ronMission'
+>
+
+export interface RunResult {
+  ok: boolean
+  message: string
+  // What the chain spent, in dollars, as estimated from the runs it made.
+  cost: number
+  // The campaign as it stands afterwards, when the chain changed it.
+  campaign?: CampaignSummary
+}
+
+// The words of the campaign's profile used in what the player is told.
+export interface Words {
+  // "Ops Officer", "NILO".
+  briefer: string
+  // "Operation Order", "Patrol Leader's Order".
+  order: string
+}
+
+class Stopped extends Error {}
+
+// Runs one billed stage, then applies what it proposed. A stage that fails stops the chain with its message.
+async function stage(api: Api, id: string, say: (line: string) => void, line: string, call: () => Promise<AiResult>): Promise<void> {
+  say(line)
+  const result = await call()
+  if (!result.ok) throw new Stopped(result.message)
+  const settled = await api.aiSettle(id)
+  if (!settled.ok) throw new Stopped(settled.message)
+}
+
+async function spentSince(api: Api, id: string, lastRun: number): Promise<number> {
+  const view = await api.aiView(id)
+  const cost = (view?.runs ?? []).filter((r) => r.id > lastRun).reduce((sum, r) => sum + r.cost, 0)
+  return Math.round(cost * 100) / 100
+}
+
+const lastRunOf = (runs: { id: number }[]): number => runs.reduce((max, r) => Math.max(max, r.id), 0)
+
+const NEEDS_GM = 'Switch to Dev mode and open Game Master → Mission Builder to put it right; that screen shows the enemy’s placements.'
+
+// Gets the next mission ready: time is brought up to date, the reports and the tasking or lead come in, the
+// mission is planned and the order is written.
+export async function prepareMission(api: Api, id: string, words: Words, say: (line: string) => void): Promise<RunResult> {
+  const [ai, view] = await Promise.all([api.aiView(id), api.mission(id)])
+  if (!ai || !view) return { ok: false, message: 'That campaign was not found.', cost: 0 }
+  if (!ai.ready) return { ok: false, message: ai.notReady ?? 'The AI is not connected.', cost: 0 }
+  if (view.mission.status !== 'draft') return { ok: false, message: 'The mission is already in play.', cost: 0 }
+  const before = lastRunOf(ai.runs)
+  const done = async (ok: boolean, message: string): Promise<RunResult> => ({ ok, message, cost: await spentSince(api, id, before) })
+
+  try {
+    // Anything left waiting from an earlier attempt is dealt with first, since a job will not start over it.
+    const settled = await api.aiSettle(id)
+    if (!settled.ok) return done(false, settled.message)
+
+    if (ai.worldDue) await stage(api, id, say, 'Bringing the situation up to date… this can take a few minutes', () => api.aiAdvanceWorld(id))
+
+    // Reports and a tasking are asked for when this team has none of its own. Another team's do not count.
+    if (view.activeItems === 0 && view.mission.instructions.length === 0) await stage(api, id, say, `The ${words.briefer} is going through the reports…`, () => api.aiFindOpportunities(id))
+
+    let mission = view
+    if (mission.mission.instructions.length === 0) {
+      await stage(api, id, say, 'The mission is being planned… this can take a few minutes', () => api.aiDraftMission(id))
+      mission = (await api.mission(id)) ?? mission
+    }
+    const problems = mission.issues.filter((i) => i.level === 'error').length
+    if (mission.mission.instructions.length === 0) return done(false, 'No mission could be planned. Try again.')
+    if (problems > 0) return done(false, `The mission was planned, but ${problems === 1 ? 'one thing in it has' : `${problems} things in it have`} to be fixed before it can be sent to the game. ${NEEDS_GM}`)
+
+    if (!mission.mission.brief) await stage(api, id, say, `The ${words.briefer} is writing the ${words.order}…`, () => api.aiWriteOpord(id))
+    return done(true, `The ${words.order} is ready.`)
+  } catch (e) {
+    if (e instanceof Stopped) return done(false, e.message)
+    throw e
+  }
+}
+
+// Lays out the campaign's world on one map: named areas and what the enemy has in them.
+export async function buildWorld(api: Api, id: string, map: string, guidance: string, say: (line: string) => void): Promise<RunResult> {
+  const ai = await api.aiView(id)
+  if (!ai) return { ok: false, message: 'That campaign was not found.', cost: 0 }
+  if (!ai.ready) return { ok: false, message: ai.notReady ?? 'The AI is not connected.', cost: 0 }
+  const before = lastRunOf(ai.runs)
+  try {
+    const settled = await api.aiSettle(id)
+    if (!settled.ok) return { ok: false, message: settled.message, cost: 0 }
+    await stage(api, id, say, 'The campaign world is being laid out… this can take a few minutes', () => api.aiSetupCampaign(id, map, guidance))
+    return { ok: true, message: 'The campaign world is laid out. What is in it is for you to find out.', cost: await spentSince(api, id, before) }
+  } catch (e) {
+    if (e instanceof Stopped) return { ok: false, message: e.message, cost: await spentSince(api, id, before) }
+    throw e
+  }
+}
+
+// After the mission: the debrief closes the cycle and moves the clock, then the game master works the results and
+// the debrief into the world. The cycle stays closed even if that second part fails; it can be run again from
+// Game Master → Approvals.
+export async function closeCycle(api: Api, id: string, debrief: Debrief, say: (line: string) => void): Promise<RunResult> {
+  const [ai, view] = await Promise.all([api.aiView(id), api.mission(id)])
+  if (!ai || !view) return { ok: false, message: 'That campaign was not found.', cost: 0 }
+  const cycle = view.mission.cycle
+  const hadResults = view.results.length > 0
+  const before = lastRunOf(ai.runs)
+
+  say('Closing the cycle…')
+  const closed = await api.closeMission(id, debrief)
+  if (!closed.ok) return { ok: false, message: closed.message, cost: 0 }
+  const campaign = closed.campaign
+  const head = `Cycle ${cycle} is closed.${closed.message ? ` ${closed.message}` : ''}`
+
+  if (!hadResults) return { ok: true, message: `${head} No results were pasted, so nothing in the campaign world changed because of this mission.`, cost: 0, campaign }
+  if (!ai.ready) return { ok: true, message: `${head} The AI is not connected, so the results were not worked into the campaign world.`, cost: 0, campaign }
+  try {
+    const settled = await api.aiSettle(id)
+    if (!settled.ok) throw new Stopped(settled.message)
+    await stage(api, id, say, 'The results and your debrief are being worked into the campaign… this can take a minute', () => api.aiEvaluateResults(id))
+    return { ok: true, message: `${head} The results and your debrief have been worked into the campaign.`, cost: await spentSince(api, id, before), campaign }
+  } catch (e) {
+    if (!(e instanceof Stopped)) throw e
+    return {
+      ok: true,
+      message: `${head} The results could not be worked into the campaign world: ${e.message} It can be run again in Dev mode under Game Master → Approvals.`,
+      cost: await spentSince(api, id, before),
+      campaign
+    }
+  }
+}
+
+// The team remains overnight. The day ends and the same mission is made ready for the next day, with what was
+// done kept done. Then, behind the scenes, the game master works the day's results into the world, the enemy takes
+// its turn on what it learned, and anything it sends after the team is added to the next day. The next day can be
+// played even if that part fails: it is then the mission as it stood, without the enemy's reaction.
+export async function remainOvernight(api: Api, id: string, report: RonReport, say: (line: string) => void): Promise<RunResult> {
+  const ai = await api.aiView(id)
+  if (!ai) return { ok: false, message: 'That campaign was not found.', cost: 0 }
+  const before = lastRunOf(ai.runs)
+
+  say('Settling in for the night…')
+  const night = await api.ronMission(id, report)
+  if (!night.ok) return { ok: false, message: night.message, cost: 0 }
+  const campaign = night.campaign
+  const day = night.mission.day ?? 2
+  const head = `The team remains overnight. Day ${day} is ready`
+  const send = 'Send it to the game from the S-3 Shop.'
+  if (!ai.ready) return { ok: true, message: `${head}, as the mission stood: the AI is not connected, so nothing changed overnight. ${send}`, cost: 0, campaign }
+
+  try {
+    const settled = await api.aiSettle(id)
+    if (!settled.ok) throw new Stopped(settled.message)
+    await stage(api, id, say, 'The day is being accounted for… this can take a minute', () => api.aiEvaluateResults(id))
+    const now = await api.aiView(id)
+    if (now?.worldDue) await stage(api, id, say, 'The night passes… this can take a few minutes', () => api.aiAdvanceWorld(id))
+    await stage(api, id, say, 'First light… this can take a few minutes', () => api.aiDraftMission(id))
+    const mission = await api.mission(id)
+    const problems = mission?.issues.filter((i) => i.level === 'error').length ?? 0
+    if (problems > 0) return { ok: false, message: `Day ${day} was made ready, but ${problems === 1 ? 'one thing in it has' : `${problems} things in it have`} to be fixed before it can be sent to the game. ${NEEDS_GM}`, cost: await spentSince(api, id, before), campaign }
+    return { ok: true, message: `${head}. ${send}`, cost: await spentSince(api, id, before), campaign }
+  } catch (e) {
+    if (!(e instanceof Stopped)) throw e
+    return { ok: true, message: `${head}, but the night could not be fully worked through: ${e.message} It can still be played as it stands. ${send}`, cost: await spentSince(api, id, before), campaign }
+  }
+}

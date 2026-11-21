@@ -1,3 +1,5 @@
+import { isExcluded } from './assets'
+import { cleanForecast, dayOf, FORECAST_DAYS, WEATHER_LABELS, withWeather, type ForecastDay } from './mission'
 import { assetsFor } from './assets'
 import type { CampaignAssets } from './assets/campaign'
 import type { AiRequest, AiTool } from './aiJobs'
@@ -6,7 +8,7 @@ import type { FlatSite, Point, Route, SquareSummary } from './mapSearch'
 import type { IntelReport, MissionItem } from './briefing'
 import catalog from './missionCatalog.json'
 import type { ProfileId } from './profiles'
-import { forbiddenSystems, isObjective } from './rules'
+import { forbiddenSystems, isObjective, type RuleHistory } from './rules'
 import { newInstruction, type Mission } from './mission'
 import prompts from './prompts.json'
 import { normalizeGrid } from './rw2/contract'
@@ -23,10 +25,11 @@ export const DRAFTABLE = catalog.systems.flatMap((entry) => {
   return system ? [{ id: entry.id, label: system.label, what: system.description.split('. ').slice(0, 2).join('. '), placement: entry.placement, usesTroops: system.settings.some((s) => /classname/i.test(s.key)), takesTarget: system.settings.some((s) => s.key === 'targetGrid') }] : []
 })
 
-// The systems the model may draft in a campaign of this profile: the list above, less any the author's rules forbid.
-export const draftableFor = (profileId?: ProfileId) => {
-  const forbidden = profileId ? forbiddenSystems(profileId) : []
-  return DRAFTABLE.filter((s) => !forbidden.includes(s.id))
+// The systems the model may draft in a campaign of this profile: the list above, less any the author's rules forbid
+// now, given what earlier missions showed.
+export const draftableFor = (profileId?: ProfileId, history?: RuleHistory) => {
+  const forbidden = profileId ? forbiddenSystems(profileId, history) : []
+  return DRAFTABLE.filter((s) => !forbidden.includes(s.id) && !isExcluded(s.id))
 }
 
 // --- Map tools ---------------------------------------------------------------------------------------------------
@@ -155,6 +158,8 @@ export interface DraftReply {
   title: string
   concept: string
   instructions: DraftedInstruction[]
+  // Five days of weather from the day of the mission.
+  forecast?: ForecastDay[]
 }
 
 const nullable = (schema: Record<string, unknown>) => ({ anyOf: [schema, { type: 'null' }] })
@@ -164,8 +169,21 @@ function draftSchema(assets: CampaignAssets, systems: string[]): Record<string, 
   return {
     type: 'object',
     additionalProperties: false,
-    required: ['title', 'concept', 'instructions'],
+    required: ['title', 'concept', 'forecast', 'instructions'],
     properties: {
+      forecast: {
+        type: 'array',
+        description: `The weather for ${FORECAST_DAYS} days starting with the day of the mission, one entry a day, in order.`,
+        items: {
+          type: 'object',
+          additionalProperties: false,
+          required: ['weather', 'note'],
+          properties: {
+            weather: { type: 'string', enum: Object.keys(WEATHER_LABELS), description: Object.entries(WEATHER_LABELS).map(([id, label]) => `${id}: ${label}`).join('; ') },
+            note: { type: 'string', description: 'A few words a forecaster would add, e.g. "Ground fog in the valleys until mid-morning".' }
+          }
+        }
+      },
       title: { type: 'string', description: 'A short mission title.' },
       concept: { type: 'string', description: 'Three to six sentences for the user: what the mission is, what the enemy has in the area and why you placed things where you did.' },
       instructions: {
@@ -203,6 +221,10 @@ export interface DraftInput {
   // The briefing officer's open leads or taskings, and the intel reports held, so the mission can follow from them.
   items?: MissionItem[]
   reports?: IntelReport[]
+  // What earlier missions showed, for the rules that depend on it.
+  history?: RuleHistory
+  // The team the mission is for.
+  team?: string
 }
 
 export function draftMissionRequest(input: DraftInput): AiRequest {
@@ -212,6 +234,9 @@ export function draftMissionRequest(input: DraftInput): AiRequest {
     campaign: input.campaign,
     map: { worldName: mission.map, metresAcross: input.worldSize ?? 'unknown' },
     rulesFromTheCampaignAuthor: input.rules ?? [],
+    ...(input.history ? { aReconTeamHasBeenDetectedInAnEarlierMission: input.history.playersDetected } : {}),
+    ...(input.team ? { theMissionIsFor: input.team } : {}),
+    ...((input.history?.otherTeams ?? []).length > 0 ? { otherTeamsAreWorkingAt: input.history!.otherTeams } : {}),
     whatTheUserWants:
       mission.guidance.trim() !== ''
         ? mission.guidance
@@ -220,7 +245,15 @@ export function draftMissionRequest(input: DraftInput): AiRequest {
           : 'Nothing given, and no tasking or lead is open. The choice is yours: pick the area and the mission the campaign’s situation makes most sensible for this team, and say in the concept why.',
     openTaskingsOrLeads: (input.items ?? []).map((m) => ({ type: m.missionType, target: m.target, grid: m.grid, summary: m.summary, status: m.status })),
     intelReportsHeld: (input.reports ?? []).slice(-8).map((r) => ({ cycle: r.cycle, grade: `${r.reliability}-${r.credibility}`, grid: r.grid, subject: r.subject, body: r.body })),
-    draftSoFar: mission.instructions.map((i) => ({ system: i.type, name: i.label, grid: i.grid, troops: [i.faction, i.tier].filter(Boolean).join(' '), standsForEntityId: i.entity })),
+    ...(dayOf(mission) > 1
+      ? {
+          continuingTheMission: {
+            day: dayOf(mission),
+            carriedOver: mission.instructions.map((i) => ({ system: i.type, name: i.label, grid: i.grid, troops: [i.faction, i.tier].filter(Boolean).join(' '), standsForEntityId: i.entity, ...(typeof i.overrides.status === 'string' ? { stateFromYesterday: i.overrides.status } : {}) })),
+            forecast: mission.forecast ?? []
+          }
+        }
+      : { draftSoFar: mission.instructions.map((i) => ({ system: i.type, name: i.label, grid: i.grid, troops: [i.faction, i.tier].filter(Boolean).join(' '), standsForEntityId: i.entity })) }),
     enemy: assets.map((f) => {
       const source = assetsFor(f.faction)
       return {
@@ -230,7 +263,7 @@ export function draftMissionRequest(input: DraftInput): AiRequest {
         doesNotUse: f.unusedSystems
       }
     }),
-    systemsYouMayUse: draftableFor(input.profileId).map((s) => ({ ...s, isAnObjective: isObjective(s.id) })),
+    systemsYouMayUse: draftableFor(input.profileId, input.history).map((s) => ({ ...s, isAnObjective: isObjective(s.id) })),
     world: {
       areas: state.area.filter((a) => onMap(a.values.map)).map((a) => ({ id: a.id, name: a.values.name, southWest: a.values.sw, northEast: a.values.ne, description: a.values.description })),
       entities: state.entity
@@ -244,7 +277,7 @@ export function draftMissionRequest(input: DraftInput): AiRequest {
     job: 'draftMission',
     system: prompts.draftMission.system.join('\n'),
     user: `Draft the mission for cycle ${mission.cycle}.\n\n${JSON.stringify(view, null, 1)}`,
-    schema: draftSchema(assets, draftableFor(input.profileId).map((s) => s.id)),
+    schema: draftSchema(assets, draftableFor(input.profileId, input.history).map((s) => s.id)),
     tools: MAP_TOOLS
   }
 }
@@ -267,9 +300,15 @@ export function readDraft(text: string): DraftReply | undefined {
 // Turns the model's answer into a draft mission. Each instruction is built the same way a person's is, so it is
 // filled from the campaign's enemy assets; the model supplies only what, where and whose. Anything it names that
 // the app does not know is left out and listed, never guessed at.
-export function draftToMission(reply: DraftReply, current: Mission, assets: CampaignAssets, state: WorldState, profileId?: ProfileId): { mission: Mission; dropped: string[] } {
-  const allowed = draftableFor(profileId)
-  const mission: Mission = { ...current, title: reply.title.trim().slice(0, 120), concept: reply.concept.trim(), instructions: [] }
+export function draftToMission(reply: DraftReply, current: Mission, assets: CampaignAssets, state: WorldState, profileId?: ProfileId, history?: RuleHistory): { mission: Mission; dropped: string[] } {
+  const allowed = draftableFor(profileId, history)
+  // The next day of a mission keeps what it holds, its title and its forecast; the answer only adds to it. A new
+  // mission is built from the answer alone, in its first day's weather.
+  const continuing = dayOf(current) > 1
+  const forecast = cleanForecast(reply.forecast)
+  const mission: Mission = continuing
+    ? { ...current, concept: reply.concept.trim(), instructions: [...current.instructions] }
+    : withWeather({ ...current, title: reply.title.trim().slice(0, 120), concept: reply.concept.trim(), instructions: [], ...(forecast ? { forecast } : {}) })
   const dropped: string[] = []
   for (const drafted of reply.instructions) {
     const name = drafted.name?.trim() || drafted.system

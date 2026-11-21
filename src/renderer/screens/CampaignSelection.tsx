@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { getAggressor } from '../../shared/aggressors'
+import { MODE_LABEL } from '../../shared/access'
 import { deleteConfirmed, type CampaignSummary } from '../../shared/campaign'
 import { mapLabel } from '../../shared/maps'
 import { getProfile } from '../../shared/profiles'
@@ -27,10 +28,21 @@ export function CampaignSelection({
   const [deletingId, setDeletingId] = useState<string>()
   const [typedName, setTypedName] = useState('')
 
-  const refresh = async () => {
+  // Shown once the campaign turns out to have a password for the mode chosen.
+  const [asking, setAsking] = useState(false)
+  const [password, setPassword] = useState('')
+  const [note, setNote] = useState<string>()
+
+  const forgetPassword = () => {
+    setAsking(false)
+    setPassword('')
+    setMessage(undefined)
+  }
+
+  const refresh = async (selectId?: string) => {
     const list = await window.rwbm.listCampaigns()
     setCampaigns(list)
-    setSelectedId(list[0]?.id)
+    setSelectedId(list.find((c) => c.id === selectId)?.id ?? list[0]?.id)
   }
 
   useEffect(() => {
@@ -41,6 +53,29 @@ export function CampaignSelection({
     setSelectedId(id)
     setDeletingId(undefined)
     setTypedName('')
+    forgetPassword()
+  }
+
+  const saveCopy = async (id: string) => {
+    setBusy(true)
+    const result = await window.rwbm.exportCampaign(id)
+    setBusy(false)
+    if (result.canceled) return
+    setNote(result.ok ? result.message : undefined)
+    setMessage(result.ok ? undefined : result.message)
+  }
+
+  const importCampaign = async () => {
+    setBusy(true)
+    const result = await window.rwbm.importCampaign()
+    setBusy(false)
+    if (result.canceled) return
+    setNote(result.ok ? result.message : undefined)
+    setMessage(result.ok ? undefined : result.message)
+    if (result.ok) {
+      forgetPassword()
+      await refresh(result.campaignId)
+    }
   }
 
   const confirmDelete = async (campaign: CampaignSummary) => {
@@ -59,6 +94,16 @@ export function CampaignSelection({
 
   const open = async (id: string) => {
     setBusy(true)
+    setNote(undefined)
+    const entered = await window.rwbm.enterCampaign(id, mode, password)
+    if (!entered.ok) {
+      setBusy(false)
+      setSelectedId(id)
+      setAsking(entered.needsPassword === true)
+      setPassword('')
+      setMessage(entered.message)
+      return
+    }
     const result = await window.rwbm.openCampaign(id)
     setBusy(false)
     if (result.ok) onOpen(result.campaign, mode)
@@ -133,9 +178,25 @@ export function CampaignSelection({
                 <br />
                 <span className="muted">Created {formatDate(selected.createdAt)}</span>
               </p>
+              {asking && (
+                <label className="field">
+                  {MODE_LABEL[mode]} password
+                  <input
+                    type="password"
+                    autoFocus
+                    autoComplete="off"
+                    value={password}
+                    onChange={(e) => setPassword(e.target.value)}
+                    onKeyDown={(e) => e.key === 'Enter' && password !== '' && void open(selected.id)}
+                  />
+                </label>
+              )}
               <div className="button-row">
-                <button onClick={() => void open(selected.id)} disabled={busy || deletingId === selected.id}>
+                <button onClick={() => void open(selected.id)} disabled={busy || deletingId === selected.id || (asking && password === '')}>
                   Open campaign
+                </button>
+                <button className="secondary" onClick={() => void saveCopy(selected.id)} disabled={busy} title="Save a copy of this campaign's save file to send to someone else">
+                  Save a copy…
                 </button>
                 {deletingId !== selected.id && (
                   <button className="danger" onClick={() => setDeletingId(selected.id)} disabled={busy}>
@@ -181,18 +242,34 @@ export function CampaignSelection({
           <h1>New campaign</h1>
           <p>The Campaign Creation Wizard walks through the name, BLUFOR profile, Aggressor profile and AO.</p>
           <button onClick={onNew}>New campaign ▶</button>
+
+          <h1>Import a campaign</h1>
+          <p>
+            Bring in a campaign save someone sent you (made with Save a copy). It comes with its world, missions, history and
+            passwords. The AI key and the map library stay on each computer.
+          </p>
+          <button className="secondary" onClick={() => void importCampaign()} disabled={busy}>
+            Import campaign…
+          </button>
         </section>
       </div>
 
       <footer className="start-footer">
         <label>
           Open as{' '}
-          <select value={mode} onChange={(e) => setMode(e.target.value as Mode)}>
+          <select
+            value={mode}
+            onChange={(e) => {
+              setMode(e.target.value as Mode)
+              forgetPassword()
+            }}
+          >
             <option value="dev">Dev mode (sees everything)</option>
             <option value="player">Player mode (BLUFOR picture only)</option>
           </select>
         </label>
         {message && <span className="issues error">✗ {message}</span>}
+        {note && !message && <span className="ok">✓ {note}</span>}
       </footer>
     </div>
   )

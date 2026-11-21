@@ -1,11 +1,12 @@
-import { assetsFor, roleFor } from './assets'
+import catalog from './missionCatalog.json'
+import { assetsFor, isExcluded, roleFor } from './assets'
 import { campaignClassnames, type CampaignAssets } from './assets/campaign'
 import { gridInMap, normalizeGrid } from './rw2/contract'
 import { validateImport, type ImportDocument } from './rw2/importDocument'
 import { error, warning, type Issue } from './rw2/issues'
 import { systemFor, type RegistrySetting, type RegistrySystem, type SettingValue } from './rw2/registry'
 import type { ProfileId } from './profiles'
-import { ruleIssues } from './rules'
+import { ruleIssues, type RuleHistory } from './rules'
 import type { ExportDocument } from './rw2/exportDocument'
 import { parseSqf, writeSqf, type SqfValue } from './sqf/codec'
 import { find, nameOf, type WorldState } from './world'
@@ -60,9 +61,135 @@ export interface Mission {
   debug?: boolean
   // Debrief notes.
   notes: string
+  // Set when the cycle closed with the team's tasks not all done: what is left, for the briefing officer's
+  // follow-up.
+  unfinished?: string[]
+  // A mission may run over several days, the team remaining overnight (RON) between them. Each day is its own
+  // cycle and its own file for the game. day counts from 1; firstCycle is the cycle of day 1, the same on every
+  // day of the mission. ron marks a day that ended with the team still in the field.
+  day?: number
+  firstCycle?: number
+  ron?: boolean
+  // The mission's own clock (decision B22): the game time its current day starts. Several teams can be out at once,
+  // each on its own days, so a mission counts its own time from when it went out; the campaign's clock is the
+  // furthest any of them has reached. Not set until the mission is first sent to the game.
+  time?: string
+  // On a day after the first: how many hours the night before took, and whether the enemy's turn for that night
+  // has been run.
+  nightHours?: number
+  nightWorked?: boolean
+  // The team that goes out (one per mission) and the people of it who actually go, as record ids. Chosen before
+  // the mission; the people can be corrected after it, for someone who did not make the session.
+  team?: number
+  party?: number[]
+  // The weather for five days from day 1, given to the team in the order. Each day is played in its day's weather.
+  forecast?: ForecastDay[]
   issuedAt?: string
   resultsAt?: string
   closedAt?: string
+}
+
+export interface ForecastDay {
+  // One of the weather section's defaultWeather values.
+  weather: string
+  // A few words from the forecaster.
+  note: string
+}
+
+// Who goes out: one team, and the people who go. The ids are checked against the world when they are saved.
+export function cleanParty(value: unknown): number[] | undefined {
+  if (!Array.isArray(value) || value.length > 60 || !value.every((n) => Number.isInteger(n) && n > 0)) return undefined
+  return [...new Set(value as number[])]
+}
+
+// The people who went, as the world has them: the party if one was chosen, otherwise everyone active or wounded.
+export function partyOf<P extends { id: number; values: Record<string, unknown> }>(mission: Mission, people: P[]): P[] {
+  if (mission.party) return people.filter((p) => mission.party!.includes(p.id))
+  return people.filter((p) => p.values.status === 'active' || p.values.status === 'wounded')
+}
+
+export const FORECAST_DAYS = 5
+export const WEATHER_LABELS: Record<string, string> = catalog.weatherLabels
+const WEATHER_VALUES = systemFor('section', 'weather')?.settings.find((s) => s.key === 'defaultWeather')?.allowed ?? []
+
+export function cleanForecast(value: unknown): ForecastDay[] | undefined {
+  if (!Array.isArray(value) || value.length === 0 || value.length > FORECAST_DAYS) return undefined
+  const days: ForecastDay[] = []
+  for (const day of value as unknown[]) {
+    const d = day as Partial<ForecastDay> | null
+    if (typeof d !== 'object' || d === null || typeof d.weather !== 'string' || !WEATHER_VALUES.includes(d.weather)) return undefined
+    days.push({ weather: d.weather, note: typeof d.note === 'string' ? d.note.trim().slice(0, 200) : '' })
+  }
+  return days
+}
+
+export const dayOf = (mission: Mission): number => mission.day ?? 1
+export const firstCycleOf = (mission: Mission): number => mission.firstCycle ?? mission.cycle
+
+// The later of two game times.
+export const laterOf = (a: string, b: string): string => (hoursBetween(a, b) > 0 ? b : a)
+
+// The weather of one day of the mission. Past the end of the forecast the last day's weather holds.
+export const weatherOn = (forecast: ForecastDay[] | undefined, day: number): ForecastDay | undefined => forecast?.[Math.min(day, forecast.length) - 1]
+
+// Puts a day's forecast weather into the mission's weather section and, given the mission's own clock, the calendar
+// date and time of day the game is to start at. Without a clock the date and time are left as they are set. A
+// mission with no forecast and no weather section is left alone: writing the section replaces the mission's own
+// weather settings in Eden, which the user has not asked for.
+export function withWeather(mission: Mission, clock?: string): Mission {
+  const today = weatherOn(mission.forecast, dayOf(mission))
+  const have = mission.sections.weather
+  if (!today && !have) return mission
+  const weather: Record<string, SettingValue> = { ...have, defaultTime: have?.defaultTime ?? 'none' }
+  if (today) weather.defaultWeather = today.weather
+  if (clock !== undefined && isGameTime(clock)) {
+    weather.defaultDate = clock.slice(0, 10)
+    weather.defaultTime = clock.slice(11, 16)
+  }
+  return { ...mission, sections: { ...mission.sections, weather } }
+}
+
+const CARRIED: string[] = catalog.carriedState
+
+// The next day of a mission whose team remains in the field: the same mission under the next cycle, every
+// instruction sent again under its own ID with what was done kept done, in the next day's weather, at the date and
+// time the mission's own clock has reached. A group the day's results show wiped out is not sent again. The order and the tasking stand.
+export function nextDay(mission: Mission, doc: ExportDocument | undefined, cycle = mission.cycle + 1, night?: { hours: number; time: string }): Mission {
+  const instructions = mission.instructions.flatMap((ins) => {
+    const result = doc?.results.get(ins.id)
+    if (!result) return [ins]
+    const size = result.get('groupSize')
+    const lost = result.get('kia')
+    if (result.get('status') === 'wiped' || (typeof size === 'number' && size > 0 && typeof lost === 'number' && lost >= size)) return []
+    const system = systemFor('instruction', ins.type)
+    const overrides = { ...ins.overrides }
+    for (const key of CARRIED) {
+      const setting = system?.settings.find((s) => s.key === key)
+      const value = result.get(key)
+      if (!setting || value === undefined) continue
+      if (setting.type === 'bool' ? typeof value === 'boolean' : typeof value === 'string' && (!setting.allowed || setting.allowed.includes(value))) overrides[key] = value as SettingValue
+    }
+    return [{ ...ins, overrides }]
+  })
+  const { issuedAt: _i, resultsAt: _r, closedAt: _c, ron: _ron, unfinished: _u, nightWorked: _n, ...rest } = mission
+  return withWeather({ ...rest, cycle, status: 'draft', day: dayOf(mission) + 1, firstCycle: firstCycleOf(mission), notes: '', instructions, ...(night ? { time: night.time, nightHours: night.hours } : {}) }, night?.time)
+}
+
+// What the user says when the team remains overnight: who was lost that day, and how long until play resumes.
+export interface RonReport {
+  people: { id: number; status: string }[]
+  hours: number
+}
+
+// A day: the next day starts at the same time of day as this one did.
+export const RON_HOURS = 24
+
+export function cleanRon(value: unknown): RonReport | undefined {
+  if (typeof value !== 'object' || value === null) return undefined
+  const v = value as Record<string, unknown>
+  if (typeof v.hours !== 'number' || !(v.hours >= 1 && v.hours <= MAX_HOURS)) return undefined
+  if (!Array.isArray(v.people) || !v.people.every((p) => typeof p === 'object' && p !== null && Number.isInteger((p as { id: unknown }).id) && typeof (p as { status: unknown }).status === 'string')) return undefined
+  return { hours: v.hours, people: v.people as RonReport['people'] }
 }
 
 // Decision B14: the app writes the weather section when asked and no other settings section. Player Options and
@@ -76,11 +203,15 @@ export interface MissionBrief {
   writtenAt: string
 }
 
+// An order of the period is headed with several lines (operation, team, date-time of issue, map, who issues it),
+// so the title has room for them.
+export const MAX_BRIEF_TITLE = 1000
+
 export function cleanBrief(value: unknown): MissionBrief | undefined {
   if (typeof value !== 'object' || value === null) return undefined
   const v = value as Partial<MissionBrief>
   const text = (x: unknown, max: number): x is string => typeof x === 'string' && x.length <= max
-  if (!text(v.title, 200) || !text(v.directorNotes, 8000) || !text(v.writtenAt, 40) || !Array.isArray(v.sections) || v.sections.length > 12) return undefined
+  if (!text(v.title, MAX_BRIEF_TITLE) || !text(v.directorNotes, 8000) || !text(v.writtenAt, 40) || !Array.isArray(v.sections) || v.sections.length > 12) return undefined
   if (!v.sections.every((s) => typeof s === 'object' && s !== null && text(s.heading, 120) && text(s.body, 12_000))) return undefined
   return { title: v.title, sections: v.sections.map((s) => ({ heading: s.heading, body: s.body })), directorNotes: v.directorNotes, writtenAt: v.writtenAt }
 }
@@ -179,6 +310,8 @@ export interface MissionContext {
   worldSizes?: Record<string, number>
   // The campaign's BLUFOR profile, so the author's rules for it are checked.
   profileId?: ProfileId
+  // What earlier missions showed, for the rules that depend on it.
+  history?: RuleHistory
 }
 
 const sameMap = (a: string, b: string) => a.toLowerCase() === b.toLowerCase()
@@ -202,6 +335,7 @@ export function checkMission(mission: Mission, ctx: MissionContext): Issue[] {
       issues.push(error(`${label}: '${ins.type}' is not something RW_2 can do.`))
       return
     }
+    if (isExcluded(ins.type)) issues.push(error(`${label}: the app never places ${system.label}. Set it up in Eden by hand if the mission needs it.`))
     if (!ID_PATTERN.test(ins.id)) issues.push(error(`${label}: the ID must be 1 to 40 letters, digits or underscores.`))
     else if (seen.has(ins.id.toLowerCase())) issues.push(error(`${label}: the ID '${ins.id}' is used more than once.`))
     seen.add(ins.id.toLowerCase())
@@ -235,11 +369,11 @@ export function checkMission(mission: Mission, ctx: MissionContext): Issue[] {
     }
   })
 
-  if (ctx.profileId) issues.push(...ruleIssues(mission.instructions, ctx.profileId))
+  if (ctx.profileId) issues.push(...ruleIssues(mission.instructions, ctx.profileId, ctx.history))
 
   for (const [section, overrides] of Object.entries(mission.sections)) {
     const system = systemFor('section', section)
-    if (!(WRITABLE_SECTIONS as readonly string[]).includes(section) || !system) issues.push(error(`The app does not write the '${section}' settings section.`))
+    if (!(WRITABLE_SECTIONS as readonly string[]).includes(section) || !system || isExcluded(section)) issues.push(error(`The app does not write the '${section}' settings section.`))
     else checkOverrides(system, overrides, system.label, issues)
   }
   return issues
@@ -320,7 +454,30 @@ export function cleanMission(value: unknown, cycle: number): Mission | undefined
   if (concept === undefined) return undefined
   // A brief already written is kept as it is; an edit to the draft does not throw it away.
   const brief = v.brief === undefined ? undefined : cleanBrief(v.brief)
-  return { cycle, status: 'draft', title: title.trim(), map, guidance, instructions, sections, notes, ...(v.debug === true ? { debug: true } : {}), ...(concept ? { concept } : {}), ...(brief ? { brief } : {}) }
+  const forecast = cleanForecast(v.forecast)
+  const whole = (x: unknown): number | undefined => (typeof x === 'number' && Number.isInteger(x) && x >= 1 ? x : undefined)
+  const day = whole(v.day)
+  const firstCycle = whole(v.firstCycle)
+  return {
+    cycle,
+    status: 'draft',
+    title: title.trim(),
+    map,
+    guidance,
+    instructions,
+    sections,
+    notes,
+    ...(v.debug === true ? { debug: true } : {}),
+    ...(concept ? { concept } : {}),
+    ...(brief ? { brief } : {}),
+    ...(forecast ? { forecast } : {}),
+    ...(Number.isInteger(v.team) && (v.team as number) > 0 ? { team: v.team as number } : {}),
+    ...(isGameTime(v.time) ? { time: v.time } : {}),
+    ...(typeof v.nightHours === 'number' && v.nightHours >= 1 && v.nightHours <= MAX_HOURS ? { nightHours: v.nightHours } : {}),
+    ...(v.nightWorked === true ? { nightWorked: true } : {}),
+    ...(cleanParty(v.party) ? { party: cleanParty(v.party)! } : {}),
+    ...(day !== undefined && day > 1 && firstCycle !== undefined && firstCycle < cycle ? { day, firstCycle } : {})
+  }
 }
 
 // --- The game clock ----------------------------------------------------------------------------------------------

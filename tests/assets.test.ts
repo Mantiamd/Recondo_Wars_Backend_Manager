@@ -5,10 +5,31 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { CampaignStore } from '../src/main/storage/campaignStore'
 import { campaignClassnames, cleanCampaignAssets, FACTION_SYSTEMS, roleNeeded, startingAssets, startingCampaignAssets } from '../src/shared/assets/campaign'
 import { cleanNewCampaign } from '../src/shared/campaign'
-import { ASSET_ROLES, assetsFor, classnameSettings, classnamesFor, FACTION_ASSETS, roleFor, SHARED_CLASSNAME_SETTINGS } from '../src/shared/assets'
+import { ASSET_ROLES, assetsFor, classnameSettings, classnamesFor, EXCLUDED_SYSTEMS, FACTION_ASSETS, roleFor, SHARED_CLASSNAME_SETTINGS } from '../src/shared/assets'
+import { draftableFor } from '../src/shared/aiDraft'
+import { checkMission, emptyMission } from '../src/shared/mission'
 import { REGISTRY } from '../src/shared/rw2/registry'
 
 const exists = (setting: string) => REGISTRY.systems.some((system) => system.settings.some((s) => `${system.id}.${s.key}` === setting))
+
+describe('systems the backend never uses', () => {
+  it('lists the Radio and Smarter AA modules', () => {
+    expect(EXCLUDED_SYSTEMS).toEqual(['radio', 'smarterAA'])
+  })
+
+  it.each(['radio', 'smarterAA'])('%s is never offered, never drafted and never written', (id) => {
+    // Not in the wizard's or the Enemy Assets screen's list of systems, and no role asks for its classnames.
+    expect(FACTION_SYSTEMS.map((s) => s.id)).not.toContain(id)
+    expect(ASSET_ROLES.flatMap((r) => r.settings).filter((s) => s.startsWith(`${id}.`))).toEqual([])
+    expect(classnameSettings().filter((s) => s.startsWith(`${id}.`))).toEqual([])
+    expect(draftableFor('sog').map((s) => s.id)).not.toContain(id)
+    expect(draftableFor('seal').map((s) => s.id)).not.toContain(id)
+    // The mission check refuses it as a settings section.
+    const mission = { ...emptyMission(1, 'rtbf_oscar_eight'), sections: { [id]: { debug: true } } }
+    const issues = checkMission(mission, { campaign: { id: 'RW_X', maps: ['rtbf_oscar_eight'] }, assets: startingCampaignAssets('nva_vc') })
+    expect(issues.map((i) => i.message)).toContain(`The app does not write the '${id}' settings section.`)
+  })
+})
 
 describe('asset roles', () => {
   it('every classname setting in the registry is filled by one role or marked as shared', () => {

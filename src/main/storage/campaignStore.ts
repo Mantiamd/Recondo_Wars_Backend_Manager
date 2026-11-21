@@ -1,8 +1,8 @@
 import { isGameTime, startingGameTime } from '../../shared/mission'
 import { cleanCampaignAssets, startingCampaignAssets, type CampaignAssets } from '../../shared/assets/campaign'
 import { randomInt } from 'node:crypto'
-import { existsSync, mkdirSync, readdirSync } from 'node:fs'
-import { join } from 'node:path'
+import { constants, copyFileSync, existsSync, mkdirSync, readdirSync } from 'node:fs'
+import { join, resolve } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { isAggressorId } from '../../shared/aggressors'
 import { isCampaignId, makeCampaignId, type CampaignSummary, type NewCampaign } from '../../shared/campaign'
@@ -159,7 +159,10 @@ const MIGRATIONS: string[] = [
      decided_at TEXT,
      note TEXT NOT NULL DEFAULT '',
      event_id INTEGER
-   )`
+   )`,
+  // 8: several teams (decision B22). A lead or tasking is addressed to one team; older ones are for whichever team
+  // is working.
+  `ALTER TABLE mission_item ADD COLUMN team INTEGER`
 ]
 
 function writeAssets(db: DatabaseSync, assets: CampaignAssets, stamp: string): void {
@@ -315,6 +318,43 @@ export class CampaignStore {
     if (!isCampaignId(id)) return undefined
     const file = this.file(id)
     return existsSync(file) ? file : undefined
+  }
+
+  // Handing a campaign to someone else. The whole campaign is its one file, so a copy of the file is the campaign:
+  // its world, missions, history and passwords. The API key and the map library are not in it.
+  exportTo(id: string, target: string): void {
+    const file = this.fileFor(id)
+    if (!file) throw new Error(`Campaign ${id} was not found.`)
+    if (resolve(target).toLowerCase() === resolve(file).toLowerCase()) throw new Error('That is the campaign\'s own save file. Choose another place.')
+    copyFileSync(file, target)
+  }
+
+  // Reads a campaign file from anywhere without changing it. `here` says a campaign with that ID is already in
+  // this app's folder.
+  inspectFile(path: string): { campaign: CampaignSummary; here: boolean } | { problem: string } {
+    let db: DatabaseSync | undefined
+    try {
+      db = new DatabaseSync(path, { readOnly: true })
+      const { user_version: version } = db.prepare('PRAGMA user_version').get() as { user_version: number }
+      if (version > MIGRATIONS.length) return { problem: 'That campaign was saved by a newer version of the app. Update the app, then import it.' }
+      const campaign = readSummary(db)
+      if (!campaign || !isCampaignId(campaign.id)) return { problem: 'That file is not a campaign this app can read.' }
+      if (resolve(path).toLowerCase() === resolve(this.file(campaign.id)).toLowerCase()) return { problem: 'That file is already this app\'s own save of the campaign.' }
+      return { campaign, here: existsSync(this.file(campaign.id)) }
+    } catch {
+      return { problem: 'That file is not a campaign save.' }
+    } finally {
+      db?.close()
+    }
+  }
+
+  // Copies a campaign file checked with inspectFile into this app's folder. It refuses to write over a campaign
+  // that is already here: the caller moves that one out of the way first.
+  importFrom(path: string): CampaignSummary {
+    const checked = this.inspectFile(path)
+    if ('problem' in checked) throw new Error(checked.problem)
+    copyFileSync(path, this.file(checked.campaign.id), constants.COPYFILE_EXCL)
+    return this.get(checked.campaign.id)!
   }
 
   markOpened(id: string, now = new Date()): CampaignSummary | undefined {

@@ -74,7 +74,12 @@ describe('what each role is shown', () => {
   })
 
   it('the briefing staff are told what the players have, what is true, and how much room there is', () => {
+    const followUp = findOpportunitiesRequest({ ...input(0), guidance: getGuidance('sog'), briefer: getProfile('sog').briefer, reports: [], items: [], room: 1, unfinished: { cycle: 1, unfinished: ['Find and photograph the target at 12510461: partly done (1 of 2).'] } })
+    expect(followUp.user).toContain('"unfinishedFromTheLastMission"')
+    expect(followUp.user).toContain('partly done (1 of 2)')
+    expect(followUp.system).toContain('Make your first lead or tasking the follow-up')
     const request = findOpportunitiesRequest({ ...input(0), guidance: getGuidance('sog'), briefer: getProfile('sog').briefer, reports: [], items: [], room: 1 })
+    expect(request.user).not.toContain('unfinishedFromTheLastMission')
     expect(request.job).toBe('findOpportunities')
     expect(request.user).toContain('"taskings": 1')
     expect(request.user).toContain('cooking smoke')

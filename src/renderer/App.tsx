@@ -3,7 +3,7 @@ import { useEffect, useState } from 'react'
 import { getAggressor } from '../shared/aggressors'
 import type { CampaignSummary } from '../shared/campaign'
 import { getProfile } from '../shared/profiles'
-import { Dashboard, NextStepBar, useGuide } from './Guide'
+import { campaignChanged, Dashboard, NextStepBar, useGuide } from './Guide'
 import { logoFor, MAIN_LOGO } from './logos'
 import { GROUPS, SCREENS, screenLabel, type Mode } from './navigation'
 import { BriefingMissions, BriefingReports } from './screens/Briefing'
@@ -13,12 +13,11 @@ import { MapLibrary } from './screens/MapLibrary'
 import { MissionExchange } from './screens/MissionExchange'
 import { EnemyAssets } from './screens/EnemyAssets'
 import { AiHistory, Approvals } from './screens/AiScreens'
-import { S3Shop } from './screens/Brief'
 import { Operations } from './screens/Operations'
-import { Placeholder } from './screens/Placeholder'
+import { AfterAction, CampaignSetup, MissionRoom } from './screens/Play'
 import { Registry } from './screens/Registry'
 import { Rules } from './screens/Rules'
-import { AggressorScreen, DutyLog, KnowledgeScreen, RosterScreen, TheatersScreen } from './screens/World'
+import { AggressorScreen, DutyLog, KnowledgeScreen, TaskOrganizationScreen, TheatersScreen } from './screens/World'
 import { Settings } from './screens/Settings'
 import { loadTheme, saveTheme, THEMES, type Theme } from './theme'
 
@@ -44,6 +43,8 @@ export function App() {
   const [mode, setMode] = useState<Mode>('dev')
   const [screenId, setScreenId] = useState('dashboard')
   const [version, setVersion] = useState('')
+  // The Dev mode password prompt, shown when switching up from Player mode in a campaign that has one.
+  const [unlock, setUnlock] = useState<{ password: string; message?: string }>()
   // Shown once per launch; fades into the start screen, or skips on click.
   const [splash, setSplash] = useState<'showing' | 'fading' | 'done'>('showing')
 
@@ -105,10 +106,38 @@ export function App() {
   const screen = { ...found, label: screenLabel(found, profile) }
   const locked = mode === 'player' && screen.devOnly
 
-  const changeMode = (next: Mode) => {
-    // Dev mode reveals the enemy's plans and the true world, so leaving Player mode is deliberate.
-    if (next === 'dev' && mode === 'player' && !window.confirm('Dev mode shows White Cell and Aggressor information. Switch?')) return
-    setMode(next)
+  const changeMode = async (next: Mode) => {
+    if (next === mode) return
+    setUnlock(undefined)
+    if (next === 'dev') {
+      // Dev mode reveals the enemy's plans and the true world, so leaving Player mode is deliberate: it takes the
+      // Dev mode password when the campaign has one, and a yes when it has none.
+      const access = await window.rwbm.campaignAccess(campaign.id)
+      if (access?.dev) {
+        setUnlock({ password: '' })
+        return
+      }
+      if (!window.confirm('Dev mode shows White Cell and Aggressor information. Switch?')) return
+    }
+    const entered = await window.rwbm.enterCampaign(campaign.id, next)
+    if (entered.ok) setMode(next)
+  }
+
+  const submitUnlock = async () => {
+    if (!unlock) return
+    const entered = await window.rwbm.enterCampaign(campaign.id, 'dev', unlock.password)
+    if (entered.ok) {
+      setUnlock(undefined)
+      setMode('dev')
+    } else {
+      setUnlock({ password: '', message: entered.message })
+    }
+  }
+
+  const switchCampaign = () => {
+    void window.rwbm.leaveCampaign(campaign.id)
+    setUnlock(undefined)
+    setCampaign(undefined)
   }
 
   return (
@@ -128,14 +157,33 @@ export function App() {
         <span className="muted">
           Cycle: {campaign.cycle} · {formatGameTime(campaign.gameTime)}
         </span>
-        <button className="link" onClick={() => setCampaign(undefined)}>
+        <button className="link" onClick={switchCampaign}>
           Switch campaign
         </button>
+        {guide && guide.teams.length > 1 && (
+          <label className={guide.workingTeam === undefined ? 'warning-text' : undefined}>
+            Working as{' '}
+            <select
+              value={guide.workingTeam ?? ''}
+              onChange={async (e) => {
+                const result = await window.rwbm.setWorkingTeam(campaign.id, Number(e.target.value))
+                if (result.ok) campaignChanged()
+              }}
+            >
+              {guide.workingTeam === undefined && <option value="">Choose a team…</option>}
+              {guide.teams.map((t) => (
+                <option key={t.id} value={t.id}>
+                  {t.name} ({t.where})
+                </option>
+              ))}
+            </select>
+          </label>
+        )}
         <span className="spacer" />
         <ThemePicker theme={theme} onChange={setTheme} />
         <label>
           Mode{' '}
-          <select value={mode} onChange={(e) => changeMode(e.target.value as Mode)}>
+          <select value={mode} onChange={(e) => void changeMode(e.target.value as Mode)}>
             <option value="dev">Dev mode</option>
             <option value="player">Player mode</option>
           </select>
@@ -162,13 +210,13 @@ export function App() {
         ))}
       </nav>
 
-      <main className="workspace">
-        {mode === 'dev' && <NextStepBar guide={guide} profile={profile} screenId={screen.id} onGo={setScreenId} />}
+      <main className="workspace" key={guide?.workingTeam ?? 0}>
+        <NextStepBar guide={guide} profile={profile} screenId={screen.id} onGo={setScreenId} />
         {locked ? (
           <div className="panel">
             <h1>{screen.label}</h1>
             <div className="stamp">CLASSIFIED</div>
-            <p>Locked in Player mode: this screen shows information your side would not have.</p>
+            <p>Locked in Player mode: this is the Game Master&apos;s screen and shows what your side would not know. Switch to Dev mode to open it.</p>
           </div>
         ) : screen.id === 'exchange' ? (
           <MissionExchange campaign={campaign} />
@@ -179,7 +227,11 @@ export function App() {
         ) : screen.id === 'maps' ? (
           <MapLibrary campaign={campaign} />
         ) : screen.id === 'dashboard' ? (
-          <Dashboard campaign={campaign} profile={profile} guide={guide} mode={mode} onGo={setScreenId} />
+          <Dashboard campaign={campaign} profile={profile} guide={guide} onGo={setScreenId} />
+        ) : screen.id === 'setup' ? (
+          <CampaignSetup campaign={campaign} profile={profile} onCampaign={setCampaign} onGo={setScreenId} />
+        ) : screen.id === 'after' ? (
+          <AfterAction campaign={campaign} profile={profile} onCampaign={setCampaign} onGo={setScreenId} />
         ) : screen.id === 'approvals' ? (
           <Approvals campaign={campaign} />
         ) : screen.id === 'ailog' ? (
@@ -187,15 +239,15 @@ export function App() {
         ) : screen.id === 'operations' ? (
           <Operations campaign={campaign} profile={profile} onCampaign={setCampaign} />
         ) : screen.id === 'blufor' ? (
-          <S3Shop campaign={campaign} profile={profile} />
+          <MissionRoom campaign={campaign} profile={profile} onCampaign={setCampaign} onGo={setScreenId} />
         ) : screen.id === 'theaters' ? (
           <TheatersScreen campaign={campaign} mode={mode} />
         ) : screen.id === 'opfor' ? (
           <AggressorScreen campaign={campaign} mode={mode} />
         ) : screen.id === 'forces' ? (
-          <RosterScreen campaign={campaign} mode={mode} profile={profile} />
+          <TaskOrganizationScreen campaign={campaign} mode={mode} profile={profile} />
         ) : screen.id === 'intel' ? (
-          <KnowledgeScreen campaign={campaign} mode={mode} />
+          <KnowledgeScreen campaign={campaign} profile={profile} mode={mode} />
         ) : screen.id === 'timeline' ? (
           <DutyLog campaign={campaign} mode={mode} />
         ) : screen.id === 'assets' ? (
@@ -204,15 +256,48 @@ export function App() {
           <Rules campaign={campaign} />
         ) : screen.id === 'registry' ? (
           <Registry />
-        ) : screen.id === 'settings' ? (
-          <Settings />
         ) : (
-          <Placeholder screen={screen} campaign={campaign} profile={profile} />
+          <Settings campaign={campaign} mode={mode} />
         )}
       </main>
 
+      {unlock && (
+        <div className="unlock-backdrop" onClick={() => setUnlock(undefined)}>
+          <form
+            className="panel unlock"
+            onClick={(e) => e.stopPropagation()}
+            onSubmit={(e) => {
+              e.preventDefault()
+              void submitUnlock()
+            }}
+          >
+            <h1>Dev mode</h1>
+            <p>Dev mode shows White Cell and Aggressor information. This campaign needs the Dev mode password to open it.</p>
+            <label className="field">
+              Dev mode password
+              <input
+                type="password"
+                autoFocus
+                autoComplete="off"
+                value={unlock.password}
+                onChange={(e) => setUnlock({ ...unlock, password: e.target.value })}
+                onKeyDown={(e) => e.key === 'Escape' && setUnlock(undefined)}
+              />
+            </label>
+            {unlock.message && <p className="issues error">✗ {unlock.message}</p>}
+            <div className="button-row">
+              <button type="submit" disabled={unlock.password === ''}>
+                Switch to Dev mode
+              </button>
+              <button type="button" className="secondary" onClick={() => setUnlock(undefined)}>
+                Cancel
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
+
       <footer className="statusbar">
-        <span>Agents: White Cell — · S-3 Shop — · Aggressor — (not built)</span>
         <span className="spacer" />
         <span>{campaign.id}</span>
         <span>{/^\d/.test(version) ? `v${version}` : version}</span>

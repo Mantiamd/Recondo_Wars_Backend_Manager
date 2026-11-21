@@ -23,6 +23,7 @@ interface MissionRow {
   id: number
   kind: string
   cycle: number
+  team: number | null
   mission_type: string
   target: string
   map: string | null
@@ -57,6 +58,7 @@ function toMission(r: MissionRow): MissionItem {
     id: r.id,
     kind: r.kind as MissionItem['kind'],
     cycle: r.cycle,
+    team: orUndefined(r.team),
     missionType: r.mission_type,
     target: r.target,
     map: orUndefined(r.map),
@@ -97,11 +99,12 @@ export class BriefingStore {
   addMission(campaignId: string, m: Omit<MissionItem, 'id'>): BriefingData {
     return this.campaigns.withDb(campaignId, (db) => {
       db.prepare(
-        `INSERT INTO mission_item (kind, cycle, mission_type, target, map, grid, summary, expires_cycle, status, response, created_at, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+        `INSERT INTO mission_item (kind, cycle, team, mission_type, target, map, grid, summary, expires_cycle, status, response, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
       ).run(
         m.kind,
         m.cycle,
+        m.team ?? null,
         m.missionType,
         m.target,
         m.map ?? null,

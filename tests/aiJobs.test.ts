@@ -1,3 +1,4 @@
+import { BriefingStore } from '../src/main/storage/briefingStore'
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -239,6 +240,33 @@ describe('the AI service', () => {
     expect(service.approveAll(id, at(4))).toMatchObject({ ok: true })
     expect(service.view(id)!.proposals.map((p) => p.status)).toEqual(['approved', 'approved', 'pending'])
     expect(world.state(id)!.knowledge).toMatchObject([{ values: { side: 'opfor', status: 'reported', source: 'patrol report' } }])
+  })
+
+  it('hears from the enablers, and knows a day in the field from a mission’s end', async () => {
+    new BriefingStore(campaigns).addReport(id, { cycle: 1, source: 'covey-relay', reliability: 'B', credibility: 2, subject: 'RT in contact', body: 'Team reports contact, breaking east.', createdAt: at(2).toISOString() })
+    new BriefingStore(campaigns).addReport(id, { cycle: 1, source: 'rdf', reliability: 'C', credibility: 3, subject: 'Not an enabler', body: 'x', createdAt: at(2).toISOString() })
+    await service.evaluateResults(id, at(3))
+    const { request } = calls[0]!
+    expect(request.user).toContain('"reportsFromEnablers"')
+    expect(request.user).toContain('"source": "Covey (FAC) radio relay"')
+    expect(request.user).toContain('Team reports contact, breaking east.')
+    expect(request.user).not.toContain('Not an enabler')
+    expect(request.user).not.toContain('theTeamRemainsInTheField')
+    expect(request.system).toContain('do not treat tasks not yet done as failed')
+  })
+
+  it('settles everything when running straight through: applies what it can and sets the rest aside', async () => {
+    await service.evaluateResults(id, at(3))
+    expect(service.settle(id, at(4))).toMatchObject({ ok: true, message: '2 applied, 1 set aside.' })
+    const proposals = service.view(id)!.proposals
+    expect(proposals.map((p) => p.status)).toEqual(['approved', 'approved', 'rejected'])
+    expect(proposals[0]!.note).toBe('Applied without review (running straight through).')
+    expect(proposals[2]!.note).toBe('Set aside without review: It names a world entity that does not exist.')
+    // Applied the same way an approval is: through the change service, as the AI's, and open to correction.
+    expect(world.state(id)!.entity[0]!.values).toMatchObject({ status: 'damaged', number: 3 })
+    expect(world.events(id).filter((e) => e.actor === 'llm' && e.kind === 'update')).toHaveLength(1)
+    // Nothing is left waiting, so the next job can start.
+    expect(service.settle(id, at(5))).toMatchObject({ ok: true, message: '0 applied.' })
   })
 
   it('will not ask again while proposals for the cycle are waiting', async () => {

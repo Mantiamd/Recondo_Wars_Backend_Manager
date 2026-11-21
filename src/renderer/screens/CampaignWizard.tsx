@@ -85,6 +85,8 @@ export function CampaignWizard({
     setBusy(true)
     setMessage(undefined)
     const result = await window.rwbm.createCampaign({ name, profileId, aggressorId, maps, assets })
+    // A new campaign has no passwords yet; this tells the app which mode it is open in.
+    if (result.ok) await window.rwbm.enterCampaign(result.campaign.id, mode)
     setBusy(false)
     if (result.ok) onCreated(result.campaign, mode)
     else setMessage(result.message)

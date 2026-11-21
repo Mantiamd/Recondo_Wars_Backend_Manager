@@ -29,6 +29,9 @@ export interface WorldInput {
   state: WorldState
   // The author's rules, by the role that must follow them.
   rules?: Partial<Record<RuleRole, string[]>>
+  // Set when this turn is one team's night in the field: where that was. For the game master only; the enemy
+  // commander is never told where a team is.
+  night?: { day: number; around: string[] }
 }
 
 const current = (state: WorldState, side: string) => state.knowledge.filter((k) => k.values.side === side && k.values.status !== 'superseded')
@@ -136,6 +139,7 @@ export function advanceWorldRequest(input: WorldInput, opfor: OpforReply): AiReq
     campaign: input.campaign,
     rulesFromTheCampaignAuthor: input.rules?.gameMaster ?? [],
     hoursPassing: input.hours,
+    ...(input.night ? { theNightAfter: { dayOfTheTeamsMission: input.night.day, theTeamWasWorkingAround: input.night.around } } : {}),
     enemyForces: factionsOf(input.assets),
     whatTheEnemyIntends: { assessment: opfor.assessment, intents: opfor.intents },
     world: {
@@ -171,6 +175,11 @@ export interface OpportunitiesInput extends WorldInput {
   items: MissionItem[]
   // How many more leads or taskings the briefing officer may have open.
   room: number
+  // What the last mission left unfinished, for a follow-up.
+  unfinished?: { cycle: number; unfinished: string[] }
+  // The team these are for, and where the unit's other teams are working or tasked.
+  team?: string
+  otherTeams?: { team: string; target?: string; grids: string[] }[]
 }
 
 function opportunitiesSchema(guidance: BriefingGuidance): Record<string, unknown> {
@@ -224,10 +233,13 @@ export function findOpportunitiesRequest(input: OpportunitiesInput): AiRequest {
     missionTypes: guidance.missionTypes,
     rulesFromTheCampaignAuthor: [...guidance.guidance, ...(input.rules?.bluforToc ?? [])],
     roomForNew: { [briefer.itemPlural]: input.room },
+    ...(input.team ? { forTheTeam: input.team } : {}),
+    ...((input.otherTeams ?? []).length > 0 ? { otherTeams: input.otherTeams } : {}),
+    ...(input.unfinished ? { unfinishedFromTheLastMission: { cycle: input.unfinished.cycle, stillToDo: input.unfinished.unfinished } } : {}),
     whatThePlayersAlreadyHave: {
       beliefs: current(state, 'blufor').map((k) => ({ belief: k.values.belief, status: k.values.status, source: k.values.source })),
       recentReports: input.reports.slice(-12).map((r) => ({ cycle: r.cycle, subject: r.subject, grade: `${r.reliability}-${r.credibility}`, grid: r.grid })),
-      [briefer.itemPlural]: input.items.map((m) => ({ cycle: m.cycle, type: m.missionType, target: m.target, status: m.status }))
+      [briefer.itemPlural]: input.items.map((m) => ({ cycle: m.cycle, type: m.missionType, target: m.target, status: m.status, ...(m.response ? { outcome: m.response } : {}) }))
     },
     theTrueWorld: {
       areas: areasOf(state),

@@ -1,28 +1,35 @@
-import { useEffect, useState } from 'react'
-import { briefText } from '../../shared/aiBrief'
+import { useState } from 'react'
+import { briefText, orderLines } from '../../shared/aiBrief'
 import type { CampaignSummary } from '../../shared/campaign'
 import { getGuidance } from '../../shared/guidance'
-import type { Mission, MissionBrief } from '../../shared/mission'
+import { MAX_BRIEF_TITLE, type Mission, type MissionBrief } from '../../shared/mission'
 import type { CampaignProfile } from '../../shared/profiles'
+import { Busy } from '../Hourglass'
 
-// The mission brief: what the team reads before it goes. The director writes or edits it on the Operations
-// screen; the S-3 Shop shows the same brief with nothing else around it, and is safe to show in Player mode.
+// The mission brief: what the team reads before it goes. The game master can write or edit it by hand in the
+// Mission Builder; the S-3 Shop (screens/Play.tsx) shows the same brief to the team.
 
-function BriefBody({ brief }: { brief: MissionBrief }) {
+export function BriefBody({ brief }: { brief: MissionBrief }) {
   return (
     <div className="brief-doc">
       <h2>{brief.title}</h2>
       {brief.sections.map((section) => (
         <section key={section.heading}>
           <h3>{section.heading}</h3>
-          <p className="order-body">{section.body}</p>
+          <div className="order-body">
+            {orderLines(section.body).map((line, i) => (
+              <p key={i} className={`order-line depth-${line.depth}`}>
+                {line.text}
+              </p>
+            ))}
+          </div>
         </section>
       ))}
     </div>
   )
 }
 
-function CopyButton({ brief }: { brief: MissionBrief }) {
+export function CopyButton({ brief }: { brief: MissionBrief }) {
   const [copied, setCopied] = useState(false)
   return (
     <button
@@ -88,7 +95,7 @@ export function BriefPanel({
         <h1>The {name}</h1>
         <span className="button-row">
           <button onClick={() => void write()} disabled={busy || mission.instructions.length === 0}>
-            {busy ? `The ${profile.briefer.title} is writing…` : brief ? 'Write it again' : `Ask the AI to write the ${name}`}
+            {busy ? <Busy>{`The ${profile.briefer.title} is writing…`}</Busy> : brief ? 'Write it again' : `Ask the AI to write the ${name}`}
           </button>
           {brief && !editing && <CopyButton brief={brief} />}
           {brief && !editing && (
@@ -99,7 +106,7 @@ export function BriefPanel({
         </span>
       </div>
       <p className="muted">
-        What the team reads before it goes, written as the {profile.briefer.fullTitle} from your own side&apos;s picture only: the roster, your intel reports, the{' '}
+        What the team reads before it goes, written as the {profile.briefer.fullTitle} from your own side&apos;s picture only: the task organization, your intel reports, the{' '}
         {profile.briefer.item} and the tasks. Enemy positions in the mission are not given to it, so it cannot give them away. Billed to your API key. The team
         sees it in the S-3 Shop.
       </p>
@@ -108,8 +115,8 @@ export function BriefPanel({
       {editing ? (
         <>
           <label className="field">
-            <span>Title</span>
-            <input value={editing.title} maxLength={200} onChange={(e) => setEditing({ ...editing, title: e.target.value })} />
+            <span>Heading</span>
+            <textarea rows={4} value={editing.title} maxLength={MAX_BRIEF_TITLE} onChange={(e) => setEditing({ ...editing, title: e.target.value })} />
           </label>
           {editing.sections.map((section, index) => (
             <label key={section.heading} className="field">
@@ -145,36 +152,6 @@ export function BriefPanel({
         </>
       ) : (
         <p className="muted">{mission.instructions.length === 0 ? 'Build or draft the mission first; then it can be briefed.' : 'Not written yet.'}</p>
-      )}
-    </section>
-  )
-}
-
-// S-3 Shop: the brief for the mission in hand, and nothing the team should not see.
-export function S3Shop({ campaign, profile }: { campaign: CampaignSummary; profile: CampaignProfile }) {
-  const [mission, setMission] = useState<Mission | null>()
-  useEffect(() => {
-    setMission(undefined)
-    void window.rwbm.mission(campaign.id).then((view) => setMission(view?.mission ?? null))
-  }, [campaign.id])
-
-  if (mission === undefined) return <div className="panel">Loading…</div>
-  const brief = mission?.brief
-  return (
-    <section className="panel">
-      <div className="panel-head">
-        <h1>S-3 Shop: {getGuidance(campaign.profileId).order.document}</h1>
-        {brief && <CopyButton brief={brief} />}
-      </div>
-      {brief ? (
-        <>
-          <p className="muted">
-            Cycle {mission!.cycle}, from the {profile.briefer.fullTitle}.
-          </p>
-          <BriefBody brief={brief} />
-        </>
-      ) : (
-        <p className="muted">No {getGuidance(campaign.profileId).order.document} has been issued for the next mission yet.</p>
       )}
     </section>
   )

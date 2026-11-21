@@ -22,6 +22,18 @@
     {
       "id": "road-watch",
       "label": "Road-watch / agent report"
+    },
+    {
+      "id": "covey-relay",
+      "label": "Covey (FAC) radio relay"
+    },
+    {
+      "id": "relay-site",
+      "label": "Radio relay site"
+    },
+    {
+      "id": "launch-site",
+      "label": "Launch site"
     }
   ],
   "missionTypes": [
@@ -93,5 +105,10 @@
       "Times in 24-hour form, dates as day month year, grids as given.",
       "Helicopters, Covey coverage, air support and any emergency code word are named only if they were given. Otherwise the order says they are to be issued."
     ]
-  }
+  },
+  "enablers": [
+    "covey-relay",
+    "relay-site",
+    "launch-site"
+  ]
 }

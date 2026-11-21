@@ -1,6 +1,10 @@
 import { app, BrowserWindow, dialog, ipcMain, shell } from 'electron'
 import type { AssetsResult, CampaignResult, DeleteResult, ExportExpectationInput, WorldResult, WorldView } from '../shared/api'
+import { join } from 'node:path'
+import type { TransferResult } from '../shared/access'
 import type { Change } from '../shared/world'
+import { AccessService } from './access'
+import { insideRw2 } from './missions'
 import { cleanCampaignAssets } from '../shared/assets/campaign'
 import { cleanNewCampaign, deleteConfirmed, isCampaignId } from '../shared/campaign'
 import { checkExportText, inspectImportFile } from './exchange'
@@ -22,7 +26,8 @@ function isExpectation(v: unknown): v is ExportExpectationInput {
 
 const failure = (message: string): CampaignResult => ({ ok: false, message })
 
-export function registerIpc(campaigns: CampaignStore): void {
+// workingTeam says which team the user is working as in a campaign, so a tasking typed in by hand is for that team.
+export function registerIpc(campaigns: CampaignStore, workingTeam: (campaignId: string) => number | undefined): void {
   ipcMain.handle('app:version', () => app.getVersion())
 
   ipcMain.handle('campaigns:list', () => campaigns.list())
@@ -99,6 +104,67 @@ export function registerIpc(campaigns: CampaignStore): void {
     }
   })
 
+  // Campaign passwords. Checked and remembered here, so the window never holds a password or its hash.
+  const access = new AccessService(campaigns)
+  ipcMain.handle('access:get', (_event, id: unknown) => access.access(id))
+  ipcMain.handle('access:enter', (_event, id: unknown, mode: unknown, password: unknown) => access.enter(id, mode, password))
+  ipcMain.handle('access:leave', (_event, id: unknown) => access.leave(id))
+  ipcMain.handle('access:set', (_event, id: unknown, mode: unknown, password: unknown) => access.setPassword(id, mode, password))
+
+  // Handing a campaign to someone else: a copy of its save file, written where the user chooses.
+  ipcMain.handle('campaigns:export', async (event, id: unknown): Promise<TransferResult> => {
+    const campaign = isCampaignId(id) ? campaigns.get(id) : undefined
+    if (!campaign) return { ok: false, message: 'That campaign was not found.' }
+    const pick = await dialog.showSaveDialog(BrowserWindow.fromWebContents(event.sender)!, {
+      title: `Save a copy of ${campaign.name}`,
+      defaultPath: join(app.getPath('documents'), `${campaign.id}.sqlite`),
+      filters: [{ name: 'Campaign save', extensions: ['sqlite'] }]
+    })
+    if (pick.canceled || !pick.filePath) return { ok: false, canceled: true, message: '' }
+    if (insideRw2(pick.filePath)) return { ok: false, message: 'That place is inside the RW_2 mod, which this app never writes to. Choose another place.' }
+    try {
+      campaigns.exportTo(campaign.id, pick.filePath)
+      return { ok: true, campaignId: campaign.id, message: `Saved a copy of ${campaign.name} to ${pick.filePath}. Send that file; the other person brings it in with Import campaign.` }
+    } catch (e) {
+      return { ok: false, message: `Could not save the copy: ${(e as Error).message}` }
+    }
+  })
+
+  ipcMain.handle('campaigns:import', async (event): Promise<TransferResult> => {
+    const win = BrowserWindow.fromWebContents(event.sender)!
+    const pick = await dialog.showOpenDialog(win, {
+      title: 'Import a campaign save',
+      filters: [{ name: 'Campaign save', extensions: ['sqlite'] }],
+      properties: ['openFile']
+    })
+    const path = pick.filePaths[0]
+    if (pick.canceled || !path) return { ok: false, canceled: true, message: '' }
+    const checked = campaigns.inspectFile(path)
+    if ('problem' in checked) return { ok: false, message: checked.problem }
+    const { campaign } = checked
+    try {
+      if (checked.here) {
+        const mine = campaigns.get(campaign.id)
+        const answer = await dialog.showMessageBox(win, {
+          type: 'warning',
+          title: 'Replace the campaign?',
+          message: `${campaign.name} (${campaign.id}) is already on this computer.`,
+          detail: `Here: cycle ${mine?.cycle ?? '?'}, last opened ${mine ? new Date(mine.lastOpenedAt).toLocaleString() : '?'}.\nIn the file: cycle ${campaign.cycle}, last opened ${new Date(campaign.lastOpenedAt).toLocaleString()}.\n\nReplacing moves the one here to the Recycle Bin.`,
+          buttons: ['Replace', 'Cancel'],
+          defaultId: 1,
+          cancelId: 1
+        })
+        if (answer.response !== 0) return { ok: false, canceled: true, message: '' }
+        await shell.trashItem(campaigns.fileFor(campaign.id)!)
+        access.leave(campaign.id)
+      }
+      const imported = campaigns.importFrom(path)
+      return { ok: true, campaignId: imported.id, message: `Imported ${imported.name}${checked.here ? '; the one that was here is in the Recycle Bin' : ''}.` }
+    } catch (e) {
+      return { ok: false, message: `Could not import the campaign: ${(e as Error).message}` }
+    }
+  })
+
   // Briefing officer: every argument is checked in briefingApi, since anything can arrive over IPC.
   const store = new BriefingStore(campaigns)
   const briefing = briefingApi({
@@ -111,7 +177,9 @@ export function registerIpc(campaigns: CampaignStore): void {
   })
   ipcMain.handle('briefing:get', (_e, id) => briefing.getBriefing(id))
   ipcMain.handle('briefing:addReport', (_e, id, report) => briefing.addIntelReport(id, report))
-  ipcMain.handle('briefing:addMission', (_e, id, item) => briefing.addMissionItem(id, item))
+  ipcMain.handle('briefing:addMission', (_e, id, item) =>
+    briefing.addMissionItem(id, typeof item === 'object' && item !== null && item.team === undefined && isCampaignId(id) ? { ...item, team: workingTeam(id) } : item)
+  )
   ipcMain.handle('briefing:respond', (_e, id, itemId, status, note) => briefing.respondToMission(id, itemId, status, note))
   ipcMain.handle('briefing:remove', (_e, id, kind, itemId) => briefing.removeBriefingItem(id, kind, itemId))
 

@@ -1,0 +1,199 @@
+import { describe, expect, it } from 'vitest'
+import type { AiJob, AiRun, AiView } from '../src/shared/aiJobs'
+import type { AiResult, MissionResult, MissionView } from '../src/shared/api'
+import { buildWorld, closeCycle, prepareMission, remainOvernight, type Api } from '../src/shared/runThrough'
+
+// A stand-in for the app: it records which jobs were asked for and behaves as the real one does in outline.
+// No model is called.
+function fake(start: { activeItems?: number; cycle?: number; ready?: boolean; worldDue?: boolean; instructions?: number; errors?: number; brief?: boolean; status?: string; results?: number; ran?: AiJob[]; fail?: AiJob } = {}) {
+  const calls: string[] = []
+  const cycle = start.cycle ?? 0
+  const runs: AiRun[] = (start.ran ?? []).map((job, i) => ({ id: i + 1, job, status: 'ok', cycle, cost: 0.1 }) as AiRun)
+  const state = {
+    worldDue: start.worldDue ?? false,
+    instructions: start.instructions ?? 0,
+    errors: start.errors ?? 0,
+    brief: start.brief ?? false,
+    status: start.status ?? 'draft',
+    results: start.results ?? 0
+  }
+  const ai = (): AiView => ({ ready: start.ready ?? true, notReady: start.ready === false ? 'No API key is saved. Add one under Settings.' : undefined, worldDue: state.worldDue, model: 'test', runs, proposals: [], cycle, cycleCost: 0, cycleLimit: null })
+  const mission = (): MissionView =>
+    ({
+      campaign: { id: 'RW_TEST', cycle },
+      mission: { cycle: cycle + 1, status: state.status, instructions: Array.from({ length: state.instructions }, () => ({})), ...(state.brief ? { brief: {} } : {}) },
+      issues: Array.from({ length: state.errors }, () => ({ level: 'error', message: 'x' })),
+      activeItems: start.activeItems ?? 0,
+      results: Array.from({ length: state.results }, () => ({}))
+    }) as unknown as MissionView
+  const job = (name: AiJob, cost: number, then: () => void) => async (): Promise<AiResult> => {
+    calls.push(name)
+    if (start.fail === name) return { ok: false, message: `${name} failed.` }
+    runs.push({ id: runs.length + 1, job: name, status: 'ok', cycle, cost } as AiRun)
+    then()
+    return { ok: true, ...ai() }
+  }
+  const api: Api = {
+    aiView: async () => ai(),
+    mission: async () => mission(),
+    aiSettle: async () => {
+      calls.push('settle')
+      return { ok: true, ...ai() }
+    },
+    aiAdvanceWorld: job('advanceWorld', 0.2, () => (state.worldDue = false)),
+    aiFindOpportunities: job('findOpportunities', 0.1, () => {}),
+    aiDraftMission: job('draftMission', 0.16, () => (state.instructions = 9)),
+    aiWriteOpord: job('writeOpord', 0.08, () => (state.brief = true)),
+    aiSetupCampaign: job('setupCampaign', 0.33, () => {}),
+    aiEvaluateResults: job('evaluateResults', 0.04, () => {}),
+    ronMission: async (): Promise<MissionResult> => {
+      calls.push('ron')
+      if (state.status !== 'results') return { ok: false, message: 'Paste the day’s results first. The next day is built from them.' }
+      state.status = 'draft'
+      state.worldDue = true
+      return { ok: true, ...mission(), mission: { ...mission().mission, day: 2 } } as MissionResult
+    },
+    closeMission: async (): Promise<MissionResult> => {
+      calls.push('close')
+      if (state.status !== 'issued' && state.status !== 'results') return { ok: false, message: 'There is no mission in play to debrief.' }
+      state.status = 'draft'
+      return { ok: true, ...mission() }
+    }
+  }
+  return { api, calls, jobs: () => calls.filter((c) => c !== 'settle') }
+}
+
+const WORDS = { briefer: 'Ops Officer', order: 'Operation Order' }
+const DEBRIEF = { notes: 'Compromised on exfil.', people: [], entities: [], hours: 24 }
+
+describe('getting the next mission', () => {
+  it('runs reports, the plan and the order in turn, settling after each, and says only that the order is ready', async () => {
+    const { api, calls } = fake()
+    const lines: string[] = []
+    const result = await prepareMission(api, 'RW_TEST', WORDS, (line) => lines.push(line))
+    expect(result).toEqual({ ok: true, message: 'The Operation Order is ready.', cost: 0.34 })
+    expect(calls).toEqual(['settle', 'findOpportunities', 'settle', 'draftMission', 'settle', 'writeOpord', 'settle'])
+    // What the player is shown while it works gives nothing away.
+    expect(lines.join(' ')).not.toMatch(/enemy|aggressor|opfor/i)
+  })
+
+  it('moves the world on first when time has passed, without saying whose turn it is', async () => {
+    const { api, jobs } = fake({ cycle: 1, worldDue: true })
+    const lines: string[] = []
+    await prepareMission(api, 'RW_TEST', WORDS, (line) => lines.push(line))
+    expect(jobs()).toEqual(['advanceWorld', 'findOpportunities', 'draftMission', 'writeOpord'])
+    expect(lines[0]).toBe('Bringing the situation up to date… this can take a few minutes')
+  })
+
+  it('picks up where it left off, so a stage is not paid for twice', async () => {
+    const { api, jobs } = fake({ activeItems: 1, instructions: 9 })
+    expect(await prepareMission(api, 'RW_TEST', WORDS, () => {})).toMatchObject({ ok: true, cost: 0.08 })
+    expect(jobs()).toEqual(['writeOpord'])
+  })
+
+  it('stops at the stage that failed and reports what was spent so far', async () => {
+    const { api, jobs } = fake({ fail: 'draftMission' })
+    expect(await prepareMission(api, 'RW_TEST', WORDS, () => {})).toEqual({ ok: false, message: 'draftMission failed.', cost: 0.1 })
+    expect(jobs()).toEqual(['findOpportunities', 'draftMission'])
+  })
+
+  it('sends a mission with problems to the game master rather than describing them', async () => {
+    const { api, jobs } = fake({ activeItems: 1, instructions: 9, errors: 2 })
+    const result = await prepareMission(api, 'RW_TEST', WORDS, () => {})
+    expect(result.ok).toBe(false)
+    expect(result.message).toContain('2 things in it have to be fixed')
+    expect(result.message).toContain('Mission Builder')
+    expect(jobs()).toEqual([])
+  })
+
+  it('does nothing without the AI, or once the mission is in play', async () => {
+    const off = fake({ ready: false })
+    expect(await prepareMission(off.api, 'RW_TEST', WORDS, () => {})).toEqual({ ok: false, message: 'No API key is saved. Add one under Settings.', cost: 0 })
+    const playing = fake({ status: 'issued' })
+    expect(await prepareMission(playing.api, 'RW_TEST', WORDS, () => {})).toMatchObject({ ok: false, message: 'The mission is already in play.' })
+    expect([...off.calls, ...playing.calls]).toEqual([])
+  })
+})
+
+describe('a team that already has its tasking', () => {
+  it('is not sent for reports again, whatever another team has asked for this cycle', async () => {
+    // Another team's reports were run this cycle; this team has no tasking of its own, so it still gets one.
+    const without = fake({ ran: ['findOpportunities'] })
+    await prepareMission(without.api, 'RW_TEST', WORDS, () => {})
+    expect(without.jobs()).toEqual(['findOpportunities', 'draftMission', 'writeOpord'])
+    const withOne = fake({ activeItems: 1 })
+    await prepareMission(withOne.api, 'RW_TEST', WORDS, () => {})
+    expect(withOne.jobs()).toEqual(['draftMission', 'writeOpord'])
+  })
+})
+
+describe('building the campaign world', () => {
+  it('lays it out and applies it without showing it', async () => {
+    const { api, calls } = fake()
+    const result = await buildWorld(api, 'RW_TEST', 'rtbf_oscar_eight', '', () => {})
+    expect(result).toEqual({ ok: true, message: 'The campaign world is laid out. What is in it is for you to find out.', cost: 0.33 })
+    expect(calls).toEqual(['settle', 'setupCampaign', 'settle'])
+  })
+})
+
+describe('closing the cycle', () => {
+  it('closes with the debrief first, then has the results and the debrief worked into the campaign', async () => {
+    const { api, calls } = fake({ cycle: 1, status: 'results', results: 9 })
+    const result = await closeCycle(api, 'RW_TEST', DEBRIEF, () => {})
+    expect(result).toMatchObject({ ok: true, message: 'Cycle 2 is closed. The results and your debrief have been worked into the campaign.', cost: 0.04, campaign: { id: 'RW_TEST' } })
+    expect(calls).toEqual(['close', 'settle', 'evaluateResults', 'settle'])
+  })
+
+  it('still closes when no results were pasted, and asks the model nothing', async () => {
+    const { api, calls } = fake({ cycle: 1, status: 'issued' })
+    const result = await closeCycle(api, 'RW_TEST', DEBRIEF, () => {})
+    expect(result).toMatchObject({ ok: true, cost: 0 })
+    expect(result.message).toContain('No results were pasted')
+    expect(calls).toEqual(['close'])
+  })
+
+  it('keeps the cycle closed when the evaluation fails, and says where to run it again', async () => {
+    const { api } = fake({ cycle: 1, status: 'results', results: 9, fail: 'evaluateResults' })
+    const result = await closeCycle(api, 'RW_TEST', DEBRIEF, () => {})
+    expect(result.ok).toBe(true)
+    expect(result.message).toContain('could not be worked into the campaign world: evaluateResults failed.')
+    expect(result.message).toContain('Game Master → Approvals')
+  })
+
+  it('refuses when no mission is in play', async () => {
+    const { api } = fake()
+    expect(await closeCycle(api, 'RW_TEST', DEBRIEF, () => {})).toEqual({ ok: false, message: 'There is no mission in play to debrief.', cost: 0 })
+  })
+})
+
+describe('remaining overnight', () => {
+  const RON = { people: [], hours: 12 }
+
+  it('ends the day, then works the day in, lets the night pass and adds to the next day, without saying what the enemy did', async () => {
+    const { api, calls } = fake({ cycle: 1, status: 'results', results: 9, instructions: 9, brief: true })
+    const lines: string[] = []
+    const result = await remainOvernight(api, 'RW_TEST', RON, (line) => lines.push(line))
+    expect(result).toMatchObject({ ok: true, message: 'The team remains overnight. Day 2 is ready. Send it to the game from the S-3 Shop.', cost: 0.4 })
+    expect(calls).toEqual(['ron', 'settle', 'evaluateResults', 'settle', 'advanceWorld', 'settle', 'draftMission', 'settle'])
+    expect(lines).toEqual(['Settling in for the night…', 'The day is being accounted for… this can take a minute', 'The night passes… this can take a few minutes', 'First light… this can take a few minutes'])
+    expect([...lines, result.message].join(' ')).not.toMatch(/enemy|aggressor|opfor|tracker|patrol/i)
+  })
+
+  it('needs the day’s results first', async () => {
+    const { api, calls } = fake({ cycle: 1, status: 'issued' })
+    expect(await remainOvernight(api, 'RW_TEST', RON, () => {})).toEqual({ ok: false, message: 'Paste the day’s results first. The next day is built from them.', cost: 0 })
+    expect(calls).toEqual(['ron'])
+  })
+
+  it('still gives a next day when the night cannot be worked through, or the AI is off', async () => {
+    const failing = fake({ cycle: 1, status: 'results', results: 9, instructions: 9, brief: true, fail: 'advanceWorld' })
+    const result = await remainOvernight(failing.api, 'RW_TEST', RON, () => {})
+    expect(result.ok).toBe(true)
+    expect(result.message).toContain('could not be fully worked through: advanceWorld failed. It can still be played as it stands.')
+    const off = fake({ cycle: 1, status: 'results', results: 9, ready: false })
+    const plain = await remainOvernight(off.api, 'RW_TEST', RON, () => {})
+    expect(plain).toMatchObject({ ok: true, cost: 0 })
+    expect(plain.message).toContain('as the mission stood')
+    expect(off.calls).toEqual(['ron'])
+  })
+})

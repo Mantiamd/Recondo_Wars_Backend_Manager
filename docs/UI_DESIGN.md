@@ -47,7 +47,7 @@ Every screen except Campaign Selection and the Setup Wizard sits in one shell:
 | S-3 Shop | BLUFOR TOC | The operations staff section that planned missions |
 | Aggressor | OPFOR Commander | US Army name for the training opposing force, 1950s–70s ("OPFOR" came later) |
 | S-2 Shop (Intelligence) | Intelligence Center | The intelligence staff section |
-| Task Org. & Roster | Assets & Forces / Order of Battle | Task organization of units plus the people roster |
+| Task Organization | Assets & Forces / Order of Battle | Task organization: the units and the people in them |
 | Sit Map | Campaign Map | The situation map on the TOC wall, with overlays |
 | Duty Log | Campaign Timeline | The duty officer's running log of events |
 | NILO / Ops Officer | Briefing officer | Who brings the team intel and missions, by profile (decision D17): the Naval Intelligence Liaison Officer for SEAL Teams, the FOB Operations Officer for MACV-SOG |

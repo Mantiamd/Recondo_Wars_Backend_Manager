@@ -23,6 +23,10 @@ export interface ProfileTerms {
   base: string
   // What a mission is called in orders and lists.
   operation: string
+  // Where the team's intelligence is kept and who keeps it: "S-2 Shop" and "S-2" for SOG, "Intelligence (NILO)"
+  // and "the NILO" for SEAL.
+  intelShop: string
+  intelOffice: string
 }
 
 // Artwork sets in src/renderer/assets/logos (a full logo and a text-free emblem crop for each).

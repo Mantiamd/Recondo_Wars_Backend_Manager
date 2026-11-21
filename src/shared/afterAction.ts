@@ -1,0 +1,189 @@
+import catalog from './missionCatalog.json'
+import type { Mission } from './mission'
+import { normalizeGrid } from './rw2/contract'
+import type { ExportDocument } from './rw2/exportDocument'
+import type { SqfValue } from './sqf/codec'
+
+// The after action report: what the team did and brought back, taken from the game's results for the player to
+// read. The user plays in the missions (decision B19), so this reports only what the team itself would know: the
+// tasks it was given and how each ended, what it carried back and turned in, what people told it, and the losses
+// it inflicted. It is built from a fixed list of fields; anything else in the results (what else was out there,
+// what never appeared, what the enemy noticed) stays with the game master.
+
+export type Outcome = 'done' | 'partly' | 'notDone' | 'failed'
+
+export interface TaskReport {
+  // "Find and photograph the target".
+  task: string
+  // The name the task had in the mission, and where it was.
+  name: string
+  grid: string
+  outcome: Outcome
+  // "Done", "Partly done (1 of 2)", "Not done", "Failed".
+  outcomeText: string
+  // What the game confirmed, one fact a line.
+  details: string[]
+}
+
+export interface AfterActionReport {
+  tasks: TaskReport[]
+  // What was turned in at an Intel Turn-In, one line a visit.
+  broughtBack: string[]
+  // What residents told the team.
+  told: string[]
+  // Enemy and civilians killed, as the game counted them.
+  enemyKilled: number
+  civiliansKilled: number
+}
+
+const PLAYER_TASKS: Record<string, string> = catalog.playerTasks
+
+// A list of [key, value] pairs, as RW_2 writes a record inside a result.
+const record = (value: SqfValue | undefined): Map<string, SqfValue> => {
+  const map = new Map<string, SqfValue>()
+  if (Array.isArray(value)) for (const pair of value) if (Array.isArray(pair) && pair.length === 2 && typeof pair[0] === 'string') map.set(pair[0], pair[1]!)
+  return map
+}
+const text = (value: SqfValue | undefined): string => (typeof value === 'string' ? value.trim() : '')
+const count = (value: SqfValue | undefined): number => (typeof value === 'number' && value > 0 ? Math.round(value) : 0)
+const list = (value: SqfValue | undefined): SqfValue[] => (Array.isArray(value) ? value : [])
+const clock = (value: SqfValue | undefined): string => text(record(value).get('clock'))
+const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`
+const by = (who: string, at: string) => `${who ? ` by ${who}` : ''}${at ? ` at ${at}` : ''}`
+
+// Grids as the game writes them: eight digits, no space.
+const gridOf = (grid: string | undefined): string => (grid ? (normalizeGrid(grid) ?? grid) : '')
+
+// Each objective names its own finished state.
+const DONE = new Set(['completed', 'complete', 'destroyed', 'rescued', 'captured', 'photographed', 'recovered', 'sampled', 'retrieved', 'eliminated'])
+
+function outcomeOf(fields: Map<string, SqfValue>): { outcome: Outcome; outcomeText: string } {
+  const status = text(fields.get('status'))
+  const progress = list(fields.get('progress'))
+  const [got, of] = [count(progress[0]), count(progress[1])]
+  if (DONE.has(status) || (of > 0 && got >= of)) return { outcome: 'done', outcomeText: 'Done' }
+  if (status === 'failed') return { outcome: 'failed', outcomeText: 'Failed' }
+  if (got > 0) return { outcome: 'partly', outcomeText: `Partly done (${got} of ${of})` }
+  return { outcome: 'notDone', outcomeText: 'Not done' }
+}
+
+const PERSON_STATE: Record<string, string> = { free: 'not recovered', restrained: 'restrained but not brought back', extracted: 'brought back alive', dead: 'killed' }
+
+// What the game confirmed about one task, from the fields that are the team's own doing.
+function detailsOf(type: string, fields: Map<string, SqfValue>, done: boolean): string[] {
+  const details: string[] = []
+  const completedBy = text(fields.get('completedBy'))
+  const completedAt = clock(fields.get('completedAt'))
+  if (completedBy || completedAt) details.push(`Completed${by(completedBy, completedAt)}.`)
+
+  if (fields.get('photoTaken') === true) {
+    details.push(`Photograph taken${by(text(fields.get('photoTakenBy')), clock(fields.get('photoTakenAt')))}.${done ? '' : ' The film counts once it is turned in at an Intel Turn-In.'}`)
+  }
+  if (fields.get('tapped') === true) {
+    const grid = text(fields.get('tapGrid'))
+    details.push(`Line tapped${by(text(fields.get('tappedBy')), clock(fields.get('tappedAt')))}${grid ? `, at ${grid}` : ''}.`)
+  }
+  const samples = count(fields.get('samplesCollected'))
+  if (samples > 0) details.push(`${plural(samples, 'soil sample')} taken at the site.${done ? '' : ' They count once turned in at an Intel Turn-In.'}`)
+  if (fields.get('boxFound') === true) details.push(`The black box was recovered from the wreck.${done ? '' : ' It counts once turned in at an Intel Turn-In.'}`)
+
+  const hvt = text(fields.get('hvtState'))
+  if (type === 'hvt' && hvt) details.push(`The individual was ${PERSON_STATE[hvt] ?? hvt}.`)
+  const pilot = text(fields.get('pilotState'))
+  if (pilot) details.push(`The aircrew was ${PERSON_STATE[pilot] ?? pilot}.`)
+  for (const entry of list(fields.get('prisoners'))) {
+    const prisoner = record(entry)
+    const state = text(prisoner.get('state'))
+    const who = text(prisoner.get('extractedBy'))
+    details.push(`${text(prisoner.get('name')) || 'A prisoner'}: ${PERSON_STATE[state] ?? state}${state === 'extracted' && who ? ` by ${who}` : ''}.`)
+  }
+  return details
+}
+
+export function afterActionReport(mission: Mission, doc: ExportDocument): AfterActionReport {
+  const report: AfterActionReport = { tasks: [], broughtBack: [], told: [], enemyKilled: 0, civiliansKilled: 0 }
+
+  for (const [id, fields] of doc.results) {
+    const instruction = mission.instructions.find((i) => i.id === id)
+    const type = text(fields.get('type')) || instruction?.type || ''
+
+    const task = PLAYER_TASKS[type]
+    if (task && instruction) {
+      const { outcome, outcomeText } = outcomeOf(fields)
+      report.tasks.push({ task, name: instruction.label, grid: gridOf(instruction.grid) || text(fields.get('grid')), outcome, outcomeText, details: detailsOf(type, fields, outcome === 'done') })
+    }
+
+    for (const entry of list(fields.get('turnIns'))) {
+      const visit = record(entry)
+      const parts = [
+        ...(list(visit.get('photographs')).length > 0 ? [plural(list(visit.get('photographs')).length, 'roll of film', 'rolls of film')] : []),
+        ...(list(visit.get('soilSamples')).length > 0 ? [plural(list(visit.get('soilSamples')).length, 'soil sample')] : []),
+        ...(list(visit.get('blackboxes')).length > 0 ? [plural(list(visit.get('blackboxes')).length, 'black box', 'black boxes')] : [])
+      ]
+      const intel = list(visit.get('items')).reduce<number>((sum, item) => sum + (Array.isArray(item) ? count(item[1]) : 0), 0)
+      if (intel > 0) parts.push(plural(intel, 'captured document or item', 'captured documents or items'))
+      if (parts.length === 0) continue
+      const who = [text(visit.get('player')), text(visit.get('group'))].filter(Boolean)
+      report.broughtBack.push(`${who.length === 2 ? `${who[0]} (${who[1]})` : (who[0] ?? 'Someone')} turned in ${parts.join(', ')}${clock(visit.get('at')) ? ` at ${clock(visit.get('at'))}` : ''}.`)
+    }
+
+    for (const entry of list(fields.get('intelGiven'))) {
+      const talk = record(entry)
+      const about = text(talk.get('topic')) === 'objective' ? 'about what you were sent to find' : 'about enemy activity'
+      report.told.push(`A resident told ${text(talk.get('player')) || 'the team'} ${about}${text(talk.get('clock')) ? ` at ${text(talk.get('clock'))}` : ''}.`)
+    }
+
+    // A system's own losses are the enemy's, except a village, which counts its dead apart.
+    if (type !== 'civilianActivity') report.enemyKilled += count(fields.get('kia'))
+    report.civiliansKilled += count(fields.get('civiliansKilled'))
+  }
+  return report
+}
+
+const RANK: Record<Outcome, number> = { notDone: 0, failed: 1, partly: 2, done: 3 }
+
+// One report for a mission that ran over several days, from each day's own: a task counts as far as it got on
+// its best day, with everything the game confirmed of it; what was brought back and told, and the losses, add up.
+export function mergeReports(days: AfterActionReport[]): AfterActionReport {
+  const merged: AfterActionReport = { tasks: [], broughtBack: [], told: [], enemyKilled: 0, civiliansKilled: 0 }
+  for (const day of days) {
+    for (const task of day.tasks) {
+      const have = merged.tasks.find((t) => t.name === task.name && t.grid === task.grid && t.task === task.task)
+      if (!have) {
+        merged.tasks.push({ ...task, details: [...task.details] })
+        continue
+      }
+      if (RANK[task.outcome] > RANK[have.outcome]) Object.assign(have, { outcome: task.outcome, outcomeText: task.outcomeText })
+      for (const detail of task.details) if (!have.details.includes(detail)) have.details.push(detail)
+    }
+    merged.broughtBack.push(...day.broughtBack)
+    merged.told.push(...day.told)
+    merged.enemyKilled += day.enemyKilled
+    merged.civiliansKilled += day.civiliansKilled
+  }
+  // A task finished on a later day no longer needs the reminder that its film or samples had yet to be turned in.
+  for (const task of merged.tasks) if (task.outcome === 'done') task.details = task.details.map((d) => d.replace(/ (The film counts|They count|It counts) once .*$/, ''))
+  return merged
+}
+
+// Whether the mission finished what the team was sent to do: every task the mission gave it confirmed done by the
+// game. Nothing confirmed is not finished, so a mission with no results, or none of its tasks reported, is not.
+export interface TaskingOutcome {
+  complete: boolean
+  // The tasks still to be done, as the follow-up will need them: what, where, and how far it got.
+  unfinished: string[]
+}
+
+export function taskingOutcome(mission: Mission, report: AfterActionReport | undefined): TaskingOutcome {
+  const given = mission.instructions.filter((i) => PLAYER_TASKS[i.type])
+  const unfinished = given.flatMap((i) => {
+    const task = report?.tasks.find((t) => t.name === i.label && t.grid === gridOf(i.grid))
+    if (task?.outcome === 'done') return []
+    return [`${PLAYER_TASKS[i.type]}${i.grid ? ` at ${gridOf(i.grid)}` : ''}: ${task ? task.outcomeText.toLowerCase() : 'no result from the game'}.`]
+  })
+  if (given.length === 0) return { complete: false, unfinished: ['The game confirmed no task done.'] }
+  return { complete: unfinished.length === 0, unfinished }
+}
+
+export const isEmptyReport = (report: AfterActionReport): boolean =>
+  report.tasks.length === 0 && report.broughtBack.length === 0 && report.told.length === 0 && report.enemyKilled === 0 && report.civiliansKilled === 0

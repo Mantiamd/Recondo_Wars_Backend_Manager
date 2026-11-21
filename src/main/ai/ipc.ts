@@ -72,5 +72,6 @@ export function registerAiJobsIpc(campaigns: CampaignStore, missions: MissionSer
   ipcMain.handle('aijobs:setup', (_event, id: unknown, map: unknown, guidance: unknown) => (isCampaignId(id) ? service.setupCampaign(id, map, guidance) : bad))
   ipcMain.handle('aijobs:decide', (_event, id: unknown, proposalId: unknown, approve: unknown, note: unknown) => (isCampaignId(id) ? service.decide(id, proposalId, approve, note) : bad))
   ipcMain.handle('aijobs:approveAll', (_event, id: unknown) => (isCampaignId(id) ? service.approveAll(id) : bad))
+  ipcMain.handle('aijobs:settle', (_event, id: unknown) => (isCampaignId(id) ? service.settle(id) : bad))
   ipcMain.handle('aijobs:limit', (_event, id: unknown, limit: unknown) => (isCampaignId(id) ? service.setCycleLimit(id, limit) : bad))
 }

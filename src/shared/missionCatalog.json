@@ -110,5 +110,18 @@
     "pow": "Find and recover the prisoners",
     "brightlight": "Find and recover the downed aircrew",
     "sr71": "Find the crash site and recover the black box"
+  },
+  "carriedStateNote": "A mission that runs over several days (the team remains overnight) sends each instruction again the next day under the same ID. These are the settings whose value is taken from that instruction's own result, so that what was done stays done: the mod reads them and spawns the site destroyed, the line tapped, and so on.",
+  "carriedState": [
+    "status",
+    "tapped"
+  ],
+  "weatherLabels": {
+    "clear": "Clear",
+    "overcast": "Overcast",
+    "lightrain": "Light rain",
+    "thunderstorm": "Thunderstorm",
+    "fog": "Fog",
+    "densefog": "Dense fog"
   }
 }

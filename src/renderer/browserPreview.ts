@@ -1,4 +1,5 @@
 import { isWorldChange, checkProposal, estimateCost, evaluateResultsRequest, readEvaluation, type AiRun, type AiView, type Proposal, type ProposedChange } from '../shared/aiJobs'
+import { cleanPassword, MODE_LABEL, type AccessMode, type CampaignAccess } from '../shared/access'
 import { startingGameTime } from '../shared/mission'
 import { getProfile } from '../shared/profiles'
 import { cleanCampaignAssets, startingCampaignAssets, type CampaignAssets } from '../shared/assets/campaign'
@@ -61,6 +62,10 @@ export function installBrowserPreview(): void {
 
   const campaignAssets = new Map<string, CampaignAssets>()
 
+  const passwords = new Map<string, Partial<Record<AccessMode, string>>>()
+  const entered = new Map<string, AccessMode>()
+  const accessOf = (id: string): CampaignAccess => ({ dev: passwords.get(id)?.dev !== undefined, player: passwords.get(id)?.player !== undefined })
+
   // The campaign world, kept in memory and run by the same rules as the app.
   const worlds = new Map<string, WorldData>()
   const view = (data: WorldData): WorldView => ({ state: data.state, events: annotate(data.events) })
@@ -100,8 +105,12 @@ export function installBrowserPreview(): void {
     return {
       campaign: { ...campaign },
       mission,
+      time: campaign.gameTime,
+      teams: [],
+      activeItems: 0,
       issues: mission.status === 'draft' ? checkImport(mission, missionContext(campaign)) : [],
       results: doc ? resultRows(mission, doc, worldOf(campaign).state) : [],
+      afterAction: undefined,
       resultsPastedAt: latest?.at,
       pastes: exports.length
     }
@@ -129,6 +138,7 @@ export function installBrowserPreview(): void {
     const held = aiOf(id)
     return {
       ready: true,
+      worldDue: false,
       model: 'browser-preview',
       runs: held.runs,
       proposals: held.proposals,
@@ -177,6 +187,7 @@ export function installBrowserPreview(): void {
         campaign.cycle = m.mission.cycle
         note(campaign, `Mission for cycle ${m.mission.cycle} issued (browser preview: no file written).`)
       }),
+    saveImportCopy: async (id) => missionStep(id, () => 'Not available in a browser preview: start the app with npm run dev.'),
     setMissionBrief: async (id, brief) =>
       missionStep(id, (m) => {
         const { brief: _old, ...rest } = m.mission
@@ -214,6 +225,12 @@ export function installBrowserPreview(): void {
         note(campaign, `Cycle ${m.mission.cycle} closed. ${debrief.hours} hours pass; it is now ${formatGameTime(campaign.gameTime)}.`)
         missions.delete(id)
       }),
+    setWorkingTeam: async (id) => missionStep(id, () => {}),
+    setMissionParty: async (id, team, people) =>
+      missionStep(id, (m) => {
+        m.mission = { ...m.mission, team, party: people }
+      }),
+    ronMission: async () => ({ ok: false, message: 'Remaining overnight is not available in a browser preview: start the app with npm run dev.' }),
     voidMission: async (id) =>
       missionStep(id, (m, campaign) => {
         if (m.mission.status === 'draft') return 'A draft is not in play. Change it or clear its instructions instead.'
@@ -283,6 +300,13 @@ export function installBrowserPreview(): void {
       }
       return { ok: true, ...aiViewOf(id)! }
     },
+    aiSettle: async (id) => {
+      for (const proposal of aiOf(id).proposals.filter((x) => x.status === 'pending')) {
+        const result = proposal.problem ? undefined : await api.aiDecide(id, proposal.id, true)
+        if (!result?.ok) await api.aiDecide(id, proposal.id, false, 'Set aside without review.')
+      }
+      return { ok: true, ...aiViewOf(id)! }
+    },
     aiSetCycleLimit: async (id, limit) => {
       aiOf(id).limit = limit
       return { ok: true, ...aiViewOf(id)! }
@@ -309,6 +333,31 @@ export function installBrowserPreview(): void {
       campaigns.splice(index, 1)
       return { ok: true }
     },
+    // Passwords stand-in: kept in memory as typed, since the preview holds nothing real.
+    campaignAccess: async (id) => (campaigns.some((c) => c.id === id) ? accessOf(id) : undefined),
+    enterCampaign: async (id, mode, password) => {
+      if (!campaigns.some((c) => c.id === id)) return { ok: false, message: 'Not found.' }
+      const held = passwords.get(id) ?? {}
+      const open = held[mode] === undefined || entered.get(id) === 'dev' || (!!password && (password === held[mode] || password === held.dev))
+      if (!open) return { ok: false, needsPassword: true, message: password ? 'That password is not right.' : `${MODE_LABEL[mode]} has a password on this campaign. Enter it to go on.` }
+      entered.set(id, mode)
+      return { ok: true, mode, access: accessOf(id) }
+    },
+    leaveCampaign: async (id) => void entered.delete(id),
+    setCampaignPassword: async (id, mode, password) => {
+      if (entered.get(id) !== 'dev') return { ok: false, message: 'Passwords can only be changed in Dev mode.' }
+      const held = { ...passwords.get(id) }
+      if (password === null) delete held[mode]
+      else {
+        const checked = cleanPassword(password)
+        if ('problem' in checked) return { ok: false, message: checked.problem }
+        held[mode] = checked.password
+      }
+      passwords.set(id, held)
+      return { ok: true, mode: 'dev', access: accessOf(id) }
+    },
+    exportCampaign: async () => ({ ok: false, message: 'Not available in a browser preview: start the app with npm run dev.' }),
+    importCampaign: async () => ({ ok: false, message: 'Not available in a browser preview: start the app with npm run dev.' }),
     // AI connection stand-in: remembers a key's hint in memory only, and the test never calls Anthropic.
     aiStatus: async () => aiStatus(),
     setAiKey: async (raw) => {

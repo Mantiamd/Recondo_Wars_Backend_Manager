@@ -1,6 +1,6 @@
 import { getAggressor, type AggressorId } from '../aggressors'
 import { REGISTRY, type RegistrySystem } from '../rw2/registry'
-import { ASSET_ROLES, assetsFor, classnamesFor, type AssetRole, type FactionAssets } from './index'
+import { ASSET_ROLES, assetsFor, classnamesFor, isExcluded, type AssetRole, type FactionAssets } from './index'
 
 // A campaign's own copy of its enemy's assets. It starts from the faction files and is then the campaign's to
 // change in the Campaign Creation Wizard or on the Enemy Assets screen; later changes to the faction files do not
@@ -35,7 +35,7 @@ export function factionsOf(aggressorId: AggressorId): FactionAssets[] {
 
 // The systems whose classnames depend on the faction, so a faction can be said to use them or not.
 export const FACTION_SYSTEMS: readonly RegistrySystem[] = REGISTRY.systems.filter((system) =>
-  ASSET_ROLES.some((role) => role.settings.some((s) => s.startsWith(`${system.id}.`)))
+  !isExcluded(system.id) && ASSET_ROLES.some((role) => role.settings.some((s) => s.startsWith(`${system.id}.`)))
 )
 
 // A role is needed while at least one system that asks for it is in use.

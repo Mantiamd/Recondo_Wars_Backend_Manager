@@ -1,10 +1,105 @@
 import { useEffect, useState } from 'react'
 import { AI_EFFORTS, AI_MODELS, AI_PROVIDERS, type AiEffort, type AiModelId, type AiSettings, type AiStatus, type AiTestResult } from '../../shared/ai'
+import { MIN_PASSWORD, MODE_LABEL, type AccessMode, type CampaignAccess } from '../../shared/access'
+import type { CampaignSummary } from '../../shared/campaign'
+import { Busy } from '../Hourglass'
 
 // Settings screen. For now it holds the AI connection (step A): store a key, test it, choose the default model
 // and effort, and switch AI on or off. Nothing here makes a billable AI call.
 
-export function Settings() {
+// One row of the Campaign passwords panel: set, change or remove the password for one mode.
+function PasswordRow({ campaign, which, isSet, onAccess }: { campaign: CampaignSummary; which: AccessMode; isSet: boolean; onAccess: (access: CampaignAccess) => void }) {
+  const [first, setFirst] = useState('')
+  const [second, setSecond] = useState('')
+  const [message, setMessage] = useState<{ ok: boolean; text: string }>()
+
+  const save = async (password: string | null) => {
+    const result = await window.rwbm.setCampaignPassword(campaign.id, which, password)
+    if (!result.ok) {
+      setMessage({ ok: false, text: result.message })
+      return
+    }
+    setFirst('')
+    setSecond('')
+    setMessage({ ok: true, text: password === null ? 'Password removed.' : 'Password set.' })
+    onAccess(result.access)
+  }
+
+  const problem = first === '' ? undefined : first.length < MIN_PASSWORD ? `At least ${MIN_PASSWORD} characters.` : first !== second ? 'Type the same password twice.' : undefined
+  const ready = first !== '' && problem === undefined
+
+  return (
+    <div className="result">
+      <h2>
+        {MODE_LABEL[which]} password: {isSet ? 'set' : 'not set'}
+      </h2>
+      <div className="field-row">
+        <label className="field">
+          {isSet ? 'New password' : 'Password'}
+          <input type="password" autoComplete="new-password" value={first} onChange={(e) => setFirst(e.target.value)} />
+        </label>
+        <label className="field">
+          Again
+          <input type="password" autoComplete="new-password" value={second} onChange={(e) => setSecond(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && ready && void save(first)} />
+        </label>
+      </div>
+      <div className="button-row">
+        <button onClick={() => void save(first)} disabled={!ready}>
+          {isSet ? 'Change password' : 'Set password'}
+        </button>
+        {isSet && (
+          <button className="danger" onClick={() => window.confirm(`Remove the ${MODE_LABEL[which]} password from this campaign?`) && void save(null)}>
+            Remove
+          </button>
+        )}
+        {problem && second !== '' && <span className="issues error">✗ {problem}</span>}
+        {message && !problem && <span className={message.ok ? 'ok' : 'issues error'}>{message.ok ? '✓' : '✗'} {message.text}</span>}
+      </div>
+    </div>
+  )
+}
+
+function CampaignPasswords({ campaign, mode }: { campaign: CampaignSummary; mode: AccessMode }) {
+  const [access, setAccess] = useState<CampaignAccess>()
+
+  useEffect(() => {
+    void window.rwbm.campaignAccess(campaign.id).then(setAccess)
+  }, [campaign.id])
+
+  return (
+    <section className="panel">
+      <h1>Campaign passwords</h1>
+      <p className="muted">
+        For handing {campaign.name} to someone else. With a Dev mode password set, nobody opens the Game Master&apos;s screens
+        without it, so a player you give the campaign to sees only their own side. A Player password, if you set one, is
+        asked for before the campaign opens at all; the Dev mode password opens Player mode too. The passwords belong to
+        this campaign and travel with its save file.
+      </p>
+      {mode !== 'dev' ? (
+        <p>
+          Dev mode password: {access?.dev ? 'set' : 'not set'}. Player password: {access?.player ? 'set' : 'not set'}. Passwords can
+          only be changed in Dev mode.
+        </p>
+      ) : !access ? (
+        <p className="muted">Loading…</p>
+      ) : (
+        <>
+          <PasswordRow campaign={campaign} which="dev" isSet={access.dev} onAccess={setAccess} />
+          <PasswordRow campaign={campaign} which="player" isSet={access.player} onAccess={setAccess} />
+          {access.player && !access.dev && (
+            <p className="warning-text">⚠ Without a Dev mode password, anyone who can open the campaign can switch to Dev mode.</p>
+          )}
+          <p className="muted">
+            A forgotten password cannot be recovered, so keep a note of both. This locks the app&apos;s screens; the save file
+            itself is not encrypted, so it will not stop someone who opens the file with other tools.
+          </p>
+        </>
+      )}
+    </section>
+  )
+}
+
+export function Settings({ campaign, mode }: { campaign: CampaignSummary; mode: AccessMode }) {
   const [status, setStatus] = useState<AiStatus>()
   const [keyInput, setKeyInput] = useState('')
   const [message, setMessage] = useState<{ ok: boolean; text: string }>()
@@ -106,7 +201,7 @@ export function Settings() {
             Save key
           </button>
           <button className="secondary" onClick={() => void runTest()} disabled={busy || !status.hasKey}>
-            {busy && !keyInput ? 'Testing…' : 'Test connection'}
+            {busy && !keyInput ? <Busy>Testing…</Busy> : 'Test connection'}
           </button>
           {status.hasKey && (
             <button className="danger" onClick={() => void removeKey()} disabled={busy}>
@@ -160,6 +255,8 @@ export function Settings() {
           model choice per role come in a later step.
         </p>
       </section>
+
+      <CampaignPasswords campaign={campaign} mode={mode} />
     </div>
   )
 }

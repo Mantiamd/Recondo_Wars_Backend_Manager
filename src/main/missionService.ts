@@ -1,3 +1,10 @@
+import { nameOf } from '../shared/world'
+import { playersDetectedIn, type RuleHistory } from '../shared/rules'
+import { afterActionReport, mergeReports, taskingOutcome, type AfterActionReport } from '../shared/afterAction'
+import { getProfile } from '../shared/profiles'
+import { isActive } from '../shared/briefing'
+import { isObjective } from '../shared/rules'
+import { BriefingStore } from './storage/briefingStore'
 import { createHash } from 'node:crypto'
 import type { DatabaseSync } from 'node:sqlite'
 import type { MissionResult, MissionView } from '../shared/api'
@@ -10,7 +17,14 @@ import {
   cleanBrief,
   cleanDebrief,
   cleanMission,
+  cleanParty,
+  cleanRon,
+  laterOf,
+  withWeather,
+  dayOf,
   emptyMission,
+  firstCycleOf,
+  nextDay,
   formatGameTime,
   missionFileCampaignId,
   resultRows,
@@ -18,7 +32,7 @@ import {
   type MissionContext,
   type ResultRow
 } from '../shared/mission'
-import { checkExport, readExport } from '../shared/rw2/exportDocument'
+import { checkExport, readExport, type ExportDocument } from '../shared/rw2/exportDocument'
 import { readImport, writeImport } from '../shared/rw2/importDocument'
 import { hasErrors, type Issue } from '../shared/rw2/issues'
 import type { CampaignStore } from './storage/campaignStore'
@@ -38,11 +52,18 @@ export interface MissionIo {
   readMissionFile(folder: string): string | undefined
   // Writes rw_import.txt into the folder. Throws when it cannot.
   writeImport(folder: string, text: string): void
+  // Why the import cannot be saved as this file (chosen by the user anywhere), or undefined when it can.
+  fileProblem(file: string): string | undefined
+  // Writes the import text to that file. Throws when it cannot.
+  writeImportFile(file: string, text: string): void
   // Copies the campaign file aside before a step that changes a lot, so a bad cycle can be rolled back by hand.
   snapshot(campaignFile: string, label: string): void
 }
 
-const folderKey = (map: string) => `missionFolder:${map.toLowerCase()}`
+// Each team plays from its own copy of the Arma mission, so the folder is kept per team and map. A campaign with
+// one team, or none chosen, uses the plain key.
+const folderKey = (map: string, team?: number) => `missionFolder:${map.toLowerCase()}${team === undefined ? '' : `:team${team}`}`
+const WORKING_TEAM = 'workingTeam'
 const sha = (text: string) => createHash('sha256').update(text).digest('hex')
 const fail = (message: string): MissionResult => ({ ok: false, message })
 
@@ -64,11 +85,90 @@ export class MissionService {
     return (db.prepare('SELECT value FROM setting WHERE key = ?').get(key) as { value: string } | undefined)?.value
   }
 
-  // The mission in hand: the newest one that is not finished, or a fresh draft for the next cycle.
+  // Every mission kept, oldest first.
+  private all(db: DatabaseSync): Mission[] {
+    return (db.prepare('SELECT cycle, status, data FROM mission ORDER BY cycle').all() as unknown as Row[]).map((row) => ({ ...(JSON.parse(row.data) as Mission), cycle: row.cycle, status: row.status }))
+  }
+
+  // The team the user is working as (decision B22): the one chosen, or the only active team when there is just
+  // one. With several teams and none chosen there is none, and the app works as it did with a single mission.
+  private workingTeam(db: DatabaseSync, campaignId: string): number | undefined {
+    const active = (this.world.state(campaignId)?.team ?? []).filter((t) => t.values.status === 'active')
+    const chosen = Number(this.setting(db, WORKING_TEAM))
+    if (active.some((t) => t.id === chosen)) return chosen
+    if (active.length === 1) return active[0]!.id
+    // With several teams and none chosen yet, the team whose mission is already under way, so the screens show
+    // that team's mission by name and the user can switch to the other, rather than a mission that is no one's.
+    const under = this.all(db).filter((m) => m.status !== 'closed' && m.status !== 'void' && m.team !== undefined && active.some((t) => t.id === m.team))
+    return under.at(-1)?.team
+  }
+
+  // Leads and taskings made before teams were told apart belong to no team, and so would count for every team.
+  // Once a team's mission is under way they are that team's: the mission was built to them.
+  private adoptItems(db: DatabaseSync, team: number): void {
+    db.prepare("UPDATE mission_item SET team = ? WHERE team IS NULL AND status IN ('open', 'accepted', 'declined')").run(team)
+  }
+
+  // The mission in hand for the team the user is working as: its newest one that is not finished, or a fresh
+  // draft. A mission begun before any team was chosen goes to the first team that takes it up. Each team's mission
+  // has its own cycle number, the next one free, since two can be drafted side by side.
   private load(db: DatabaseSync, campaign: CampaignSummary): Mission {
-    const row = db.prepare("SELECT cycle, status, data FROM mission WHERE status NOT IN ('closed', 'void') ORDER BY cycle DESC LIMIT 1").get() as Row | undefined
-    if (row) return { ...(JSON.parse(row.data) as Mission), cycle: row.cycle, status: row.status }
-    return emptyMission(campaign.cycle + 1, campaign.maps[0] ?? '')
+    const team = this.workingTeam(db, campaign.id)
+    const open = this.all(db).filter((m) => m.status !== 'closed' && m.status !== 'void')
+    const mine = team === undefined ? open.at(-1) : (open.filter((m) => m.team === team).at(-1) ?? open.filter((m) => m.team === undefined).at(-1))
+    if (mine) return team !== undefined && mine.team === undefined ? { ...mine, team } : mine
+    const next = Math.max(campaign.cycle, Number((db.prepare('SELECT MAX(cycle) AS n FROM mission').get() as { n: number | null }).n ?? 0)) + 1
+    return { ...emptyMission(next, campaign.maps[0] ?? ''), ...(team !== undefined ? { team } : {}) }
+  }
+
+  // The mission's own time: where its clock stands, or the campaign's clock before it has gone out.
+  private timeOf(campaign: CampaignSummary, mission: Mission): string {
+    return mission.time ?? campaign.gameTime
+  }
+
+  // The folder a team's copy of the mission is in. A folder chosen before teams were told apart is taken over by
+  // the first team that asks.
+  private folderOf(db: DatabaseSync, map: string, team: number | undefined): string | undefined {
+    return this.setting(db, folderKey(map, team)) ?? this.setting(db, folderKey(map))
+  }
+
+  // Chooses the team the user is working as. A mission begun before any team was chosen stays with the team that
+  // was working on it.
+  setWorkingTeam(campaignId: string, team: unknown, now = new Date()): MissionResult {
+    const state = this.world.state(campaignId, now)
+    if (!state) return fail('That campaign was not found.')
+    if (!state.team.some((t) => t.id === team && t.values.status === 'active')) return fail('Choose one of your active teams.')
+    return this.step(campaignId, (db, campaign) => {
+      // A mission already under way from before keeps its team, and takes the old team-less taskings with it.
+      const under = this.all(db).find((m) => (m.status === 'issued' || m.status === 'results') && m.team !== undefined)
+      if (under) this.adoptItems(db, under.team!)
+      const before = this.workingTeam(db, campaign.id)
+      const current = this.load(db, campaign)
+      const kept = db.prepare('SELECT 1 FROM mission WHERE cycle = ?').get(current.cycle) !== undefined
+      if (before !== undefined && kept && (JSON.parse((db.prepare('SELECT data FROM mission WHERE cycle = ?').get(current.cycle) as { data: string }).data) as Mission).team === undefined) this.store(db, current, now)
+      const legacy = this.setting(db, folderKey(current.map))
+      if (before !== undefined && legacy !== undefined && this.setting(db, folderKey(current.map, before)) === undefined) {
+        db.prepare('INSERT INTO setting (key, value) VALUES (?, ?)').run(folderKey(current.map, before), legacy)
+        db.prepare('DELETE FROM setting WHERE key = ?').run(folderKey(current.map))
+      }
+      db.prepare('INSERT INTO setting (key, value) VALUES (?, ?) ON CONFLICT (key) DO UPDATE SET value = excluded.value').run(WORKING_TEAM, String(team))
+    })
+  }
+
+  // The team the user is working as, for the other services.
+  workingTeamOf(campaignId: string): number | undefined {
+    return this.campaigns.withDb(campaignId, (db) => this.workingTeam(db, campaignId))
+  }
+
+  // Where every other team's mission is, for keeping teams apart: the objectives of each mission not yet closed.
+  otherTeams(campaignId: string): { team: number; grids: string[] }[] {
+    return this.campaigns.withDb(campaignId, (db) => {
+      const mine = this.workingTeam(db, campaignId)
+      return this.all(db)
+        .filter((m) => m.status !== 'closed' && m.status !== 'void' && m.team !== undefined && m.team !== mine)
+        .map((m) => ({ team: m.team!, grids: m.instructions.filter((i) => isObjective(i.type) && i.grid).map((i) => i.grid) }))
+        .filter((m) => m.grids.length > 0)
+    })
   }
 
   private store(db: DatabaseSync, mission: Mission, now: Date): void {
@@ -79,13 +179,29 @@ export class MissionService {
     ).run(mission.cycle, mission.status, JSON.stringify(mission), stamp, stamp)
   }
 
-  private context(campaign: CampaignSummary): MissionContext {
+  // What earlier missions showed: whether any of their results reported a player team spotted.
+  private history(db: DatabaseSync, cycle: number): RuleHistory {
+    const exports = db.prepare("SELECT text FROM exchange_log WHERE direction = 'export' AND cycle < ?").all(cycle) as { text: string }[]
+    const mine = this.workingTeam(db, this.campaignOf(db))
+    const others = this.all(db)
+      .filter((m) => m.status !== 'closed' && m.status !== 'void' && m.team !== undefined && m.team !== mine)
+      .flatMap((m) => m.instructions.filter((i) => isObjective(i.type) && i.grid).map((i) => i.grid))
+    return { playersDetected: exports.some((e) => { const doc = readExport(e.text).doc; return doc !== undefined && playersDetectedIn(doc) }), otherTeams: others }
+  }
+
+  // The history for the mission in hand, for the AI's draft.
+  historyFor(campaignId: string): RuleHistory | undefined {
+    const campaign = this.campaigns.get(campaignId)
+    return campaign && this.campaigns.withDb(campaignId, (db) => this.history(db, this.load(db, campaign).cycle))
+  }
+
+  private context(campaign: CampaignSummary, history?: RuleHistory): MissionContext {
     const worldSizes: Record<string, number> = {}
     for (const map of campaign.maps) {
       const size = this.maps.get(map)?.worldSize
       if (size !== undefined) worldSizes[map] = size
     }
-    return { campaign, assets: this.campaigns.assets(campaign.id)!, worldSizes, profileId: campaign.profileId }
+    return { campaign, assets: this.campaigns.assets(campaign.id)!, worldSizes, profileId: campaign.profileId, history }
   }
 
   // Compares the Campaign ID on the mission's RW Core module with this campaign's.
@@ -104,21 +220,98 @@ export class MissionService {
     return { rows, pastedAt: latest.at, pastes: exports.length }
   }
 
+  // " RT Python goes: SFC Shriver, SGT Hale." for the Duty Log, or nothing when no team was chosen.
+  private partyText(campaignId: string, mission: Mission): string {
+    const state = this.world.state(campaignId)
+    const team = state && mission.team !== undefined ? state.team.find((t) => t.id === mission.team) : undefined
+    if (!state || !team) return ''
+    const names = state.person.filter((p) => mission.party?.includes(p.id)).map((p) => [p.values.rank, nameOf('person', p.values)].filter(Boolean).join(' '))
+    return ` ${nameOf('team', team.values)} goes${names.length > 0 ? `: ${names.join(', ')}` : ''}.`
+  }
+
+  private campaignOf(db: DatabaseSync): string {
+    return (db.prepare('SELECT id FROM campaign').get() as { id: string }).id
+  }
+
+  // The newest pasted export of one cycle, read.
+  private exportOf(db: DatabaseSync, cycle: number): ExportDocument | undefined {
+    const row = db.prepare("SELECT text FROM exchange_log WHERE cycle = ? AND direction = 'export' ORDER BY id DESC LIMIT 1").get(cycle) as { text: string } | undefined
+    return row ? readExport(row.text).doc : undefined
+  }
+
+  // One report over every day of a mission, up to and including the day given: each day's own results, merged.
+  private operationReport(db: DatabaseSync, last: Mission): AfterActionReport | undefined {
+    // Another team's days may lie between this mission's own, so they are picked out by the mission they belong to.
+    const own = this.all(db).filter((m) => m.status !== 'void' && firstCycleOf(m) === firstCycleOf(last) && m.cycle <= last.cycle)
+    const days = own.flatMap((m) => {
+      const doc = this.exportOf(db, m.cycle)
+      return doc ? [afterActionReport(m.cycle === last.cycle ? last : m, doc)] : []
+    })
+    return days.length > 0 ? mergeReports(days) : undefined
+  }
+
+  // The after action report of the last mission that ended with the team back at base. While the team is still
+  // in the field (the last day closed as a RON) there is none: that is read when they come home.
+  // The last mission closed by the team the user is working as, by when it was closed.
+  private lastClosed(db: DatabaseSync): Mission | undefined {
+    const team = this.workingTeam(db, this.campaignOf(db))
+    return this.all(db)
+      .filter((m) => m.status === 'closed' && (team === undefined || m.team === team || m.team === undefined))
+      .sort((a, b) => (a.closedAt ?? '').localeCompare(b.closedAt ?? ''))
+      .at(-1)
+  }
+
+  private afterAction(db: DatabaseSync): MissionView['afterAction'] {
+    const mission = this.lastClosed(db)
+    if (!mission) return undefined
+    const row = { cycle: mission.cycle }
+    if (mission.ron) return undefined
+    const report = this.operationReport(db, mission)
+    if (!report) return undefined
+    const state = this.world.state(this.campaignOf(db))
+    const team = state && mission.team !== undefined ? state.team.find((t) => t.id === mission.team) : undefined
+    const party = state ? state.person.filter((p) => mission.party?.includes(p.id)).map((p) => ({ name: [p.values.rank, nameOf('person', p.values)].filter(Boolean).join(' '), status: String(p.values.status) })) : []
+    return { cycle: row.cycle, days: dayOf(mission), report, ...(team ? { team: nameOf('team', team.values) } : {}), party }
+  }
+
   private viewOf(db: DatabaseSync, campaign: CampaignSummary, mission: Mission): MissionView {
-    const issues = mission.status === 'draft' ? checkImport(mission, this.context(campaign)) : []
-    const folder = this.setting(db, folderKey(mission.map))
+    const issues = mission.status === 'draft' ? checkImport(mission, this.context(campaign, this.history(db, mission.cycle))) : []
+    const folder = this.folderOf(db, mission.map, mission.team)
     const { rows, pastedAt, pastes } = this.results(db, campaign, mission)
+    const state = this.world.state(campaign.id)
+    const open = this.all(db).filter((m) => m.status !== 'closed' && m.status !== 'void')
+    const workingTeam = this.workingTeam(db, campaign.id)
+    const briefing = new BriefingStore(this.campaigns).get(campaign.id)
     return {
       campaign,
       mission,
+      time: this.timeOf(campaign, mission),
+      workingTeam,
+      teams: (state?.team ?? [])
+        .filter((t) => t.values.status === 'active')
+        .map((t) => {
+          const theirs = open.filter((m) => m.team === t.id).at(-1)
+          const where = !theirs ? 'at base' : theirs.status === 'draft' ? (dayOf(theirs) > 1 ? `in the field, day ${dayOf(theirs)} ready` : 'at base, mission being readied') : `out, day ${dayOf(theirs)}`
+          return { id: t.id, name: nameOf('team', t.values), where }
+        }),
+      activeItems: briefing.missions.filter((m) => isActive(m, campaign.cycle) && (workingTeam === undefined || m.team === undefined || m.team === workingTeam)).length,
       issues,
       folder,
       folderProblem: folder === undefined ? undefined : this.io.folderProblem(folder),
       campaignIdProblem: this.campaignIdProblem(folder, campaign.id),
       results: rows,
       resultsPastedAt: pastedAt,
-      pastes
+      pastes,
+      afterAction: this.afterAction(db)
     }
+  }
+
+  // What the last closed mission left unfinished, for the briefing officer's follow-up. Empty when it finished.
+  lastUnfinished(campaignId: string): { cycle: number; unfinished: string[] } | undefined {
+    return this.campaigns.withDb(campaignId, (db) => {
+      const last = this.lastClosed(db)
+      return last?.unfinished && last.unfinished.length > 0 ? { cycle: last.cycle, unfinished: last.unfinished } : undefined
+    })
   }
 
   // The newest mission that has a pasted export, with its results, whether or not its cycle is closed.
@@ -126,12 +319,13 @@ export class MissionService {
     const campaign = this.campaigns.get(campaignId)
     if (!campaign) return undefined
     return this.campaigns.withDb(campaignId, (db) => {
-      const row = db
-        .prepare("SELECT m.cycle, m.status, m.data FROM mission m WHERE EXISTS (SELECT 1 FROM exchange_log e WHERE e.cycle = m.cycle AND e.direction = 'export') ORDER BY m.cycle DESC LIMIT 1")
-        .get() as Row | undefined
-      if (!row) return undefined
-      const mission: Mission = { ...(JSON.parse(row.data) as Mission), cycle: row.cycle, status: row.status }
-      return { mission, rows: this.results(db, campaign, mission).rows }
+      // The working team's own newest results, by when they were pasted: another team's may be newer.
+      const team = this.workingTeam(db, campaignId)
+      const mission = this.all(db)
+        .filter((m) => m.resultsAt !== undefined && m.status !== 'void' && (team === undefined || m.team === team || m.team === undefined))
+        .sort((a, b) => (a.resultsAt ?? '').localeCompare(b.resultsAt ?? ''))
+        .at(-1)
+      return mission && { mission, rows: this.results(db, campaign, mission).rows }
     })
   }
 
@@ -177,45 +371,102 @@ export class MissionService {
       if (!campaign.maps.some((m) => m.toLowerCase() === map.toLowerCase())) return 'That map is not part of this campaign.'
       const problem = this.io.folderProblem(folder)
       if (problem) return problem
-      db.prepare('INSERT INTO setting (key, value) VALUES (?, ?) ON CONFLICT (key) DO UPDATE SET value = excluded.value').run(folderKey(map), folder)
+      db.prepare('INSERT INTO setting (key, value) VALUES (?, ?) ON CONFLICT (key) DO UPDATE SET value = excluded.value').run(folderKey(map, this.workingTeam(db, campaign.id)), folder)
     })
   }
 
-  // Checks the draft, writes rw_import.txt into the mission folder and puts the mission in play. Nothing is
-  // recorded unless the file was written.
-  issue(campaignId: string, now = new Date()): MissionResult {
+  // Checks the draft, writes rw_import.txt and puts the mission in play. It goes into the mission folder, or, when
+  // `target` is given, to that file instead (anywhere the user chose: to keep, or to send to whoever hosts the
+  // mission). Nothing is recorded unless the file was written.
+  issue(campaignId: string, now = new Date(), target?: string): MissionResult {
     const file = this.campaigns.fileFor(campaignId)
     let issued: Mission | undefined
     const result = this.step(campaignId, (db, campaign, mission) => {
       if (mission.status !== 'draft') return 'This mission has already been issued.'
-      const issues: Issue[] = checkImport(mission, this.context(campaign))
+      const issues: Issue[] = checkImport(mission, this.context(campaign, this.history(db, mission.cycle)))
       if (hasErrors(issues)) return `The mission has problems to fix first: ${issues.find((i) => i.level === 'error')!.message}`
-      const folder = this.setting(db, folderKey(mission.map))
-      if (!folder) return 'Choose the mission folder for this map first.'
-      const folderProblem = this.io.folderProblem(folder)
-      if (folderProblem) return folderProblem
+      const folder = target === undefined ? this.folderOf(db, mission.map, mission.team) : undefined
+      if (target === undefined) {
+        if (!folder) return 'Choose the mission folder for this map, or save rw_import.txt somewhere else.'
+        const folderProblem = this.io.folderProblem(folder)
+        if (folderProblem) return folderProblem
+      } else {
+        const fileProblem = this.io.fileProblem(target)
+        if (fileProblem) return fileProblem
+      }
 
+      // The mission's clock starts when it first goes out: at the campaign's clock, which is how a team that came
+      // home behind the others catches up. The game is started at that date and time.
+      const time = mission.time ?? campaign.gameTime
+      mission = withWeather({ ...mission, time }, time)
       const text = writeImport(buildImport(campaign.id, mission))
       // The text must read back as what was meant, or it is not written.
       const back = readImport(text)
       if (!back.doc || hasErrors(back.issues) || back.doc.instructions.length !== mission.instructions.length) return 'The file did not read back correctly, so it was not written.'
 
       if (file) this.io.snapshot(file, `cycle-${mission.cycle}-before-issue`)
-      this.io.writeImport(folder, text)
+      if (target === undefined) this.io.writeImport(folder!, text)
+      else this.io.writeImportFile(target, text)
       issued = { ...mission, status: 'issued', issuedAt: now.toISOString() }
       this.store(db, issued, now)
-      db.prepare('UPDATE campaign SET cycle = ?').run(mission.cycle)
-      db.prepare("INSERT INTO exchange_log (cycle, direction, at, sha256, text, note) VALUES (?, 'import', ?, ?, ?, ?)").run(mission.cycle, now.toISOString(), sha(text), text, folder)
+      if (issued.team !== undefined) this.adoptItems(db, issued.team)
+      db.prepare('UPDATE campaign SET cycle = MAX(cycle, ?)').run(mission.cycle)
+      db.prepare("INSERT INTO exchange_log (cycle, direction, at, sha256, text, note) VALUES (?, 'import', ?, ?, ?, ?)").run(mission.cycle, now.toISOString(), sha(text), text, target ?? folder!)
     })
     if (result.ok && issued) {
       // Each world entity remembers the ID it went into the mission under, so its results can find it again.
       for (const ins of issued.instructions) {
         if (ins.entity !== null) this.world.apply(campaignId, { op: 'update', table: 'entity', id: ins.entity, values: { instructionId: ins.id } }, { actor: 'app', reason: `Put into the mission for cycle ${issued.cycle}.` }, now)
       }
-      this.world.note(campaignId, `Mission for cycle ${issued.cycle} issued: ${issued.instructions.length} instructions written to rw_import.txt for ${issued.map}.`, { actor: 'human' }, now)
+      this.world.note(campaignId, `Mission for cycle ${issued.cycle} issued: ${issued.instructions.length} instructions written to rw_import.txt for ${issued.map}.${this.partyText(campaignId, issued)}`, { actor: 'human' }, now)
       return { ok: true, ...this.view(campaignId)! }
     }
     return result
+  }
+
+  // Saves another copy of the mission in play's rw_import.txt, word for word as it was issued, to a file the user
+  // chose. Nothing in the campaign changes.
+  saveImportCopy(campaignId: string, target: string): MissionResult {
+    const campaign = this.campaigns.get(campaignId)
+    if (!campaign) return fail('That campaign was not found.')
+    try {
+      const refused = this.campaigns.withDb(campaignId, (db) => {
+        const mission = this.load(db, campaign)
+        if (mission.status !== 'issued' && mission.status !== 'results') return 'There is no mission in play to save.'
+        const row = db.prepare("SELECT text FROM exchange_log WHERE cycle = ? AND direction = 'import' ORDER BY id DESC LIMIT 1").get(mission.cycle) as { text: string } | undefined
+        if (!row) return 'The issued file was not found in the exchange log.'
+        const problem = this.io.fileProblem(target)
+        if (problem) return problem
+        this.io.writeImportFile(target, row.text)
+        return undefined
+      })
+      if (refused) return fail(refused)
+      return { ok: true, message: `Saved a copy to ${target}.`, ...this.view(campaignId)! }
+    } catch (e) {
+      return fail((e as Error).message)
+    }
+  }
+
+  // Sets who goes out: one team, and the people who go. Allowed at any step until the mission is closed, so the
+  // people can be corrected after the session for someone who did not make it.
+  setParty(campaignId: string, team: unknown, people: unknown, now = new Date()): MissionResult {
+    const party = cleanParty(people)
+    if (!Number.isInteger(team) || !party) return fail('Choose a team and who is going.')
+    const state = this.world.state(campaignId, now)
+    if (!state) return fail('That campaign was not found.')
+    const chosen = state.team.find((t) => t.id === team)
+    if (!chosen || chosen.values.status !== 'active') return fail('Choose one of your active teams.')
+    const working = this.workingTeamOf(campaignId)
+    if (working !== undefined && working !== team) return fail(`You are working as ${nameOf('team', state.team.find((t) => t.id === working)!.values)}. Switch teams at the top of the window to send another.`)
+    if (party.length === 0) return fail('Tick at least one person who is going.')
+    const unknown = party.filter((id) => !state.person.some((p) => p.id === id))
+    if (unknown.length > 0) return fail('One of those people is not in the task organization.')
+    const unfit = state.person.filter((p) => party.includes(p.id) && !['active', 'wounded'].includes(String(p.values.status)))
+    if (unfit.length > 0) return fail(`${nameOf('person', unfit[0]!.values)} is ${String(unfit[0]!.values.status)} and cannot go.`)
+    return this.step(campaignId, (db, _campaign, mission) => {
+      if (mission.status === 'closed' || mission.status === 'void') return 'There is no mission to send anyone on.'
+      this.store(db, { ...mission, team: team as number, party }, now)
+    })
   }
 
   // Keeps the mission brief with the mission in hand, whatever step it is at. Clearing it is passing undefined.
@@ -290,16 +541,84 @@ export class MissionService {
       if (!applied.ok) return fail(`The debrief stopped at a world entity: ${applied.message}`)
     }
 
-    const gameTime = advanceGameTime(campaign.gameTime, debrief.hours)
+    // The tasking the mission was built to is complete only when the game confirmed every task done. Otherwise it is
+    // closed as unfinished, so the briefing officer has room to issue a follow-up for what is left.
+    // A mission that ran over several days is judged on all of them together.
+    const outcome = taskingOutcome(mission, this.campaigns.withDb(campaignId, (db) => this.operationReport(db, mission)))
+    const { briefer } = getProfile(campaign.profileId)
+    const briefing = new BriefingStore(this.campaigns)
+    const accepted = briefing.get(campaignId).missions.filter((m) => m.status === 'accepted' && (mission.team === undefined || m.team === undefined || m.team === mission.team))
+    for (const item of accepted) {
+      briefing.updateMission(campaignId, item.id, {
+        status: outcome.complete ? 'complete' : 'cancelled',
+        response: outcome.complete ? `Completed in cycle ${mission.cycle}.` : `Not finished in cycle ${mission.cycle}: ${outcome.unfinished.join(' ')} The ${briefer.title} will follow up.`.slice(0, 1000),
+        updatedAt: now.toISOString()
+      })
+    }
+
+    // The mission ends on its own clock; the campaign's clock is the furthest any team has reached.
+    const gameTime = laterOf(campaign.gameTime, advanceGameTime(this.timeOf(campaign, mission), debrief.hours))
     const result = this.step(campaignId, (db, _campaign, current) => {
-      this.store(db, { ...current, status: 'closed', notes: debrief.notes, closedAt: now.toISOString() }, now)
+      this.store(db, { ...current, status: 'closed', notes: debrief.notes, closedAt: now.toISOString(), ...(outcome.complete ? {} : { unfinished: outcome.unfinished }) }, now)
       db.prepare('UPDATE campaign SET game_time = ?').run(gameTime)
     })
     if (result.ok) {
       this.world.note(campaignId, `Cycle ${mission.cycle} closed. ${debrief.hours} hours pass; it is now ${formatGameTime(gameTime)}.`, { actor: 'human', reason: debrief.notes }, now)
+      const item = briefer.item
+      const message =
+        accepted.length === 0
+          ? undefined
+          : outcome.complete
+            ? `The ${item} is complete.`
+            : `The ${item} was not finished, so the ${briefer.title} will follow up with the next mission.`
+      return { ok: true, ...this.view(campaignId)!, ...(message ? { message } : {}) }
+    }
+    return result
+  }
+
+  // The team remains overnight. The day ends without a debrief: who was lost is recorded, the clock moves, and
+  // the same mission is made ready for the next day under the next cycle, with what was done kept done. The
+  // tasking stays as it is. Results must be in, since the next day is built from them.
+  remainOvernight(campaignId: string, input: unknown, now = new Date()): MissionResult {
+    const report = cleanRon(input)
+    if (!report) return fail('The report could not be read.')
+    const before = this.view(campaignId)
+    if (!before) return fail('That campaign was not found.')
+    const { mission, campaign } = before
+    if (mission.status === 'issued') return fail('Paste the day’s results first. The next day is built from them.')
+    if (mission.status !== 'results') return fail('There is no mission in play.')
+
+    const file = this.campaigns.fileFor(campaignId)
+    if (file) this.io.snapshot(file, `cycle-${mission.cycle}-before-ron`)
+    const reason = `Day ${dayOf(mission)} of the mission, cycle ${mission.cycle}: remained overnight.`
+    for (const person of report.people) {
+      const applied = this.world.apply(campaignId, { op: 'update', table: 'person', id: person.id, values: { status: person.status } }, { actor: 'human', reason }, now)
+      if (!applied.ok) return fail(`The report stopped at a person: ${applied.message}`)
+    }
+
+    const morning = advanceGameTime(this.timeOf(campaign, mission), report.hours)
+    const gameTime = laterOf(campaign.gameTime, morning)
+    const result = this.step(campaignId, (db, _campaign, current) => {
+      // The next day takes the next cycle number free: another team's mission may hold the one after this.
+      const free = Number((db.prepare('SELECT MAX(cycle) AS n FROM mission').get() as { n: number }).n) + 1
+      const next = nextDay(current, this.exportOf(db, current.cycle), free, { hours: report.hours, time: morning })
+      this.store(db, { ...current, status: 'closed', ron: true, closedAt: now.toISOString() }, now)
+      this.store(db, next, now)
+      db.prepare('UPDATE campaign SET game_time = ?').run(gameTime)
+    })
+    if (result.ok) {
+      this.world.note(campaignId, `Day ${dayOf(mission)} of the mission ended (cycle ${mission.cycle}); the team remains overnight. ${report.hours} hours pass; for the team it is now ${formatGameTime(morning)}.`, { actor: 'human' }, now)
       return { ok: true, ...this.view(campaignId)! }
     }
     return result
+  }
+
+  // Records that the enemy's turn for the night before this day has been run, so it is not run twice.
+  markNightWorked(campaignId: string, now = new Date()): MissionResult {
+    return this.step(campaignId, (db, _campaign, mission) => {
+      if (mission.status !== 'draft' || dayOf(mission) < 2) return 'There is no night to account for.'
+      this.store(db, { ...mission, nightWorked: true }, now)
+    })
   }
 
   // Abandons the mission in hand: nothing in the world changes and the clock does not move.

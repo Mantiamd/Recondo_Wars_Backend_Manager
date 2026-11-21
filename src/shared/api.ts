@@ -1,5 +1,7 @@
+import type { AccessMode, AccessResult, CampaignAccess, TransferResult } from './access'
+import type { AfterActionReport } from './afterAction'
 import type { AiView } from './aiJobs'
-import type { Debrief, Mission, MissionBrief, ResultRow } from './mission'
+import type { Debrief, Mission, MissionBrief, ResultRow, RonReport } from './mission'
 import type { Change, WorldEvent, WorldState } from './world'
 import type { CampaignAssets } from './assets/campaign'
 import type { AiActionResult, AiSettings, AiStatus, AiTestResult } from './ai'
@@ -55,6 +57,14 @@ export interface MissionView {
   // The campaign as it now stands: its cycle and game time move as the loop goes round.
   campaign: CampaignSummary
   mission: Mission
+  // The mission's own clock: the game time of its current day. Before it has gone out, the campaign's clock.
+  time: string
+  // The team the user is working as, when one is chosen or there is only one; and every active team with where
+  // it is. Each team has its own mission in hand.
+  workingTeam?: number
+  teams: { id: number; name: string; where: string }[]
+  // Leads or taskings active for the working team.
+  activeItems: number
   // What is wrong with a draft. Empty once it is issued.
   issues: Issue[]
   // The mission folder chosen for the mission's map, and why it cannot be used, if it cannot.
@@ -66,9 +76,14 @@ export interface MissionView {
   results: ResultRow[]
   resultsPastedAt?: string
   pastes: number
+  // What the team did and brought back in the last mission that ended with the team back at base, over all its
+  // days. It is not given while the team is still in the field. It holds only what the team itself would know,
+  // so it is safe to show in Player mode.
+  afterAction?: { cycle: number; days: number; report: AfterActionReport; team?: string; party: { name: string; status: string }[] }
 }
 
-export type MissionResult = ({ ok: true; message?: string } & MissionView) | { ok: false; message: string }
+// `canceled` is set when the user closed a file or folder picker without choosing: nothing happened, nothing to say.
+export type MissionResult = ({ ok: true; message?: string } & MissionView) | { ok: false; message: string; canceled?: true }
 
 export type AiResult = ({ ok: true; message?: string } & AiView) | { ok: false; message: string }
 
@@ -87,15 +102,26 @@ export interface RwbmApi {
   // The manual loop: build a mission, write rw_import.txt, paste the export back, debrief and close the cycle.
   mission: (id: string) => Promise<MissionView | undefined>
   saveMission: (id: string, mission: Mission) => Promise<MissionResult>
-  // Opens a folder picker for the mission folder of one map. Nothing is written until the mission is issued.
+  // Opens a folder picker for the mission folder of one map. Nothing is written until the mission is issued. The
+  // folder is optional: a mission can be saved anywhere instead (`issueMission` with saveAs).
   chooseMissionFolder: (id: string, map: string) => Promise<MissionResult>
-  // Checks the draft and writes rw_import.txt into the mission folder.
-  issueMission: (id: string) => Promise<MissionResult>
+  // Checks the draft and writes rw_import.txt: into the mission folder, or with saveAs to a file the user picks
+  // (to keep elsewhere or send to whoever hosts the mission).
+  issueMission: (id: string, saveAs?: boolean) => Promise<MissionResult>
+  // Saves another copy of the issued mission's rw_import.txt to a file the user picks. Changes nothing.
+  saveImportCopy: (id: string) => Promise<MissionResult>
   reopenMission: (id: string) => Promise<MissionResult>
   // Saves the mission brief after the user has edited it, or clears it with null.
   setMissionBrief: (id: string, brief: MissionBrief | null) => Promise<MissionResult>
   pasteExport: (id: string, text: string) => Promise<MissionResult>
   closeMission: (id: string, debrief: Debrief) => Promise<MissionResult>
+  // Who goes out on the mission in hand: one team, and the people of it who go. Can be corrected until it closes.
+  setMissionParty: (id: string, team: number, people: number[]) => Promise<MissionResult>
+  // Chooses the team the user is working as. Every mission screen and AI job then works on that team's mission.
+  setWorkingTeam: (id: string, team: number) => Promise<MissionResult>
+  // The team remains overnight: the day ends, the clock moves, and the same mission is made ready for the next
+  // day with what was done kept done. No debrief; the tasking stays open.
+  ronMission: (id: string, report: RonReport) => Promise<MissionResult>
   voidMission: (id: string, reason: string) => Promise<MissionResult>
   // AI jobs. Every run is kept in full with its estimated cost, and every change the model proposes waits for
   // the user's decision. An approved change goes through the change service, recorded as made by the AI.
@@ -116,12 +142,25 @@ export interface RwbmApi {
   aiSetupCampaign: (id: string, map: string, guidance?: string) => Promise<AiResult>
   aiDecide: (id: string, proposalId: number, approve: boolean, note?: string) => Promise<AiResult>
   aiApproveAll: (id: string) => Promise<AiResult>
+  // Running straight through: applies every waiting proposal the app can apply and sets aside the ones it
+  // cannot, so nothing is left waiting. The message says how many of each.
+  aiSettle: (id: string) => Promise<AiResult>
   // The most one cycle may spend, in dollars; null for no limit.
   aiSetCycleLimit: (id: string, limit: number | null) => Promise<AiResult>
   // Marks the campaign as the one in use and returns it with an updated last-opened time.
   openCampaign: (id: string) => Promise<CampaignResult>
   // Moves the campaign's file to the Recycle Bin. confirmName must match the campaign's name.
   deleteCampaign: (id: string, confirmName: string) => Promise<DeleteResult>
+  // Campaign passwords (shared/access.ts). enterCampaign checks the password for a mode and remembers the mode the
+  // campaign is open in; leaveCampaign forgets it. A password can be set or (with null) removed only in Dev mode.
+  campaignAccess: (id: string) => Promise<CampaignAccess | undefined>
+  enterCampaign: (id: string, mode: AccessMode, password?: string) => Promise<AccessResult>
+  leaveCampaign: (id: string) => Promise<void>
+  setCampaignPassword: (id: string, mode: AccessMode, password: string | null) => Promise<AccessResult>
+  // Handing a campaign to someone else: exportCampaign saves a copy of its file where the user chooses, and
+  // importCampaign brings such a file in, asking before it replaces a campaign that is already here.
+  exportCampaign: (id: string) => Promise<TransferResult>
+  importCampaign: () => Promise<TransferResult>
   // AI connection. The key goes in through setAiKey and never comes back out; status only says whether one is set.
   aiStatus: () => Promise<AiStatus>
   setAiKey: (key: string) => Promise<AiActionResult>

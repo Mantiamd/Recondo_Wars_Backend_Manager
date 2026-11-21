@@ -491,3 +491,26 @@ export function addNote(data: WorldData, cycle: number, summary: string, meta: C
   }
   return { data: { ...data, events: [...data.events, event] }, event, record: null }
 }
+
+// How a side's beliefs are put to the team, in the words of the period (decision B21): each is an item S-2 holds,
+// graded the way US order-of-battle work graded them. The stored values are unchanged; this is how they are shown
+// and chosen. "estimated" and "assumed" are both Possible; a new item can be Possible only as "estimated".
+export const BELIEF_STATUS_LABELS: Record<string, string> = {
+  confirmed: 'Confirmed',
+  reported: 'Probable',
+  estimated: 'Possible',
+  assumed: 'Possible',
+  superseded: 'Superseded'
+}
+export const BELIEF_STATUS_CHOICES = ['confirmed', 'reported', 'estimated', 'superseded'] as const
+export const BELIEF_STATUS_HELP = 'Confirmed: seen by the team, photographed or captured. Probable: from a reliable source, not yet confirmed. Possible: one weak source, or deduced. Superseded: replaced by a newer item.'
+
+// The spot report form: SALUTE, the six things a team reported about what it saw.
+export const SALUTE = [
+  ['S', 'Size', 'how many'],
+  ['A', 'Activity', 'what they were doing'],
+  ['L', 'Location', 'grid, or where'],
+  ['U', 'Unit', 'uniform, insignia, who they are'],
+  ['T', 'Time', 'when seen'],
+  ['E', 'Equipment', 'weapons and gear']
+] as const

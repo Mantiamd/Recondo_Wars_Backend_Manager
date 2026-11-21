@@ -3,8 +3,10 @@ import { formatCost, JOB_LABELS, proposalFields, type AiView, type Proposal } fr
 import type { AiResult } from '../../shared/api'
 import type { CampaignSummary } from '../../shared/campaign'
 import { mapLabel } from '../../shared/maps'
+import { getProfile } from '../../shared/profiles'
 import type { WorldState } from '../../shared/world'
 import { campaignChanged } from '../Guide'
+import { Busy } from '../Hourglass'
 
 // Approvals and the AI Decision History. The AI never changes the campaign on its own: what it proposes waits
 // here until the user approves or rejects it, and every call to the model is kept in full with what it cost.
@@ -241,7 +243,7 @@ function EvaluateCard({ campaign, view, message, take }: { campaign: CampaignSum
             setBusy(false)
           }}
         >
-          {busy ? 'The AI is working…' : 'Evaluate results'}
+          {busy ? <Busy>The AI is working…</Busy> : 'Evaluate results'}
         </button>
         {!view.ready && <span className="warning-text">{view.notReady}</span>}
         {waiting > 0 && <span className="muted">{waiting} proposals waiting under Approvals.</span>}
@@ -259,20 +261,26 @@ function BetweenMissions({ campaign, view, take }: { campaign: CampaignSummary; 
     take(await (which === 'world' ? window.rwbm.aiAdvanceWorld(campaign.id) : window.rwbm.aiFindOpportunities(campaign.id)))
     setBusy(undefined)
   }
+  const item = getProfile(campaign.profileId).briefer.item
+  // Before the first mission no time has passed, so there is no enemy turn to run.
+  const firstCycle = campaign.cycle === 0
   return (
     <div className="brief-card">
-      <strong>Between missions</strong>
+      <strong>Before the mission</strong>
       <p className="muted">
-        After a cycle is closed and time has moved on, these let the campaign move with it. First the enemy commander, who is shown only the enemy&apos;s own
-        forces and what the enemy believes, decides what those forces do; then the game master proposes what actually changes in the world. Once you have
-        decided those, ask for the intel reports and leads your own sources would now produce. Everything waits here for your decision.
+        {firstCycle
+          ? `Ask for the intel reports your side's sources would produce, and the ${item} that follows from them. The mission is then drafted to that ${item}.`
+          : `Time has moved on since the last mission. First run the enemy's turn: the enemy commander, who sees only the enemy's own forces, decides what they do, and the game master proposes what changes. Decide those, then ask for the intel reports and the ${item} that follow.`}{' '}
+        What comes back waits below for your decision.
       </p>
       <div className="button-row">
-        <button disabled={busy !== undefined || !view.ready} onClick={() => void run('world')}>
-          {busy === 'world' ? 'The enemy is taking its turn… this can take a few minutes' : '1. Run the enemy\u2019s turn and advance the world'}
-        </button>
+        {!firstCycle && (
+          <button disabled={busy !== undefined || !view.ready} onClick={() => void run('world')}>
+            {busy === 'world' ? <Busy>The enemy is taking its turn… this can take a few minutes</Busy> : 'Run the enemy\u2019s turn'}
+          </button>
+        )}
         <button disabled={busy !== undefined || !view.ready} onClick={() => void run('intel')}>
-          {busy === 'intel' ? 'Writing reports…' : '2. Write intel reports and leads'}
+          {busy === 'intel' ? <Busy>Writing reports…</Busy> : `Get intel reports and a ${item}`}
         </button>
       </div>
     </div>
@@ -311,7 +319,7 @@ function StartingPicture({ campaign, view, take }: { campaign: CampaignSummary; 
             setBusy(false)
           }}
         >
-          {busy ? 'The game master is reading the map… this can take a few minutes' : 'Ask the AI to set up the enemy picture'}
+          {busy ? <Busy>The game master is reading the map… this can take a few minutes</Busy> : 'Ask the AI to set up the enemy picture'}
         </button>
       </div>
     </div>

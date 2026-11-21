@@ -5085,7 +5085,7 @@
       "label": "HVT",
       "category": "Objectives",
       "module": "RW_Core_HVT",
-      "description": "Objective. Spawns a site at this module holding a High Value Target guarded by sentries and patrols, plus optional decoy sites without the HVT. One defender can walk between the buildings. It can also hide bad civis at the real site and at every decoy. Players nearing any site may smell it first. With Booby traps on the real site and every decoy also lay a ring of traps just outside the cleared ground and the detonations and disarms count on this objective. Players restrain the HVT with ACE and bring it alive and handcuffed to a Home Base. The objective is skipped when the mission has no Home Base. Reports in the export whether it was captured or killed, by whom and when, and the defenders' detections, losses and kills. An HVT captured or killed in an earlier cycle does not return. Objectives can also be created from rw_import.txt with hvt instructions.",
+      "description": "Objective. Spawns a site at this module holding a High Value Target guarded by sentries and patrols, plus optional decoy sites without the HVT. One defender can walk between the buildings. It can also hide bad civis at the real site and at every decoy. Players nearing any site may smell it first. With Booby traps on the real site and every decoy also lay a ring of traps just outside the cleared ground and the detonations and disarms count on this objective. A punji toe-popper or tripwire classname inside the composition is planted only on a dry hole and counts the same way. Players restrain the HVT with ACE and bring it alive and handcuffed to a Home Base. The objective is skipped when the mission has no Home Base. Reports in the export whether it was captured or killed, by whom and when, and the defenders' detections, losses and kills. An HVT captured or killed in an earlier cycle does not return. Objectives can also be created from rw_import.txt with hvt instructions.",
       "importNotes": "Import instruction handler for type \"hvt\". Requires \"id\" and an 8-digit \"grid\". Every other HVT setting, including the HVT profile, composition and decoys, is optional. Extraction is a Home Base, and Create skips the objective when none is registered.",
       "fields": [
         "composition",
@@ -7932,7 +7932,7 @@
       "label": "POW",
       "category": "Objectives",
       "module": "RW_Core_POW",
-      "description": "Objective. Spawns a site at this module holding one or more restrained prisoners guarded by sentries and patrols, plus optional decoy sites without prisoners. One defender can walk between the buildings. It can also hide bad civis at the real site and at every decoy. Players nearing any site may smell it first. With Booby traps on the real site and every decoy also lay a ring of traps just outside the cleared ground and the detonations and disarms count on this objective. Players bring the prisoners alive and still handcuffed to a Home Base. The rescue completes once every surviving prisoner is there and fails if all of them die. The objective is skipped when the mission has no Home Base. Reports in the export each prisoner's state, who extracted or killed them, and the defenders' detections, losses and kills. Prisoners extracted or killed in an earlier cycle do not return. Objectives can also be created from rw_import.txt with pow instructions.",
+      "description": "Objective. Spawns a site at this module holding one or more restrained prisoners guarded by sentries and patrols, plus optional decoy sites without prisoners. One defender can walk between the buildings. It can also hide bad civis at the real site and at every decoy. Players nearing any site may smell it first. With Booby traps on the real site and every decoy also lay a ring of traps just outside the cleared ground and the detonations and disarms count on this objective. A punji toe-popper or tripwire classname inside the composition is planted only on a dry hole and counts the same way. Players bring the prisoners alive and still handcuffed to a Home Base. The rescue completes once every surviving prisoner is there and fails if all of them die. The objective is skipped when the mission has no Home Base. Reports in the export each prisoner's state, who extracted or killed them, and the defenders' detections, losses and kills. Prisoners extracted or killed in an earlier cycle do not return. Objectives can also be created from rw_import.txt with pow instructions.",
       "importNotes": "Import instruction handler for type \"pow\". Requires \"id\" and an 8-digit \"grid\"; the parser also requires at least one valid entry in \"prisoners\". Every other POW setting is optional. Extraction is a Home Base, and Create skips the objective when none is registered.",
       "fields": [
         "composition",
@@ -12224,11 +12224,11 @@
     {
       "id": "weather",
       "kind": "section",
-      "label": "Weather Control",
+      "label": "Time, Date & Weather",
       "category": "Core",
       "module": "RW_Core_Weather",
-      "description": "Sets the mission weather and optionally the time of day. Sync objects to this module to give them an ACE menu that changes the weather. Place one. If rw_import.txt has a weather settings section it replaces these values. The synced objects stay an Eden concern.",
-      "importNotes": "Server-side init for the Weather module. One per mission. The import file's weather section replaces the Eden values entirely, the same way Player Options works. There is no ID and no result: weather is a mission setting.  Synced objects gain the ACE menu. The import cannot point at those objects, so the terminals stay an Eden concern. Default weather and time still come from the weather section.",
+      "description": "Sets the mission weather and optionally the calendar date and time of day. Sync objects to this module to give them an ACE menu that changes the weather. Place one. If rw_import.txt has a weather settings section it replaces these values. The export reports the date, time and weather under the ID 'weather' so the backend can carry them into the next cycle. The synced objects stay an Eden concern.",
+      "importNotes": "Server-side init for the Time, Date & Weather module. One per mission. The import file's weather section replaces the Eden values entirely, the same way Player Options works. The module is mission-wide, so its result uses the fixed ID \"weather\": the date, clock and weather preset the backend can carry into the next cycle.  Synced objects gain the ACE menu. The import cannot point at those objects, so the terminals stay an Eden concern. Default weather, date and time still come from the weather section.",
       "fields": [],
       "settings": [
         {
@@ -12237,7 +12237,7 @@
           "type": "bool",
           "default": false,
           "label": "Debug",
-          "help": "Log weather and time changes to the server RPT."
+          "help": "Log weather and clock changes to the server RPT."
         },
         {
           "key": "defaultWeather",
@@ -12280,22 +12280,20 @@
           "help": "Adds time of day choices to the synced objects."
         },
         {
+          "key": "defaultDate",
+          "eden": "DefaultDate",
+          "type": "text",
+          "default": "none",
+          "label": "Default date",
+          "help": "Calendar date applied a few seconds after mission start. Write it as YYYY-MM-DD (for example 1968-01-31). Leave empty or 'none' to keep the mission date."
+        },
+        {
           "key": "defaultTime",
           "eden": "DefaultTime",
           "type": "text",
           "default": "none",
-          "allowed": [
-            "none",
-            "dawn",
-            "morning",
-            "noon",
-            "afternoon",
-            "dusk",
-            "night",
-            "midnight"
-          ],
           "label": "Default time",
-          "help": "Clock applied with the default weather. No change leaves the mission time alone."
+          "help": "Clock applied with the default weather. A 24-hour clock written HH:MM (for example 05:30) or a preset: dawn 05:00 / morning 08:00 / noon 12:00 / afternoon 15:00 / dusk 19:00 / night 22:00 / midnight 00:00. Leave empty or 'none' to keep the mission time."
         }
       ]
     }
@@ -12305,6 +12303,7 @@
     "players",
     "psychWarfare",
     "radio",
-    "smarterAA"
+    "smarterAA",
+    "weather"
   ]
 }

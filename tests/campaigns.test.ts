@@ -25,7 +25,7 @@ describe('profiles', () => {
 
   it.each(PROFILES)('$label has every term, a valid period and known suggested maps', (profile) => {
     for (const term of Object.values(profile.terms)) expect(term.trim()).not.toBe('')
-    expect(Object.keys(profile.terms).sort()).toEqual(['base', 'force', 'operation', 'team', 'teamPlural', 'teamShort'])
+    expect(Object.keys(profile.terms).sort()).toEqual(['base', 'force', 'intelOffice', 'intelShop', 'operation', 'team', 'teamPlural', 'teamShort'])
     expect(Date.parse(profile.period.start)).toBeLessThan(Date.parse(profile.period.end))
     expect(getProfile(profile.id)).toBe(profile)
     for (const map of profile.maps) expect(MAPS.map((m) => m.worldName)).toContain(map)

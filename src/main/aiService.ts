@@ -22,9 +22,11 @@ import {
   type RunStatus
 } from '../shared/aiJobs'
 import { advanceWorldRequest, findOpportunitiesRequest, opforTurnRequest, readOpforTurn, readOpportunities, toItem, toReport, type WorldInput } from '../shared/aiWorld'
-import { isActive, prepareMission, prepareReport } from '../shared/briefing'
+import { isActive, prepareMission, prepareReport, forTeam } from '../shared/briefing'
 import { getGuidance } from '../shared/guidance'
-import { hoursBetween } from '../shared/mission'
+import { dayOf, hoursBetween, RON_HOURS, type Mission } from '../shared/mission'
+import { isObjective, tooCloseToOtherTeams } from '../shared/rules'
+import { nameOf } from '../shared/world'
 import { ruleTexts } from '../shared/rules'
 import { getAggressor } from '../shared/aggressors'
 import type { AiResult } from '../shared/api'
@@ -220,9 +222,26 @@ export class AiService {
     })
   }
 
+  // The team the user is working as, by name, and its mission's own clock (decision B22).
+  private teamName(campaignId: string, now: Date): string | undefined {
+    const team = this.missions.workingTeamOf(campaignId)
+    const record = team === undefined ? undefined : this.world.state(campaignId, now)?.team.find((t) => t.id === team)
+    return record ? nameOf('team', record.values) : undefined
+  }
+
+  private clock(campaignId: string, campaign: CampaignSummary): string {
+    return this.missions.view(campaignId)?.time ?? campaign.gameTime
+  }
+
+  // The working team's mission, when it is a day after the first whose night the enemy has not yet acted on.
+  private nightDue(campaignId: string): Mission | undefined {
+    const mission = this.missions.view(campaignId)?.mission
+    return mission && mission.status === 'draft' && dayOf(mission) > 1 && !mission.nightWorked ? mission : undefined
+  }
+
   private worldInput(campaign: CampaignSummary, hours: number, now: Date): WorldInput {
     return {
-      campaign: { name: campaign.name, cycle: campaign.cycle, gameTime: campaign.gameTime, blufor: getProfile(campaign.profileId).label, enemy: getAggressor(campaign.aggressorId).label },
+      campaign: { name: campaign.name, cycle: campaign.cycle, gameTime: this.clock(campaign.id, campaign), blufor: getProfile(campaign.profileId).label, enemy: getAggressor(campaign.aggressorId).label },
       hours,
       assets: this.campaigns.assets(campaign.id)!,
       state: this.world.state(campaign.id, now)!,
@@ -242,8 +261,11 @@ export class AiService {
     if (waiting > 0) return fail(`Decide the ${waiting} world changes already waiting before advancing again.`)
 
     const last = this.campaigns.withDb(campaignId, (db) => (db.prepare('SELECT value FROM setting WHERE key = ?').get(ADVANCED_KEY) as { value: string } | undefined)?.value)
-    // The first advance covers a day; later ones cover the game time since the last.
-    const hours = last === undefined ? 24 : hoursBetween(last, campaign.gameTime)
+    // A team's night in the field is its own turn: the hours of that night, around where the team is, whether or
+    // not the campaign's clock moved (another team may be further on). Otherwise the first advance covers a day
+    // and later ones the game time since the last.
+    const night = this.nightDue(campaignId)
+    const hours = night ? (night.nightHours ?? RON_HOURS) : last === undefined ? 24 : hoursBetween(last, campaign.gameTime)
     if (hours === 0) return fail('No game time has passed since the world was last advanced. Close a cycle first.')
     const mapName = this.missions.view(campaignId)!.mission.map
     if (!this.maps.get(mapName)) return fail(`The AI places things from map data, and ${mapName} is not in the Map Library yet. Import its Map Index first.`)
@@ -251,9 +273,11 @@ export class AiService {
     this.running.add(campaignId)
     try {
       const input = this.worldInput(campaign, hours, now)
+      // Only the game master is told where the team was; the enemy commander works from what the enemy knows.
+      const forGameMaster = night ? { ...input, night: { day: dayOf(night) - 1, around: night.instructions.filter((i) => isObjective(i.type) && i.grid).map((i) => i.grid) } } : input
       const turn = await this.ask(campaign, opforTurnRequest(input), readOpforTurn, (v) => v.assessment, now)
       if (!turn.ok) return fail(turn.message)
-      const advance = await this.ask(campaign, advanceWorldRequest(input, turn.value), readEvaluation, (v) => v.summary, now, this.mapLookups(mapName))
+      const advance = await this.ask(campaign, advanceWorldRequest(forGameMaster, turn.value), readEvaluation, (v) => v.summary, now, this.mapLookups(mapName))
       if (!advance.ok) return fail(`The enemy's turn was decided, but the world could not be advanced: ${advance.message}`)
 
       const data = this.world.data(campaignId, now)!
@@ -262,6 +286,7 @@ export class AiService {
       this.campaigns.withDb(campaignId, (db) =>
         db.prepare('INSERT INTO setting (key, value) VALUES (?, ?) ON CONFLICT (key) DO UPDATE SET value = excluded.value').run(ADVANCED_KEY, campaign.gameTime)
       )
+      if (night) this.missions.markNightWorked(campaignId, now)
       const cost = turn.cost + advance.cost
       this.world.note(campaignId, `The AI advanced the world by ${hours} hours: the enemy set ${turn.value.intents.length} intentions and ${checked.length} changes were proposed (about ${formatCost(cost)}).`, { actor: 'llm' }, now)
       return this.done(campaignId, checked.length === 0 ? `The AI found nothing that changes in ${hours} hours (about ${formatCost(cost)}).` : `The AI proposed ${checked.length} changes for the ${hours} hours that passed (about ${formatCost(cost)}). They are waiting below.`)
@@ -283,12 +308,25 @@ export class AiService {
     const { briefer } = getProfile(campaign.profileId)
     const guidance = getGuidance(campaign.profileId)
     const have = this.briefing.get(campaignId)
-    const room = Math.max(0, guidance.rules.maxActive - have.missions.filter((m) => isActive(m, campaign.cycle)).length)
+    // Each team has its own room for a lead or tasking, and is kept clear of where the others are working.
+    const team = this.missions.workingTeamOf(campaignId)
+    const state = this.world.state(campaignId, now)!
+    const nameOfTeam = (id: number) => { const t = state.team.find((x) => x.id === id); return t ? nameOf('team', t.values) : `team ${id}` }
+    const room = Math.max(0, guidance.rules.maxActive - have.missions.filter((m) => isActive(m, campaign.cycle) && forTeam(m, team)).length)
+    const tasked = have.missions.filter((m) => isActive(m, campaign.cycle) && m.team !== undefined && m.team !== team)
+    const out = this.missions.otherTeams(campaignId)
+    const otherTeams = [...new Set([...tasked.map((m) => m.team!), ...out.map((m) => m.team)])].map((id) => ({
+      team: nameOfTeam(id),
+      target: tasked.find((m) => m.team === id)?.target,
+      grids: [...tasked.filter((m) => m.team === id && m.grid).map((m) => m.grid!), ...(out.find((m) => m.team === id)?.grids ?? [])]
+    }))
+    const otherGrids = otherTeams.flatMap((t) => t.grids)
     const mapName = this.missions.view(campaignId)!.mission.map
 
     this.running.add(campaignId)
     try {
-      const request = findOpportunitiesRequest({ ...this.worldInput(campaign, 0, now), guidance, briefer, reports: have.reports, items: have.missions, room })
+      const unfinished = this.missions.lastUnfinished(campaignId)
+      const request = findOpportunitiesRequest({ ...this.worldInput(campaign, 0, now), guidance, briefer, reports: have.reports, items: have.missions.filter((m) => forTeam(m, team)), room, unfinished, team: team === undefined ? undefined : nameOfTeam(team), otherTeams })
       const asked = await this.ask(campaign, request, readOpportunities, (v) => `${v.reports.length} reports and ${v.items.length} ${briefer.itemPlural} proposed.`, now)
       if (!asked.ok) return fail(asked.message)
 
@@ -300,9 +338,17 @@ export class AiService {
           return { change: { op: 'report' as const, report }, summary: `Intel report: ${r.subject}`, reason: r.reason, problem: 'problem' in checked ? checked.problem : undefined }
         }),
         ...asked.value.items.map((i, index) => {
-          const item = toItem(i, mapName)
+          const item = { ...toItem(i, mapName), ...(team !== undefined ? { team } : {}) }
           const checked = prepareMission(item, campaign, have.missions, now)
-          const problem = 'problem' in checked ? checked.problem : index >= room ? `There is room for only ${room} more ${briefer.itemPlural}.` : undefined
+          const close = tooCloseToOtherTeams(item.grid, otherGrids, campaign.profileId, 'bluforToc')
+          const problem =
+            'problem' in checked
+              ? checked.problem
+              : index >= room
+                ? `There is room for only ${room} more ${briefer.itemPlural}.`
+                : close
+                  ? `It is ${close.metres} m from where another team is working; teams are kept at least ${close.rule.enforce!.apart!.minMetres / 1000} km apart.`
+                  : undefined
           return { change: { op: 'lead' as const, item }, summary: `New ${briefer.item}: ${i.target}`, reason: i.reason, problem }
         })
       ]
@@ -311,6 +357,15 @@ export class AiService {
     } finally {
       this.running.delete(campaignId)
     }
+  }
+
+  // What the people supporting the team from outside it reported during one cycle.
+  private enablerReports(campaignId: string, campaign: CampaignSummary, cycle: number): { source: string; grade: string; grid?: string; subject: string; body: string }[] {
+    const guidance = getGuidance(campaign.profileId)
+    return this.briefing
+      .get(campaignId)
+      .reports.filter((r) => r.cycle === cycle && guidance.enablers.includes(r.source))
+      .map((r) => ({ source: guidance.intelSources.find((s) => s.id === r.source)?.label ?? r.source, grade: `${r.reliability}-${r.credibility}`, grid: r.grid, subject: r.subject, body: r.body }))
   }
 
   private limit(db: DatabaseSync): number | null {
@@ -332,9 +387,12 @@ export class AiService {
     return this.campaigns.withDb(campaignId, (db) => {
       const runs = (db.prepare('SELECT * FROM ai_run ORDER BY id DESC').all() as unknown as RunRow[]).map(toRun)
       const proposals = (db.prepare('SELECT * FROM proposal ORDER BY id').all() as unknown as ProposalRow[]).map(toProposal)
+      const advancedTo = (db.prepare('SELECT value FROM setting WHERE key = ?').get(ADVANCED_KEY) as { value: string } | undefined)?.value
       return {
         ready: notReady === undefined,
         notReady,
+        // Nothing is due before the first mission: the world has only just been laid out.
+        worldDue: (campaign.cycle > 0 && (advancedTo === undefined || hoursBetween(advancedTo, campaign.gameTime) > 0)) || this.nightDue(campaignId) !== undefined,
         model: this.access.settings().model,
         runs,
         proposals,
@@ -411,9 +469,10 @@ export class AiService {
     const data = this.world.data(campaignId, now)!
     const settings = this.access.settings()
     const request = evaluateResultsRequest({
-      campaign: { name: campaign.name, cycle: latest.mission.cycle, gameTime: campaign.gameTime, blufor: getProfile(campaign.profileId).label, enemy: getAggressor(campaign.aggressorId).label },
+      campaign: { name: campaign.name, cycle: latest.mission.cycle, gameTime: latest.mission.time ?? campaign.gameTime, blufor: getProfile(campaign.profileId).label, enemy: getAggressor(campaign.aggressorId).label },
       mission: latest.mission,
       results: latest.rows,
+      enablerReports: this.enablerReports(campaignId, campaign, latest.mission.cycle),
       state: data.state,
       rules: ruleTexts(campaign.profileId, 'gameMaster')
     })
@@ -470,7 +529,7 @@ export class AiService {
     const mission = this.missions.view(campaignId)!.mission
     if (mission.status !== 'draft') return fail('The mission has already been issued. Take it back to a draft before asking for a new one.')
     const briefing = this.briefing.get(campaignId)
-    const openItems = briefing.missions.filter((m) => isActive(m, campaign.cycle))
+    const openItems = briefing.missions.filter((m) => isActive(m, campaign.cycle) && forTeam(m, mission.team))
     const map = this.maps.get(mission.map)
     if (!map) return fail(`The AI places things from map data, and ${mission.map} is not in the Map Library yet. Import its Map Index first.`)
     const before = this.view(campaignId)!
@@ -480,9 +539,11 @@ export class AiService {
 
     const assets = this.campaigns.assets(campaignId)!
     const state = this.world.state(campaignId, now)!
+    const history = this.missions.historyFor(campaignId)
     const settings = this.access.settings()
     const request = draftMissionRequest({
-      campaign: { name: campaign.name, cycle: mission.cycle, gameTime: campaign.gameTime, blufor: getProfile(campaign.profileId).label, enemy: getAggressor(campaign.aggressorId).label },
+      campaign: { name: campaign.name, cycle: mission.cycle, gameTime: this.clock(campaignId, campaign), blufor: getProfile(campaign.profileId).label, enemy: getAggressor(campaign.aggressorId).label },
+      team: this.teamName(campaignId, now),
       mission,
       assets,
       state,
@@ -490,7 +551,8 @@ export class AiService {
       profileId: campaign.profileId,
       rules: ruleTexts(campaign.profileId, 'gameMaster'),
       items: openItems,
-      reports: briefing.reports
+      reports: briefing.reports,
+      history
     })
     const lookups: MapLookups = {
       squares: () => this.mapTools.squares(mission.map),
@@ -523,16 +585,17 @@ export class AiService {
       })
       if (!draft) return fail(`${error} It cost about ${formatCost(cost)}. The full exchange is in the AI Decision History.`)
 
-      const { mission: drafted, dropped } = draftToMission(draft, mission, assets, state, campaign.profileId)
+      const { mission: drafted, dropped } = draftToMission(draft, mission, assets, state, campaign.profileId, history)
       const saved = this.missions.saveDraft(campaignId, drafted, now)
       if (!saved.ok) return fail(`The AI's draft could not be saved: ${saved.message}`)
       this.world.note(campaignId, `The AI drafted the mission for cycle ${mission.cycle}: ${drafted.instructions.length} instructions (about ${formatCost(cost)}).`, { actor: 'llm' }, now)
+      const added = drafted.instructions.length - (dayOf(mission) > 1 ? mission.instructions.length : 0)
       const problems = saved.issues.filter((i) => i.level === 'error').length
       const broken = saved.issues.filter((i) => i.level === 'warning' && i.message.includes('ule')).length
       return this.done(
         campaignId,
         [
-          `The AI drafted ${drafted.instructions.length} instructions for about ${formatCost(cost)}.`,
+          dayOf(mission) > 1 ? `The AI added ${added} instructions for day ${dayOf(mission)} for about ${formatCost(cost)}.` : `The AI drafted ${drafted.instructions.length} instructions for about ${formatCost(cost)}.`,
           problems > 0 ? `${problems} need fixing before the mission can be sent; they are listed under Check and send.` : 'Review them, change what you like, then write the file.',
           ...(broken > 0 ? [`${broken} of your rules are not met; see Check and send.`] : []),
           ...dropped
@@ -597,13 +660,13 @@ export class AiService {
     this.running.add(campaignId)
     try {
       const request = writeOpordRequest({
-        campaign: { name: campaign.name, cycle: mission.cycle, gameTime: campaign.gameTime },
+        campaign: { name: campaign.name, cycle: mission.cycle, gameTime: this.clock(campaignId, campaign) },
         profile: getProfile(campaign.profileId),
         guidance: getGuidance(campaign.profileId),
         mission,
         state: this.world.state(campaignId, now)!,
         reports: have.reports,
-        items: have.missions,
+        items: have.missions.filter((m) => forTeam(m, mission.team)),
         places: (this.maps.get(mission.map)?.places ?? []).map((p) => ({ name: p.name, kind: p.kind, grid: p.grid })),
         rules: ruleTexts(campaign.profileId, 'bluforToc')
       })
@@ -652,6 +715,28 @@ export class AiService {
       db.prepare('UPDATE proposal SET status = ?, decided_at = ?, note = ?, event_id = ? WHERE id = ?').run(approve === true ? 'approved' : 'rejected', now.toISOString(), why, eventId, proposal.id)
     )
     return this.done(campaignId)
+  }
+
+  // Running straight through (decision B19): the user plays in the missions and must not read the game master's
+  // work, so nothing waits for a decision. Every waiting proposal the app can apply is applied, in the order
+  // proposed, through the same path as an approval; one it cannot apply is set aside with the reason. Each is
+  // still kept as a proposal and in the Duty Log, where it can be read and corrected in Dev mode.
+  settle(campaignId: string, now = new Date()): AiResult {
+    const view = this.view(campaignId)
+    if (!view) return fail('That campaign was not found.')
+    let applied = 0
+    let setAside = 0
+    for (const proposal of view.proposals.filter((p) => p.status === 'pending')) {
+      const result = proposal.problem ? undefined : this.decide(campaignId, proposal.id, true, 'Applied without review (running straight through).', now)
+      if (result?.ok) {
+        applied += 1
+        continue
+      }
+      const why = proposal.problem || (result && !result.ok ? result.message : 'It could not be applied.')
+      this.decide(campaignId, proposal.id, false, `Set aside without review: ${why}`.slice(0, 500), now)
+      setAside += 1
+    }
+    return this.done(campaignId, `${applied} applied${setAside > 0 ? `, ${setAside} set aside` : ''}.`)
   }
 
   // Approves every waiting proposal the app can apply, in the order they were proposed.

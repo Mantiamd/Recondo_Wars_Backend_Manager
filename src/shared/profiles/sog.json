@@ -3,16 +3,23 @@
   "label": "MACV-SOG",
   "emblem": "recondo-wars",
   "description": "Cross-border reconnaissance and direct action by MACV-SOG Recon Teams launched from forward operating bases.",
-  "period": { "start": "1964-01-24", "end": "1972-04-30" },
+  "period": {
+    "start": "1964-01-24",
+    "end": "1972-04-30"
+  },
   "terms": {
     "force": "MACV-SOG",
     "team": "Recon Team",
     "teamShort": "RT",
     "teamPlural": "Recon Teams",
     "base": "FOB",
-    "operation": "Operation"
+    "operation": "Operation",
+    "intelShop": "S-2 Shop",
+    "intelOffice": "S-2"
   },
-  "maps": ["rtbf_oscar_eight"],
+  "maps": [
+    "rtbf_oscar_eight"
+  ],
   "missionTypes": [],
   "briefer": {
     "title": "Ops Officer",

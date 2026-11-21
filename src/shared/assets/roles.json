@@ -1,4 +1,9 @@
 {
+  "excludedNote": "RW_2 systems the backend never uses: never placed in a mission, never written to rw_import.txt and not offered in the Campaign Creation Wizard or on Enemy Assets. Their classname settings need no role. Set them up in Eden by hand if a mission wants them.",
+  "excluded": [
+    "radio",
+    "smarterAA"
+  ],
   "roles": [
     {
       "id": "infantry",
@@ -33,7 +38,6 @@
         "sr71.patrolClassnames",
         "wiretap.defenderClassnames",
         "wiretap.patrolClassnames",
-        "radio.patrolClassnames",
         "logisticsRoute.escortClassnames",
         "logisticsRoute.guardClassname"
       ]
@@ -42,10 +46,9 @@
       "id": "scouts",
       "label": "Scouts, trackers and ambushers",
       "kind": "unit",
-      "description": "Light, fast troops: tracker teams, the hunters sent after a radio, and the riflemen of near and waterway ambushes.",
+      "description": "Light, fast troops: tracker teams and the riflemen of near and waterway ambushes.",
       "settings": [
         "tracker.unitClassnames",
-        "radio.hunterClassnames",
         "nearAmbush.unitClassnames",
         "waterwayAmbush.unitClassnames"
       ]
@@ -131,10 +134,9 @@
       "id": "staticGuns",
       "label": "Heavy machine guns and anti-aircraft guns",
       "kind": "weapon",
-      "description": "Crewed static weapons, including the guns Smarter AA controls.",
+      "description": "Crewed static weapons.",
       "settings": [
-        "staticDefense.gunClassnames",
-        "smarterAA.gunWhitelist"
+        "staticDefense.gunClassnames"
       ]
     },
     {

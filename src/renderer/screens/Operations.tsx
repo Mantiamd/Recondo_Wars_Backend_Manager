@@ -20,8 +20,10 @@ import { INSTRUCTION_SYSTEMS, systemFor, type RegistrySetting, type SettingValue
 import { nameOf, STRENGTHS, WORLD, type WorldState } from '../../shared/world'
 import type { CampaignProfile } from '../../shared/profiles'
 import { campaignChanged } from '../Guide'
+import { BUTTONS } from '../../shared/guide'
 import { EvaluateResults } from './AiScreens'
 import { BriefPanel } from './Brief'
+import { Busy } from '../Hourglass'
 
 // Operations: one cycle of the campaign, start to finish. Build the mission and write rw_import.txt, play it in
 // Arma, paste the #rwexport text back, debrief, and close the cycle. Nothing here calls the AI: this is the loop
@@ -311,9 +313,16 @@ export function Operations({ campaign, profile, onCampaign }: { campaign: Campai
     setMessage(result.message ? { ok: true, text: result.message } : undefined)
     campaignChanged()
   }
-  const issue = async () => {
+  const issue = async (saveAs: boolean) => {
     if (dirty && !take(await window.rwbm.saveMission(campaign.id, draft))) return
-    take(await window.rwbm.issueMission(campaign.id), 'rw_import.txt written. The mission is in play.')
+    const result = await window.rwbm.issueMission(campaign.id, saveAs)
+    if (!result.ok && result.canceled) return
+    take(result, saveAs ? 'rw_import.txt saved. Put it into the mission folder under that name. The mission is in play.' : 'rw_import.txt written. The mission is in play.')
+  }
+  const saveCopy = async () => {
+    const result = await window.rwbm.saveImportCopy(campaign.id)
+    if (!result.ok && result.canceled) return
+    setMessage({ ok: result.ok, text: result.message ?? 'Saved.' })
   }
   const current = draft.instructions.find((i) => i.id === selected)
   const errors = view.issues.filter((i) => i.level === 'error')
@@ -371,12 +380,10 @@ export function Operations({ campaign, profile, onCampaign }: { campaign: Campai
                 <div className="button-row">
                   <button onClick={() => void draftWithAi()} disabled={drafting}>
                     {drafting
-                      ? 'The AI is drafting… this can take a minute or two'
+                      ? <Busy>The AI is drafting… this can take a minute or two</Busy>
                       : draft.instructions.length > 0
                         ? 'Ask the AI to revise this draft'
-                        : draft.guidance.trim() === ''
-                          ? 'Ask the AI to choose and draft a mission'
-                          : 'Ask the AI to draft this mission'}
+                        : 'Ask the AI to draft the mission'}
                   </button>
                   <span className="muted">
                     It reads your guidance, the enemy picture and the map, and fills in the instructions below for you to review. Nothing is sent to the game.
@@ -435,7 +442,10 @@ export function Operations({ campaign, profile, onCampaign }: { campaign: Campai
               </button>
             </p>
             {view.folderProblem && <p className="issues error">✗ {view.folderProblem}</p>}
-            <p className="muted">The folder that holds <code>mission.sqm</code>.</p>
+            <p className="muted">
+              Optional: the folder that holds <code>mission.sqm</code>. Without it, save <code>rw_import.txt</code> anywhere and put it into the mission folder
+              yourself.
+            </p>
             <p>
               This campaign&apos;s ID: <code>{campaign.id}</code>{' '}
               <button
@@ -464,7 +474,12 @@ export function Operations({ campaign, profile, onCampaign }: { campaign: Campai
         {view.mission.status !== 'draft' && (
           <p>
             {mission.title || 'Untitled mission'} on {mapLabel(mission.map)}, {mission.instructions.length} instructions.
-            {mission.guidance ? ` ${mission.guidance}` : ''}
+            {mission.guidance ? ` ${mission.guidance}` : ''}{' '}
+            {(view.mission.status === 'issued' || view.mission.status === 'results') && (
+              <button className="secondary" onClick={() => void saveCopy()}>
+                {BUTTONS.saveCopy}
+              </button>
+            )}
           </p>
         )}
       </section>
@@ -585,11 +600,17 @@ export function Operations({ campaign, profile, onCampaign }: { campaign: Campai
             <button className="secondary" onClick={() => void save()} disabled={!dirty}>
               Save draft
             </button>
-            <button onClick={() => void issue()} disabled={!dirty && (errors.length > 0 || !view.folder || view.folderProblem !== undefined)}>
-              Write rw_import.txt
+            <button onClick={() => void issue(false)} disabled={!dirty && (errors.length > 0 || !view.folder || view.folderProblem !== undefined)}>
+              {BUTTONS.issue}
+            </button>
+            <button className="secondary" onClick={() => void issue(true)} disabled={!dirty && errors.length > 0}>
+              {BUTTONS.saveAs}
             </button>
           </div>
-          <p className="muted">Writing the file puts the mission in play as cycle {mission.cycle}. It replaces any rw_import.txt already in the mission folder.</p>
+          <p className="muted">
+            Either puts the mission in play as cycle {mission.cycle}. “{BUTTONS.issue}” replaces any rw_import.txt already in the mission folder; “{BUTTONS.saveAs}”
+            saves it wherever you choose.
+          </p>
         </section>
       )}
 
@@ -704,7 +725,7 @@ export function Operations({ campaign, profile, onCampaign }: { campaign: Campai
               </tbody>
             </table>
           )}
-          {people.length === 0 && <p className="muted">No one is on the roster yet. Add people under Task Org. &amp; Roster.</p>}
+          {people.length === 0 && <p className="muted">No one is in the task organization yet. Add people under Team Room → Task Organization.</p>}
           {linked.length > 0 && (
             <table>
               <thead>

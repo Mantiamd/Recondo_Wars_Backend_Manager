@@ -3,6 +3,7 @@ import type { CampaignSummary } from '../../shared/campaign'
 import { MAX_MAP_NOTES, type MapImportResult, type MapSummary } from '../../shared/mapLibrary'
 import { mapLabel } from '../../shared/maps'
 import { MapView } from './MapView'
+import { Busy } from '../Hourglass'
 
 // Map Library: what the app knows about each terrain, imported from RW_2's Map Index export. Map data belongs to
 // the app, so every campaign on the same terrain shares it.
@@ -71,7 +72,7 @@ export function MapLibrary({ campaign }: { campaign: CampaignSummary }) {
         </p>
         <div className="button-row">
           <button onClick={() => void importFile()} disabled={busy}>
-            {busy ? 'Importing…' : 'Import map file…'}
+            {busy ? <Busy>Importing…</Busy> : 'Import map file…'}
           </button>
         </div>
 

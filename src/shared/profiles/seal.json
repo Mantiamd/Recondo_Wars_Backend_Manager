@@ -3,16 +3,23 @@
   "label": "SEAL Teams",
   "emblem": "seal",
   "description": "Riverine and coastal direct action, ambushes and prisoner snatches by Navy SEAL platoons and squads in the Delta.",
-  "period": { "start": "1966-02-01", "end": "1973-03-31" },
+  "period": {
+    "start": "1966-02-01",
+    "end": "1973-03-31"
+  },
   "terms": {
     "force": "SEAL Team",
     "team": "Squad",
     "teamShort": "Sqd",
     "teamPlural": "Squads",
     "base": "Det Base",
-    "operation": "Op"
+    "operation": "Op",
+    "intelShop": "Intelligence (NILO)",
+    "intelOffice": "the NILO"
   },
-  "maps": ["rtbf_tien_giang"],
+  "maps": [
+    "rtbf_tien_giang"
+  ],
   "missionTypes": [],
   "briefer": {
     "title": "NILO",

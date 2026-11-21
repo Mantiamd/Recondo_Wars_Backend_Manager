@@ -52,6 +52,10 @@ export interface AssetTier {
 
 export const ASSET_ROLES = catalogue.roles as AssetRole[]
 
+// RW_2 systems the backend never uses (the Radio module): never placed, never written, never offered.
+export const EXCLUDED_SYSTEMS: readonly string[] = catalogue.excluded
+export const isExcluded = (system: string): boolean => EXCLUDED_SYSTEMS.includes(system)
+
 // Classname settings that are the same whatever the faction.
 export const SHARED_CLASSNAME_SETTINGS: readonly string[] = catalogue.shared
 
@@ -68,8 +72,9 @@ export function classnamesFor(faction: FactionAssets, role: string, tier?: strin
 }
 
 // Every setting in the registry that takes classnames, as "system.setting".
+// The systems the backend never uses are left out.
 export function classnameSettings(): string[] {
-  return REGISTRY.systems.flatMap((system) =>
+  return REGISTRY.systems.filter((system) => !isExcluded(system.id)).flatMap((system) =>
     system.settings.filter((s) => (s.type === 'list' || s.type === 'text') && /class/i.test(s.key)).map((s) => `${system.id}.${s.key}`)
   )
 }

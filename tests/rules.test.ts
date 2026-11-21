@@ -16,7 +16,8 @@ import { draftableFor, draftMissionRequest, draftToMission, type DraftReply } fr
 import { checkSetup, readSetup, resolveAreaName, type SetupReply } from '../src/shared/aiSetup'
 import { startingCampaignAssets } from '../src/shared/assets/campaign'
 import { checkMission, emptyMission, newInstruction, type Mission } from '../src/shared/mission'
-import { forbiddenSystems, isObjective, RULE_ROLES, RULES, ruleIssues, rulesFor, ruleTexts } from '../src/shared/rules'
+import { forbiddenSystems, isObjective, playersDetectedIn, tooCloseToOtherTeams, RULE_ROLES, RULES, ruleIssues, rulesFor, ruleTexts } from '../src/shared/rules'
+import { readExport } from '../src/shared/rw2/exportDocument'
 import { systemFor } from '../src/shared/rw2/registry'
 import { defaultTheater, emptyWorld, emptyWorldData } from '../src/shared/world'
 
@@ -30,16 +31,20 @@ describe('the author’s rules', () => {
       expect(RULE_ROLES, rule.id).toContain(rule.role)
       expect(['overall', 'sog', 'seal'], rule.id).toContain(rule.scope)
       expect(rule.text.length, rule.id).toBeGreaterThan(15)
-      for (const id of [...(rule.enforce?.forbidSystems ?? []), ...(rule.enforce?.near?.systems ?? [])]) expect(systemFor('instruction', id), `${rule.id}: ${id}`).toBeDefined()
+      for (const id of [...(rule.enforce?.forbidSystems ?? []), ...(rule.enforce?.near?.systems ?? []), ...(rule.enforce?.cover?.systems ?? []), ...(rule.enforce?.onlyAfterDetected ?? [])]) expect(systemFor('instruction', id), `${rule.id}: ${id}`).toBeDefined()
     }
   })
 
   it('apply overall or to one profile', () => {
-    expect(rulesFor('sog').map((r) => r.id)).toEqual(['patrols-near-objectives', 'sog-no-booby-traps'])
-    expect(rulesFor('seal').map((r) => r.id)).toEqual(['patrols-near-objectives'])
-    expect(ruleTexts('sog', 'gameMaster')).toHaveLength(2)
+    expect(rulesFor('sog').map((r) => r.id)).toEqual(['patrols-near-objectives', 'teams-apart-missions', 'teams-apart-taskings', 'sog-no-booby-traps', 'sog-trackers-after-detection', 'sog-reinforcements-at-objectives'])
+    expect(rulesFor('seal').map((r) => r.id)).toEqual(['patrols-near-objectives', 'teams-apart-missions', 'teams-apart-taskings'])
+    expect(ruleTexts('sog', 'gameMaster')).toHaveLength(5)
+    expect(ruleTexts('sog', 'bluforToc')).toHaveLength(1)
     expect(ruleTexts('sog', 'opforCommander')).toEqual([])
-    expect(forbiddenSystems('sog')).toEqual(['boobyTrapArea'])
+    // Trackers wait on a detection: held back until one is known.
+    expect(forbiddenSystems('sog')).toEqual(['boobyTrapArea', 'tracker'])
+    expect(forbiddenSystems('sog', { playersDetected: false })).toEqual(['boobyTrapArea', 'tracker'])
+    expect(forbiddenSystems('sog', { playersDetected: true })).toEqual(['boobyTrapArea'])
     expect(forbiddenSystems('seal')).toEqual([])
   })
 
@@ -53,7 +58,7 @@ describe('rules checked against a mission', () => {
   const ins = (type: string, label: string, grid: string) => ({ type, id: label, label, grid })
 
   it('SOG: booby traps are flagged; SEAL: they are not', () => {
-    const mission = [ins('camp', 'Camp', '1100 0800'), ins('boobyTrapArea', 'Traps', '1101 0800')]
+    const mission = [ins('camp', 'Camp', '1100 0800'), ins('boobyTrapArea', 'Traps', '1101 0800'), ins('reinforcements', 'QRF', '1100 0810')]
     expect(ruleIssues(mission, 'sog')).toEqual([{ level: 'warning', message: 'Traps: breaks the rule "Do not use booby traps in a MACV-SOG campaign."' }])
     expect(ruleIssues(mission, 'seal')).toEqual([])
   })
@@ -82,11 +87,82 @@ describe('rules checked against a mission', () => {
     const add = (type: string, grid: string) => mission.instructions.push({ ...newInstruction(type, mission, assets, 'nva')!, label: type, grid })
     add('camp', '1100 0800')
     add('footPatrol', '1600 1500')
+    add('reinforcements', '1100 0820')
     const ctx = { campaign: { id: 'RW_X', maps: ['rtbf_oscar_eight'] }, assets, worldSizes: { rtbf_oscar_eight: 20480 } }
     expect(checkMission(mission, ctx)).toEqual([])
     const withRules = checkMission(mission, { ...ctx, profileId: 'sog' })
     expect(withRules.map((i) => i.level)).toEqual(['warning'])
     expect(withRules[0]!.message).toContain('from the nearest objective')
+  })
+})
+
+describe('SOG: trackers only after a recon team has been detected', () => {
+  const ins = (type: string, label: string, grid: string) => ({ type, id: label, label, grid })
+  const mission = [ins('camp', 'Camp', '1100 0800'), ins('reinforcements', 'QRF', '1100 0810'), ins('tracker', 'Trackers', '1120 0800')]
+
+  it('are flagged until an earlier mission reported the team spotted', () => {
+    expect(ruleIssues(mission, 'sog', { playersDetected: false })).toEqual([
+      { level: 'warning', message: expect.stringMatching(/^Trackers: no recon team has been detected in an earlier mission yet\. Rule: "Use trackers only once/) }
+    ])
+    expect(ruleIssues(mission, 'sog', { playersDetected: true })).toEqual([])
+    // Without the campaign's history the rule is not judged, and SEAL campaigns do not have it.
+    expect(ruleIssues(mission, 'sog')).toEqual([])
+    expect(ruleIssues(mission, 'seal', { playersDetected: false })).toEqual([])
+  })
+
+  it('reads a detection from any result that says the team was spotted', () => {
+    const doc = (fields: string) => readExport(`[["header",[["type","export"],["campaignId","RW_X"],["map","m"],["cycle",1],["formatVersion",1]]],["results",[["x_1",[["type","areaPatrol"],${fields}]]]]]`).doc!
+    expect(playersDetectedIn(doc('["detected",false],["contacts",[]]'))).toBe(false)
+    expect(playersDetectedIn(doc('["detected",true],["contacts",[]]'))).toBe(true)
+    expect(playersDetectedIn(doc('["contacts",[[["kind","detected"],["clock","09:00"],["grid","11000800"]]]]'))).toBe(true)
+    expect(playersDetectedIn(doc('["contacts",[[["kind","loss"],["clock","09:00"],["grid","11000800"]]]]'))).toBe(false)
+  })
+
+  it('are left out of what the AI may draft until then, and the AI is told why', () => {
+    expect(draftableFor('sog', { playersDetected: false }).map((s) => s.id)).not.toContain('tracker')
+    expect(draftableFor('sog', { playersDetected: true }).map((s) => s.id)).toContain('tracker')
+    const base = { campaign: { name: 'Rhino', cycle: 2, gameTime: '1964-01-25T06:00', blufor: 'MACV-SOG', enemy: 'NVA' }, mission: emptyMission(2, 'rtbf_oscar_eight'), assets, state: emptyWorld(), profileId: 'sog' as const }
+    expect(draftMissionRequest({ ...base, history: { playersDetected: false } }).user).toContain('"aReconTeamHasBeenDetectedInAnEarlierMission": false')
+    const reply: DraftReply = { title: 'x', concept: 'y', instructions: [{ system: 'tracker', name: 'Trackers', grid: '11000800', targetGrid: null, faction: 'nva', tier: null, entityId: null, reason: 'r' }] }
+    expect(draftToMission(reply, base.mission, assets, emptyWorld(), 'sog', { playersDetected: false }).dropped).toEqual(["Trackers: the AI may not draft 'tracker'."])
+    expect(draftToMission(reply, base.mission, assets, emptyWorld(), 'sog', { playersDetected: true }).mission.instructions).toHaveLength(1)
+  })
+})
+
+describe('teams are kept apart', () => {
+  const ins = (type: string, label: string, grid: string) => ({ type, id: label, label, grid })
+
+  it('flags an objective closer than 3 km to where another team is working', () => {
+    const mission = [ins('destroy', 'Cache', '1100 0800'), ins('reinforcements', 'QRF', '1100 0810')]
+    expect(ruleIssues(mission, 'sog', { playersDetected: true, otherTeams: ['1500 0800'] })).toEqual([])
+    const close = ruleIssues(mission, 'sog', { playersDetected: true, otherTeams: ['1300 0800'] })
+    expect(close).toHaveLength(1)
+    expect(close[0]!.message).toMatch(/^Cache: it is 2000 m from where another team is working\. Rule: "When more than one team is out/)
+    // With no other team out there is nothing to keep clear of.
+    expect(ruleIssues(mission, 'sog', { playersDetected: true, otherTeams: [] })).toEqual([])
+  })
+
+  it('measures a tasking the same way', () => {
+    expect(tooCloseToOtherTeams('11000800', ['13000800'], 'sog', 'bluforToc')).toMatchObject({ metres: 2000 })
+    expect(tooCloseToOtherTeams('11000800', ['15000800'], 'sog', 'bluforToc')).toBeUndefined()
+    expect(tooCloseToOtherTeams(undefined, ['13000800'], 'sog', 'bluforToc')).toBeUndefined()
+  })
+})
+
+describe('SOG: reinforcements over every objective area', () => {
+  const ins = (type: string, label: string, grid: string) => ({ type, id: label, label, grid })
+
+  it('flags an objective with no reinforcements zone within 500 m', () => {
+    const mission = [ins('camp', 'Camp', '1100 0800'), ins('wiretap', 'Tap', '1400 0800'), ins('reinforcements', 'QRF at the camp', '1120 0830')]
+    const issues = ruleIssues(mission, 'sog')
+    expect(issues).toHaveLength(1)
+    expect(issues[0]!.message).toMatch(/^Tap: the nearest Reinforcements is 2\d{3} m away\. Rule: "Put a reinforcements zone over every objective area/)
+  })
+
+  it('says so when the mission has none at all, and is SOG only', () => {
+    const mission = [ins('destroy', 'Cache', '1100 0800')]
+    expect(ruleIssues(mission, 'sog')[0]!.message).toMatch(/^Cache: the mission has no Reinforcements\. Rule:/)
+    expect(ruleIssues(mission, 'seal')).toEqual([])
   })
 })
 

@@ -33,10 +33,10 @@ function createWindow(): void {
 app.whenReady().then(() => {
   const dataDir = app.getPath('userData')
   const campaigns = new CampaignStore(join(dataDir, 'campaigns'))
-  registerIpc(campaigns)
   const maps = new MapStore(join(dataDir, 'maps'))
   registerMapIpc(maps)
   const missions = registerMissionIpc(campaigns, maps, join(dataDir, 'snapshots'))
+  registerIpc(campaigns, (id) => missions.workingTeamOf(id))
   void seedBundledMaps(maps, join(app.getAppPath(), 'resources', 'maps'))
   const keys = new KeyStore(join(dataDir, 'ai', 'api-key.bin'), {
     isAvailable: () => safeStorage.isEncryptionAvailable(),

@@ -2,9 +2,9 @@ import { useState } from 'react'
 import { getAggressor } from '../../shared/aggressors'
 import type { CampaignSummary } from '../../shared/campaign'
 import type { CampaignProfile } from '../../shared/profiles'
-import { find, nameOf, visibleTo, WORLD, type FieldValue, type WorldEvent } from '../../shared/world'
+import { BELIEF_STATUS_CHOICES, BELIEF_STATUS_HELP, BELIEF_STATUS_LABELS, find, nameOf, SALUTE, visibleTo, WORLD, type FieldValue, type WorldEvent } from '../../shared/world'
 import type { Mode } from '../navigation'
-import { useWorld, WorldRecords } from '../WorldRecords'
+import { useWorld, WorldRecords, type FieldText } from '../WorldRecords'
 
 // The screens where the campaign's world is built and edited by hand. Each is a set of record lists over the same
 // world; what differs is which records they show. Player mode only ever shows BLUFOR's own picture and the common
@@ -65,13 +65,13 @@ export function AggressorScreen({ campaign }: Props) {
   )
 }
 
-export function RosterScreen({ campaign, profile }: Props & { profile: CampaignProfile }) {
+export function TaskOrganizationScreen({ campaign, profile }: Props & { profile: CampaignProfile }) {
   const [view, setView] = useWorld(campaign)
   if (!view) return <div className="panel">Loading…</div>
   return (
     <>
       <WorldRecords campaign={campaign} view={view} onView={setView} table="team" title={profile.terms.teamPlural} />
-      <WorldRecords campaign={campaign} view={view} onView={setView} table="person" title="Roster" intro="Everyone on your side, counted exactly. Add or change a name at any time." />
+      <WorldRecords campaign={campaign} view={view} onView={setView} table="person" title="People" intro="Everyone on your side, counted exactly. Add or change a name at any time." />
       <WorldRecords
         campaign={campaign}
         view={view}
@@ -85,11 +85,43 @@ export function RosterScreen({ campaign, profile }: Props & { profile: CampaignP
   )
 }
 
-export function KnowledgeScreen({ campaign, mode }: Props) {
+// The spot report's SALUTE hints, shown above the form.
+function SaluteHints() {
+  return (
+    <div className="salute">
+      <strong>SALUTE</strong>
+      {SALUTE.map(([letter, word, what]) => (
+        <span key={letter}>
+          <b>{letter}</b> {word} <span className="muted">({what})</span>
+        </span>
+      ))}
+    </div>
+  )
+}
+
+const STATUS_TEXT = { label: 'Graded', help: BELIEF_STATUS_HELP, choices: BELIEF_STATUS_CHOICES, choiceLabels: BELIEF_STATUS_LABELS }
+
+// The team's own picture, in the words of the period (decision B21).
+const SPOT_REPORT_TEXT: Record<string, FieldText> = {
+  belief: {
+    label: 'Spot report',
+    help: 'Write it in SALUTE order. Any part you do not know, leave out.',
+    placeholder:
+      'S: 6 to 10 men. A: carrying loads east along the north bank. L: 1250 0450. U: khaki, no insignia. T: 0600 this morning. E: AKs, one RPD, bicycles.'
+  },
+  subject: { label: 'About (if known)', help: 'The enemy force or site it concerns, if S-2 already has it on file.' },
+  status: STATUS_TEXT,
+  source: { label: 'Reported by', placeholder: 'e.g. RT Python, Covey 52, a rallier' }
+}
+
+export function KnowledgeScreen({ campaign, profile, mode }: Props & { profile: CampaignProfile }) {
   const [view, setView] = useWorld(campaign)
   const [lens, setLens] = useState<'blufor' | 'opfor'>('blufor')
   if (!view) return <div className="panel">Loading…</div>
   const side = mode === 'player' ? 'blufor' : lens
+  const office = profile.terms.intelOffice
+  const officeTitle = office.replace(/^the /, '')
+  const held = view.state.knowledge.filter((k) => k.values.side === 'blufor' && k.values.status !== 'superseded').length
   return (
     <>
       {mode === 'dev' && (
@@ -103,16 +135,34 @@ export function KnowledgeScreen({ campaign, mode }: Props) {
           </label>
         </div>
       )}
-      <WorldRecords
-        key={side}
-        campaign={campaign}
-        view={view}
-        onView={setView}
-        table="knowledge"
-        title={side === 'blufor' ? 'What your side believes' : 'What the enemy believes'}
-        fixed={{ side }}
-        intro="A belief is what one side thinks is true, with how sure it is and where it came from. It can be stale or wrong: nothing forces it to match the real world."
-      />
+      {side === 'blufor' ? (
+        <WorldRecords
+          key={side}
+          campaign={campaign}
+          view={view}
+          onView={setView}
+          table="knowledge"
+          title={`Enemy Situation · ${held} ${held === 1 ? 'item' : 'items'} held`}
+          fixed={{ side }}
+          words={{ item: 'Spot report', add: `Submit Spot Report to ${officeTitle}`, save: `Submit to ${officeTitle}` }}
+          fieldText={SPOT_REPORT_TEXT}
+          formHead={<SaluteHints />}
+          intro={`What your side knows about the enemy: every item ${office} holds, from your team's spot reports and debriefs, intel reports, and what each mission showed. An item may be wrong or out of date; its grade says how far to trust it. The ${profile.briefer.title} writes your orders from what is here. Saw something the game could not report? Submit a spot report.`}
+        />
+      ) : (
+        <WorldRecords
+          key={side}
+          campaign={campaign}
+          view={view}
+          onView={setView}
+          table="knowledge"
+          title="The enemy's picture of your side"
+          fixed={{ side }}
+          words={{ item: 'Item', add: 'Add item' }}
+          fieldText={{ belief: { label: 'What the enemy thinks' }, status: STATUS_TEXT }}
+          intro="What the enemy believes about your team: where it has been seen, what it is after. Game Master only. It may be wrong or out of date, and the enemy commander acts on it, not on the truth."
+        />
+      )}
     </>
   )
 }

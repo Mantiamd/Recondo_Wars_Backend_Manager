@@ -24,6 +24,9 @@ export interface BriefingGuidance {
   status: 'placeholder' | 'active'
   summary: string
   intelSources: GuidanceChoice[]
+  // The intel sources that are enablers: people supporting the team who are not out with it (a Covey FAC, a
+  // relay site) and report back to base while the team is in the field. A person writes these reports.
+  enablers: string[]
   missionTypes: GuidanceChoice[]
   rules: { maxActive: number; leadLifetimeCycles: number | null }
   guidance: string[]

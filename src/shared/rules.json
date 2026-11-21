@@ -1,19 +1,78 @@
 {
-  "note": "The campaign author's rules for the three AI roles. Each rule has a scope (overall, or one BLUFOR profile: sog or seal) and a role (gameMaster, bluforToc, opforCommander). The text is given to the AI word for word, so write it as an instruction. A rule may also carry an 'enforce' block, which the app checks itself: forbidSystems (instruction types that must not appear in a mission) or near (systems that must lie within a distance of an objective). Rules are data: add, change or remove them here, never in code.",
+  "note": "The campaign author's rules for the three AI roles. Each rule has a scope (overall, or one BLUFOR profile: sog or seal) and a role (gameMaster, bluforToc, opforCommander). The text is given to the AI word for word, so write it as an instruction. A rule may also carry an 'enforce' block, which the app checks itself: forbidSystems (instruction types that must not appear in a mission), near (systems that must lie within a distance of an objective), cover (every objective must have one of these systems within a distance) onlyAfterDetected (systems allowed only once a player team has been detected in an earlier mission) or apart (the least distance between one team's objectives or tasking and where another team is working). Rules are data: add, change or remove them here, never in code.",
   "rules": [
     {
       "id": "patrols-near-objectives",
       "scope": "overall",
       "role": "gameMaster",
       "text": "Place every patrol within 1000 metres of an objective in the mission. A patrol exists to guard or screen something; do not scatter patrols across empty ground far from anything the team is going to.",
-      "enforce": { "near": { "systems": ["footPatrol", "areaPatrol"], "withinMetres": 1000 } }
+      "enforce": {
+        "near": {
+          "systems": [
+            "footPatrol",
+            "areaPatrol"
+          ],
+          "withinMetres": 1000
+        }
+      }
     },
     {
       "id": "sog-no-booby-traps",
       "scope": "sog",
       "role": "gameMaster",
       "text": "Do not use booby traps in a MACV-SOG campaign.",
-      "enforce": { "forbidSystems": ["boobyTrapArea"] }
+      "enforce": {
+        "forbidSystems": [
+          "boobyTrapArea"
+        ]
+      }
+    },
+    {
+      "id": "sog-trackers-after-detection",
+      "scope": "sog",
+      "role": "gameMaster",
+      "text": "Use trackers only once the enemy has located a recon team in an earlier mission. Trackers need a trail to follow and a reason to follow it; until the enemy knows a team has been in its area, leave trackers out.",
+      "enforce": {
+        "onlyAfterDetected": [
+          "tracker"
+        ]
+      }
+    },
+    {
+      "id": "sog-reinforcements-at-objectives",
+      "scope": "sog",
+      "role": "gameMaster",
+      "text": "Put a reinforcements zone over every objective area, within 500 metres of each objective, so the enemy responds if the recon team is detected there.",
+      "enforce": {
+        "cover": {
+          "systems": [
+            "reinforcements"
+          ],
+          "withinMetres": 500
+        }
+      }
+    },
+    {
+      "id": "teams-apart-missions",
+      "scope": "overall",
+      "role": "gameMaster",
+      "text": "When more than one team is out, keep each team's mission at least 5 kilometres from where any other team is working, and never closer than 3 kilometres. Each team's mission is a separate game session and they must not overlap.",
+      "enforce": {
+        "apart": {
+          "minMetres": 3000
+        }
+      }
+    },
+    {
+      "id": "teams-apart-taskings",
+      "scope": "overall",
+      "role": "bluforToc",
+      "text": "Give each team its own target. Keep a team's tasking or lead at least 5 kilometres from where any other team is working or tasked, and never closer than 3 kilometres.",
+      "enforce": {
+        "apart": {
+          "minMetres": 3000
+        }
+      }
     }
   ]
 }

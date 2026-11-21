@@ -13,13 +13,15 @@ import {
   type Credibility,
   type MissionItem,
   type MissionStatus,
-  type Reliability
+  type Reliability,
+  forTeam
 } from '../../shared/briefing'
 import type { CampaignSummary } from '../../shared/campaign'
 import { choiceLabel, getGuidance, type BriefingGuidance } from '../../shared/guidance'
 import { mapLabel } from '../../shared/maps'
 import type { CampaignProfile } from '../../shared/profiles'
 import type { Mode } from '../navigation'
+import { BUTTONS } from '../../shared/guide'
 
 // The briefing officer's sub-sections (decision D17): reports under the S-2 Shop, leads or taskings under the S-3
 // Shop. In Dev mode reports and missions are written by hand (later by the AI); in Player mode the team reads them
@@ -206,13 +208,16 @@ export function BriefingReports({ campaign, profile, mode }: ScreenProps) {
 }
 
 const ACTION_LABELS: Record<'leads' | 'tasking', Partial<Record<MissionStatus, string>>> = {
-  leads: { accepted: 'Select lead', declined: 'Pass', complete: 'Mark complete', cancelled: 'Withdraw', open: 'Reoffer' },
-  tasking: { accepted: 'Accept', declined: 'Push back', complete: 'Mark complete', cancelled: 'Cancel', open: 'Reissue' }
+  leads: { accepted: BUTTONS.accept('leads'), declined: 'Pass', complete: 'Mark complete', cancelled: 'Withdraw', open: 'Reoffer' },
+  tasking: { accepted: BUTTONS.accept('tasking'), declined: 'Push back', complete: 'Mark complete', cancelled: 'Cancel', open: 'Reissue' }
 }
 // The team answers; the briefer (Dev mode) reissues, closes or cancels.
 const PLAYER_ACTIONS: MissionStatus[] = ['accepted', 'declined']
 
-function MissionCard({ item, campaign, guidance, mode, onRespond, onDelete }: {
+function MissionCard({ item, campaign, guidance, mode, teamName, mine, onRespond, onDelete }: {
+  // The team it is for, when there is more than one; and whether that is the team being worked as.
+  teamName?: string
+  mine: boolean
   item: MissionItem
   campaign: CampaignSummary
   guidance: BriefingGuidance
@@ -222,7 +227,8 @@ function MissionCard({ item, campaign, guidance, mode, onRespond, onDelete }: {
 }) {
   const [noteFor, setNoteFor] = useState<MissionStatus>()
   const [note, setNote] = useState('')
-  const actions = allowedResponses(item, campaign.cycle).filter((s) => mode === 'dev' || PLAYER_ACTIONS.includes(s))
+  // Only the team it is for answers it.
+  const actions = mine ? allowedResponses(item, campaign.cycle).filter((s) => mode === 'dev' || PLAYER_ACTIONS.includes(s)) : []
   const status = statusLabel(item, campaign.cycle)
   const closed = item.status === 'complete' || item.status === 'cancelled' || status === 'Stale'
 
@@ -242,6 +248,7 @@ function MissionCard({ item, campaign, guidance, mode, onRespond, onDelete }: {
     <article className={closed ? 'brief-card closed' : 'brief-card'}>
       <header>
         <span className={`tag status-${status.toLowerCase()}`}>{status}</span>
+        {teamName && <span className="tag">{teamName}</span>}
         <strong>{choiceLabel(guidance.missionTypes, item.missionType)}</strong>
         <span>· {item.target}</span>
         <span className="spacer" />
@@ -291,7 +298,15 @@ export function BriefingMissions({ campaign, profile, mode, title }: ScreenProps
   const [grid, setGrid] = useState('')
   const [summary, setSummary] = useState('')
   const [expires, setExpires] = useState(String(defaultExpiry(guidance, campaign.cycle) ?? ''))
-  const blocked = issueBlocked(campaign, briefing.missions)
+  const [teams, setTeams] = useState<{ id: number; name: string }[]>([])
+  const [working, setWorking] = useState<number>()
+  useEffect(() => {
+    void window.rwbm.mission(campaign.id).then((view) => {
+      setTeams(view?.teams ?? [])
+      setWorking(view?.workingTeam)
+    })
+  }, [campaign.id])
+  const blocked = issueBlocked(campaign, briefing.missions, working)
   const itemTitle = `${briefer.item[0]!.toUpperCase()}${briefer.item.slice(1)}`
 
   const issue = async () => {
@@ -325,6 +340,8 @@ export function BriefingMissions({ campaign, profile, mode, title }: ScreenProps
             campaign={campaign}
             guidance={guidance}
             mode={mode}
+            teamName={teams.length > 1 && item.team !== undefined ? teams.find((t) => t.id === item.team)?.name : undefined}
+            mine={forTeam(item, working)}
             onRespond={(status, note) => respond(item.id, status, note)}
             onDelete={() => remove(item.id)}
           />

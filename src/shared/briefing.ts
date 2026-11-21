@@ -53,6 +53,9 @@ export interface MissionItem {
   id: number
   kind: BrieferRole['flow']
   cycle: number
+  // The team it is for (decision B22). One without a team is for whichever team is working, as before teams were
+  // told apart.
+  team?: number
   missionType: string
   target: string
   map?: string
@@ -66,7 +69,10 @@ export interface MissionItem {
   createdAt: string
   updatedAt: string
 }
-export type NewMissionItem = Pick<MissionItem, 'missionType' | 'target' | 'map' | 'grid' | 'summary' | 'expiresCycle'>
+export type NewMissionItem = Pick<MissionItem, 'missionType' | 'target' | 'map' | 'grid' | 'summary' | 'expiresCycle' | 'team'>
+
+// Whether an item is this team's: its own, or one for no team in particular.
+export const forTeam = (item: Pick<MissionItem, 'team'>, team: number | undefined): boolean => team === undefined || item.team === undefined || item.team === team
 
 export interface BriefingData {
   reports: IntelReport[]
@@ -155,13 +161,14 @@ export function prepareReport(value: unknown, campaign: CampaignSummary, now = n
 }
 
 // Why the briefer cannot issue another lead or tasking right now, or undefined if they can.
-export function issueBlocked(campaign: CampaignSummary, existing: MissionItem[]): string | undefined {
+// The limit is counted for each team on its own.
+export function issueBlocked(campaign: CampaignSummary, existing: MissionItem[], team?: number): string | undefined {
   const { briefer } = getProfile(campaign.profileId)
   const { rules } = getGuidance(campaign.profileId)
-  const active = existing.filter((m) => isActive(m, campaign.cycle)).length
+  const active = existing.filter((m) => isActive(m, campaign.cycle) && forTeam(m, team)).length
   if (active < rules.maxActive) return undefined
   return rules.maxActive === 1
-    ? `The ${briefer.title} has a ${briefer.item} in hand. Close or cancel it before issuing another.`
+    ? `The ${briefer.title} has a ${briefer.item} in hand${team === undefined ? '' : ' for this team'}. Close or cancel it before issuing another.`
     : `The ${briefer.title} already has ${active} active ${briefer.itemPlural} (the guidance allows ${rules.maxActive}).`
 }
 
@@ -179,7 +186,8 @@ export function prepareMission(
   if (!input) return { problem: 'Nothing was given to issue.' }
   const { briefer } = getProfile(campaign.profileId)
   const guidance = getGuidance(campaign.profileId)
-  const blocked = issueBlocked(campaign, existing)
+  const team = typeof input.team === 'number' && Number.isInteger(input.team) && input.team > 0 ? input.team : undefined
+  const blocked = issueBlocked(campaign, existing, team)
   if (blocked) return { problem: blocked }
   if (!guidance.missionTypes.some((t) => t.id === input.missionType)) return { problem: 'Choose a mission type from the guidance list.' }
   const target = text(input.target, 'Target area', LIMITS.target, true)
@@ -203,6 +211,7 @@ export function prepareMission(
     value: {
       kind: briefer.flow,
       cycle: campaign.cycle,
+      ...(team !== undefined ? { team } : {}),
       missionType: input.missionType as string,
       target: target.value!,
       ...where.value,

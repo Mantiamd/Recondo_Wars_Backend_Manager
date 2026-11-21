@@ -21,7 +21,8 @@ import {
 import { briefingApi, type BriefingApi } from '../src/shared/briefingService'
 import type { CampaignSummary } from '../src/shared/campaign'
 import { getGuidance } from '../src/shared/guidance'
-import { PROFILES } from '../src/shared/profiles'
+import { getProfile, PROFILES } from '../src/shared/profiles'
+import { BELIEF_STATUS_CHOICES, BELIEF_STATUS_LABELS, SALUTE, WORLD } from '../src/shared/world'
 import { screenLabel, SCREENS } from '../src/renderer/navigation'
 
 const campaign = (profileId: 'sog' | 'seal', cycle = 0): CampaignSummary => ({
@@ -195,8 +196,8 @@ describe('briefing storage and API', () => {
   })
   afterEach(() => rmSync(dir, { recursive: true, force: true }))
 
-  it('is at schema version 7', () => {
-    expect(schemaVersion()).toBe(7)
+  it('is at schema version 8', () => {
+    expect(schemaVersion()).toBe(8)
   })
 
   it('saves, answers and deletes leads and reports in the campaign file', async () => {
@@ -235,7 +236,24 @@ describe('briefing storage and API', () => {
     db.close()
     expect(new BriefingStore(campaigns).get(id)).toEqual({ reports: [], missions: [] })
     const check = new DatabaseSync(file)
-    expect(check.prepare('PRAGMA user_version').get()).toEqual({ user_version: 7 })
+    expect(check.prepare('PRAGMA user_version').get()).toEqual({ user_version: 8 })
     check.close()
+  })
+})
+
+describe('the intelligence shop in each profile’s words', () => {
+  it('is the S-2 Shop for MACV-SOG and Intelligence (NILO) for SEAL Teams', () => {
+    const intel = SCREENS.find((s) => s.id === 'intel')!
+    expect(screenLabel(intel, getProfile('sog'))).toBe('S-2 Shop')
+    expect(screenLabel(intel, getProfile('seal'))).toBe('Intelligence (NILO)')
+    expect([getProfile('sog').terms.intelOffice, getProfile('seal').terms.intelOffice]).toEqual(['S-2', 'the NILO'])
+  })
+
+  it('grades items the period way, over the same stored values', () => {
+    expect(BELIEF_STATUS_CHOICES.map((s) => BELIEF_STATUS_LABELS[s])).toEqual(['Confirmed', 'Probable', 'Possible', 'Superseded'])
+    expect(BELIEF_STATUS_LABELS.assumed).toBe('Possible')
+    const stored = WORLD.knowledge.fields.find((f) => f.key === 'status')!.choices!
+    for (const value of [...BELIEF_STATUS_CHOICES, 'assumed']) expect(stored).toContain(value)
+    expect(SALUTE.map(([letter]) => letter).join('')).toBe('SALUTE')
   })
 })

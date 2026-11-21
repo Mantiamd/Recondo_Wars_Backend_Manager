@@ -7,6 +7,7 @@ import { missionIo } from '../src/main/missions'
 import { CampaignStore } from '../src/main/storage/campaignStore'
 import { MapStore } from '../src/main/storage/mapStore'
 import { WorldStore } from '../src/main/storage/worldStore'
+import { BriefingStore } from '../src/main/storage/briefingStore'
 import { startingCampaignAssets } from '../src/shared/assets/campaign'
 import {
   advanceGameTime,
@@ -222,8 +223,32 @@ describe('the manual loop', () => {
     const mission = service.view(id)!.mission
     mission.instructions.push({ ...newInstruction('camp', mission, campaigns.assets(id)!, 'vc')!, grid: '0452 0873' })
     service.saveDraft(id, mission)
-    expect(service.issue(id)).toEqual({ ok: false, message: 'Choose the mission folder for this map first.' })
+    expect(service.issue(id)).toEqual({ ok: false, message: 'Choose the mission folder for this map, or save rw_import.txt somewhere else.' })
     expect(existsSync(join(folder, 'rw_import.txt'))).toBe(false)
+  })
+
+  it('without a mission folder, saves rw_import.txt wherever the user chose, and a copy later', () => {
+    world.apply(id, { op: 'create', table: 'entity', values: { name: 'Canal camp', kind: 'camp', side: 'opfor', theater: 1, status: 'active', strength: 'light' } }, { actor: 'human' })
+    const mission = service.view(id)!.mission
+    mission.instructions.push({ ...newInstruction('camp', mission, campaigns.assets(id)!, 'vc')!, grid: '0452 0873', entity: 1 })
+    service.saveDraft(id, mission)
+    // Never into the mod, and never into a folder that does not exist.
+    const mod = join(dir, 'RW_2')
+    mkdirSync(mod)
+    expect(service.issue(id, at(2), join(mod, 'rw_import.txt'))).toMatchObject({ ok: false, message: expect.stringContaining('never writes to') })
+    expect(service.issue(id, at(2), join(dir, 'nowhere', 'rw_import.txt'))).toMatchObject({ ok: false, message: expect.stringContaining('does not exist') })
+    expect(service.saveImportCopy(id, join(dir, 'copy.txt'))).toMatchObject({ ok: false, message: 'There is no mission in play to save.' })
+
+    const sendTo = join(dir, 'for the host.txt')
+    expect(service.issue(id, at(2), sendTo)).toMatchObject({ ok: true, mission: { status: 'issued', cycle: 1 }, folder: undefined })
+    const sent = readFileSync(sendTo, 'utf8')
+    expect(readImport(sent).doc).toMatchObject({ header: { campaignId: id, cycle: 1 } })
+    expect(world.state(id)!.entity[0]!.values.instructionId).toBe('camp_1_1')
+
+    // A copy is the issued file word for word, and changes nothing.
+    const copy = join(dir, 'copy.txt')
+    expect(service.saveImportCopy(id, copy)).toMatchObject({ ok: true, mission: { status: 'issued', cycle: 1 } })
+    expect(readFileSync(copy, 'utf8')).toBe(sent)
   })
 
   it('refuses a folder that is not a mission folder, and never the mod', () => {
@@ -270,6 +295,318 @@ describe('the manual loop', () => {
     expect(log).toContain('Mission for cycle 1 issued: 1 instructions written to rw_import.txt for rtbf_tien_giang.')
     expect(log.at(-1)).toMatch(/^Cycle 1 closed\. 48 hours pass; it is now /)
     expect(world.events(id).find((e) => e.summary.startsWith('Person "PO2 Miller"'))).toMatchObject({ reason: 'Debrief, cycle 1.', actor: 'human' })
+  })
+
+  describe('the tasking the mission was built to', () => {
+    // A mission with one task for the team: destroy a cache.
+    function withTask(): void {
+      const briefing = new BriefingStore(campaigns)
+      const now = at(0).toISOString()
+      briefing.addMission(id, { kind: 'leads', cycle: 0, missionType: 'raid', target: 'Canal cache', summary: 'Destroy it.', status: 'accepted', createdAt: now, updatedAt: now })
+      const mission = service.view(id)!.mission
+      mission.instructions.push({ ...newInstruction('destroy', mission, campaigns.assets(id)!, 'vc', 'localForce')!, label: 'Canal cache', grid: '0460 0880' })
+      expect(service.saveDraft(id, mission, at(1))).toMatchObject({ ok: true })
+      expect(service.setFolder(id, 'rtbf_tien_giang', folder)).toMatchObject({ ok: true })
+      expect(service.issue(id, at(2))).toMatchObject({ ok: true })
+    }
+    const destroyResult = (status: string, progress: string) =>
+      `["destroy_1_1",[["type","destroy"],["status","${status}"],["progress",${progress}],["grid","04600880"],["completedBy",""],["completedAt",[]],["kia",0]]]`
+    const debrief = { notes: '', hours: 24, people: [], entities: [] }
+    const item = () => new BriefingStore(campaigns).get(id).missions[0]!
+
+    it('is complete when the game confirmed every task done', () => {
+      withTask()
+      service.acceptExport(id, exportText(1, destroyResult('completed', '[1,1]')), at(3))
+      expect(service.close(id, debrief, at(4))).toMatchObject({ ok: true, message: 'The lead is complete.' })
+      expect(item()).toMatchObject({ status: 'complete', response: 'Completed in cycle 1.' })
+      expect(service.lastUnfinished(id)).toBeUndefined()
+    })
+
+    it('is closed as unfinished otherwise, with what is left kept for the follow-up', () => {
+      withTask()
+      service.acceptExport(id, exportText(1, destroyResult('spawned', '[0,1]')), at(3))
+      expect(service.close(id, debrief, at(4))).toMatchObject({ ok: true, message: 'The lead was not finished, so the NILO will follow up with the next mission.' })
+      // Closed, so it no longer takes up the briefing officer's room for a new one.
+      expect(item()).toMatchObject({ status: 'cancelled', response: 'Not finished in cycle 1: Find and destroy the target at 04600880: not done. The NILO will follow up.' })
+      expect(service.lastUnfinished(id)).toEqual({ cycle: 1, unfinished: ['Find and destroy the target at 04600880: not done.'] })
+    })
+
+    it('is unfinished when no results came back at all', () => {
+      withTask()
+      service.close(id, debrief, at(4))
+      expect(item().status).toBe('cancelled')
+      expect(service.lastUnfinished(id)!.unfinished).toEqual(['Find and destroy the target at 04600880: no result from the game.'])
+    })
+  })
+
+  describe('who goes out', () => {
+    // Two squads: Alpha with two men, Bravo with one; one man of Alpha is wounded, one in Bravo was killed earlier.
+    function squads(): void {
+      const add = (table: 'team' | 'person', values: Record<string, unknown>) => world.apply(id, { op: 'create', table, values }, { actor: 'human' })
+      add('team', { name: 'Alpha Squad', status: 'active' })
+      add('team', { name: 'Bravo Squad', status: 'active' })
+      add('team', { name: 'Old Squad', status: 'disbanded' })
+      add('person', { name: 'Miller', rank: 'PO2', team: 1, status: 'active' })
+      add('person', { name: 'Hale', rank: 'PO1', team: 1, status: 'wounded' })
+      add('person', { name: 'Ruiz', rank: 'PO3', team: 2, status: 'active' })
+      add('person', { name: 'Dunn', rank: 'SN', team: 2, status: 'KIA' })
+    }
+
+    it('is one active team and the people who go, checked against the task organization', () => {
+      squads()
+      expect(service.setParty(id, 1, [1, 2], at(1))).toMatchObject({ ok: true, mission: { team: 1, party: [1, 2] } })
+      // Someone from another team can be attached.
+      expect(service.setParty(id, 1, [1, 3])).toMatchObject({ ok: true, mission: { party: [1, 3] } })
+      expect(service.setParty(id, 3, [1])).toEqual({ ok: false, message: 'Choose one of your active teams.' })
+      expect(service.setParty(id, 1, [])).toEqual({ ok: false, message: 'Tick at least one person who is going.' })
+      expect(service.setParty(id, 1, [99])).toEqual({ ok: false, message: 'One of those people is not in the task organization.' })
+      expect(service.setParty(id, 1, [4])).toEqual({ ok: false, message: 'Dunn is KIA and cannot go.' })
+      // Alpha's mission is now under way in the draft, so the app is working as Alpha.
+      expect(service.setParty(id, 2, [3])).toEqual({ ok: false, message: 'You are working as Alpha Squad. Switch teams at the top of the window to send another.' })
+      expect(service.setParty(id, 'x', [1])).toEqual({ ok: false, message: 'Choose a team and who is going.' })
+    })
+
+    it('can be corrected after the session, is named in the Duty Log, and is kept on the after action report', () => {
+      squads()
+      service.setParty(id, 1, [1, 2], at(1))
+      const mission = service.view(id)!.mission
+      mission.instructions.push({ ...newInstruction('destroy', mission, campaigns.assets(id)!, 'vc', 'localForce')!, label: 'Cache', grid: '0460 0880' })
+      service.saveDraft(id, mission, at(2))
+      // Saving the draft keeps who goes.
+      expect(service.view(id)!.mission).toMatchObject({ team: 1, party: [1, 2] })
+      service.setFolder(id, 'rtbf_tien_giang', folder)
+      service.issue(id, at(3))
+      expect(world.events(id).find((e) => e.summary.startsWith('Mission for cycle 1 issued'))!.summary).toContain('Alpha Squad goes: PO2 Miller, PO1 Hale.')
+      // Hale did not make the session.
+      expect(service.setParty(id, 1, [1], at(4))).toMatchObject({ ok: true, mission: { status: 'issued', party: [1] } })
+      service.acceptExport(id, exportText(1, '["destroy_1_1",[["type","destroy"],["status","destroyed"],["progress",[1,1]],["grid","04600880"],["completedBy",""],["completedAt",[]],["kia",0]]]'), at(5))
+      service.close(id, { notes: '', hours: 24, people: [{ id: 1, status: 'wounded' }], entities: [] }, at(6))
+      expect(service.view(id)!.afterAction).toMatchObject({ team: 'Alpha Squad', party: [{ name: 'PO2 Miller', status: 'wounded' }] })
+      // Once the mission is closed there is no one to send.
+      expect(service.view(id)!.mission.team).toBeUndefined()
+    })
+
+    it('is carried into the next day of a mission', () => {
+      squads()
+      service.setParty(id, 2, [3], at(1))
+      const mission = service.view(id)!.mission
+      mission.instructions.push({ ...newInstruction('destroy', mission, campaigns.assets(id)!, 'vc', 'localForce')!, label: 'Cache', grid: '0460 0880' })
+      service.saveDraft(id, mission, at(2))
+      service.setFolder(id, 'rtbf_tien_giang', folder)
+      service.issue(id, at(3))
+      service.acceptExport(id, exportText(1, '["destroy_1_1",[["type","destroy"],["status","spawned"],["progress",[0,1]],["grid","04600880"],["completedBy",""],["completedAt",[]],["kia",0]]]'), at(4))
+      service.remainOvernight(id, { people: [], hours: 12 }, at(5))
+      expect(service.view(id)!.mission).toMatchObject({ day: 2, team: 2, party: [3] })
+    })
+  })
+
+  describe('two teams playing on different nights', () => {
+    const cache = (cycle: number, id: string, status: string) => exportText(cycle, `["${id}",[["type","destroy"],["status","${status}"],["progress",[${status === 'destroyed' ? 1 : 0},1]],["grid","04600880"],["completedBy",""],["completedAt",[]],["kia",0]]]`)
+    let folderB: string
+
+    // Two squads, each with one man and its own copy of the Arma mission.
+    function twoTeams(): void {
+      const add = (table: 'team' | 'person', values: Record<string, unknown>) => world.apply(id, { op: 'create', table, values }, { actor: 'human' })
+      add('team', { name: 'Alpha Squad', status: 'active' })
+      add('team', { name: 'Bravo Squad', status: 'active' })
+      add('person', { name: 'Miller', team: 1, status: 'active' })
+      add('person', { name: 'Ruiz', team: 2, status: 'active' })
+      folderB = join(dir, 'ReconB.rtbf_tien_giang')
+      mkdirSync(folderB)
+      writeFileSync(join(folderB, 'mission.sqm'), '')
+    }
+    // Readies and sends the mission of the team being worked as, with one cache to destroy at a grid.
+    function send(grid: string, minute: number): number {
+      const mission = service.view(id)!.mission
+      mission.instructions.push({ ...newInstruction('destroy', mission, campaigns.assets(id)!, 'vc', 'localForce')!, label: 'Cache', grid })
+      expect(service.saveDraft(id, mission, at(minute))).toMatchObject({ ok: true })
+      expect(service.issue(id, at(minute + 1))).toMatchObject({ ok: true })
+      return mission.cycle
+    }
+
+    it('with one team there is nothing to choose, and with two the user says which', () => {
+      world.apply(id, { op: 'create', table: 'team', values: { name: 'Alpha Squad', status: 'active' } }, { actor: 'human' })
+      expect(service.view(id)).toMatchObject({ workingTeam: 1, teams: [{ id: 1, name: 'Alpha Squad', where: 'at base' }] })
+      world.apply(id, { op: 'create', table: 'team', values: { name: 'Bravo Squad', status: 'active' } }, { actor: 'human' })
+      expect(service.view(id)!.workingTeam).toBeUndefined()
+      expect(service.setWorkingTeam(id, 2)).toMatchObject({ ok: true, workingTeam: 2 })
+      expect(service.setWorkingTeam(id, 9)).toEqual({ ok: false, message: 'Choose one of your active teams.' })
+    })
+
+    it('each team has its own mission, folder, days and clock, and comes home at its own time', () => {
+      twoTeams()
+      const start = service.view(id)!.campaign.gameTime
+
+      // Group A: Alpha goes out and remains overnight.
+      service.setWorkingTeam(id, 1)
+      service.setParty(id, 1, [1], at(1))
+      service.setFolder(id, 'rtbf_tien_giang', folder)
+      const a1 = send('0460 0880', 2)
+      service.acceptExport(id, cache(a1, `destroy_${a1}_1`, 'spawned'), at(4))
+      expect(service.remainOvernight(id, { people: [], hours: 24 }, at(5))).toMatchObject({ ok: true, mission: { team: 1, day: 2 }, time: advanceGameTime(start, 24) })
+
+      // Group B, the next evening in real life: Bravo has its own mission, starting from the campaign's clock.
+      expect(service.setWorkingTeam(id, 2)).toMatchObject({ ok: true, mission: { status: 'draft', instructions: [], team: 2 } })
+      expect(service.view(id)!.folder).toBeUndefined()
+      expect(service.setParty(id, 1, [1])).toEqual({ ok: false, message: 'You are working as Bravo Squad. Switch teams at the top of the window to send another.' })
+      service.setParty(id, 2, [2], at(6))
+      service.setFolder(id, 'rtbf_tien_giang', folderB)
+      const b1 = send('0900 0880', 7)
+      expect(b1).not.toBe(a1)
+      expect(readImport(readFileSync(join(folderB, 'rw_import.txt'), 'utf8')).doc!.header.cycle).toBe(b1)
+      expect(service.view(id)).toMatchObject({ time: advanceGameTime(start, 24), teams: [{ name: 'Alpha Squad', where: 'in the field, day 2 ready' }, { name: 'Bravo Squad', where: 'out, day 1' }] })
+      // Alpha's objective is where Bravo must keep clear of, and the other way about.
+      expect(service.historyFor(id)!.otherTeams).toEqual(['0460 0880'])
+      service.acceptExport(id, cache(b1, `destroy_${b1}_1`, 'spawned'), at(9))
+      service.remainOvernight(id, { people: [], hours: 24 }, at(10))
+
+      // Bravo picks up its day 2 three days later and comes home; Alpha is still out.
+      const b2 = service.view(id)!.mission.cycle
+      service.issue(id, at(11))
+      service.acceptExport(id, cache(b2, `destroy_${b1}_1`, 'destroyed'), at(12))
+      const bravoHome = service.close(id, { notes: '', hours: 24, people: [], entities: [] }, at(13))
+      expect(bravoHome).toMatchObject({ ok: true, campaign: { gameTime: advanceGameTime(start, 72) } })
+      expect(service.view(id)!.afterAction).toMatchObject({ team: 'Bravo Squad', days: 2, report: { tasks: [{ outcome: 'done' }] } })
+
+      // Alpha, a week later: its day 2 is still its own, a day after its day 1, though the campaign has moved on.
+      service.setWorkingTeam(id, 1)
+      expect(service.view(id)).toMatchObject({ mission: { team: 1, day: 2, status: 'draft' }, time: advanceGameTime(start, 24), folder, afterAction: undefined })
+      const a2 = service.view(id)!.mission.cycle
+      expect(service.issue(id, at(14))).toMatchObject({ ok: true })
+      const written = readImport(readFileSync(join(folder, 'rw_import.txt'), 'utf8')).doc!
+      expect(written.header.cycle).toBe(a2)
+      expect(written.instructions.map((i) => i.id)).toEqual([`destroy_${a1}_1`])
+      service.acceptExport(id, cache(a2, `destroy_${a1}_1`, 'destroyed'), at(15))
+      // It comes home behind the campaign's clock, which does not go backwards.
+      expect(service.close(id, { notes: '', hours: 24, people: [], entities: [] }, at(16))).toMatchObject({ ok: true, campaign: { gameTime: advanceGameTime(start, 72) } })
+      expect(service.view(id)!.afterAction).toMatchObject({ team: 'Alpha Squad', days: 2 })
+      // Its next mission starts from the campaign's clock: the team has caught up.
+      expect(service.view(id)).toMatchObject({ mission: { status: 'draft', team: 1 }, time: advanceGameTime(start, 72) })
+    })
+
+    it('a team already out is the one shown, and the other team can then get its own tasking and mission', () => {
+      // As a campaign from before teams were told apart: JSAR's mission is out, no team was ever chosen, and the
+      // tasking it accepted belongs to no team.
+      twoTeams()
+      const briefing = new BriefingStore(campaigns)
+      const now = at(0).toISOString()
+      briefing.addMission(id, { kind: 'leads', cycle: 0, missionType: 'raid', target: 'Way station', summary: 'x', status: 'accepted', createdAt: now, updatedAt: now })
+      const mission = service.view(id)!.mission
+      mission.instructions.push({ ...newInstruction('destroy', mission, campaigns.assets(id)!, 'vc', 'localForce')!, label: 'Cache', grid: '0460 0880' })
+      service.saveDraft(id, { ...mission, team: 1, party: [1] }, at(1))
+      service.setFolder(id, 'rtbf_tien_giang', folder)
+      expect(service.issue(id, at(2))).toMatchObject({ ok: true })
+      // The screens show JSAR's mission by name rather than a mission that is no one's.
+      expect(service.view(id)).toMatchObject({ workingTeam: 1, mission: { team: 1, status: 'issued' } })
+      // The old tasking is now JSAR's, so it no longer counts against the other team.
+      expect(briefing.get(id).missions[0]!.team).toBe(1)
+      // Switching to Bravo gives it a fresh draft and room for its own tasking.
+      expect(service.setWorkingTeam(id, 2)).toMatchObject({ ok: true, workingTeam: 2, activeItems: 0, mission: { status: 'draft', team: 2, instructions: [] } })
+      expect(service.setWorkingTeam(id, 1)).toMatchObject({ ok: true, mission: { team: 1, status: 'issued' } })
+    })
+
+    it('a tasking is for one team, counted and closed for that team alone', () => {
+      twoTeams()
+      const briefing = new BriefingStore(campaigns)
+      const now = at(0).toISOString()
+      const lead = (team: number, target: string) => briefing.addMission(id, { kind: 'leads', cycle: 0, team, missionType: 'raid', target, summary: 'x', status: 'accepted', createdAt: now, updatedAt: now })
+      lead(1, 'Canal cache')
+      lead(2, 'River cache')
+      service.setWorkingTeam(id, 1)
+      expect(service.view(id)!.activeItems).toBe(1)
+      service.setParty(id, 1, [1], at(1))
+      service.setFolder(id, 'rtbf_tien_giang', folder)
+      const a1 = send('0460 0880', 2)
+      service.acceptExport(id, cache(a1, `destroy_${a1}_1`, 'destroyed'), at(4))
+      service.close(id, { notes: '', hours: 24, people: [], entities: [] }, at(5))
+      const items = briefing.get(id).missions
+      expect(items.find((m) => m.team === 1)!.status).toBe('complete')
+      expect(items.find((m) => m.team === 2)!.status).toBe('accepted')
+    })
+  })
+
+  describe('a mission over several days', () => {
+    const patrol = (kia: number) => `["footPatrol_1_1",[["type","footPatrol"],["spawnCount",1],["detected",true],["kia",${kia}],["enemyKilled",0],["contacts",[]],["groupSize",4]]]`
+    const cache = (id: string, status: string, progress: string) => `["${id}",[["type","destroy"],["status","${status}"],["progress",${progress}],["grid","04600880"],["completedBy","Alpha 1-1"],["completedAt",[]],["kia",0]]]`
+    const tap = (status: string, tapped: boolean) => `["wiretap_1_1",[["type","wiretap"],["status","${status}"],["progress",[${tapped ? 1 : 0},1]],["grid","04700890"],["completedBy",""],["completedAt",[]],["kia",0],["tapped",${tapped}],["tappedBy","Alpha 1-1"],["tappedAt",[["clock","10:00"],["seconds",1]]]]]`
+    const item = () => new BriefingStore(campaigns).get(id).missions[0]!
+
+    // Day 1 of a mission with a cache to destroy, a line to tap and a patrol, with a five-day forecast.
+    function dayOne(): void {
+      const now = at(0).toISOString()
+      new BriefingStore(campaigns).addMission(id, { kind: 'leads', cycle: 0, missionType: 'raid', target: 'Canal', summary: 'Cache and line.', status: 'accepted', createdAt: now, updatedAt: now })
+      world.apply(id, { op: 'create', table: 'person', values: { name: 'PO2 Miller', status: 'active' } }, { actor: 'human' })
+      const mission = service.view(id)!.mission
+      const add = (type: string, label: string, grid: string) => mission.instructions.push({ ...newInstruction(type, mission, campaigns.assets(id)!, 'vc', 'localForce')!, label, grid })
+      add('destroy', 'Canal cache', '0460 0880')
+      add('wiretap', 'Canal line', '0470 0890')
+      add('footPatrol', 'Canal patrol', '0465 0885')
+      mission.forecast = [{ weather: 'clear', note: 'Fine.' }, { weather: 'lightrain', note: 'Showers by noon.' }, { weather: 'fog', note: '' }, { weather: 'overcast', note: '' }, { weather: 'thunderstorm', note: '' }]
+      mission.brief = { title: 'PLO', sections: [{ heading: '1. SITUATION', body: 'x' }], directorNotes: '', writtenAt: now }
+      expect(service.saveDraft(id, mission, at(1))).toMatchObject({ ok: true })
+      service.setFolder(id, 'rtbf_tien_giang', folder)
+      expect(service.issue(id, at(2))).toMatchObject({ ok: true })
+    }
+
+    it('remaining overnight needs the day’s results', () => {
+      dayOne()
+      expect(service.remainOvernight(id, { people: [], hours: 12 })).toEqual({ ok: false, message: 'Paste the day’s results first. The next day is built from them.' })
+    })
+
+    it('makes the next day the same mission: what was done stays done, a wiped-out group is gone, the weather follows the forecast', () => {
+      dayOne()
+      service.acceptExport(id, exportText(1, [cache('destroy_1_1', 'destroyed', '[1,1]'), tap('spawned', false), patrol(4)].join(',')), at(3))
+      const before = service.view(id)!.campaign.gameTime
+      const night = service.remainOvernight(id, { people: [{ id: 1, status: 'wounded' }], hours: 24 }, at(4))
+      expect(night).toMatchObject({ ok: true, campaign: { cycle: 1, gameTime: advanceGameTime(before, 24) }, time: advanceGameTime(before, 24), mission: { cycle: 2, status: 'draft', day: 2, firstCycle: 1, title: service.view(id)!.mission.title } })
+      const next = service.view(id)!.mission
+      // Same IDs, so the game knows them again; the cache is sent as destroyed, the line as it was, the patrol not at all.
+      expect(next.instructions.map((i) => [i.id, i.overrides.status])).toEqual([['destroy_1_1', 'destroyed'], ['wiretap_1_1', 'spawned']])
+      expect(next.instructions[1]!.overrides.tapped).toBe(false)
+      // The game is started at the date and time the team's own clock has reached.
+      const morning = advanceGameTime(before, 24)
+      expect(next.sections.weather).toEqual({ defaultWeather: 'lightrain', defaultDate: morning.slice(0, 10), defaultTime: morning.slice(11) })
+      // The order stands, the lead stays accepted, and there is no after action report while the team is out.
+      expect(next.brief?.title).toBe('PLO')
+      expect(item().status).toBe('accepted')
+      expect(service.view(id)!.afterAction).toBeUndefined()
+      expect(world.state(id)!.person[0]!.values.status).toBe('wounded')
+      expect(world.events(id).at(-1)!.summary).toMatch(/^Day 1 of the mission ended \(cycle 1\); the team remains overnight\. 24 hours pass/)
+      // It is a mission the game would load, and the day before counts as a detection for the rules.
+      expect(service.view(id)!.issues.filter((i) => i.level === 'error')).toEqual([])
+      expect(service.historyFor(id)).toEqual({ playersDetected: true, otherTeams: [] })
+    })
+
+    it('the team comes home on day 2: one after action report over both days, and the lead is judged on both', () => {
+      dayOne()
+      service.acceptExport(id, exportText(1, [cache('destroy_1_1', 'destroyed', '[1,1]'), tap('spawned', false), patrol(2)].join(',')), at(3))
+      service.remainOvernight(id, { people: [], hours: 12 }, at(4))
+      expect(service.issue(id, at(5))).toMatchObject({ ok: true, mission: { cycle: 2, status: 'issued', day: 2 } })
+      const written = readImport(readFileSync(join(folder, 'rw_import.txt'), 'utf8')).doc!
+      expect(written.header.cycle).toBe(2)
+      expect(written.instructions.find((i) => i.id === 'destroy_1_1')!.params.get('status')).toBe('destroyed')
+      // Day 2: the line is tapped; the cache reports as it was sent, destroyed.
+      service.acceptExport(id, exportText(2, [cache('destroy_1_1', 'destroyed', '[1,1]'), tap('retrieved', true), patrol(1)].join(',')), at(6))
+      expect(service.close(id, { notes: 'Home.', hours: 48, people: [], entities: [] }, at(7))).toMatchObject({ ok: true, message: 'The lead is complete.' })
+      expect(item().status).toBe('complete')
+      const report = service.view(id)!.afterAction!
+      expect(report).toMatchObject({ cycle: 2, days: 2, report: { enemyKilled: 3 } })
+      expect(report.report.tasks.map((t) => [t.name, t.outcome])).toEqual([['Canal cache', 'done'], ['Canal line', 'done']])
+      // The next mission starts afresh.
+      expect(service.view(id)!.mission).toMatchObject({ cycle: 3, status: 'draft', instructions: [] })
+      expect(service.view(id)!.mission.day).toBeUndefined()
+    })
+
+    it('coming home with work left over the days leaves the lead unfinished', () => {
+      dayOne()
+      service.acceptExport(id, exportText(1, [cache('destroy_1_1', 'destroyed', '[1,1]'), tap('spawned', false)].join(',')), at(3))
+      service.remainOvernight(id, { people: [], hours: 12 }, at(4))
+      service.issue(id, at(5))
+      service.acceptExport(id, exportText(2, [cache('destroy_1_1', 'destroyed', '[1,1]'), tap('engaged', false)].join(',')), at(6))
+      service.close(id, { notes: '', hours: 24, people: [], entities: [] }, at(7))
+      expect(item().status).toBe('cancelled')
+      expect(service.lastUnfinished(id)).toEqual({ cycle: 2, unfinished: ['Find the enemy telephone line and tap it at 04700890: not done.'] })
+    })
   })
 
   it('a mission in play can go back to a draft, or be abandoned without touching the world', () => {

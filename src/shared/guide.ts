@@ -1,9 +1,11 @@
-import type { AiJob } from './aiJobs'
 import type { MissionStatus } from './mission'
 
 // The guide: where a campaign is in its loop and what to do next. It is worked out from the campaign's own state
 // every time it is asked for, so it cannot drift from what has actually been done. The Dashboard shows the whole
 // list; the bar at the top of every screen shows the next step.
+//
+// The steps are the player's own (decision B19): the game master's work runs behind them and is never a step.
+// Nothing here says what the enemy has, so the guide is shown in Player mode too.
 
 export type StepState =
   // Finished.
@@ -17,13 +19,13 @@ export type StepState =
 
 export interface GuideStep {
   id: string
-  phase: 'Set up the campaign' | 'Before the mission' | 'After the mission'
+  phase: 'Set up the campaign' | 'The mission' | 'After the mission'
   title: string
   // What the step is and why, in a sentence or two.
   detail: string
-  // The screen it is done on, and what the button there is called.
+  // The screen it is done on, and the exact words on the button to press there.
   screen: string
-  button: string
+  press: string
   // An optional step can be passed over; the guide moves on once something after it is done.
   optional: boolean
   state: StepState
@@ -31,49 +33,64 @@ export interface GuideStep {
 
 // What the guide needs to know, gathered from the campaign.
 export interface GuideInput {
-  cycle: number
   // AI is switched on and a key is saved.
   aiReady: boolean
   people: number
-  enemyEntities: number
-  // Proposals waiting for a decision, by the job that made them.
-  pending: Partial<Record<AiJob, number>>
-  // Jobs that have run successfully in the current cycle.
-  ran: Partial<Record<AiJob, boolean>>
+  // The campaign's world has been laid out: the enemy has something in it.
+  worldReady: boolean
   mission: {
     status: MissionStatus
     cycle: number
     instructions: number
     errors: number
     hasOrder: boolean
+    // The mission folder is chosen and its RW Core module carries this campaign's ID. Optional: the file can be
+    // saved anywhere instead.
     folderReady: boolean
     results: number
   }
-  // Leads or taskings open on the briefing officer's screen.
+  // Taskings or leads issued and not yet answered by the team.
   openItems: number
-  // The profile's words: "tasking" or "lead", and what the order is called.
+  // The profile's words: who briefs ("Ops Officer", "NILO"), whether it issues taskings or offers leads, what one
+  // is called, and what the order is called.
+  briefer: string
+  flow: 'tasking' | 'leads'
   item: string
   order: string
 }
 
-const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`
+// The words on the buttons the steps name. The screens use these same constants, so the two cannot drift apart.
+export const BUTTONS = {
+  settings: 'Open Settings',
+  roster: 'Add person',
+  world: 'Build the campaign world',
+  folder: 'Choose folder…',
+  mission: (briefer: string) => `Report to the ${briefer} for the next mission`,
+  issue: 'Write rw_import.txt',
+  saveAs: 'Save rw_import.txt as…',
+  saveCopy: 'Save a copy of rw_import.txt…',
+  accept: (flow: 'tasking' | 'leads') => (flow === 'leads' ? 'Select lead' : 'Accept'),
+  results: 'Save results',
+  ron: 'Remain overnight',
+  close: (cycle: number) => `Close cycle ${cycle}`
+}
 
 export function guideSteps(input: GuideInput): GuideStep[] {
-  const { mission, pending, ran } = input
-  const waiting = (job: AiJob) => pending[job] ?? 0
+  const { mission } = input
   const inPlay = mission.status === 'issued' || mission.status === 'results'
   const drafted = mission.instructions > 0
-  const decide = (job: AiJob, what: string) => `${plural(waiting(job), 'proposal')} for ${what} ${waiting(job) === 1 ? 'is' : 'are'} waiting for your decision.`
+  // Without the AI a mission built by hand needs no order to count as ready.
+  const missionReady = drafted && mission.errors === 0 && (mission.hasOrder || !input.aiReady)
 
   // Each step knows whether it is finished. The list is in the order a cycle runs.
-  const steps: (Omit<GuideStep, 'state'> & { done: boolean; hidden?: boolean })[] = [
+  const steps: (Omit<GuideStep, 'state'> & { done: boolean })[] = [
     {
       id: 'ai',
       phase: 'Set up the campaign',
       title: 'Connect the AI',
-      detail: 'Paste your Anthropic API key and switch AI on. Without it the app still works, but every step is done by hand.',
-      screen: 'settings',
-      button: 'Settings',
+      detail: 'Paste your Anthropic API key under Settings and switch AI on. The AI runs the campaign behind the scenes: the enemy, the intelligence, the missions and the orders.',
+      screen: 'setup',
+      press: BUTTONS.settings,
       optional: true,
       done: input.aiReady
     },
@@ -81,137 +98,92 @@ export function guideSteps(input: GuideInput): GuideStep[] {
       id: 'roster',
       phase: 'Set up the campaign',
       title: 'Add your team',
-      detail: 'Add the team and the people going out, so the order can name them and the debrief can record who came back.',
-      screen: 'forces',
-      button: 'Task Org. & Roster',
+      detail: 'Add the team and the people going out, so the order can name them and the debrief can record who came back. You can change it at any time under Team Room → Task Organization.',
+      screen: 'setup',
+      press: BUTTONS.roster,
       optional: true,
       done: input.people > 0
     },
     {
-      id: 'picture',
+      id: 'world',
       phase: 'Set up the campaign',
-      title: 'Set up the enemy picture',
-      detail:
-        waiting('setupCampaign') > 0
-          ? `${decide('setupCampaign', 'the starting picture')} Approve the areas first, then the entities.`
-          : 'Ask the AI to read the map and propose named areas and what the enemy has in them, then approve what you want. This is the truth of your campaign’s world. You can also add enemy forces by hand on the Aggressor screen.',
-      screen: 'approvals',
-      button: waiting('setupCampaign') > 0 ? 'Decide the proposals' : 'Starting picture',
+      title: 'Build the campaign world',
+      detail: 'The game master reads the map and lays out the campaign: named areas and what the enemy has in them. You are not shown it; finding out is the campaign.',
+      screen: 'setup',
+      press: BUTTONS.world,
       optional: false,
-      done: input.enemyEntities > 0 && waiting('setupCampaign') === 0
-    },
-    {
-      id: 'enemyTurn',
-      phase: 'Before the mission',
-      title: 'Run the enemy’s turn',
-      detail:
-        waiting('advanceWorld') > 0
-          ? decide('advanceWorld', 'what changed in the world')
-          : 'Time has passed since the last mission. The enemy commander decides what its forces do, from what the enemy knows, and the game master proposes what changes.',
-      screen: 'approvals',
-      button: waiting('advanceWorld') > 0 ? 'Decide the proposals' : 'Between missions, step 1',
-      optional: true,
-      done: ran.advanceWorld === true && waiting('advanceWorld') === 0,
-      // Before the first mission the world has only just been laid out, so there is nothing to react to.
-      hidden: input.cycle === 0
-    },
-    {
-      id: 'intel',
-      phase: 'Before the mission',
-      title: `Get intel reports and a ${input.item}`,
-      detail:
-        waiting('findOpportunities') > 0
-          ? decide('findOpportunities', `reports and ${input.item}s`)
-          : `Ask the AI for the reports your sources would now produce and the ${input.item} that follows from them. The mission is then built to that ${input.item}, and the order has intelligence to cite.`,
-      screen: 'approvals',
-      button: waiting('findOpportunities') > 0 ? 'Decide the proposals' : 'Between missions, step 2',
-      optional: true,
-      done: (ran.findOpportunities === true || input.openItems > 0) && waiting('findOpportunities') === 0
-    },
-    {
-      id: 'draft',
-      phase: 'Before the mission',
-      title: 'Draft the mission',
-      detail:
-        drafted && mission.errors > 0
-          ? `The draft has ${plural(mission.errors, 'problem')} to fix before it can be sent. They are listed under Check and send.`
-          : `Ask the AI to draft the mission. It works from the open ${input.item} if there is one, from anything you write in the guidance box, or chooses for itself. Then review the instructions and change what you like.`,
-      screen: 'operations',
-      button: 'Operations',
-      optional: false,
-      done: inPlay || (drafted && mission.errors === 0)
-    },
-    {
-      id: 'order',
-      phase: 'Before the mission',
-      title: `Write the ${input.order}`,
-      detail: `Ask the AI to write the ${input.order} the team reads before it goes. It is written from your side’s picture only. Copy it out to your players, or show them the S-3 Shop.`,
-      screen: 'operations',
-      button: 'Operations',
-      optional: true,
-      done: mission.hasOrder
+      done: input.worldReady
     },
     {
       id: 'folder',
-      phase: 'Before the mission',
-      title: 'Point the app at your mission',
-      detail: 'Choose the folder that holds mission.sqm, and set the RW Core module’s Campaign ID in Eden to this campaign’s ID. The app checks both.',
-      screen: 'operations',
-      button: 'Operations',
-      optional: false,
+      phase: 'Set up the campaign',
+      title: 'Point the app at your Arma mission',
+      detail: 'Set the RW Core module’s Campaign ID in Eden to this campaign’s ID. If you choose the folder that holds mission.sqm, the app checks the ID and writes rw_import.txt straight into it; you can skip this and save the file anywhere instead, for example to send to whoever hosts the mission.',
+      screen: 'setup',
+      press: BUTTONS.folder,
+      optional: true,
       done: inPlay || mission.folderReady
     },
     {
+      id: 'mission',
+      phase: 'The mission',
+      title: 'Get the next mission',
+      detail:
+        drafted && mission.errors > 0
+          ? 'A mission was planned, but something in it has to be fixed before it can be sent to the game. That needs Dev mode: Game Master → Mission Builder, which shows the enemy’s placements.'
+          : `Choose the team going out and who goes, then report to the ${input.briefer}. Behind the scenes time moves on, the reports come in and the mission is planned; you get the ${input.order} to read. It takes a few minutes.`,
+      screen: 'blufor',
+      press: BUTTONS.mission(input.briefer),
+      optional: false,
+      done: inPlay || missionReady
+    },
+    {
       id: 'issue',
-      phase: 'Before the mission',
-      title: 'Write rw_import.txt and play',
-      detail: 'Write the file into the mission folder, then load the mission in Arma and play it.',
-      screen: 'operations',
-      button: 'Operations',
+      phase: 'The mission',
+      title: 'Send it to the game',
+      detail: `Write the mission into your Arma mission folder, or press “${BUTTONS.saveAs}” to save rw_import.txt anywhere, for example to send to whoever hosts the mission. It must end up in the mission folder, named rw_import.txt.`,
+      screen: 'blufor',
+      press: BUTTONS.issue,
       optional: false,
       done: inPlay
+    },
+    {
+      id: 'accept',
+      phase: 'The mission',
+      title: `Accept the ${input.item} from the ${input.briefer}, then play`,
+      detail: `Before you play, read the ${input.item} the ${input.briefer} has issued and ${input.flow === 'leads' ? 'select it' : 'accept it'}. Then load the mission in Arma and play it.`,
+      screen: 'blufor-briefer',
+      press: BUTTONS.accept(input.flow),
+      optional: false,
+      done: inPlay && input.openItems === 0
     },
     {
       id: 'results',
       phase: 'After the mission',
       title: 'Paste the results',
-      detail: 'When the session is over, an admin types #rwexport in Arma’s chat. Copy all the text from the window that opens and paste it into Operations.',
-      screen: 'operations',
-      button: 'Operations',
+      detail: 'When the session is over, an admin types #rwexport in Arma’s chat. Copy all the text from the window that opens and paste it in.',
+      screen: 'after',
+      press: BUTTONS.results,
       optional: false,
       done: mission.results > 0
     },
     {
-      id: 'evaluate',
-      phase: 'After the mission',
-      title: 'Evaluate the results',
-      detail:
-        waiting('evaluateResults') > 0
-          ? decide('evaluateResults', 'what the mission changed')
-          : 'Ask the AI what the results changed in the enemy picture and in what each side believes, then approve what you agree with.',
-      screen: waiting('evaluateResults') > 0 ? 'approvals' : 'operations',
-      button: waiting('evaluateResults') > 0 ? 'Decide the proposals' : 'Operations',
-      optional: true,
-      done: ran.evaluateResults === true && waiting('evaluateResults') === 0
-    },
-    {
       id: 'close',
       phase: 'After the mission',
-      title: 'Debrief and close the cycle',
-      detail: 'Say who came back in what state and what became of the enemy things the mission stood for, then close the cycle. The clock moves on and the next cycle begins.',
-      screen: 'operations',
-      button: 'Operations',
+      title: 'Remain overnight, or return to base',
+      detail: `If the team stays out, press “${BUTTONS.ron}”: the enemy acts on what it learned and the next day of the same mission is made ready. If the team comes home, debrief and close the cycle: you get the after action report and the next mission can be asked for.`,
+      screen: 'after',
+      press: BUTTONS.close(mission.cycle),
       optional: false,
       // Closing opens a new draft, so this step is never left standing as done.
       done: false
     }
   ]
 
-  const shown = steps.filter((s) => !s.hidden)
   // The next step is the first one not finished. An optional step is passed over once any step after it is done.
-  const lastDone = shown.reduce((last, s, i) => (s.done ? i : last), -1)
-  const next = shown.findIndex((s, i) => !s.done && !(s.optional && i < lastDone))
-  return shown.map(({ done, hidden: _hidden, ...step }, i) => ({
+  const lastDone = steps.reduce((last, s, i) => (s.done ? i : last), -1)
+  const next = steps.findIndex((s, i) => !s.done && !(s.optional && i < lastDone))
+  return steps.map(({ done, ...step }, i) => ({
     ...step,
     state: done ? 'done' : i === next ? 'next' : i < lastDone ? 'skipped' : 'later'
   }))

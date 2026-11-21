@@ -11,11 +11,11 @@ import { CampaignStore } from '../src/main/storage/campaignStore'
 import { MapStore } from '../src/main/storage/mapStore'
 import { WorldStore } from '../src/main/storage/worldStore'
 import { DEFAULT_AI_SETTINGS } from '../src/shared/ai'
-import { briefText, operatingArea, PLAYER_TASKS, readBrief, writeOpordRequest } from '../src/shared/aiBrief'
+import { briefText, operatingArea, PLAYER_TASKS, readBrief, writeOpordRequest, orderLines } from '../src/shared/aiBrief'
 import { startingCampaignAssets } from '../src/shared/assets/campaign'
 import type { IntelReport } from '../src/shared/briefing'
 import { getGuidance } from '../src/shared/guidance'
-import { cleanMission, emptyMission, newInstruction, type Mission } from '../src/shared/mission'
+import { cleanBrief, cleanMission, emptyMission, newInstruction, type Mission } from '../src/shared/mission'
 import { getProfile } from '../src/shared/profiles'
 import { systemFor } from '../src/shared/rw2/registry'
 import { applyChange, defaultTheater, emptyWorldData, type Change } from '../src/shared/world'
@@ -155,6 +155,68 @@ describe('the form of the order', () => {
     expect(seal.user).toContain('Actions at the Objective')
     expect(seal.user).not.toContain('One-Zero for the team leader')
     expect(sog.system).toContain('lettered sub-paragraphs')
+  })
+})
+
+describe('the team going out', () => {
+  it('is who the order is addressed to, and the only people named in it', () => {
+    const s = state()
+    s.team.push({ id: 2, values: { name: 'RT Viper', status: 'active' }, createdAt: '', updatedAt: '' })
+    s.person.push({ id: 9, values: { name: 'SSG Cole', status: 'active', team: 2 }, createdAt: '', updatedAt: '' })
+    const all = writeOpordRequest({ ...input(), state: s })
+    expect(all.user).toContain('RT Viper')
+    expect(all.user).not.toContain('theTeamGoingOut')
+    const one = writeOpordRequest({ ...input(), state: s, mission: { ...mission(), team: 2, party: [9] } })
+    expect(one.user).toContain('"theTeamGoingOut": "RT Viper"')
+    expect(one.user).toContain('SSG Cole')
+    for (const other of s.person.filter((p) => p.id !== 9)) expect(one.user).not.toContain(`"name": "${String(other.values.name)}"`)
+    expect(one.system).toContain('the people listed are exactly who goes')
+  })
+})
+
+describe('the weather forecast in the order', () => {
+  it('is given to the briefing officer day by day, in plain words', () => {
+    const forecast = [{ weather: 'fog', note: 'Valley fog.' }, { weather: 'lightrain', note: '' }, { weather: 'clear', note: '' }, { weather: 'clear', note: '' }, { weather: 'thunderstorm', note: 'Late.' }]
+    const request = writeOpordRequest({ ...input(), mission: { ...mission(), forecast } })
+    expect(request.user).toContain('"weatherForecast"')
+    expect(request.user).toContain('"weather": "Light rain"')
+    expect(request.user).toContain('"forecasterAdds": "Valley fog."')
+    expect(request.system).toContain('all five days')
+    expect(writeOpordRequest(input()).user).not.toContain('weatherForecast')
+  })
+})
+
+describe('the outline of the order', () => {
+  it('indents a., (1) and (a) under one another, and keeps run-on lines with the sub-paragraph before them', () => {
+    const body = 'a. Enemy Forces.\n(1) One report is held.\n(a) Graded B-3.\n(b) Not confirmed.\n(2) Nothing else is held.\nIt is assessed only.\nb. Friendly Forces.\n(1) RT Python.\nc. Weather and Terrain.'
+    expect(orderLines(body).map((l) => [l.depth, l.text.slice(0, 4)])).toEqual([
+      [1, 'a. E'],
+      [2, '(1) '],
+      [3, '(a) '],
+      [3, '(b) '],
+      [2, '(2) '],
+      [2, 'It i'],
+      [1, 'b. F'],
+      [2, '(1) '],
+      [1, 'c. W']
+    ])
+    // Plain text with no outline stays at the paragraph's own level.
+    expect(orderLines('RT Python taps the line.')).toEqual([{ depth: 0, text: 'RT Python taps the line.' }])
+  })
+
+  it('copies out indented the same way', () => {
+    const brief = { title: 'OPORD', sections: [{ heading: '1. SITUATION', body: 'a. Enemy Forces.\n(1) One report.\n(a) B-3.' }], directorNotes: '', writtenAt: '' }
+    expect(briefText(brief).split('\n').slice(2)).toEqual(['1. SITUATION', '    a. Enemy Forces.', '        (1) One report.', '            (a) B-3.'])
+  })
+})
+
+describe('the heading of the order', () => {
+  it('may run to several lines, as a period order does, and is still kept', () => {
+    const title = ['OPERATION ORDER - SMOKE AT THE RIVER BEND', 'Operation DROPKICK', 'Recon Team JSAR', 'Issued: FOB, 240600 Jan 64', 'Map: OSCAR EIGHT', 'Issued by: FOB Operations Officer (S-3), with S-2 intelligence, to One-Zero RT JSAR'].join('\n')
+    expect(title.length).toBeGreaterThan(200)
+    const brief = readBrief(JSON.stringify({ ...JSON.parse(REPLY), title }), new Date('2026-01-01T00:00:00Z'), ORDER)!
+    expect(cleanBrief(brief)?.title).toBe(title)
+    expect(briefText(brief).split('\n').slice(0, 2)).toEqual(['OPERATION ORDER - SMOKE AT THE RIVER BEND', 'OPERATION DROPKICK'])
   })
 })
 

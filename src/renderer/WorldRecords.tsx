@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useState, type ReactNode } from 'react'
 import type { WorldView } from '../shared/api'
 import type { CampaignSummary } from '../shared/campaign'
 import { mapLabel } from '../shared/maps'
@@ -19,8 +19,26 @@ export function useWorld(campaign: CampaignSummary): [WorldView | undefined, (vi
   return [view, setView]
 }
 
-function cell(field: FieldDef, value: FieldValue | undefined, view: WorldView): string {
+// A screen's own words for one field: its label, help, a hint in the empty box, and how its choices read.
+export interface FieldText {
+  label?: string
+  help?: string
+  placeholder?: string
+  // The choices offered, in order, each shown by its label. A stored value not offered is still shown by its label.
+  choices?: readonly string[]
+  choiceLabels?: Record<string, string>
+}
+
+// A screen's own words for the list: what one record is called, and the button that adds one.
+export interface ListWords {
+  item?: string
+  add?: string
+  save?: string
+}
+
+function cell(field: FieldDef, value: FieldValue | undefined, view: WorldView, text?: FieldText): string {
   if (value === undefined || value === null || value === '' || (Array.isArray(value) && value.length === 0)) return ''
+  if (field.type === 'choice' && text?.choiceLabels?.[String(value)]) return text.choiceLabels[String(value)]!
   if (field.type === 'ref') {
     const record = find(view.state, field.ref!, value)
     return record ? nameOf(field.ref!, record.values) : ''
@@ -28,8 +46,8 @@ function cell(field: FieldDef, value: FieldValue | undefined, view: WorldView): 
   if (field.type === 'map') return mapLabel(String(value))
   if (field.type === 'maps') return (value as string[]).map(mapLabel).join(', ')
   if (field.type === 'grid') return `${String(value).slice(0, 4)} ${String(value).slice(4)}`
-  const text = String(value)
-  return text.length > 70 ? `${text.slice(0, 67)}...` : text
+  const shown = String(value)
+  return shown.length > 70 ? `${shown.slice(0, 67)}...` : shown
 }
 
 function FieldInput({
@@ -38,7 +56,8 @@ function FieldInput({
   onChange,
   view,
   campaign,
-  self
+  self,
+  text
 }: {
   field: FieldDef
   value: FieldValue | undefined
@@ -46,19 +65,26 @@ function FieldInput({
   view: WorldView
   campaign: CampaignSummary
   self?: { table: WorldTable; id: number }
+  text?: FieldText
 }) {
   switch (field.type) {
     case 'long':
-      return <textarea rows={4} value={String(value ?? '')} onChange={(e) => onChange(e.target.value)} />
-    case 'choice':
+      return <textarea rows={4} value={String(value ?? '')} onChange={(e) => onChange(e.target.value)} placeholder={text?.placeholder} />
+    case 'choice': {
+      const offered = text?.choices ?? field.choices!
+      // A value already stored that is no longer offered stays selectable, so opening a record does not change it.
+      const choices = value && !offered.includes(String(value)) ? [String(value), ...offered] : offered
       return (
         <select value={String(value ?? '')} onChange={(e) => onChange(e.target.value)}>
           {!field.required && <option value="">—</option>}
-          {field.choices!.map((c) => (
-            <option key={c}>{c}</option>
+          {choices.map((c) => (
+            <option key={c} value={c}>
+              {text?.choiceLabels?.[c] ?? c}
+            </option>
           ))}
         </select>
       )
+    }
     case 'number':
       return <input type="number" min={0} value={value === null || value === undefined ? '' : String(value)} onChange={(e) => onChange(e.target.value === '' ? null : Number(e.target.value))} />
     case 'ref':
@@ -98,7 +124,7 @@ function FieldInput({
       )
     }
     default:
-      return <input value={String(value ?? '')} onChange={(e) => onChange(e.target.value)} placeholder={field.type === 'grid' ? '0452 1873' : undefined} />
+      return <input value={String(value ?? '')} onChange={(e) => onChange(e.target.value)} placeholder={text?.placeholder ?? (field.type === 'grid' ? '0452 1873' : undefined)} />
   }
 }
 
@@ -109,7 +135,10 @@ export function WorldRecords({
   table,
   title,
   fixed = {},
-  intro
+  intro,
+  words = {},
+  fieldText = {},
+  formHead
 }: {
   campaign: CampaignSummary
   view: WorldView
@@ -120,6 +149,11 @@ export function WorldRecords({
   // filled in on new records and are left off the form.
   fixed?: Record<string, FieldValue>
   intro?: string
+  // The screen's own words for the list and for each field.
+  words?: ListWords
+  fieldText?: Record<string, FieldText>
+  // Shown at the top of the form, above the fields.
+  formHead?: ReactNode
 }) {
   const def = WORLD[table]
   const fields = def.fields.filter((f) => !(f.key in fixed))
@@ -139,7 +173,7 @@ export function WorldRecords({
       // A new record starts with the first choice of each required field, so the form is valid to begin with.
       const start: Record<string, FieldValue> = { ...fixed }
       for (const f of fields) {
-        if (f.required && f.type === 'choice') start[f.key] = f.choices![0]!
+        if (f.required && f.type === 'choice') start[f.key] = (fieldText[f.key]?.choices ?? f.choices!)[0]!
         if (f.required && f.type === 'ref') start[f.key] = view.state[f.ref!][0]?.id ?? null
         if (f.required && f.type === 'map') start[f.key] = campaign.maps[0] ?? ''
       }
@@ -183,18 +217,18 @@ export function WorldRecords({
     <section className="panel world-records">
       <div className="panel-head">
         <h1>{title ?? def.plural}</h1>
-        <button onClick={() => open('new')}>Add {def.label.toLowerCase()}</button>
+        <button onClick={() => open('new')}>{words.add ?? `Add ${def.label.toLowerCase()}`}</button>
       </div>
       {intro && <p className="muted">{intro}</p>}
 
       {records.length === 0 ? (
-        <p className="muted">None yet.</p>
+        <p className="muted">{words.item ? `No ${words.item.toLowerCase()}s yet.` : 'None yet.'}</p>
       ) : (
         <table className="selectable">
           <thead>
             <tr>
               {columns.map((f) => (
-                <th key={f.key}>{f.label}</th>
+                <th key={f.key}>{fieldText[f.key]?.label ?? f.label}</th>
               ))}
             </tr>
           </thead>
@@ -202,7 +236,7 @@ export function WorldRecords({
             {records.map((r) => (
               <tr key={r.id} className={selected === r.id ? 'selected' : undefined} onClick={() => open(r)}>
                 {columns.map((f) => (
-                  <td key={f.key}>{cell(f, r.values[f.key], view)}</td>
+                  <td key={f.key}>{cell(f, r.values[f.key], view, fieldText[f.key])}</td>
                 ))}
               </tr>
             ))}
@@ -212,12 +246,13 @@ export function WorldRecords({
 
       {(selected === 'new' || current) && (
         <div className="record-form">
-          <h2>{selected === 'new' ? `New ${def.label.toLowerCase()}` : nameOf(table, current!.values)}</h2>
+          <h2>{selected === 'new' ? `New ${(words.item ?? def.label).toLowerCase()}` : nameOf(table, current!.values)}</h2>
+          {formHead}
           <div className="record-fields">
             {fields.map((f) => (
               <label key={f.key} className={f.type === 'long' || f.type === 'maps' ? 'field wide' : 'field'}>
                 <span>
-                  {f.label}
+                  {fieldText[f.key]?.label ?? f.label}
                   {f.required ? ' *' : ''}
                 </span>
                 <FieldInput
@@ -227,8 +262,9 @@ export function WorldRecords({
                   view={view}
                   campaign={campaign}
                   self={current && { table, id: current.id }}
+                  text={fieldText[f.key]}
                 />
-                {f.help && <span className="muted">{f.help}</span>}
+                {(fieldText[f.key]?.help ?? f.help) && <span className="muted">{fieldText[f.key]?.help ?? f.help}</span>}
               </label>
             ))}
             <label className="field wide">
@@ -238,7 +274,7 @@ export function WorldRecords({
           </div>
           <div className="button-row">
             <button onClick={() => void save()} disabled={!changed}>
-              {selected === 'new' ? 'Add' : 'Save'}
+              {selected === 'new' ? (words.save ?? 'Add') : 'Save'}
             </button>
             <button className="secondary" onClick={() => setSelected(undefined)}>
               Close
