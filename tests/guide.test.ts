@@ -44,7 +44,8 @@ describe('the guide', () => {
     input.people = 4
     expect(next(input)).toBe('world')
     input.worldReady = true
-    expect(next(input)).toBe('folder')
+    // The mission folder is offered on the Dashboard but never held up as the next step.
+    expect(next(input)).toBe('mission')
     input.mission.folderReady = true
     expect(next(input)).toBe('mission')
     // Planned but with no order yet: the same button finishes the job.
@@ -67,7 +68,7 @@ describe('the guide', () => {
     const steps = guideSteps({ ...fresh(), briefer: 'NILO', flow: 'leads', item: 'lead', order: "Patrol Leader's Order" })
     const press = Object.fromEntries(steps.map((s) => [s.id, s.press]))
     expect(press.mission).toBe('Report to the NILO for the next mission')
-    expect(press.issue).toBe(BUTTONS.issue)
+    expect(press.issue).toBe(BUTTONS.saveAs)
     expect(press.accept).toBe('Select lead')
     expect(steps.find((s) => s.id === 'accept')!.title).toBe('Accept the lead from the NILO, then play')
     expect(guideSteps(fresh()).find((s) => s.id === 'accept')!.press).toBe('Accept')
@@ -80,7 +81,7 @@ describe('the guide', () => {
     const s = state(input)
     expect(s.ai).toBe('skipped')
     expect(s.roster).toBe('skipped')
-    expect(next(input)).toBe('folder')
+    expect(next(input)).toBe('mission')
     // The world is required even with the folder chosen.
     const noWorld = fresh()
     noWorld.mission.folderReady = true
@@ -92,7 +93,19 @@ describe('the guide', () => {
     input.mission = { ...input.mission, instructions: 4, hasOrder: true }
     expect(state(input).folder).toBe('skipped')
     expect(next(input)).toBe('issue')
-    expect(guideSteps(input).find((s) => s.id === 'issue')!.detail).toContain(BUTTONS.saveAs)
+    // Without a folder there is no Write button, so the step names the one that is there.
+    expect(nextStep(guideSteps(input))!.press).toBe(BUTTONS.saveAs)
+    input.mission.folderReady = true
+    expect(nextStep(guideSteps(input))!.press).toBe(BUTTONS.issue)
+    expect(nextStep(guideSteps(input))!.detail).toContain(BUTTONS.saveAs)
+  })
+
+  it('never makes the mission folder the next step, at any point', () => {
+    const input = fresh()
+    for (const change of [() => (input.aiReady = true), () => (input.people = 2), () => (input.worldReady = true), () => (input.mission.instructions = 3), () => (input.mission.hasOrder = true)]) {
+      change()
+      expect(next(input)).not.toBe('folder')
+    }
   })
 
   it('says when a planned mission needs the game master', () => {

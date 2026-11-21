@@ -89,9 +89,9 @@ function MissionFolder({ campaign, mission, reload }: { campaign: CampaignSummar
     <>
       <p>
         {mission.teams.length > 1 && mission.workingTeam !== undefined ? `${mission.teams.find((t) => t.id === mission.workingTeam)?.name}’s mission folder` : 'Mission folder'} for {mapLabel(map)}:{' '}
-        {mission.folder ? <code>{mission.folder}</code> : <span className="warning-text">not chosen yet</span>}{' '}
+        {mission.folder ? <code>{mission.folder}</code> : <span className="muted">none (optional)</span>}{' '}
         <button
-          className={mission.folder ? 'secondary' : undefined}
+          className="secondary"
           onClick={async () => {
             const result = await window.rwbm.chooseMissionFolder(campaign.id, map)
             setNote(result.ok ? undefined : { ok: false, text: result.message })
@@ -409,6 +409,11 @@ export function MissionRoom({ campaign, profile, onCampaign, onGo }: Props) {
             S-3 Shop: {order}
             {dayOf(m) > 1 ? `, day ${dayOf(m)}` : ''}
           </h1>
+          {brief && (
+            <button className="secondary" onClick={() => onGo('tocmap')}>
+              See it on the map
+            </button>
+          )}
           {brief && <CopyButton brief={brief} />}
         </div>
         {mission.teams.length > 1 && (

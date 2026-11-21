@@ -26,6 +26,7 @@ export const SCREENS: ScreenDef[] = [
   { id: 'setup', group: 'Campaign', label: 'Campaign Setup', purpose: 'Done once: the AI connection, your team, the campaign world and your Arma mission folder.' },
   { id: 'after', group: 'Campaign', label: 'After Action', purpose: 'After a mission: paste the results, debrief and close the cycle.' },
 
+  { id: 'tocmap', group: 'Team Room', label: 'Operations Map', purpose: 'The map on the TOC wall: every grid you have been given, your own notes and grease pencil.' },
   { id: 'blufor', group: 'Team Room', label: 'S-3 Shop', purpose: 'Get the next mission, read the order and send the mission to the game.' },
   { id: 'blufor-briefer', group: 'Team Room', parent: 'blufor', briefer: 'missions', label: 'Briefer Missions', purpose: 'Leads or taskings from the briefing officer.' },
   { id: 'intel', group: 'Team Room', label: 'S-2 Shop', purpose: 'The enemy situation as your side holds it; submit spot reports.' },

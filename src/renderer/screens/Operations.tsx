@@ -436,7 +436,7 @@ export function Operations({ campaign, profile, onCampaign }: { campaign: Campai
             </div>
 
             <p>
-              Mission folder for {mapLabel(draft.map)}: {view.folder ? <code>{view.folder}</code> : <span className="warning-text">not chosen yet</span>}{' '}
+              Mission folder for {mapLabel(draft.map)}: {view.folder ? <code>{view.folder}</code> : <span className="muted">none (optional)</span>}{' '}
               <button className="secondary" onClick={async () => take(await window.rwbm.chooseMissionFolder(campaign.id, draft.map))}>
                 Choose folder…
               </button>
@@ -600,16 +600,19 @@ export function Operations({ campaign, profile, onCampaign }: { campaign: Campai
             <button className="secondary" onClick={() => void save()} disabled={!dirty}>
               Save draft
             </button>
-            <button onClick={() => void issue(false)} disabled={!dirty && (errors.length > 0 || !view.folder || view.folderProblem !== undefined)}>
-              {BUTTONS.issue}
-            </button>
-            <button className="secondary" onClick={() => void issue(true)} disabled={!dirty && errors.length > 0}>
+            {view.folder && !view.folderProblem && (
+              <button onClick={() => void issue(false)} disabled={!dirty && errors.length > 0}>
+                {BUTTONS.issue}
+              </button>
+            )}
+            <button className={view.folder && !view.folderProblem ? 'secondary' : undefined} onClick={() => void issue(true)} disabled={!dirty && errors.length > 0}>
               {BUTTONS.saveAs}
             </button>
           </div>
           <p className="muted">
-            Either puts the mission in play as cycle {mission.cycle}. “{BUTTONS.issue}” replaces any rw_import.txt already in the mission folder; “{BUTTONS.saveAs}”
-            saves it wherever you choose.
+            {view.folder && !view.folderProblem
+              ? `Either puts the mission in play as cycle ${mission.cycle}. “${BUTTONS.issue}” replaces any rw_import.txt already in the mission folder; “${BUTTONS.saveAs}” saves it wherever you choose.`
+              : `Puts the mission in play as cycle ${mission.cycle} and saves rw_import.txt wherever you choose; put it into the mission folder under that name.`}
           </p>
         </section>
       )}

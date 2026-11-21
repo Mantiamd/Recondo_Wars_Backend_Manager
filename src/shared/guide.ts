@@ -83,7 +83,8 @@ export function guideSteps(input: GuideInput): GuideStep[] {
   const missionReady = drafted && mission.errors === 0 && (mission.hasOrder || !input.aiReady)
 
   // Each step knows whether it is finished. The list is in the order a cycle runs.
-  const steps: (Omit<GuideStep, 'state'> & { done: boolean })[] = [
+  // aside: a step that is offered but never made the next one, because nothing waits on it.
+  const steps: (Omit<GuideStep, 'state'> & { done: boolean; aside?: boolean })[] = [
     {
       id: 'ai',
       phase: 'Set up the campaign',
@@ -122,6 +123,8 @@ export function guideSteps(input: GuideInput): GuideStep[] {
       screen: 'setup',
       press: BUTTONS.folder,
       optional: true,
+      // The file can always be saved anywhere instead, so the guide never holds the player here.
+      aside: true,
       done: inPlay || mission.folderReady
     },
     {
@@ -141,9 +144,12 @@ export function guideSteps(input: GuideInput): GuideStep[] {
       id: 'issue',
       phase: 'The mission',
       title: 'Send it to the game',
-      detail: `Write the mission into your Arma mission folder, or press “${BUTTONS.saveAs}” to save rw_import.txt anywhere, for example to send to whoever hosts the mission. It must end up in the mission folder, named rw_import.txt.`,
+      detail: mission.folderReady
+        ? `Write the mission into your Arma mission folder, or press “${BUTTONS.saveAs}” to save it anywhere else, for example to send to whoever hosts the mission.`
+        : 'Save rw_import.txt anywhere you like, then put it into the Arma mission folder under that name, or send it to whoever hosts the mission.',
       screen: 'blufor',
-      press: BUTTONS.issue,
+      // Without a mission folder there is no "Write" button: the file is saved wherever the player chooses.
+      press: mission.folderReady ? BUTTONS.issue : BUTTONS.saveAs,
       optional: false,
       done: inPlay
     },
@@ -182,8 +188,8 @@ export function guideSteps(input: GuideInput): GuideStep[] {
 
   // The next step is the first one not finished. An optional step is passed over once any step after it is done.
   const lastDone = steps.reduce((last, s, i) => (s.done ? i : last), -1)
-  const next = steps.findIndex((s, i) => !s.done && !(s.optional && i < lastDone))
-  return steps.map(({ done, ...step }, i) => ({
+  const next = steps.findIndex((s, i) => !s.done && !s.aside && !(s.optional && i < lastDone))
+  return steps.map(({ done, aside: _aside, ...step }, i) => ({
     ...step,
     state: done ? 'done' : i === next ? 'next' : i < lastDone ? 'skipped' : 'later'
   }))

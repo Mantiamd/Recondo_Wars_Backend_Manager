@@ -19,6 +19,7 @@ import { Registry } from './screens/Registry'
 import { Rules } from './screens/Rules'
 import { AggressorScreen, DutyLog, KnowledgeScreen, TaskOrganizationScreen, TheatersScreen } from './screens/World'
 import { Settings } from './screens/Settings'
+import { TocMap } from './screens/TocMap'
 import { loadTheme, saveTheme, THEMES, type Theme } from './theme'
 
 function ThemePicker({ theme, onChange }: { theme: Theme; onChange: (theme: Theme) => void }) {
@@ -43,6 +44,17 @@ export function App() {
   const [mode, setMode] = useState<Mode>('dev')
   const [screenId, setScreenId] = useState('dashboard')
   const [version, setVersion] = useState('')
+  // The note the operations map opens on, when another screen sent the user there to see one.
+  const [mapFocus, setMapFocus] = useState<string>()
+  // Going to a screen by its own name; the map then opens on the whole sheet.
+  const go = (id: string) => {
+    setMapFocus(undefined)
+    setScreenId(id)
+  }
+  const showOnMap = (noteKey: string) => {
+    setMapFocus(noteKey)
+    setScreenId('tocmap')
+  }
   // The Dev mode password prompt, shown when switching up from Player mode in a campaign that has one.
   const [unlock, setUnlock] = useState<{ password: string; message?: string }>()
   // Shown once per launch; fades into the start screen, or skips on click.
@@ -198,7 +210,7 @@ export function App() {
               <button
                 key={s.id}
                 className={['nav', s.parent && 'sub', s.id === screen.id && 'active'].filter(Boolean).join(' ')}
-                onClick={() => setScreenId(s.id)}
+                onClick={() => go(s.id)}
                 aria-current={s.id === screen.id ? 'page' : undefined}
               >
                 {screenLabel(s, profile)}
@@ -211,7 +223,7 @@ export function App() {
       </nav>
 
       <main className="workspace" key={guide?.workingTeam ?? 0}>
-        <NextStepBar guide={guide} profile={profile} screenId={screen.id} onGo={setScreenId} />
+        <NextStepBar guide={guide} profile={profile} screenId={screen.id} onGo={go} />
         {locked ? (
           <div className="panel">
             <h1>{screen.label}</h1>
@@ -221,17 +233,19 @@ export function App() {
         ) : screen.id === 'exchange' ? (
           <MissionExchange campaign={campaign} />
         ) : screen.briefer === 'reports' ? (
-          <BriefingReports campaign={campaign} profile={profile} mode={mode} />
+          <BriefingReports campaign={campaign} profile={profile} mode={mode} onShowOnMap={showOnMap} />
         ) : screen.briefer === 'missions' ? (
-          <BriefingMissions campaign={campaign} profile={profile} mode={mode} title={screen.label} />
+          <BriefingMissions campaign={campaign} profile={profile} mode={mode} title={screen.label} onShowOnMap={showOnMap} />
+        ) : screen.id === 'tocmap' ? (
+          <TocMap campaign={campaign} profile={profile} mode={mode} focus={mapFocus} onGo={go} />
         ) : screen.id === 'maps' ? (
           <MapLibrary campaign={campaign} />
         ) : screen.id === 'dashboard' ? (
-          <Dashboard campaign={campaign} profile={profile} guide={guide} onGo={setScreenId} />
+          <Dashboard campaign={campaign} profile={profile} guide={guide} onGo={go} />
         ) : screen.id === 'setup' ? (
-          <CampaignSetup campaign={campaign} profile={profile} onCampaign={setCampaign} onGo={setScreenId} />
+          <CampaignSetup campaign={campaign} profile={profile} onCampaign={setCampaign} onGo={go} />
         ) : screen.id === 'after' ? (
-          <AfterAction campaign={campaign} profile={profile} onCampaign={setCampaign} onGo={setScreenId} />
+          <AfterAction campaign={campaign} profile={profile} onCampaign={setCampaign} onGo={go} />
         ) : screen.id === 'approvals' ? (
           <Approvals campaign={campaign} />
         ) : screen.id === 'ailog' ? (
@@ -239,7 +253,7 @@ export function App() {
         ) : screen.id === 'operations' ? (
           <Operations campaign={campaign} profile={profile} onCampaign={setCampaign} />
         ) : screen.id === 'blufor' ? (
-          <MissionRoom campaign={campaign} profile={profile} onCampaign={setCampaign} onGo={setScreenId} />
+          <MissionRoom campaign={campaign} profile={profile} onCampaign={setCampaign} onGo={go} />
         ) : screen.id === 'theaters' ? (
           <TheatersScreen campaign={campaign} mode={mode} />
         ) : screen.id === 'opfor' ? (

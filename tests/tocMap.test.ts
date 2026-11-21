@@ -1,0 +1,244 @@
+import { mkdtempSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { MissionService } from '../src/main/missionService'
+import { missionIo } from '../src/main/missions'
+import { BriefingStore } from '../src/main/storage/briefingStore'
+import { CampaignStore } from '../src/main/storage/campaignStore'
+import { MapStore } from '../src/main/storage/mapStore'
+import { WorldStore } from '../src/main/storage/worldStore'
+import { tocMapRepo } from '../src/main/tocMap'
+import { SCREENS } from '../src/renderer/navigation'
+import { prepareMission, prepareReport } from '../src/shared/briefing'
+import { newInstruction } from '../src/shared/mission'
+import { cleanNewNote, cleanStrokes, distanceToLine, LIMITS, missionSheet, NOTE_SOURCES, operationsOf, thinLine, tocSheets, type TocMapInfo, type TocMapView } from '../src/shared/tocMap'
+import { tocMapApi, type TocMapApi } from '../src/shared/tocMapService'
+
+const MAP = 'rtbf_tien_giang'
+const maps: TocMapInfo[] = [{ worldName: MAP, label: 'Tien Giang', worldSize: 10240 }]
+
+describe('what a person may pin or draw', () => {
+  it('takes a note on a campaign map, inside the map, with something written on it', () => {
+    expect(cleanNewNote({ map: MAP, pos: [100.4, 200.6], title: '  LZ Hawk ', body: '', author: 'Miller', paper: 'lilac' }, maps)).toEqual({
+      value: { map: MAP, pos: [100, 201], paper: 'lilac', title: 'LZ Hawk', body: '', author: 'Miller', asGm: false }
+    })
+    expect(cleanNewNote({ map: 'altis', pos: [1, 1], title: 'x' }, maps)).toMatchObject({ problem: expect.stringContaining('campaign maps') })
+    expect(cleanNewNote({ map: MAP, pos: [1, 99999], title: 'x' }, maps)).toMatchObject({ problem: expect.stringContaining('inside the map') })
+    expect(cleanNewNote({ map: MAP, pos: [1, 1], title: '   ' }, maps)).toMatchObject({ problem: expect.stringContaining('Write something') })
+    expect(cleanNewNote({ map: MAP, pos: [1, 1], title: 'x'.repeat(LIMITS.title + 1) }, maps)).toMatchObject({ problem: expect.stringContaining('too long') })
+    // The papers of the notes the app pins are not a person's to use.
+    expect(cleanNewNote({ map: MAP, pos: [1, 1], title: 'x', paper: 'yellow' }, maps)).toMatchObject({ value: { paper: 'pink' } })
+  })
+
+  it('takes a line of two or more points inside the map, on an overlay that is up', () => {
+    const sheets = [{ id: 'standing', label: 'Standing overlay', old: false }]
+    const line = { map: MAP, sheet: 'standing', pen: 'red', points: [[10.2, 10.7], [20, 30]] }
+    expect(cleanStrokes([line], maps, sheets)).toEqual({ value: [{ map: MAP, sheet: 'standing', pen: 'red', points: [[10, 11], [20, 30]] }] })
+    expect(cleanStrokes([], maps, sheets)).toMatchObject({ problem: expect.any(String) })
+    expect(cleanStrokes([{ ...line, points: [[1, 1]] }], maps, sheets)).toMatchObject({ problem: expect.any(String) })
+    expect(cleanStrokes([{ ...line, points: [[1, 1], [5, 20000]] }], maps, sheets)).toMatchObject({ problem: expect.stringContaining('inside the map') })
+    expect(cleanStrokes([{ ...line, pen: 'gold' }], maps, sheets)).toMatchObject({ problem: expect.any(String) })
+    expect(cleanStrokes([{ ...line, sheet: 'm9' }], maps, sheets)).toMatchObject({ problem: expect.stringContaining('overlay') })
+  })
+
+  it('thins a hand-drawn line and measures how near a point is to it', () => {
+    const points = Array.from({ length: 101 }, (_, i): [number, number] => [i, 0])
+    const thin = thinLine(points, 10)
+    expect(thin[0]).toEqual([0, 0])
+    expect(thin.at(-1)).toEqual([100, 0])
+    expect(thin.length).toBeLessThan(13)
+    expect(distanceToLine([[0, 0], [100, 0]], [50, 7])).toBe(7)
+    expect(distanceToLine([[0, 0], [100, 0]], [103, 4])).toBe(5)
+    expect(distanceToLine([[5, 5]], [5, 9])).toBe(4)
+  })
+})
+
+describe('the operations map of a campaign', () => {
+  let dir: string
+  let campaigns: CampaignStore
+  let world: WorldStore
+  let missions: MissionService
+  let briefing: BriefingStore
+  let api: TocMapApi
+  let id: string
+  let gm = false
+
+  const SECRETS = ['SECRET CAMP', 'SECRET BELIEF', 'SECRET PATROL', 'SECRET GUIDANCE', 'SECRET CONCEPT', 'SECRET NOTE', 'SECRET DIRECTOR']
+
+  beforeEach(() => {
+    dir = mkdtempSync(join(tmpdir(), 'rwbm-tocmap-'))
+    campaigns = new CampaignStore(join(dir, 'campaigns'))
+    world = new WorldStore(campaigns)
+    missions = new MissionService(campaigns, world, new MapStore(join(dir, 'maps')), missionIo(join(dir, 'snapshots')))
+    briefing = new BriefingStore(campaigns)
+    gm = false
+    id = campaigns.create({ name: 'Game Warden', profileId: 'seal', aggressorId: 'vc', maps: [MAP] }).id
+    api = tocMapApi(tocMapRepo(campaigns, new MapStore(join(dir, 'maps')), missions, () => gm))
+  })
+  afterEach(() => rmSync(dir, { recursive: true, force: true }))
+
+  const view = async (): Promise<TocMapView> => (await api.tocMap(id))!
+
+  // A world with both sides in it, a report, a lead, and a mission with one task for the team and one enemy patrol.
+  function fill(): void {
+    const human = { actor: 'human' as const }
+    world.apply(id, { op: 'create', table: 'team', values: { name: 'Alfa Platoon', status: 'active' } }, human)
+    world.apply(id, { op: 'create', table: 'person', values: { name: 'Miller', rank: 'PO2', team: 1, status: 'active' } }, human)
+    world.apply(id, { op: 'create', table: 'entity', values: { name: 'Nha Be', kind: 'base', side: 'blufor', theater: 1, map: MAP, grid: '0100 0200', status: 'active', description: 'Home base.' } }, human)
+    world.apply(id, { op: 'create', table: 'entity', values: { name: 'SECRET CAMP', kind: 'camp', side: 'opfor', theater: 1, map: MAP, grid: '0300 0400', status: 'active', description: 'SECRET CAMP notes' } }, human)
+    world.apply(id, { op: 'create', table: 'knowledge', values: { side: 'opfor', belief: 'SECRET BELIEF', status: 'reported' } }, human)
+    const campaign = campaigns.get(id)!
+    const report = prepareReport({ source: 'agent-net', reliability: 'B', credibility: 3, map: MAP, grid: '0500 0600', subject: 'Sampans at night', body: 'Three sampans seen unloading.' }, campaign)
+    if ('problem' in report) throw new Error(report.problem)
+    briefing.addReport(id, report.value)
+    const lead = prepareMission({ missionType: 'ambush', target: 'Canal junction', map: MAP, grid: '0510 0610', summary: 'Tax collectors use the junction.' }, campaign, [])
+    if ('problem' in lead) throw new Error(lead.problem)
+    briefing.addMission(id, lead.value)
+
+    const mission = missions.view(id)!.mission
+    const assets = campaigns.assets(id)!
+    mission.title = 'Night watch'
+    mission.guidance = 'SECRET GUIDANCE'
+    mission.concept = 'SECRET CONCEPT'
+    mission.instructions.push({ ...newInstruction('photograph', mission, assets, 'vc', 'localForce')!, label: 'River landing', grid: '0452 0873' })
+    mission.instructions.push({ ...newInstruction('areaPatrol', mission, assets, 'vc', 'localForce')!, label: 'SECRET PATROL', grid: '0460 0880', note: 'SECRET NOTE' })
+    expect(missions.saveDraft(id, mission)).toMatchObject({ ok: true })
+  }
+  const order = () => expect(missions.setBrief(id, { title: 'Patrol order 1', sections: [{ heading: '1. Situation', body: 'As briefed.' }], directorNotes: 'SECRET DIRECTOR', writtenAt: new Date().toISOString() })).toMatchObject({ ok: true })
+
+  it('is a Team Room screen, open in Player mode', () => {
+    expect(SCREENS.find((s) => s.id === 'tocmap')).toMatchObject({ group: 'Team Room' })
+    expect(SCREENS.find((s) => s.id === 'tocmap')!.devOnly).toBeUndefined()
+  })
+
+  it('pins a note for every grid the team has been given, with who, what, when and where', async () => {
+    fill()
+    order()
+    expect(missions.setParty(id, 1, [1])).toMatchObject({ ok: true })
+    const { notes, maps: listed, unplaced } = await view()
+    expect(listed).toEqual([{ worldName: MAP, label: 'Tien Giang', worldSize: 20480 }])
+    expect(unplaced).toBe(0)
+    expect(notes.map((n) => n.key).sort()).toEqual(['entity:1', 'item:1', 'report:1', 'task:1:photograph_1_1'])
+
+    const task = notes.find((n) => n.source === 'task')!
+    expect(task).toMatchObject({ paper: 'yellow', title: 'River landing', grid: '04520873', pos: [4525, 8735], old: false, who: 'Alfa Platoon: PO2 Miller', what: 'Find and photograph the target: River landing', where: 'Grid 0452 0873, Tien Giang', screen: 'blufor' })
+    expect(task.facts).toContainEqual({ label: 'Order', value: 'Patrol order 1' })
+
+    expect(notes.find((n) => n.source === 'intel')).toMatchObject({ paper: 'blue', title: 'Sampans at night', who: 'Agent net, graded B-3', text: 'Three sampans seen unloading.', screen: 'intel-briefer' })
+    expect(notes.find((n) => n.source === 'tasking')).toMatchObject({ paper: 'orange', title: 'Canal junction', what: 'Ambush: Canal junction', text: 'Tax collectors use the junction.', old: false })
+    expect(notes.find((n) => n.source === 'friendly')).toMatchObject({ paper: 'green', title: 'Nha Be', text: 'Home base.' })
+    // Every source of note has a paper of its own.
+    expect(new Set(NOTE_SOURCES.map((s) => s.paper)).size).toBe(NOTE_SOURCES.length)
+  })
+
+  it('shows nothing of the enemy: no enemy entity, belief or placement, nor the game master\'s own words', async () => {
+    fill()
+    order()
+    const text = JSON.stringify(await view())
+    for (const secret of SECRETS) expect(text).not.toContain(secret)
+    expect(text).not.toContain('areaPatrol')
+    expect(text).not.toContain('04600880')
+    expect(text).not.toContain('03000400')
+  })
+
+  it('keeps a mission off the wall until the team has its order', async () => {
+    fill()
+    expect((await view()).notes.some((n) => n.source === 'task')).toBe(false)
+    expect((await view()).sheets.map((s) => s.id)).toEqual(['standing'])
+    order()
+    const told = await view()
+    expect(told.notes.some((n) => n.source === 'task')).toBe(true)
+    expect(told.sheets).toMatchObject([{ id: 'standing' }, { id: missionSheet(1), label: 'Alfa Platoon: Patrol order 1', old: false }])
+    expect(told.workingSheet).toBe(missionSheet(1))
+  })
+
+  it('stamps a task with how it ended once the team is back, and files it as finished business', async () => {
+    fill()
+    order()
+    expect(missions.issue(id, new Date(), join(dir, 'rw_import.txt'))).toMatchObject({ ok: true })
+    expect((await view()).notes.find((n) => n.source === 'task')!.facts).toContainEqual({ label: 'Status', value: 'Team out, day 1' })
+    const results =
+      `[["header",[["type","export"],["campaignId","${id}"],["map","${MAP}"],["cycle",1],["formatVersion",1]]],["results",[` +
+      '["photograph_1_1",[["type","photograph"],["status","completed"],["grid","04520873"],["photoTaken",true],["photoTakenBy","Alfa"]]],' +
+      '["areaPatrol_1_1",[["type","areaPatrol"],["grid","04600880"],["kia",2],["detected",true]]]]]]'
+    expect(missions.acceptExport(id, results)).toMatchObject({ ok: true })
+    expect((await view()).notes.find((n) => n.source === 'task')!.stamp).toBeUndefined()
+    expect(missions.close(id, { notes: '', hours: 24, people: [], entities: [] })).toMatchObject({ ok: true })
+    const after = await view()
+    expect(after.notes.find((n) => n.source === 'task')).toMatchObject({ stamp: 'DONE', old: true, screen: 'after' })
+    expect(after.sheets.find((s) => s.id === missionSheet(1))).toMatchObject({ old: true })
+    expect(after.workingSheet).toBe('standing')
+    expect(JSON.stringify(after)).not.toContain('SECRET')
+  })
+
+  it('counts a record with a grid but no map only when the campaign has several maps', async () => {
+    const campaign = campaigns.get(id)!
+    const report = prepareReport({ source: 'agent-net', reliability: 'C', credibility: 3, grid: '0500 0600', subject: 'No map named', body: 'Somewhere.' }, campaign)
+    if ('problem' in report) throw new Error(report.problem)
+    briefing.addReport(id, report.value)
+    expect(await view()).toMatchObject({ unplaced: 0, notes: [{ key: 'report:1', map: MAP }] })
+
+    const two = campaigns.create({ name: 'Two sheets', profileId: 'sog', aggressorId: 'nva', maps: ['rtbf_oscar_eight', MAP] }).id
+    briefing.addReport(two, report.value)
+    expect(await api.tocMap(two)).toMatchObject({ unplaced: 1, notes: [] })
+  })
+
+  it('keeps the notes people pin, and lets a player change a player\'s note but not the game master\'s', async () => {
+    const pinned = await api.pinMapNote(id, { map: MAP, pos: [1234, 5678], paper: 'pink', title: 'LZ Hawk', body: 'Primary.', author: 'Miller', asGm: true })
+    expect(pinned).toMatchObject({ ok: true, notes: [{ key: 'pin:1', source: 'pinned', grid: '01230567', who: 'Miller', pin: { by: 'player', gameTime: campaigns.get(id)!.gameTime } }] })
+
+    gm = true
+    expect(await api.pinMapNote(id, { map: MAP, pos: [2000, 2000], paper: 'white', title: 'Watch this ford', body: '', author: '', asGm: true })).toMatchObject({ ok: true })
+    gm = false
+    const both = await view()
+    expect(both.notes.find((n) => n.key === 'pin:2')).toMatchObject({ source: 'toc', who: 'The TOC', pin: { by: 'gm' } })
+
+    expect(await api.changeMapNote(id, 2, { title: 'Mine now' })).toMatchObject({ ok: false, message: expect.stringContaining('game master') })
+    expect(await api.removeMapNote(id, 2)).toMatchObject({ ok: false })
+    expect(await api.changeMapNote(id, 1, { title: 'LZ Hawk (alternate)', pos: [1300, 5700] })).toMatchObject({ ok: true })
+    expect((await view()).notes.find((n) => n.key === 'pin:1')).toMatchObject({ title: 'LZ Hawk (alternate)', pos: [1300, 5700], text: 'Primary.' })
+    expect(await api.changeMapNote(id, 1, { title: '' })).toMatchObject({ ok: false })
+    expect(await api.changeMapNote(id, 99, { title: 'x' })).toMatchObject({ ok: false, message: expect.stringContaining('no longer') })
+
+    expect(await api.removeMapNote(id, 1)).toMatchObject({ ok: true })
+    gm = true
+    expect(await api.removeMapNote(id, 2)).toMatchObject({ ok: true, notes: [] })
+  })
+
+  it('keeps grease pencil lines by overlay, rubs them out and wipes an overlay', async () => {
+    const line = (sheet: string, x: number) => ({ map: MAP, sheet, pen: 'red' as const, points: [[x, 100], [x + 50, 150]] as [number, number][] })
+    expect(await api.drawOnMap(id, [line('standing', 100), line('standing', 300)])).toMatchObject({ ok: true, strokes: [{ id: 1, sheet: 'standing', pen: 'red', points: [[100, 100], [150, 150]] }, { id: 2 }] })
+    // A mission's overlay is there to draw on once the team has its order.
+    expect(await api.drawOnMap(id, [line(missionSheet(1), 500)])).toMatchObject({ ok: false, message: expect.stringContaining('overlay') })
+    fill()
+    order()
+    expect(await api.drawOnMap(id, [line(missionSheet(1), 500)])).toMatchObject({ ok: true })
+    expect((await view()).strokes.map((s) => s.sheet)).toEqual(['standing', 'standing', 'm1'])
+
+    expect(await api.eraseFromMap(id, [1])).toMatchObject({ ok: true, strokes: [{ id: 2 }, { id: 3 }] })
+    expect(await api.eraseFromMap(id, ['x' as unknown as number])).toMatchObject({ ok: false })
+    expect(await api.wipeMapSheet(id, MAP, 'standing')).toMatchObject({ ok: true, strokes: [{ id: 3, sheet: 'm1' }] })
+    // It is all in the campaign file, so it travels with a copy of the campaign.
+    const copy = join(dir, 'copy.sqlite')
+    campaigns.exportTo(id, copy)
+    expect(campaigns.inspectFile(copy)).toMatchObject({ campaign: { id } })
+  })
+
+  it('answers for a campaign that is not there without making one', async () => {
+    expect(await api.tocMap('RW_NOPE_XYZ')).toBeUndefined()
+    expect(await api.pinMapNote('RW_NOPE_XYZ', { map: MAP, pos: [1, 1], paper: 'pink', title: 'x', body: '', author: '' })).toMatchObject({ ok: false })
+    expect(await api.drawOnMap('nonsense', [])).toMatchObject({ ok: false })
+    expect(campaigns.list().map((c) => c.id)).toEqual([id])
+  })
+})
+
+describe('missions as the map sees them', () => {
+  it('takes each mission as its newest day and leaves out an abandoned one', () => {
+    const day = (cycle: number, extra: object) => ({ cycle, status: 'closed', title: '', map: MAP, guidance: '', instructions: [], sections: {}, notes: '', ...extra }) as never
+    const kept = operationsOf([day(1, { ron: true }), day(2, { firstCycle: 1, day: 2, status: 'draft' }), day(3, { status: 'void' }), day(4, {})])
+    expect(kept.map((m) => m.cycle)).toEqual([2, 4])
+    // Day 2 of a mission is known to the team even before its file is written: they are in the field.
+    expect(tocSheets({ operations: kept.map((mission) => ({ mission })), state: { theater: [], area: [], entity: [], team: [], person: [], knowledge: [] } }).sheets.map((s) => [s.id, s.old])).toEqual([['standing', false], ['m1', false], ['m4', true]])
+  })
+})

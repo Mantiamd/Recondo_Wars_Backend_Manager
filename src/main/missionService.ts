@@ -1,4 +1,5 @@
 import { nameOf } from '../shared/world'
+import { operationsOf } from '../shared/tocMap'
 import { playersDetectedIn, type RuleHistory } from '../shared/rules'
 import { afterActionReport, mergeReports, taskingOutcome, type AfterActionReport } from '../shared/afterAction'
 import { getProfile } from '../shared/profiles'
@@ -304,6 +305,17 @@ export class MissionService {
       pastes,
       afterAction: this.afterAction(db)
     }
+  }
+
+  // Every mission as its newest day, for the operations map: with the after action report once the team is back
+  // at base, and without it while the team is still out.
+  operations(campaignId: string): { mission: Mission; report?: AfterActionReport }[] {
+    return this.campaigns.withDb(campaignId, (db) =>
+      operationsOf(this.all(db)).map((mission) => {
+        const report = mission.status === 'closed' && !mission.ron ? this.operationReport(db, mission) : undefined
+        return report ? { mission, report } : { mission }
+      })
+    )
   }
 
   // What the last closed mission left unfinished, for the briefing officer's follow-up. Empty when it finished.

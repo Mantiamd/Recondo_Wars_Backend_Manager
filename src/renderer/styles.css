@@ -838,6 +838,7 @@ img.emblem-sm {
 }
 .panel-head h1 {
   margin: 0;
+  flex: 1;
 }
 .record-form {
   margin-top: 14px;
@@ -1058,4 +1059,512 @@ textarea.mono {
   flex-direction: column;
   gap: 4px;
   margin: 6px 0 10px;
+}
+
+/*
+  Tactical Operations Map. The wall, the sheet, the paper notes and the grease pencil are objects, so they keep
+  their own colours in both themes; only the bars around them follow the theme.
+*/
+.workspace:has(> .toc-map) {
+  display: flex;
+  flex-direction: column;
+}
+.toc-map {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  flex: 1;
+  min-height: 460px;
+}
+.toc-head {
+  display: flex;
+  align-items: baseline;
+  gap: 16px;
+}
+.toc-head h1 {
+  margin: 0;
+  font-family: var(--font-heading);
+  font-size: 18px;
+  text-transform: uppercase;
+  letter-spacing: 0.12em;
+}
+.toc-tabs,
+.toc-tools {
+  display: flex;
+}
+.toc-tabs button,
+.toc-tools button {
+  background: transparent;
+  color: var(--text);
+  border-color: var(--line);
+  font-weight: normal;
+  border-radius: 0;
+  margin-left: -1px;
+}
+.toc-tabs button.active,
+.toc-tools button.active {
+  background: var(--accent);
+  color: var(--accent-text);
+  border-color: var(--accent);
+  font-weight: 600;
+  position: relative;
+}
+.toc-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 14px;
+}
+.toc-hint {
+  color: var(--muted);
+  font-size: 12px;
+}
+.toc-legend {
+  font-size: 12px;
+}
+.toc-legend label {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  cursor: pointer;
+}
+.toc-legend label.off {
+  opacity: 0.55;
+}
+.toc-swatch {
+  width: 12px;
+  height: 12px;
+  box-shadow: 1px 1px 2px rgba(0, 0, 0, 0.4);
+}
+.toc-pens {
+  display: flex;
+  gap: 6px;
+}
+.toc-pens button {
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  border-radius: 50%;
+  border: 2px solid var(--panel);
+  outline: 1px solid var(--line);
+}
+.toc-pens button.chosen {
+  outline: 2px solid var(--text);
+}
+
+/* The wall: plywood behind the sheet. */
+.toc-wall {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  border: 1px solid #1a140c;
+  border-radius: 2px;
+  box-shadow: inset 0 0 0 5px #4b3b25, inset 0 0 0 6px #2a2015;
+  background:
+    repeating-linear-gradient(92deg, rgba(0, 0, 0, 0.05) 0 3px, transparent 3px 11px),
+    repeating-linear-gradient(88deg, rgba(255, 255, 255, 0.025) 0 2px, transparent 2px 17px),
+    linear-gradient(180deg, #6d5a3c, #5c4a30);
+  overflow: hidden;
+}
+.toc-viewport {
+  position: absolute;
+  inset: 6px;
+  overflow: hidden;
+  touch-action: none;
+  user-select: none;
+  cursor: grab;
+}
+.toc-viewport.dragging {
+  cursor: grabbing;
+}
+.toc-viewport.tool-pin,
+.toc-viewport.tool-pen,
+.toc-viewport.tool-ruler {
+  cursor: crosshair;
+}
+.toc-viewport.tool-eraser {
+  cursor: cell;
+}
+.toc-board {
+  position: absolute;
+  left: 0;
+  top: 0;
+  transform-origin: 0 0;
+  will-change: transform;
+  box-shadow: 0 6px 22px rgba(0, 0, 0, 0.55);
+  --note: 60px;
+}
+.toc-board.blank {
+  background: #e9e3cf;
+}
+.toc-board img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+/* With a pencil, rubber or ruler in hand the notes are not in the way. */
+.tool-pen .toc-note,
+.tool-eraser .toc-note,
+.tool-ruler .toc-note {
+  pointer-events: none;
+  opacity: 0.55;
+}
+
+/* A paper note hanging from its pin. The point of the pin is the grid; the note swings from it. */
+.toc-note {
+  position: absolute;
+  width: var(--note);
+  min-height: var(--note);
+  max-height: calc(var(--note) * 1.15);
+  margin: -5px 0 0 calc(var(--note) / -2);
+  padding: calc(var(--note) * 0.16) calc(var(--note) * 0.09) calc(var(--note) * 0.07);
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  border: none;
+  border-radius: 1px 1px 2px 9px / 1px 1px 2px 3px;
+  font: 600 calc(var(--note) * 0.125) / 1.2 'Segoe Print', 'Bradley Hand ITC', 'Ink Free', 'Comic Sans MS', cursive;
+  color: #1c2750;
+  text-align: left;
+  transform: rotate(var(--tilt, 0deg));
+  transform-origin: 50% 5px;
+  box-shadow: 1px 2px 2px rgba(0, 0, 0, 0.3), 3px 7px 9px rgba(0, 0, 0, 0.33);
+  cursor: pointer;
+  overflow: visible;
+  transition: transform 0.12s ease-out;
+}
+.toc-note:hover:not(:disabled),
+.toc-note:focus-visible,
+.toc-note.selected {
+  filter: none;
+  z-index: 5;
+  transform: rotate(var(--tilt, 0deg)) scale(1.12);
+}
+.toc-note.selected {
+  z-index: 6;
+  box-shadow: 0 0 0 3px rgba(180, 67, 47, 0.85), 3px 9px 14px rgba(0, 0, 0, 0.5);
+}
+.toc-note.old {
+  filter: saturate(0.35) brightness(0.92);
+}
+.toc-note-text {
+  flex: 1;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 4;
+}
+.toc-note-grid {
+  margin-top: 2px;
+  font: 700 calc(var(--note) * 0.105) / 1 var(--font-data);
+  letter-spacing: 0.04em;
+  color: #3a3a3a;
+  opacity: 0.85;
+}
+.toc-stamp {
+  position: absolute;
+  left: 50%;
+  top: 52%;
+  padding: 1px 4px;
+  border: 2px solid #a3271f;
+  border-radius: 2px;
+  color: #a3271f;
+  font: 800 calc(var(--note) * 0.12) / 1.1 var(--font-body);
+  letter-spacing: 0.08em;
+  white-space: nowrap;
+  transform: translate(-50%, -50%) rotate(-14deg);
+  opacity: 0.8;
+  mix-blend-mode: multiply;
+}
+.toc-pin {
+  position: absolute;
+  left: 50%;
+  top: 0;
+  width: 12px;
+  height: 12px;
+  margin: -1px 0 0 -6px;
+  border-radius: 50%;
+  background: radial-gradient(circle at 35% 30%, #ffb3a6 0 12%, #d5392b 38%, #8a1810 78%, #5d0e09);
+  box-shadow: 1px 3px 3px rgba(0, 0, 0, 0.55);
+}
+.toc-pin.ghost {
+  margin: -6px 0 0 -6px;
+  outline: 2px dashed #fff;
+  outline-offset: 3px;
+  pointer-events: none;
+}
+
+.paper-yellow {
+  background: linear-gradient(172deg, #fbeb8f, #f2d95c);
+}
+.paper-orange {
+  background: linear-gradient(172deg, #fbc98a, #f0a655);
+}
+.paper-blue {
+  background: linear-gradient(172deg, #c3e0f2, #9cc6e4);
+}
+.paper-green {
+  background: linear-gradient(172deg, #cbe6b3, #a6cf88);
+}
+.paper-white {
+  background: linear-gradient(172deg, #faf6e8, #e9e2cb);
+}
+.paper-pink {
+  background: linear-gradient(172deg, #f9bfcb, #ee97ad);
+}
+.paper-lilac {
+  background: linear-gradient(172deg, #dccdf1, #bfa5e2);
+}
+
+/* The acetate over the sheet: grease pencil, and a little shine. */
+.toc-acetate {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+.toc-strokes path {
+  fill: none;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  opacity: 0.93;
+}
+.toc-ruler line {
+  stroke: #111;
+  stroke-width: 2;
+  stroke-dasharray: 7 5;
+}
+.toc-ruler circle {
+  fill: #fff;
+  stroke: #111;
+  stroke-width: 2;
+}
+.toc-ruler-tag {
+  position: absolute;
+  margin: 10px 0 0 12px;
+  padding: 3px 7px;
+  background: #fdf6d8;
+  color: #1d1d1d;
+  border: 1px solid #3b3b3b;
+  font: 700 12px/1.3 var(--font-data);
+  white-space: nowrap;
+  pointer-events: none;
+  box-shadow: 1px 2px 4px rgba(0, 0, 0, 0.4);
+}
+.toc-ruler-tag small {
+  display: block;
+  font-weight: 400;
+  font-size: 11px;
+}
+.toc-sheen {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background: linear-gradient(115deg, transparent 30%, rgba(255, 255, 255, 0.07) 43%, transparent 52%, transparent 70%, rgba(255, 255, 255, 0.04) 80%, transparent 90%);
+}
+.toc-readout {
+  position: absolute;
+  left: 8px;
+  bottom: 8px;
+  padding: 2px 8px;
+  background: rgba(20, 22, 15, 0.82);
+  color: #efe8cd;
+  font: 700 13px/1.5 var(--font-data);
+  letter-spacing: 0.06em;
+  pointer-events: none;
+}
+.toc-readout:empty {
+  display: none;
+}
+.toc-zoom {
+  position: absolute;
+  right: 8px;
+  bottom: 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.toc-zoom button {
+  min-width: 34px;
+  padding: 3px 6px;
+  background: rgba(20, 22, 15, 0.85);
+  color: #efe8cd;
+  border-color: #6d6a55;
+}
+
+/* The card behind a note: a typed index card. */
+.toc-card {
+  position: absolute;
+  top: 16px;
+  right: 16px;
+  bottom: 16px;
+  width: min(360px, 46%);
+  overflow-y: auto;
+  padding: 12px 16px 16px;
+  background:
+    linear-gradient(#c9453a, #c9453a) 0 44px / 100% 1px no-repeat,
+    repeating-linear-gradient(#f7f1dc 0 23px, #cfd8e2 23px 24px);
+  background-attachment: local;
+  color: #20231a;
+  font: 13px/24px var(--font-data);
+  border-radius: 2px;
+  box-shadow: 4px 8px 22px rgba(0, 0, 0, 0.6);
+  color-scheme: light;
+}
+.toc-card header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  height: 32px;
+}
+.toc-chip {
+  display: inline-block;
+  padding: 0 8px;
+  border: none;
+  border-radius: 1px;
+  color: #1d1d1d;
+  font: 700 11px/20px var(--font-body);
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  box-shadow: 1px 1px 2px rgba(0, 0, 0, 0.35);
+}
+.toc-card-close {
+  padding: 0 8px;
+  background: none;
+  border: none;
+  color: #20231a;
+  font-size: 22px;
+  line-height: 1;
+}
+.toc-card h2 {
+  margin: 12px 0 0;
+  font: 700 17px/24px var(--font-data);
+}
+.toc-card-stamp {
+  display: inline-block;
+  margin: 0 0 0 -2px;
+  padding: 0 8px;
+  border: 2px solid #a3271f;
+  color: #a3271f;
+  font: 800 13px/20px var(--font-body);
+  letter-spacing: 0.14em;
+  transform: rotate(-3deg);
+}
+.toc-card dl {
+  margin: 0;
+}
+.toc-card dt {
+  float: left;
+  clear: left;
+  width: 74px;
+  font: 700 11px/24px var(--font-body);
+  text-transform: uppercase;
+  letter-spacing: 0.1em;
+  color: #6b3a2e;
+}
+.toc-card dd {
+  margin: 0 0 0 78px;
+  overflow-wrap: anywhere;
+}
+.toc-card-terrain {
+  display: block;
+  color: #555a48;
+}
+.toc-card-text {
+  margin: 24px 0 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.toc-card-small {
+  display: block;
+  margin: 0;
+  font-size: 12px;
+  color: #555a48;
+}
+.toc-card button.link {
+  margin-top: 24px;
+  color: #6b3a2e;
+  font: inherit;
+  font-weight: 700;
+}
+.toc-card .button-row {
+  margin-top: 24px;
+  flex-wrap: wrap;
+}
+.toc-card .button-row button {
+  background: #4b5320;
+  border-color: #4b5320;
+  color: #f7f1dc;
+  line-height: 1.4;
+}
+.toc-card .button-row button.secondary {
+  background: transparent;
+  color: #20231a;
+  border-color: #8d8b74;
+}
+.toc-card .field {
+  display: block;
+  margin-top: 0;
+  font: 700 11px/24px var(--font-body);
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  color: #6b3a2e;
+}
+.toc-card input:not([type='checkbox']),
+.toc-card textarea {
+  display: block;
+  width: 100%;
+  padding: 0 6px;
+  background: rgba(255, 255, 255, 0.72);
+  border: 1px solid #a9a58d;
+  color: #20231a;
+  font: 13px/22px var(--font-data);
+  text-transform: none;
+  letter-spacing: 0;
+}
+.toc-card textarea {
+  line-height: 24px;
+  resize: vertical;
+}
+.toc-papers {
+  display: flex;
+  gap: 10px;
+  margin: 12px 0;
+}
+.toc-paper {
+  width: 30px;
+  height: 30px;
+  padding: 0;
+  border: none;
+  border-radius: 1px;
+  box-shadow: 1px 2px 3px rgba(0, 0, 0, 0.4);
+}
+.toc-paper.chosen {
+  outline: 2px solid #20231a;
+  outline-offset: 2px;
+}
+.toc-card-others {
+  margin-top: 24px;
+}
+.toc-card-others h3 {
+  margin: 0;
+  font: 700 11px/24px var(--font-body);
+  text-transform: uppercase;
+  letter-spacing: 0.1em;
+  color: #6b3a2e;
+}
+.toc-card-others .toc-chip {
+  display: block;
+  max-width: 100%;
+  margin-bottom: 4px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  text-transform: none;
+  letter-spacing: 0;
+  cursor: pointer;
+}
+.workspace:has(> .toc-map) > .next-step {
+  flex: none;
 }

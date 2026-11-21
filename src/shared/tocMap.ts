@@ -1,0 +1,475 @@
+import type { AfterActionReport } from './afterAction'
+import { grade, isActive, isStale, statusLabel, type IntelReport, type MissionItem } from './briefing'
+import type { CampaignSummary } from './campaign'
+import { choiceLabel, type BriefingGuidance } from './guidance'
+import { gridOf, type Point } from './mapSearch'
+import { mapLabel } from './maps'
+import catalog from './missionCatalog.json'
+import { dayOf, firstCycleOf, formatGameTime, type Mission } from './mission'
+import type { CampaignProfile } from './profiles'
+import { normalizeGrid } from './rw2/contract'
+import { find, nameOf, type WorldState } from './world'
+
+// The Tactical Operations Map: the map on the wall of the TOC. The topographic sheet is the base; every grid the
+// team has been given is a paper note pinned at that grid; anyone may pin a note of their own and draw on the
+// acetate with a grease pencil.
+//
+// It is a Team Room screen, so it shows the players' own picture and nothing else (decision B19). The notes the
+// app pins are built here from the same records the mission order is allowed to draw on: the tasks the team is
+// sent to do, the leads or taskings from the briefing officer, intel reports and friendly bases. Enemy entities,
+// the enemy's beliefs and a mission's enemy placements are never read into a note; a test checks this, keep it
+// true. What a person pins or draws is kept in the campaign file and is not given to any AI job.
+
+const PLAYER_TASKS: Record<string, string> = catalog.playerTasks
+
+// --- What is on the map --------------------------------------------------------------------------------------------
+
+// Where a note came from. Each has its own paper colour, so the wall can be read at a glance.
+export const NOTE_SOURCES = [
+  { id: 'task', label: 'Mission tasks', paper: 'yellow' },
+  { id: 'tasking', label: 'Leads and taskings', paper: 'orange' },
+  { id: 'intel', label: 'Intel reports', paper: 'blue' },
+  { id: 'friendly', label: 'Friendly bases and assets', paper: 'green' },
+  { id: 'toc', label: 'From the TOC', paper: 'white' },
+  { id: 'pinned', label: 'Our own notes', paper: 'pink' }
+] as const
+export type NoteSource = (typeof NOTE_SOURCES)[number]['id']
+
+export const PAPERS = ['yellow', 'orange', 'blue', 'green', 'white', 'pink', 'lilac'] as const
+export type Paper = (typeof PAPERS)[number]
+// The papers a person may choose for a note of their own. The others belong to the notes the app pins.
+export const OWN_PAPERS: readonly Paper[] = ['pink', 'lilac', 'white']
+
+export interface TocNote {
+  // Unique on the map and the same from one reading to the next: "task:12:destroy_1", "report:5", "pin:3".
+  key: string
+  source: NoteSource
+  map: string
+  grid: string
+  pos: Point
+  paper: Paper
+  // The few words written on the note itself.
+  title: string
+  // A rubber stamp across the note: "DONE", "NOT DONE", "STALE".
+  stamp?: string
+  // Finished business: a closed mission's tasks, a closed tasking, a superseded note. Shown only when asked for.
+  old: boolean
+  // The breakdown shown when the note is opened.
+  who: string
+  what: string
+  when: string
+  where: string
+  // The full text behind the note: the report, the summary, what a person wrote.
+  text?: string
+  // Further facts, one a line.
+  facts: { label: string; value: string }[]
+  // The screen that holds the whole record, for a "read it there" link.
+  screen?: string
+  // For a note a person pinned: the stored note, so it can be changed or taken down.
+  pin?: PinnedNote
+}
+
+// A note a person pinned. `by` says whether it was a player or the game master (in Dev mode); a game master's note
+// reads as coming from the TOC and a player cannot change it.
+export interface PinnedNote {
+  id: number
+  map: string
+  pos: Point
+  paper: Paper
+  title: string
+  body: string
+  by: 'player' | 'gm'
+  // Who wrote it, as they signed it. May be empty.
+  author: string
+  // The campaign's clock when it was pinned.
+  gameTime: string
+  createdAt: string
+  updatedAt: string
+}
+export type NewPinnedNote = Pick<PinnedNote, 'map' | 'pos' | 'paper' | 'title' | 'body' | 'author'> & { asGm?: boolean }
+export type PinnedNoteChange = Partial<Pick<PinnedNote, 'pos' | 'paper' | 'title' | 'body' | 'author'>>
+
+// A grease pencil line on the acetate, in map metres.
+export const PENS = ['black', 'red', 'blue', 'green'] as const
+export type Pen = (typeof PENS)[number]
+
+// The acetate is in sheets: one that stays up, and one for each mission that comes down with it.
+export const STANDING_SHEET = 'standing'
+export const missionSheet = (firstCycle: number): string => `m${firstCycle}`
+
+export interface Stroke {
+  id: number
+  map: string
+  sheet: string
+  pen: Pen
+  points: Point[]
+  createdAt: string
+}
+export type NewStroke = Pick<Stroke, 'map' | 'sheet' | 'pen' | 'points'>
+
+export interface TocSheet {
+  id: string
+  label: string
+  // The sheet of a mission that is over.
+  old: boolean
+}
+
+export interface TocMapInfo {
+  worldName: string
+  label: string
+  // Metres along one edge of the terrain.
+  worldSize: number
+}
+
+export interface TocMapView {
+  maps: TocMapInfo[]
+  notes: TocNote[]
+  strokes: Stroke[]
+  sheets: TocSheet[]
+  // The sheet a new line goes on unless the user picks another: the working team's mission, or the standing one.
+  workingSheet: string
+  // Records that name a grid but no map, in a campaign with several maps: they cannot be pinned.
+  unplaced: number
+}
+
+export type TocMapResult = ({ ok: true } & TocMapView) | { ok: false; message: string }
+export type TocStrokeResult = { ok: true; strokes: Stroke[] } | { ok: false; message: string }
+
+export const LIMITS = { title: 60, body: 2000, author: 40, strokePoints: 1500, strokesAtOnce: 200, strokes: 4000, notes: 500 } as const
+
+// --- The notes the app pins ----------------------------------------------------------------------------------------
+
+// One mission as the map needs it: its newest day, and the after action report once the team is back at base.
+export interface TocOperation {
+  mission: Mission
+  report?: AfterActionReport
+}
+
+export interface TocSources {
+  campaign: CampaignSummary
+  profile: CampaignProfile
+  guidance: BriefingGuidance
+  state: WorldState
+  reports: IntelReport[]
+  items: MissionItem[]
+  // Every mission, each as its newest day. Days of one mission share their first cycle.
+  operations: TocOperation[]
+  pins: PinnedNote[]
+  // The team the user is working as, if one is chosen.
+  workingTeam?: number
+}
+
+// An 8-digit grid names a 10 m square; its centre is the position.
+const gridToPoint = (grid: string): Point | undefined => {
+  const digits = normalizeGrid(grid)
+  return digits ? [Number(digits.slice(0, 4)) * 10 + 5, Number(digits.slice(4)) * 10 + 5] : undefined
+}
+const spaced = (grid: string) => `${grid.slice(0, 4)} ${grid.slice(4)}`
+
+// A mission is on the wall once the team has been told of it: its order is written, or it has gone out. A draft
+// with no order is still the game master's work.
+export const missionIsKnown = (mission: Mission): boolean => mission.status !== 'void' && (mission.status !== 'draft' || mission.brief !== undefined || dayOf(mission) > 1)
+
+// A mission is over once its last day closed with the team back at base.
+const missionIsOver = (mission: Mission): boolean => mission.status === 'closed' && !mission.ron
+
+// Every mission as its newest day, from all the days kept.
+export function operationsOf(missions: Mission[]): Mission[] {
+  const newest = new Map<number, Mission>()
+  for (const m of missions) {
+    if (m.status === 'void') continue
+    const first = firstCycleOf(m)
+    const have = newest.get(first)
+    if (!have || m.cycle > have.cycle) newest.set(first, m)
+  }
+  return [...newest.values()].sort((a, b) => firstCycleOf(a) - firstCycleOf(b))
+}
+
+export function tocNotes(input: TocSources): { notes: TocNote[]; unplaced: number } {
+  const { campaign, profile, guidance, state } = input
+  const notes: TocNote[] = []
+  let unplaced = 0
+
+  // A record's map in the campaign's own spelling. One that names no map is on the campaign's only map.
+  const mapOf = (map: unknown): string | undefined => {
+    if (typeof map === 'string' && map !== '') return campaign.maps.find((m) => m.toLowerCase() === map.toLowerCase())
+    return campaign.maps.length === 1 ? campaign.maps[0] : undefined
+  }
+  const place = (map: unknown, grid: unknown): { map: string; grid: string; pos: Point; where: string } | undefined => {
+    const pos = typeof grid === 'string' ? gridToPoint(grid) : undefined
+    if (!pos) return undefined
+    const found = mapOf(map)
+    if (!found) {
+      unplaced++
+      return undefined
+    }
+    const digits = gridOf(pos)
+    return { map: found, grid: digits, pos, where: `Grid ${spaced(digits)}, ${mapLabel(found)}` }
+  }
+  const teamName = (id: number | undefined): string => {
+    const team = id === undefined ? undefined : find(state, 'team', id)
+    return team ? nameOf('team', team.values) : ''
+  }
+  const person = (id: number): string => {
+    const p = find(state, 'person', id)
+    return p ? [p.values.rank, nameOf('person', p.values)].filter(Boolean).join(' ') : ''
+  }
+
+  // The tasks the team is sent to do. Only the instructions that are a task for the players are read; everything
+  // else in a mission is the enemy or the world.
+  for (const { mission, report } of input.operations) {
+    if (!missionIsKnown(mission)) continue
+    const over = missionIsOver(mission)
+    const team = teamName(mission.team)
+    const party = (mission.party ?? []).map(person).filter(Boolean)
+    const title = mission.brief?.title || mission.title || `Mission, cycle ${firstCycleOf(mission)}`
+    for (const instruction of mission.instructions) {
+      const task = PLAYER_TASKS[instruction.type]
+      if (!task) continue
+      const at = place(mission.map, instruction.grid)
+      if (!at) continue
+      const outcome = report?.tasks.find((t) => t.name === instruction.label && t.task === task && (t.grid === at.grid || t.grid === ''))
+      notes.push({
+        key: `task:${firstCycleOf(mission)}:${instruction.id}`,
+        source: 'task',
+        ...at,
+        paper: 'yellow',
+        title: instruction.label || task,
+        stamp: outcome ? outcome.outcomeText.replace(/\s*\(.*$/, '').toUpperCase() : undefined,
+        old: over,
+        who: team ? `${team}${party.length > 0 ? `: ${party.join(', ')}` : ''}` : 'Team not yet named',
+        what: instruction.label ? `${task}: ${instruction.label}` : task,
+        when: mission.time ? `${formatGameTime(mission.time)}${dayOf(mission) > 1 ? ` (day ${dayOf(mission)} of the mission)` : ''}` : over ? `Cycle ${firstCycleOf(mission)}` : 'Not yet gone out',
+        facts: [
+          { label: 'Order', value: title },
+          { label: 'Status', value: over ? 'Mission over, team back at base' : mission.status === 'draft' ? (dayOf(mission) > 1 ? `In the field, day ${dayOf(mission)} being readied` : 'Order issued, team at base') : `Team out, day ${dayOf(mission)}` },
+          ...(outcome ? [{ label: 'Result', value: outcome.outcomeText }, ...outcome.details.map((d) => ({ label: 'Confirmed', value: d }))] : [])
+        ],
+        screen: over ? 'after' : 'blufor'
+      })
+    }
+  }
+
+  // Leads or taskings from the briefing officer.
+  for (const item of input.items) {
+    const at = place(item.map, item.grid)
+    if (!at) continue
+    const type = choiceLabel(guidance.missionTypes, item.missionType)
+    const stale = isStale(item, campaign.cycle)
+    const team = teamName(item.team)
+    notes.push({
+      key: `item:${item.id}`,
+      source: 'tasking',
+      ...at,
+      paper: 'orange',
+      title: item.target,
+      stamp: stale ? 'STALE' : item.status === 'complete' ? 'COMPLETE' : item.status === 'cancelled' ? statusLabel(item, campaign.cycle).toUpperCase() : undefined,
+      old: !isActive(item, campaign.cycle),
+      who: `${profile.briefer.fullTitle}${team ? `, for ${team}` : ''}`,
+      what: `${type}: ${item.target}`,
+      when: `Issued cycle ${item.cycle}${item.expiresCycle !== undefined ? `, good until cycle ${item.expiresCycle}` : ''}`,
+      text: item.summary,
+      facts: [{ label: 'Status', value: statusLabel(item, campaign.cycle) }, ...(item.response ? [{ label: 'Response', value: item.response }] : [])],
+      screen: 'blufor-briefer'
+    })
+  }
+
+  // Every intel report that names a grid.
+  for (const report of input.reports) {
+    const at = place(report.map, report.grid)
+    if (!at) continue
+    notes.push({
+      key: `report:${report.id}`,
+      source: 'intel',
+      ...at,
+      paper: 'blue',
+      title: report.subject,
+      old: false,
+      who: `${choiceLabel(guidance.intelSources, report.source)}, graded ${grade(report)}`,
+      what: report.subject,
+      when: `Reported cycle ${report.cycle}`,
+      text: report.body,
+      facts: [{ label: 'Age', value: campaign.cycle - report.cycle <= 0 ? 'This cycle' : `${campaign.cycle - report.cycle} ${campaign.cycle - report.cycle === 1 ? 'cycle' : 'cycles'} old` }],
+      screen: 'intel-briefer'
+    })
+  }
+
+  // Friendly bases and assets. Only the players' own side: the enemy's entities are the game master's.
+  for (const entity of state.entity) {
+    if (entity.values.side !== 'blufor') continue
+    const at = place(entity.values.map, entity.values.grid)
+    if (!at) continue
+    const gone = entity.values.status === 'destroyed' || entity.values.status === 'withdrawn'
+    notes.push({
+      key: `entity:${entity.id}`,
+      source: 'friendly',
+      ...at,
+      paper: 'green',
+      title: nameOf('entity', entity.values),
+      stamp: gone ? String(entity.values.status).toUpperCase() : undefined,
+      old: gone,
+      who: profile.terms.force,
+      what: `${nameOf('entity', entity.values)} (${String(entity.values.kind)})`,
+      when: gone ? 'No longer in place' : 'In place now',
+      text: typeof entity.values.description === 'string' && entity.values.description !== '' ? entity.values.description : undefined,
+      facts: [{ label: 'Status', value: String(entity.values.status) }],
+      screen: 'forces'
+    })
+  }
+
+  // What people pinned themselves.
+  for (const pin of input.pins) {
+    const map = mapOf(pin.map)
+    if (!map) continue
+    const digits = gridOf(pin.pos)
+    const gm = pin.by === 'gm'
+    notes.push({
+      key: `pin:${pin.id}`,
+      source: gm ? 'toc' : 'pinned',
+      map,
+      grid: digits,
+      pos: pin.pos,
+      paper: pin.paper,
+      title: pin.title,
+      old: false,
+      who: pin.author || (gm ? 'The TOC' : 'Not signed'),
+      what: pin.title,
+      when: `Pinned ${formatGameTime(pin.gameTime)}`,
+      where: `Grid ${spaced(digits)}, ${mapLabel(map)}`,
+      text: pin.body || undefined,
+      facts: [],
+      pin
+    })
+  }
+
+  return { notes, unplaced }
+}
+
+// The acetate sheets: the standing one, and one for each mission the team has been told of.
+export function tocSheets(input: Pick<TocSources, 'operations' | 'state' | 'workingTeam'>): { sheets: TocSheet[]; workingSheet: string } {
+  const sheets: TocSheet[] = [{ id: STANDING_SHEET, label: 'Standing overlay', old: false }]
+  let workingSheet = STANDING_SHEET
+  for (const { mission } of input.operations) {
+    if (!missionIsKnown(mission)) continue
+    const team = mission.team === undefined ? undefined : find(input.state, 'team', mission.team)
+    const name = mission.brief?.title || mission.title || `Mission, cycle ${firstCycleOf(mission)}`
+    const old = missionIsOver(mission)
+    const id = missionSheet(firstCycleOf(mission))
+    sheets.push({ id, label: `${team ? `${nameOf('team', team.values)}: ` : ''}${name.length > 48 ? `${name.slice(0, 47)}…` : name}`, old })
+    if (!old && (input.workingTeam === undefined || mission.team === undefined || mission.team === input.workingTeam)) workingSheet = id
+  }
+  return { sheets, workingSheet }
+}
+
+// --- Checks before anything is stored ------------------------------------------------------------------------------
+
+type Checked<T> = { value: T } | { problem: string }
+
+const isPoint = (value: unknown, worldSize: number): value is Point =>
+  Array.isArray(value) && value.length === 2 && value.every((v) => typeof v === 'number' && Number.isFinite(v) && v >= 0 && v <= worldSize)
+
+function words(value: unknown, label: string, max: number, required: boolean): Checked<string> {
+  if (value === undefined || value === null) value = ''
+  if (typeof value !== 'string') return { problem: `${label} must be text.` }
+  const s = value.trim()
+  if (s === '' && required) return { problem: `Write something on the note first.` }
+  if (s.length > max) return { problem: `${label} is too long (${max} characters at most).` }
+  return { value: s }
+}
+
+// A map of the campaign, in the campaign's spelling, with its size.
+const mapIn = (maps: TocMapInfo[], map: unknown): TocMapInfo | undefined => (typeof map === 'string' ? maps.find((m) => m.worldName.toLowerCase() === map.toLowerCase()) : undefined)
+
+export function cleanNewNote(value: unknown, maps: TocMapInfo[]): Checked<Omit<NewPinnedNote, 'asGm'> & { asGm: boolean }> {
+  if (typeof value !== 'object' || value === null) return { problem: 'No note was given.' }
+  const input = value as Record<string, unknown>
+  const map = mapIn(maps, input.map)
+  if (!map) return { problem: 'The note must be on one of the campaign maps.' }
+  if (!isPoint(input.pos, map.worldSize)) return { problem: 'The note must be pinned inside the map.' }
+  const title = words(input.title, 'The note', LIMITS.title, true)
+  if ('problem' in title) return title
+  const body = words(input.body, 'The detail', LIMITS.body, false)
+  if ('problem' in body) return body
+  const author = words(input.author, 'The name', LIMITS.author, false)
+  if ('problem' in author) return author
+  const paper = OWN_PAPERS.includes(input.paper as Paper) ? (input.paper as Paper) : OWN_PAPERS[0]!
+  return { value: { map: map.worldName, pos: [Math.round(input.pos[0]), Math.round(input.pos[1])], paper, title: title.value, body: body.value, author: author.value, asGm: input.asGm === true } }
+}
+
+export function cleanNoteChange(value: unknown, note: PinnedNote, maps: TocMapInfo[]): Checked<PinnedNoteChange> {
+  if (typeof value !== 'object' || value === null) return { problem: 'No change was given.' }
+  const input = value as Record<string, unknown>
+  const change: PinnedNoteChange = {}
+  if (input.pos !== undefined) {
+    const map = mapIn(maps, note.map)
+    if (!map || !isPoint(input.pos, map.worldSize)) return { problem: 'The note must be pinned inside the map.' }
+    change.pos = [Math.round(input.pos[0]), Math.round(input.pos[1])]
+  }
+  if (input.title !== undefined) {
+    const title = words(input.title, 'The note', LIMITS.title, true)
+    if ('problem' in title) return title
+    change.title = title.value
+  }
+  if (input.body !== undefined) {
+    const body = words(input.body, 'The detail', LIMITS.body, false)
+    if ('problem' in body) return body
+    change.body = body.value
+  }
+  if (input.author !== undefined) {
+    const author = words(input.author, 'The name', LIMITS.author, false)
+    if ('problem' in author) return author
+    change.author = author.value
+  }
+  if (input.paper !== undefined) {
+    if (!OWN_PAPERS.includes(input.paper as Paper)) return { problem: 'Choose one of the note papers.' }
+    change.paper = input.paper as Paper
+  }
+  return { value: change }
+}
+
+export function cleanStrokes(value: unknown, maps: TocMapInfo[], sheets: TocSheet[]): Checked<NewStroke[]> {
+  if (!Array.isArray(value) || value.length === 0 || value.length > LIMITS.strokesAtOnce) return { problem: 'No line was given.' }
+  const strokes: NewStroke[] = []
+  for (const entry of value) {
+    if (typeof entry !== 'object' || entry === null) return { problem: 'That line could not be read.' }
+    const input = entry as Record<string, unknown>
+    const map = mapIn(maps, input.map)
+    if (!map) return { problem: 'The line must be on one of the campaign maps.' }
+    if (!sheets.some((s) => s.id === input.sheet)) return { problem: 'That overlay is not on the map any more.' }
+    if (!PENS.includes(input.pen as Pen)) return { problem: 'Choose one of the grease pencils.' }
+    if (!Array.isArray(input.points) || input.points.length < 2 || input.points.length > LIMITS.strokePoints) return { problem: 'That line is too short or too long to keep.' }
+    if (!input.points.every((p) => isPoint(p, map.worldSize))) return { problem: 'The line must stay inside the map.' }
+    strokes.push({ map: map.worldName, sheet: input.sheet as string, pen: input.pen as Pen, points: (input.points as Point[]).map(([x, y]) => [Math.round(x), Math.round(y)]) })
+  }
+  return { value: strokes }
+}
+
+// --- Drawing helpers shared by the screen and the tests ------------------------------------------------------------
+
+// Drops points closer than `step` metres to the one kept before them, always keeping the two ends, so a line drawn
+// by hand is stored in a few dozen points rather than one for every mouse event.
+export function thinLine(points: Point[], step: number): Point[] {
+  if (points.length <= 2) return points
+  const kept: Point[] = [points[0]!]
+  for (const p of points.slice(1, -1)) {
+    const last = kept[kept.length - 1]!
+    if (Math.hypot(p[0] - last[0], p[1] - last[1]) >= step) kept.push(p)
+  }
+  kept.push(points[points.length - 1]!)
+  return kept
+}
+
+// How far a point is from a drawn line, in metres. A line of one point is that point.
+export function distanceToLine(points: Point[], [px, py]: Point): number {
+  let best = Infinity
+  for (let i = 0; i < points.length; i++) {
+    const [ax, ay] = points[i]!
+    const [bx, by] = points[i + 1] ?? points[i]!
+    const dx = bx - ax
+    const dy = by - ay
+    const length = dx * dx + dy * dy
+    const t = length === 0 ? 0 : Math.max(0, Math.min(1, ((px - ax) * dx + (py - ay) * dy) / length))
+    best = Math.min(best, Math.hypot(px - (ax + t * dx), py - (ay + t * dy)))
+  }
+  return best
+}

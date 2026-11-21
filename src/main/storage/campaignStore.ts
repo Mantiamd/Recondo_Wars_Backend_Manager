@@ -162,7 +162,32 @@ const MIGRATIONS: string[] = [
    )`,
   // 8: several teams (decision B22). A lead or tasking is addressed to one team; older ones are for whichever team
   // is working.
-  `ALTER TABLE mission_item ADD COLUMN team INTEGER`
+  `ALTER TABLE mission_item ADD COLUMN team INTEGER`,
+  // 9: the Tactical Operations Map (shared/tocMap.ts). map_note holds the notes people pinned, at a position in
+  // map metres; map_stroke the grease pencil lines, each kept whole as a JSON list of points. The notes the app
+  // pins itself are worked out from the campaign each time and are not stored.
+  `CREATE TABLE map_note (
+     id INTEGER PRIMARY KEY AUTOINCREMENT,
+     map TEXT NOT NULL,
+     x REAL NOT NULL,
+     y REAL NOT NULL,
+     paper TEXT NOT NULL,
+     title TEXT NOT NULL,
+     body TEXT NOT NULL DEFAULT '',
+     pinned_by TEXT NOT NULL,
+     author TEXT NOT NULL DEFAULT '',
+     game_time TEXT NOT NULL DEFAULT '',
+     created_at TEXT NOT NULL,
+     updated_at TEXT NOT NULL
+   );
+   CREATE TABLE map_stroke (
+     id INTEGER PRIMARY KEY AUTOINCREMENT,
+     map TEXT NOT NULL,
+     sheet TEXT NOT NULL,
+     pen TEXT NOT NULL,
+     points TEXT NOT NULL,
+     created_at TEXT NOT NULL
+   )`
 ]
 
 function writeAssets(db: DatabaseSync, assets: CampaignAssets, stamp: string): void {

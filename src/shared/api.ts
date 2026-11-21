@@ -11,6 +11,7 @@ import type { MapImportResult, MapLayers, MapProbe, MapResult, MapSummary, NewMa
 import type { Point } from './mapSearch'
 import type { ResultSummary } from './rw2/exportDocument'
 import type { Issue } from './rw2/issues'
+import type { NewPinnedNote, NewStroke, PinnedNoteChange, TocMapResult, TocMapView, TocStrokeResult } from './tocMap'
 
 export type CampaignResult = { ok: true; campaign: CampaignSummary } | { ok: false; message: string }
 export type DeleteResult = { ok: true } | { ok: false; message: string }
@@ -174,6 +175,16 @@ export interface RwbmApi {
   addMissionItem: (campaignId: string, item: NewMissionItem) => Promise<BriefingResult>
   respondToMission: (campaignId: string, itemId: number, status: MissionStatus, note?: string) => Promise<BriefingResult>
   removeBriefingItem: (campaignId: string, kind: 'report' | 'mission', itemId: number) => Promise<BriefingResult>
+  // The Tactical Operations Map (shared/tocMap.ts): the notes the app pins from the players' own picture, the
+  // notes people pinned and the grease pencil lines. Notes and lines are kept in the campaign file. A note call
+  // returns the whole map as it then stands; a line call returns the lines.
+  tocMap: (campaignId: string) => Promise<TocMapView | undefined>
+  pinMapNote: (campaignId: string, note: NewPinnedNote) => Promise<TocMapResult>
+  changeMapNote: (campaignId: string, noteId: number, change: PinnedNoteChange) => Promise<TocMapResult>
+  removeMapNote: (campaignId: string, noteId: number) => Promise<TocMapResult>
+  drawOnMap: (campaignId: string, strokes: NewStroke[]) => Promise<TocStrokeResult>
+  eraseFromMap: (campaignId: string, strokeIds: number[]) => Promise<TocStrokeResult>
+  wipeMapSheet: (campaignId: string, map: string, sheet: string) => Promise<TocStrokeResult>
   checkExport: (text: string, expect?: ExportExpectationInput) => Promise<ExportCheckResult>
   // Opens a file picker and validates an rw_import.txt. Only reads the file.
   inspectImportFile: () => Promise<ImportInspectResult>

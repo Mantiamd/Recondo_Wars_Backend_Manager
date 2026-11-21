@@ -1,0 +1,143 @@
+import type { RwbmApi } from './api'
+import { isCampaignId } from './campaign'
+import {
+  cleanNewNote,
+  cleanNoteChange,
+  cleanStrokes,
+  LIMITS,
+  STANDING_SHEET,
+  tocNotes,
+  tocSheets,
+  type NewStroke,
+  type PinnedNote,
+  type PinnedNoteChange,
+  type Stroke,
+  type TocMapInfo,
+  type TocMapResult,
+  type TocMapView,
+  type TocSources,
+  type TocStrokeResult
+} from './tocMap'
+
+// The Tactical Operations Map's part of the API, written once over a storage interface so the Electron main
+// process (SQLite) and the browser preview (memory) behave the same. Every input is checked here; storage only
+// reads and writes.
+
+export interface TocMapRepo {
+  // Everything the notes are built from, or undefined when there is no such campaign. `pins` need not be filled:
+  // the service reads them through pins().
+  sources(campaignId: string): Omit<TocSources, 'pins'> | undefined
+  // The campaign's maps with their sizes.
+  maps(campaignId: string): TocMapInfo[]
+  // Whether the campaign is open in Dev mode, where the game master pins notes and may change anyone's.
+  isGm(campaignId: string): boolean
+  pins(campaignId: string): PinnedNote[]
+  addPin(campaignId: string, pin: Omit<PinnedNote, 'id'>): void
+  updatePin(campaignId: string, id: number, change: PinnedNoteChange, updatedAt: string): void
+  removePin(campaignId: string, id: number): void
+  strokes(campaignId: string): Stroke[]
+  addStrokes(campaignId: string, strokes: NewStroke[], createdAt: string): void
+  removeStrokes(campaignId: string, ids: number[]): void
+  wipe(campaignId: string, map: string, sheet: string): void
+}
+
+export type TocMapApi = Pick<RwbmApi, 'tocMap' | 'pinMapNote' | 'changeMapNote' | 'removeMapNote' | 'drawOnMap' | 'eraseFromMap' | 'wipeMapSheet'>
+
+const fail = (message: string): { ok: false; message: string } => ({ ok: false, message })
+const NOT_FOUND = 'That campaign was not found.'
+
+export function tocMapApi(repo: TocMapRepo): TocMapApi {
+  const viewOf = (id: string): TocMapView | undefined => {
+    const sources = repo.sources(id)
+    if (!sources) return undefined
+    const { notes, unplaced } = tocNotes({ ...sources, pins: repo.pins(id) })
+    return { maps: repo.maps(id), notes, strokes: repo.strokes(id), ...tocSheets(sources), unplaced }
+  }
+  // Runs a step on an existing campaign and answers with the map as it then stands; storage errors become a message.
+  const withView = async (id: unknown, step: (id: string) => string | void): Promise<TocMapResult> => {
+    if (!isCampaignId(id)) return fail(NOT_FOUND)
+    try {
+      if (!repo.sources(id)) return fail(NOT_FOUND)
+      const problem = step(id)
+      return problem ? fail(problem) : { ok: true, ...viewOf(id)! }
+    } catch (e) {
+      return fail(`Could not read or save the map: ${(e as Error).message}`)
+    }
+  }
+  const withStrokes = async (id: unknown, step: (id: string) => string | void): Promise<TocStrokeResult> => {
+    if (!isCampaignId(id)) return fail(NOT_FOUND)
+    try {
+      const sources = repo.sources(id)
+      if (!sources) return fail(NOT_FOUND)
+      const problem = step(id)
+      return problem ? fail(problem) : { ok: true, strokes: repo.strokes(id) }
+    } catch (e) {
+      return fail(`Could not read or save the map: ${(e as Error).message}`)
+    }
+  }
+  // A player may change or take down a player's note; the game master's notes are the game master's.
+  const mine = (id: string, noteId: unknown): PinnedNote | string => {
+    const note = repo.pins(id).find((p) => p.id === noteId)
+    if (!note) return 'That note is no longer on the map.'
+    if (note.by === 'gm' && !repo.isGm(id)) return 'That note is from the TOC. Only the game master can change it.'
+    return note
+  }
+
+  return {
+    tocMap: async (id) => {
+      if (!isCampaignId(id)) return undefined
+      try {
+        return viewOf(id)
+      } catch {
+        return undefined
+      }
+    },
+
+    pinMapNote: (id, note) =>
+      withView(id, (campaignId) => {
+        const checked = cleanNewNote(note, repo.maps(campaignId))
+        if ('problem' in checked) return checked.problem
+        if (repo.pins(campaignId).length >= LIMITS.notes) return 'The map is full of notes. Take some down first.'
+        const { asGm, ...pin } = checked.value
+        const stamp = new Date().toISOString()
+        repo.addPin(campaignId, { ...pin, by: asGm && repo.isGm(campaignId) ? 'gm' : 'player', gameTime: repo.sources(campaignId)!.campaign.gameTime, createdAt: stamp, updatedAt: stamp })
+      }),
+
+    changeMapNote: (id, noteId, change) =>
+      withView(id, (campaignId) => {
+        const note = mine(campaignId, noteId)
+        if (typeof note === 'string') return note
+        const checked = cleanNoteChange(change, note, repo.maps(campaignId))
+        if ('problem' in checked) return checked.problem
+        repo.updatePin(campaignId, note.id, checked.value, new Date().toISOString())
+      }),
+
+    removeMapNote: (id, noteId) =>
+      withView(id, (campaignId) => {
+        const note = mine(campaignId, noteId)
+        if (typeof note === 'string') return note
+        repo.removePin(campaignId, note.id)
+      }),
+
+    drawOnMap: (id, strokes) =>
+      withStrokes(id, (campaignId) => {
+        const checked = cleanStrokes(strokes, repo.maps(campaignId), tocSheets(repo.sources(campaignId)!).sheets)
+        if ('problem' in checked) return checked.problem
+        if (repo.strokes(campaignId).length + checked.value.length > LIMITS.strokes) return 'The acetate is full. Wipe an overlay or rub some lines out first.'
+        repo.addStrokes(campaignId, checked.value, new Date().toISOString())
+      }),
+
+    eraseFromMap: (id, strokeIds) =>
+      withStrokes(id, (campaignId) => {
+        if (!Array.isArray(strokeIds) || !strokeIds.every((n) => Number.isInteger(n))) return 'Nothing to rub out.'
+        repo.removeStrokes(campaignId, strokeIds)
+      }),
+
+    wipeMapSheet: (id, map, sheet) =>
+      withStrokes(id, (campaignId) => {
+        if (typeof map !== 'string' || typeof sheet !== 'string') return 'Nothing to wipe.'
+        // A wipe takes any sheet by name, so the lines of a mission whose sheet is gone can still be cleared.
+        repo.wipe(campaignId, map, sheet === '' ? STANDING_SHEET : sheet)
+      })
+  }
+}

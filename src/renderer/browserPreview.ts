@@ -13,6 +13,10 @@ import type { BriefingData } from '../shared/briefing'
 import { briefingApi } from '../shared/briefingService'
 import { cleanNewCampaign, deleteConfirmed, makeCampaignId, type CampaignSummary } from '../shared/campaign'
 import { error } from '../shared/rw2/issues'
+import { getGuidance } from '../shared/guidance'
+import { mapLabel } from '../shared/maps'
+import { operationsOf, type PinnedNote, type Stroke } from '../shared/tocMap'
+import { tocMapApi } from '../shared/tocMapService'
 
 // When the renderer is opened in a plain browser (the dev server URL) there is no Electron preload, so
 // window.rwbm is missing. This stand-in lets the screens be previewed there: campaigns live in memory and vanish on
@@ -148,8 +152,33 @@ export function installBrowserPreview(): void {
     }
   }
 
+  // The operations map, in memory: the same rules, with the preview's own world, briefing and mission behind it.
+  const pins = new Map<string, PinnedNote[]>()
+  const strokes = new Map<string, Stroke[]>()
+  let nextMapId = 1
+  const tocMap = tocMapApi({
+    sources: (id) => {
+      const campaign = campaigns.find((c) => c.id === id)
+      if (!campaign) return undefined
+      const held = missions.get(id)
+      const b = snapshot(id)
+      return { campaign, profile: getProfile(campaign.profileId), guidance: getGuidance(campaign.profileId), state: worldOf(campaign).state, reports: b.reports, items: b.missions, operations: operationsOf(held ? [held.mission] : []).map((mission) => ({ mission })) }
+    },
+    maps: (id) => (campaigns.find((c) => c.id === id)?.maps ?? []).map((worldName) => ({ worldName, label: mapLabel(worldName), worldSize: 20480 })),
+    isGm: (id) => entered.get(id) !== 'player',
+    pins: (id) => [...(pins.get(id) ?? [])],
+    addPin: (id, pin) => void pins.set(id, [...(pins.get(id) ?? []), { ...pin, id: nextMapId++ }]),
+    updatePin: (id, noteId, change, updatedAt) => void pins.set(id, (pins.get(id) ?? []).map((p) => (p.id === noteId ? { ...p, ...change, updatedAt } : p))),
+    removePin: (id, noteId) => void pins.set(id, (pins.get(id) ?? []).filter((p) => p.id !== noteId)),
+    strokes: (id) => [...(strokes.get(id) ?? [])],
+    addStrokes: (id, added, createdAt) => void strokes.set(id, [...(strokes.get(id) ?? []), ...added.map((s) => ({ ...s, id: nextMapId++, createdAt }))]),
+    removeStrokes: (id, ids) => void strokes.set(id, (strokes.get(id) ?? []).filter((s) => !ids.includes(s.id))),
+    wipe: (id, map, sheet) => void strokes.set(id, (strokes.get(id) ?? []).filter((s) => !(s.map.toLowerCase() === map.toLowerCase() && s.sheet === sheet)))
+  })
+
   const api: RwbmApi = {
     ...briefing,
+    ...tocMap,
     appVersion: async () => 'browser preview',
     listCampaigns: async () => [...campaigns].sort((a, b) => b.lastOpenedAt.localeCompare(a.lastOpenedAt)),
     createCampaign: async (input) => {

@@ -31,6 +31,21 @@ interface ScreenProps {
   campaign: CampaignSummary
   profile: CampaignProfile
   mode: Mode
+  // Opens the operations map on the note for one report or item (its key in shared/tocMap.ts).
+  onShowOnMap?: (noteKey: string) => void
+}
+
+// A link to the note on the operations map, for anything that names a grid.
+function OnMap({ grid, noteKey, onShowOnMap }: { grid?: string; noteKey: string; onShowOnMap?: (noteKey: string) => void }) {
+  if (!grid || !onShowOnMap) return null
+  return (
+    <>
+      {' · '}
+      <button className="link" onClick={() => onShowOnMap(noteKey)}>
+        Show on map
+      </button>
+    </>
+  )
 }
 
 function useBriefing(campaignId: string) {
@@ -97,7 +112,7 @@ function GuidancePanel({ guidance, profile }: { guidance: BriefingGuidance; prof
   )
 }
 
-export function BriefingReports({ campaign, profile, mode }: ScreenProps) {
+export function BriefingReports({ campaign, profile, mode, onShowOnMap }: ScreenProps) {
   const guidance = getGuidance(campaign.profileId)
   const { briefing, message, apply } = useBriefing(campaign.id)
   const [subject, setSubject] = useState('')
@@ -140,6 +155,7 @@ export function BriefingReports({ campaign, profile, mode }: ScreenProps) {
             <p className="muted">
               {choiceLabel(guidance.intelSources, r.source)}
               {place(r.map, r.grid) && ` · ${place(r.map, r.grid)}`}
+              <OnMap grid={r.grid} noteKey={`report:${r.id}`} onShowOnMap={onShowOnMap} />
             </p>
             <p className="brief-body">{r.body}</p>
             {mode === 'dev' && (
@@ -214,7 +230,8 @@ const ACTION_LABELS: Record<'leads' | 'tasking', Partial<Record<MissionStatus, s
 // The team answers; the briefer (Dev mode) reissues, closes or cancels.
 const PLAYER_ACTIONS: MissionStatus[] = ['accepted', 'declined']
 
-function MissionCard({ item, campaign, guidance, mode, teamName, mine, onRespond, onDelete }: {
+function MissionCard({ item, campaign, guidance, mode, teamName, mine, onRespond, onDelete, onShowOnMap }: {
+  onShowOnMap?: (noteKey: string) => void
   // The team it is for, when there is more than one; and whether that is the team being worked as.
   teamName?: string
   mine: boolean
@@ -257,7 +274,12 @@ function MissionCard({ item, campaign, guidance, mode, teamName, mine, onRespond
           {item.expiresCycle !== undefined && ` · open to cycle ${item.expiresCycle}`}
         </span>
       </header>
-      {place(item.map, item.grid) && <p className="muted">{place(item.map, item.grid)}</p>}
+      {place(item.map, item.grid) && (
+        <p className="muted">
+          {place(item.map, item.grid)}
+          <OnMap grid={item.grid} noteKey={`item:${item.id}`} onShowOnMap={onShowOnMap} />
+        </p>
+      )}
       <p className="brief-body">{item.summary}</p>
       {item.response && <p className="brief-response">Team: {item.response}</p>}
       {noteFor && (
@@ -288,7 +310,7 @@ function MissionCard({ item, campaign, guidance, mode, teamName, mine, onRespond
   )
 }
 
-export function BriefingMissions({ campaign, profile, mode, title }: ScreenProps & { title: string }) {
+export function BriefingMissions({ campaign, profile, mode, title, onShowOnMap }: ScreenProps & { title: string }) {
   const { briefer } = profile
   const guidance = getGuidance(campaign.profileId)
   const { briefing, message, apply } = useBriefing(campaign.id)
@@ -335,6 +357,7 @@ export function BriefingMissions({ campaign, profile, mode, title }: ScreenProps
         {briefing.missions.length === 0 && <p className="muted">No {briefer.itemPlural} yet.</p>}
         {briefing.missions.map((item) => (
           <MissionCard
+            onShowOnMap={onShowOnMap}
             key={item.id}
             item={item}
             campaign={campaign}

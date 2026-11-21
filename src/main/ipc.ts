@@ -27,7 +27,7 @@ function isExpectation(v: unknown): v is ExportExpectationInput {
 const failure = (message: string): CampaignResult => ({ ok: false, message })
 
 // workingTeam says which team the user is working as in a campaign, so a tasking typed in by hand is for that team.
-export function registerIpc(campaigns: CampaignStore, workingTeam: (campaignId: string) => number | undefined): void {
+export function registerIpc(campaigns: CampaignStore, workingTeam: (campaignId: string) => number | undefined): AccessService {
   ipcMain.handle('app:version', () => app.getVersion())
 
   ipcMain.handle('campaigns:list', () => campaigns.list())
@@ -197,4 +197,5 @@ export function registerIpc(campaigns: CampaignStore, workingTeam: (campaignId: 
     if (pick.canceled || !pick.filePaths[0]) return { status: 'cancelled', issues: [], instructions: [], settingsSections: [] }
     return inspectImportFile(pick.filePaths[0])
   })
+  return access
 }
