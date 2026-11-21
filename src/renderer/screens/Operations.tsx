@@ -18,7 +18,9 @@ import {
 } from '../../shared/mission'
 import { INSTRUCTION_SYSTEMS, systemFor, type RegistrySetting, type SettingValue } from '../../shared/rw2/registry'
 import { nameOf, STRENGTHS, WORLD, type WorldState } from '../../shared/world'
+import type { CampaignProfile } from '../../shared/profiles'
 import { EvaluateResults } from './AiScreens'
+import { BriefPanel } from './Brief'
 
 // Operations: one cycle of the campaign, start to finish. Build the mission and write rw_import.txt, play it in
 // Arma, paste the #rwexport text back, debrief, and close the cycle. Nothing here calls the AI: this is the loop
@@ -226,7 +228,7 @@ function InstructionEditor({
   )
 }
 
-export function Operations({ campaign, onCampaign }: { campaign: CampaignSummary; onCampaign: (campaign: CampaignSummary) => void }) {
+export function Operations({ campaign, profile, onCampaign }: { campaign: CampaignSummary; profile: CampaignProfile; onCampaign: (campaign: CampaignSummary) => void }) {
   const [view, setView] = useState<MissionView>()
   const [draft, setDraft] = useState<Mission>()
   const [dirty, setDirty] = useState(false)
@@ -513,6 +515,20 @@ export function Operations({ campaign, onCampaign }: { campaign: CampaignSummary
           />
         )}
       </section>
+
+      <BriefPanel
+        campaign={campaign}
+        profile={profile}
+        mission={view.mission}
+        beforeWriting={async () => !dirty || take(await window.rwbm.saveMission(campaign.id, draft))}
+        reload={async () => {
+          const loaded = await window.rwbm.mission(campaign.id)
+          if (!loaded) return
+          setView(loaded)
+          setDraft(loaded.mission)
+          setDirty(false)
+        }}
+      />
 
       {view.mission.status === 'draft' && (
         <section className="panel">

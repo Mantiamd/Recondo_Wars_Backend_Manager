@@ -3,7 +3,10 @@ import type { CampaignAssets } from './assets/campaign'
 import type { AiRequest, AiTool } from './aiJobs'
 import type { MapProbe } from './mapLibrary'
 import type { FlatSite, Point, Route, SquareSummary } from './mapSearch'
+import type { IntelReport, MissionItem } from './briefing'
 import catalog from './missionCatalog.json'
+import type { ProfileId } from './profiles'
+import { forbiddenSystems, isObjective } from './rules'
 import { newInstruction, type Mission } from './mission'
 import prompts from './prompts.json'
 import { normalizeGrid } from './rw2/contract'
@@ -19,6 +22,12 @@ export const DRAFTABLE = catalog.systems.flatMap((entry) => {
   const system = systemFor('instruction', entry.id)
   return system ? [{ id: entry.id, label: system.label, what: system.description.split('. ').slice(0, 2).join('. '), placement: entry.placement, usesTroops: system.settings.some((s) => /classname/i.test(s.key)), takesTarget: system.settings.some((s) => s.key === 'targetGrid') }] : []
 })
+
+// The systems the model may draft in a campaign of this profile: the list above, less any the author's rules forbid.
+export const draftableFor = (profileId?: ProfileId) => {
+  const forbidden = profileId ? forbiddenSystems(profileId) : []
+  return DRAFTABLE.filter((s) => !forbidden.includes(s.id))
+}
 
 // --- Map tools ---------------------------------------------------------------------------------------------------
 
@@ -150,7 +159,7 @@ export interface DraftReply {
 
 const nullable = (schema: Record<string, unknown>) => ({ anyOf: [schema, { type: 'null' }] })
 
-function draftSchema(assets: CampaignAssets): Record<string, unknown> {
+function draftSchema(assets: CampaignAssets, systems: string[]): Record<string, unknown> {
   const tiers = [...new Set(assets.flatMap((f) => f.tiers.map((t) => t.id)))]
   return {
     type: 'object',
@@ -166,7 +175,7 @@ function draftSchema(assets: CampaignAssets): Record<string, unknown> {
           additionalProperties: false,
           required: ['system', 'name', 'grid', 'targetGrid', 'faction', 'tier', 'entityId', 'reason'],
           properties: {
-            system: { type: 'string', enum: DRAFTABLE.map((s) => s.id) },
+            system: { type: 'string', enum: systems },
             name: { type: 'string', description: 'A short name for the user, e.g. "Camp above the river bend".' },
             grid: { type: 'string', description: '8-digit grid where it goes. Every grid must come from a map tool result.' },
             targetGrid: nullable({ type: 'string', description: 'Only for a system that takes a target: the 8-digit grid it shells.' }),
@@ -188,6 +197,12 @@ export interface DraftInput {
   assets: CampaignAssets
   state: WorldState
   worldSize?: number
+  profileId?: ProfileId
+  // The game master's rules from the campaign's author.
+  rules?: string[]
+  // The briefing officer's open leads or taskings, and the intel reports held, so the mission can follow from them.
+  items?: MissionItem[]
+  reports?: IntelReport[]
 }
 
 export function draftMissionRequest(input: DraftInput): AiRequest {
@@ -196,7 +211,10 @@ export function draftMissionRequest(input: DraftInput): AiRequest {
   const view = {
     campaign: input.campaign,
     map: { worldName: mission.map, metresAcross: input.worldSize ?? 'unknown' },
-    whatTheUserWants: mission.guidance,
+    rulesFromTheCampaignAuthor: input.rules ?? [],
+    whatTheUserWants: mission.guidance.trim() === '' ? 'Nothing further. Work from the open tasking or lead.' : mission.guidance,
+    openTaskingsOrLeads: (input.items ?? []).map((m) => ({ type: m.missionType, target: m.target, grid: m.grid, summary: m.summary, status: m.status })),
+    intelReportsHeld: (input.reports ?? []).slice(-8).map((r) => ({ cycle: r.cycle, grade: `${r.reliability}-${r.credibility}`, grid: r.grid, subject: r.subject, body: r.body })),
     draftSoFar: mission.instructions.map((i) => ({ system: i.type, name: i.label, grid: i.grid, troops: [i.faction, i.tier].filter(Boolean).join(' '), standsForEntityId: i.entity })),
     enemy: assets.map((f) => {
       const source = assetsFor(f.faction)
@@ -207,12 +225,12 @@ export function draftMissionRequest(input: DraftInput): AiRequest {
         doesNotUse: f.unusedSystems
       }
     }),
-    systemsYouMayUse: DRAFTABLE,
+    systemsYouMayUse: draftableFor(input.profileId).map((s) => ({ ...s, isAnObjective: isObjective(s.id) })),
     world: {
       areas: state.area.filter((a) => onMap(a.values.map)).map((a) => ({ id: a.id, name: a.values.name, southWest: a.values.sw, northEast: a.values.ne, description: a.values.description })),
       entities: state.entity
         .filter((e) => e.values.map === '' || onMap(e.values.map))
-        .map((e) => ({ id: e.id, name: e.values.name, kind: e.values.kind, side: e.values.side, areaId: e.values.area, grid: e.values.grid, status: e.values.status, strength: e.values.strength, number: e.values.number, description: e.values.description })),
+        .map((e) => ({ id: e.id, name: e.values.name, kind: e.values.kind, side: e.values.side, faction: e.values.faction, tier: e.values.tier, areaId: e.values.area, grid: e.values.grid, status: e.values.status, strength: e.values.strength, number: e.values.number, description: e.values.description })),
       enemyBeliefs: state.knowledge.filter((k) => k.values.side === 'opfor' && k.values.status !== 'superseded').map((k) => k.values.belief),
       playerBeliefs: state.knowledge.filter((k) => k.values.side === 'blufor' && k.values.status !== 'superseded').map((k) => k.values.belief)
     }
@@ -221,7 +239,7 @@ export function draftMissionRequest(input: DraftInput): AiRequest {
     job: 'draftMission',
     system: prompts.draftMission.system.join('\n'),
     user: `Draft the mission for cycle ${mission.cycle}.\n\n${JSON.stringify(view, null, 1)}`,
-    schema: draftSchema(assets),
+    schema: draftSchema(assets, draftableFor(input.profileId).map((s) => s.id)),
     tools: MAP_TOOLS
   }
 }
@@ -244,12 +262,13 @@ export function readDraft(text: string): DraftReply | undefined {
 // Turns the model's answer into a draft mission. Each instruction is built the same way a person's is, so it is
 // filled from the campaign's enemy assets; the model supplies only what, where and whose. Anything it names that
 // the app does not know is left out and listed, never guessed at.
-export function draftToMission(reply: DraftReply, current: Mission, assets: CampaignAssets, state: WorldState): { mission: Mission; dropped: string[] } {
+export function draftToMission(reply: DraftReply, current: Mission, assets: CampaignAssets, state: WorldState, profileId?: ProfileId): { mission: Mission; dropped: string[] } {
+  const allowed = draftableFor(profileId)
   const mission: Mission = { ...current, title: reply.title.trim().slice(0, 120), concept: reply.concept.trim(), instructions: [] }
   const dropped: string[] = []
   for (const drafted of reply.instructions) {
     const name = drafted.name?.trim() || drafted.system
-    if (!DRAFTABLE.some((s) => s.id === drafted.system)) {
+    if (!allowed.some((s) => s.id === drafted.system)) {
       dropped.push(`${name}: the AI may not draft '${drafted.system}'.`)
       continue
     }

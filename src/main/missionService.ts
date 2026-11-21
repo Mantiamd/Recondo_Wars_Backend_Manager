@@ -6,6 +6,7 @@ import {
   advanceGameTime,
   buildImport,
   checkImport,
+  cleanBrief,
   cleanDebrief,
   cleanMission,
   emptyMission,
@@ -80,7 +81,7 @@ export class MissionService {
       const size = this.maps.get(map)?.worldSize
       if (size !== undefined) worldSizes[map] = size
     }
-    return { campaign, assets: this.campaigns.assets(campaign.id)!, worldSizes }
+    return { campaign, assets: this.campaigns.assets(campaign.id)!, worldSizes, profileId: campaign.profileId }
   }
 
   private results(db: DatabaseSync, campaign: CampaignSummary, mission: Mission): { rows: ResultRow[]; pastedAt?: string; pastes: number } {
@@ -203,6 +204,16 @@ export class MissionService {
       return { ok: true, ...this.view(campaignId)! }
     }
     return result
+  }
+
+  // Keeps the mission brief with the mission in hand, whatever step it is at. Clearing it is passing undefined.
+  setBrief(campaignId: string, input: unknown, now = new Date()): MissionResult {
+    const brief = input === undefined || input === null ? undefined : cleanBrief(input)
+    if (input !== undefined && input !== null && !brief) return fail('The brief could not be read.')
+    return this.step(campaignId, (db, _campaign, mission) => {
+      const { brief: _old, ...rest } = mission
+      this.store(db, brief ? { ...rest, brief } : rest, now)
+    })
   }
 
   // Takes an issued mission back to a draft so it can be changed and written again, as long as no results are in.

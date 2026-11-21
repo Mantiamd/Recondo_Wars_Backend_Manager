@@ -85,6 +85,8 @@ export const WORLD: Record<WorldTable, TableDef> = {
       { key: 'status', label: 'Status', type: 'choice', choices: ['active', 'damaged', 'destroyed', 'withdrawn', 'unknown'], required: true, list: true },
       { key: 'strength', label: 'Strength', type: 'choice', choices: STRENGTHS, list: true, help: 'For forces and manned sites.' },
       { key: 'number', label: 'Rough number', type: 'number', help: 'Optional head count to go with the strength band.' },
+      { key: 'faction', label: 'Faction', type: 'text', help: 'For an enemy force or site: whose it is, such as nva or vc. Leave empty if it does not matter.' },
+      { key: 'tier', label: 'Tier', type: 'text', help: 'The grade of troops, where the faction has grades, such as localForce or mainForce.' },
       { key: 'instructionId', label: 'RW_2 ID', type: 'text', help: 'The instruction ID it used the last time it was put into a mission.' },
       { key: 'description', label: 'Description', type: 'long' }
     ]

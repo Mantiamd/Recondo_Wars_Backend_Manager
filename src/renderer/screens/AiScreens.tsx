@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { formatCost, JOB_LABELS, proposalFields, type AiView, type Proposal } from '../../shared/aiJobs'
 import type { AiResult } from '../../shared/api'
 import type { CampaignSummary } from '../../shared/campaign'
+import { mapLabel } from '../../shared/maps'
 import type { WorldState } from '../../shared/world'
 
 // Approvals and the AI Decision History. The AI never changes the campaign on its own: what it proposes waits
@@ -97,6 +98,7 @@ export function Approvals({ campaign }: { campaign: CampaignSummary }) {
           from there it can be corrected like any other change.
         </p>
         <EvaluateCard campaign={campaign} view={view} message={message} take={take} />
+        <StartingPicture campaign={campaign} view={view} take={take} />
         <BetweenMissions campaign={campaign} view={view} take={take} />
         {pending.length === 0 && <p className="muted">Nothing is waiting.</p>}
         {pending.map((p) => (
@@ -269,6 +271,45 @@ function BetweenMissions({ campaign, view, take }: { campaign: CampaignSummary; 
         </button>
         <button disabled={busy !== undefined || !view.ready} onClick={() => void run('intel')}>
           {busy === 'intel' ? 'Writing reports…' : '2. Write intel reports and leads'}
+        </button>
+      </div>
+    </div>
+  )
+}
+
+// Setting up a campaign's world: the AI game master reads a map and proposes areas and the enemy's starting picture.
+function StartingPicture({ campaign, view, take }: { campaign: CampaignSummary; view: AiView; take: (result: AiResult) => boolean }) {
+  const [map, setMap] = useState(campaign.maps[0] ?? '')
+  const [guidance, setGuidance] = useState('')
+  const [busy, setBusy] = useState(false)
+  return (
+    <div className="brief-card">
+      <strong>Starting picture</strong>
+      <p className="muted">
+        For a new campaign, or a map nothing has been set up on yet. The game master reads the map and proposes named areas and what the enemy has in them:
+        forces, camps, caches, routes. Approve the ones you want; they become the truth of your campaign&apos;s world, which your side then has to find out.
+        Approve the areas before the entities, so each entity can be put in its area. You can run this again later to add more.
+      </p>
+      <div className="field-row">
+        <select value={map} onChange={(e) => setMap(e.target.value)}>
+          {campaign.maps.map((m) => (
+            <option key={m} value={m}>
+              {mapLabel(m)}
+            </option>
+          ))}
+        </select>
+        <input value={guidance} maxLength={2000} onChange={(e) => setGuidance(e.target.value)} placeholder="Anything it should reflect (optional), e.g. a supply route down the valley" />
+      </div>
+      <div className="button-row">
+        <button
+          disabled={busy || !view.ready}
+          onClick={async () => {
+            setBusy(true)
+            take(await window.rwbm.aiSetupCampaign(campaign.id, map, guidance))
+            setBusy(false)
+          }}
+        >
+          {busy ? 'The game master is reading the map… this can take a few minutes' : 'Ask the AI to set up the enemy picture'}
         </button>
       </div>
     </div>

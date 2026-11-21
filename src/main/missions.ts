@@ -38,6 +38,7 @@ export function registerMissionIpc(campaigns: CampaignStore, maps: MapStore, sna
   ipcMain.handle('missions:view', (_event, id: unknown) => (isCampaignId(id) ? service.view(id) : undefined))
   ipcMain.handle('missions:save', (_event, id: unknown, mission: unknown) => (isCampaignId(id) ? service.saveDraft(id, mission) : bad))
   ipcMain.handle('missions:issue', (_event, id: unknown) => (isCampaignId(id) ? service.issue(id) : bad))
+  ipcMain.handle('missions:brief', (_event, id: unknown, brief: unknown) => (isCampaignId(id) ? service.setBrief(id, brief) : bad))
   ipcMain.handle('missions:reopen', (_event, id: unknown) => (isCampaignId(id) ? service.reopen(id) : bad))
   ipcMain.handle('missions:export', (_event, id: unknown, text: unknown) => (isCampaignId(id) ? service.acceptExport(id, text) : bad))
   ipcMain.handle('missions:close', (_event, id: unknown, debrief: unknown) => (isCampaignId(id) ? service.close(id, debrief) : bad))

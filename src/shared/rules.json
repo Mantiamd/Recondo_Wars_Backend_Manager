@@ -1,0 +1,19 @@
+{
+  "note": "The campaign author's rules for the three AI roles. Each rule has a scope (overall, or one BLUFOR profile: sog or seal) and a role (gameMaster, bluforToc, opforCommander). The text is given to the AI word for word, so write it as an instruction. A rule may also carry an 'enforce' block, which the app checks itself: forbidSystems (instruction types that must not appear in a mission) or near (systems that must lie within a distance of an objective). Rules are data: add, change or remove them here, never in code.",
+  "rules": [
+    {
+      "id": "patrols-near-objectives",
+      "scope": "overall",
+      "role": "gameMaster",
+      "text": "Place every patrol within 1000 metres of an objective in the mission. A patrol exists to guard or screen something; do not scatter patrols across empty ground far from anything the team is going to.",
+      "enforce": { "near": { "systems": ["footPatrol", "areaPatrol"], "withinMetres": 1000 } }
+    },
+    {
+      "id": "sog-no-booby-traps",
+      "scope": "sog",
+      "role": "gameMaster",
+      "text": "Do not use booby traps in a MACV-SOG campaign.",
+      "enforce": { "forbidSystems": ["boobyTrapArea"] }
+    }
+  ]
+}

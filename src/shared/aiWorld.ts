@@ -6,6 +6,7 @@ import { CREDIBILITY, RELIABILITY, type MissionItem, type IntelReport, type NewI
 import type { BriefingGuidance } from './guidance'
 import type { BrieferRole } from './profiles'
 import prompts from './prompts.json'
+import type { RuleRole } from './rules'
 import type { WorldState } from './world'
 
 // The living world: what happens between missions. Three jobs, each given a different view of the campaign.
@@ -26,6 +27,8 @@ export interface WorldInput {
   hours: number
   assets: CampaignAssets
   state: WorldState
+  // The author's rules, by the role that must follow them.
+  rules?: Partial<Record<RuleRole, string[]>>
 }
 
 const current = (state: WorldState, side: string) => state.knowledge.filter((k) => k.values.side === side && k.values.status !== 'superseded')
@@ -37,6 +40,8 @@ const entityOf = (e: WorldState['entity'][number]) => ({
   areaId: e.values.area,
   map: e.values.map,
   grid: e.values.grid,
+  faction: e.values.faction,
+  tier: e.values.tier,
   status: e.values.status,
   strength: e.values.strength,
   number: e.values.number,
@@ -100,6 +105,7 @@ export function opforTurnRequest(input: WorldInput): AiRequest {
   const { state } = input
   const view = {
     youCommand: input.campaign.enemy,
+    rulesFromTheCampaignAuthor: input.rules?.opforCommander ?? [],
     dateAndTime: input.campaign.gameTime,
     hoursSinceYouLastTookStock: input.hours,
     yourForces: factionsOf(input.assets),
@@ -128,6 +134,7 @@ export function advanceWorldRequest(input: WorldInput, opfor: OpforReply): AiReq
   const { state } = input
   const view = {
     campaign: input.campaign,
+    rulesFromTheCampaignAuthor: input.rules?.gameMaster ?? [],
     hoursPassing: input.hours,
     enemyForces: factionsOf(input.assets),
     whatTheEnemyIntends: { assessment: opfor.assessment, intents: opfor.intents },
@@ -215,7 +222,7 @@ export function findOpportunitiesRequest(input: OpportunitiesInput): AiRequest {
     briefingOfficer: { title: briefer.fullTitle, gives: briefer.itemPlural, howItWorks: briefer.flow === 'leads' ? 'Offers leads; the team chooses which to take.' : 'Assigns a tasking; the team accepts it or pushes back.' },
     intelSources: guidance.intelSources,
     missionTypes: guidance.missionTypes,
-    authorsRules: guidance.guidance,
+    rulesFromTheCampaignAuthor: [...guidance.guidance, ...(input.rules?.bluforToc ?? [])],
     roomForNew: { [briefer.itemPlural]: input.room },
     whatThePlayersAlreadyHave: {
       beliefs: current(state, 'blufor').map((k) => ({ belief: k.values.belief, status: k.values.status, source: k.values.source })),

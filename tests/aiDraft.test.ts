@@ -192,7 +192,7 @@ describe('drafting on a real map', () => {
     })
 
     it('needs guidance and a draft to work on', async () => {
-      expect(await service.draftMission(id)).toEqual({ ok: false, message: 'Say what you want from this mission first, and save the draft.' })
+      expect(await service.draftMission(id)).toEqual({ ok: false, message: 'Say what you want from this mission first, or have an open tasking for it to work from.' })
       expect(calls).toEqual([])
     })
 

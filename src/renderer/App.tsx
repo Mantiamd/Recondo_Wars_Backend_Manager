@@ -12,9 +12,11 @@ import { MapLibrary } from './screens/MapLibrary'
 import { MissionExchange } from './screens/MissionExchange'
 import { EnemyAssets } from './screens/EnemyAssets'
 import { AiHistory, Approvals } from './screens/AiScreens'
+import { S3Shop } from './screens/Brief'
 import { Operations } from './screens/Operations'
 import { Placeholder } from './screens/Placeholder'
 import { Registry } from './screens/Registry'
+import { Rules } from './screens/Rules'
 import { AggressorScreen, DutyLog, KnowledgeScreen, RosterScreen, TheatersScreen } from './screens/World'
 import { Settings } from './screens/Settings'
 import { loadTheme, saveTheme, THEMES, type Theme } from './theme'
@@ -175,7 +177,9 @@ export function App() {
         ) : screen.id === 'ailog' ? (
           <AiHistory campaign={campaign} />
         ) : screen.id === 'operations' ? (
-          <Operations campaign={campaign} onCampaign={setCampaign} />
+          <Operations campaign={campaign} profile={profile} onCampaign={setCampaign} />
+        ) : screen.id === 'blufor' ? (
+          <S3Shop campaign={campaign} profile={profile} />
         ) : screen.id === 'theaters' ? (
           <TheatersScreen campaign={campaign} mode={mode} />
         ) : screen.id === 'opfor' ? (
@@ -188,6 +192,8 @@ export function App() {
           <DutyLog campaign={campaign} mode={mode} />
         ) : screen.id === 'assets' ? (
           <EnemyAssets campaign={campaign} />
+        ) : screen.id === 'rules' ? (
+          <Rules campaign={campaign} />
         ) : screen.id === 'registry' ? (
           <Registry />
         ) : screen.id === 'settings' ? (

@@ -84,7 +84,7 @@ export function installBrowserPreview(): void {
 
   // The manual loop, in memory and without the disk: no mission folder and no rw_import.txt.
   const missions = new Map<string, { mission: Mission; exports: { at: string; text: string }[] }>()
-  const missionContext = (campaign: CampaignSummary): MissionContext => ({ campaign, assets: campaignAssets.get(campaign.id) ?? startingCampaignAssets(campaign.aggressorId) })
+  const missionContext = (campaign: CampaignSummary): MissionContext => ({ campaign, assets: campaignAssets.get(campaign.id) ?? startingCampaignAssets(campaign.aggressorId), profileId: campaign.profileId })
   const note = (campaign: CampaignSummary, summary: string) => worlds.set(campaign.id, addNote(worldOf(campaign), campaign.cycle, summary, { actor: 'human' }, new Date()).data)
   const missionOf = (campaign: CampaignSummary) => {
     let held = missions.get(campaign.id)
@@ -177,6 +177,11 @@ export function installBrowserPreview(): void {
         campaign.cycle = m.mission.cycle
         note(campaign, `Mission for cycle ${m.mission.cycle} issued (browser preview: no file written).`)
       }),
+    setMissionBrief: async (id, brief) =>
+      missionStep(id, (m) => {
+        const { brief: _old, ...rest } = m.mission
+        m.mission = brief ? { ...rest, brief } : rest
+      }),
     reopenMission: async (id) =>
       missionStep(id, (m) => {
         if (m.mission.status !== 'issued') return 'Only a mission that is in play with no results yet can go back to a draft.'
@@ -249,6 +254,8 @@ export function installBrowserPreview(): void {
     aiDraftMission: async () => ({ ok: false, message: 'Drafting needs map data and the model, so it is not available in a browser preview: start the app with npm run dev.' }),
     aiAdvanceWorld: async () => ({ ok: false, message: 'Advancing the world needs map data and the model, so it is not available in a browser preview: start the app with npm run dev.' }),
     aiFindOpportunities: async () => ({ ok: false, message: 'Not available in a browser preview: start the app with npm run dev.' }),
+    aiWriteOpord: async () => ({ ok: false, message: 'Writing the brief needs the model, so it is not available in a browser preview: start the app with npm run dev.' }),
+    aiSetupCampaign: async () => ({ ok: false, message: 'Setting up the world needs map data and the model, so it is not available in a browser preview: start the app with npm run dev.' }),
     aiDecide: async (id, proposalId, approve, note) => {
       const campaign = campaigns.find((c) => c.id === id)
       const proposal = aiOf(id).proposals.find((x) => x.id === proposalId)

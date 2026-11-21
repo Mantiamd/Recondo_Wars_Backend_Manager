@@ -1,5 +1,5 @@
 import type { AiView } from './aiJobs'
-import type { Debrief, Mission, ResultRow } from './mission'
+import type { Debrief, Mission, MissionBrief, ResultRow } from './mission'
 import type { Change, WorldEvent, WorldState } from './world'
 import type { CampaignAssets } from './assets/campaign'
 import type { AiActionResult, AiSettings, AiStatus, AiTestResult } from './ai'
@@ -90,6 +90,8 @@ export interface RwbmApi {
   // Checks the draft and writes rw_import.txt into the mission folder.
   issueMission: (id: string) => Promise<MissionResult>
   reopenMission: (id: string) => Promise<MissionResult>
+  // Saves the mission brief after the user has edited it, or clears it with null.
+  setMissionBrief: (id: string, brief: MissionBrief | null) => Promise<MissionResult>
   pasteExport: (id: string, text: string) => Promise<MissionResult>
   closeMission: (id: string, debrief: Debrief) => Promise<MissionResult>
   voidMission: (id: string, reason: string) => Promise<MissionResult>
@@ -106,6 +108,10 @@ export interface RwbmApi {
   aiAdvanceWorld: (id: string) => Promise<AiResult>
   // Proposes the intel reports and leads or taskings the players' sources would now produce. Billed.
   aiFindOpportunities: (id: string) => Promise<AiResult>
+  // Writes the mission brief for the players from the players' own picture, and keeps it with the mission. Billed.
+  aiWriteOpord: (id: string) => Promise<AiResult>
+  // Proposes a starting picture for one of the campaign's maps: named areas and the enemy's forces and sites. Billed.
+  aiSetupCampaign: (id: string, map: string, guidance?: string) => Promise<AiResult>
   aiDecide: (id: string, proposalId: number, approve: boolean, note?: string) => Promise<AiResult>
   aiApproveAll: (id: string) => Promise<AiResult>
   // The most one cycle may spend, in dollars; null for no limit.

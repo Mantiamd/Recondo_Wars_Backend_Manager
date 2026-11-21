@@ -4,6 +4,8 @@ import { gridInMap, normalizeGrid } from './rw2/contract'
 import { validateImport, type ImportDocument } from './rw2/importDocument'
 import { error, warning, type Issue } from './rw2/issues'
 import { systemFor, type RegistrySetting, type RegistrySystem, type SettingValue } from './rw2/registry'
+import type { ProfileId } from './profiles'
+import { ruleIssues } from './rules'
 import type { ExportDocument } from './rw2/exportDocument'
 import { parseSqf, writeSqf, type SqfValue } from './sqf/codec'
 import { find, nameOf, type WorldState } from './world'
@@ -48,6 +50,8 @@ export interface Mission {
   guidance: string
   // The AI's account of the draft it wrote, when it wrote one. For the user's eyes; never sent to the game.
   concept?: string
+  // The mission brief written for the players. It is not part of what is sent to the game.
+  brief?: MissionBrief
   instructions: MissionInstruction[]
   // Settings sections written with the mission. Only the ones in WRITABLE_SECTIONS are ever written.
   sections: Record<string, Record<string, SettingValue>>
@@ -63,6 +67,24 @@ export interface Mission {
 
 // Decision B14: the app writes the weather section when asked and no other settings section. Player Options and
 // AI Tweaks are set in the mission by the user (B10).
+// The mission brief (the OPORD): what the players read before they go. The sections are shown to the players in
+// order; the director's notes never are.
+export interface MissionBrief {
+  title: string
+  sections: { heading: string; body: string }[]
+  directorNotes: string
+  writtenAt: string
+}
+
+export function cleanBrief(value: unknown): MissionBrief | undefined {
+  if (typeof value !== 'object' || value === null) return undefined
+  const v = value as Partial<MissionBrief>
+  const text = (x: unknown, max: number): x is string => typeof x === 'string' && x.length <= max
+  if (!text(v.title, 200) || !text(v.directorNotes, 8000) || !text(v.writtenAt, 40) || !Array.isArray(v.sections) || v.sections.length > 12) return undefined
+  if (!v.sections.every((s) => typeof s === 'object' && s !== null && text(s.heading, 120) && text(s.body, 12_000))) return undefined
+  return { title: v.title, sections: v.sections.map((s) => ({ heading: s.heading, body: s.body })), directorNotes: v.directorNotes, writtenAt: v.writtenAt }
+}
+
 export const WRITABLE_SECTIONS = ['weather'] as const
 
 export const MAX_INSTRUCTIONS = 200
@@ -155,6 +177,8 @@ export interface MissionContext {
   assets: CampaignAssets
   // Metres across each map, where the map library has it, to check that grids are on the map.
   worldSizes?: Record<string, number>
+  // The campaign's BLUFOR profile, so the author's rules for it are checked.
+  profileId?: ProfileId
 }
 
 const sameMap = (a: string, b: string) => a.toLowerCase() === b.toLowerCase()
@@ -210,6 +234,8 @@ export function checkMission(mission: Mission, ctx: MissionContext): Issue[] {
       else if (ins.tier !== '' && !mine.tiers.some((t) => t.id === ins.tier)) issues.push(error(`${label}: that tier is not one ${name} have.`))
     }
   })
+
+  if (ctx.profileId) issues.push(...ruleIssues(mission.instructions, ctx.profileId))
 
   for (const [section, overrides] of Object.entries(mission.sections)) {
     const system = systemFor('section', section)
@@ -292,7 +318,9 @@ export function cleanMission(value: unknown, cycle: number): Mission | undefined
   }
   const concept = text(v.concept ?? '', MAX_GUIDANCE)
   if (concept === undefined) return undefined
-  return { cycle, status: 'draft', title: title.trim(), map, guidance, instructions, sections, notes, ...(v.debug === true ? { debug: true } : {}), ...(concept ? { concept } : {}) }
+  // A brief already written is kept as it is; an edit to the draft does not throw it away.
+  const brief = v.brief === undefined ? undefined : cleanBrief(v.brief)
+  return { cycle, status: 'draft', title: title.trim(), map, guidance, instructions, sections, notes, ...(v.debug === true ? { debug: true } : {}), ...(concept ? { concept } : {}), ...(brief ? { brief } : {}) }
 }
 
 // --- The game clock ----------------------------------------------------------------------------------------------

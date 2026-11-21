@@ -1,0 +1,208 @@
+import { mkdtempSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import type { AiCall, AiProvider } from '../src/main/ai/provider'
+import { AiService } from '../src/main/aiService'
+import { MissionService } from '../src/main/missionService'
+import { missionIo } from '../src/main/missions'
+import { BriefingStore } from '../src/main/storage/briefingStore'
+import { CampaignStore } from '../src/main/storage/campaignStore'
+import { MapStore } from '../src/main/storage/mapStore'
+import { WorldStore } from '../src/main/storage/worldStore'
+import { DEFAULT_AI_SETTINGS } from '../src/shared/ai'
+import { briefText, operatingArea, PLAYER_TASKS, readBrief, writeOpordRequest } from '../src/shared/aiBrief'
+import { startingCampaignAssets } from '../src/shared/assets/campaign'
+import type { IntelReport } from '../src/shared/briefing'
+import { getGuidance } from '../src/shared/guidance'
+import { cleanMission, emptyMission, newInstruction, type Mission } from '../src/shared/mission'
+import { getProfile } from '../src/shared/profiles'
+import { systemFor } from '../src/shared/rw2/registry'
+import { applyChange, defaultTheater, emptyWorldData, type Change } from '../src/shared/world'
+
+const assets = startingCampaignAssets('nva')
+const campaign = { name: 'Rhino', maps: ['rtbf_oscar_eight'], cycle: 1 }
+const now = new Date('2026-11-20T12:00:00Z')
+
+// A mission with one task for the team and three things of the enemy's the team must not be told about.
+function mission(): Mission {
+  const m: Mission = { ...emptyMission(2, 'rtbf_oscar_eight'), title: 'Trail watch', guidance: 'The enemy knows a team was here yesterday; make them hunt.', concept: 'A hidden camp at 1141 0796 and an ambush east of the contact.' }
+  const add = (type: string, label: string, grid: string) => m.instructions.push({ ...newInstruction(type, m, assets, 'nva')!, label, grid })
+  add('wiretap', 'Line along the valley trail', '1102 0811')
+  add('camp', 'Hidden patrol base', '1141 0796')
+  add('nearAmbush', 'Ambush on the eastern trail', '1160 0812')
+  add('tracker', 'Tracker zone', '1065 0796')
+  return m
+}
+
+function state() {
+  const changes: Change[] = [
+    { op: 'create', table: 'entity', values: { name: 'K-25 trail patrol', kind: 'force', side: 'opfor', theater: 1, map: 'rtbf_oscar_eight', grid: '10910805', status: 'damaged', strength: 'light' } },
+    { op: 'create', table: 'entity', values: { name: 'FOB Kontum launch site', kind: 'base', side: 'blufor', theater: 1, map: 'rtbf_oscar_eight', grid: '17802038', status: 'active' } },
+    { op: 'create', table: 'team', values: { name: 'RT Python', status: 'active' } },
+    { op: 'create', table: 'person', values: { name: 'Shriver', rank: 'SFC', role: 'One-Zero', team: 1, status: 'active' } },
+    { op: 'create', table: 'person', values: { name: 'Brown', rank: 'SP4', status: 'KIA' } },
+    { op: 'create', table: 'knowledge', values: { side: 'opfor', belief: 'Enemy commandos were seen near 1089 0805 and will return.', status: 'reported' } },
+    { op: 'create', table: 'knowledge', values: { side: 'blufor', belief: 'NVA foot patrols of about four men use the valley trail.', status: 'confirmed', source: 'recon team contact' } }
+  ]
+  return changes.reduce((data, change) => applyChange(data, campaign, change, { actor: 'human' }, now).data, defaultTheater(emptyWorldData(), campaign, now)!.data).state
+}
+
+const report: IntelReport = { id: 1, cycle: 1, source: 'covey', reliability: 'B', credibility: 3, map: 'rtbf_oscar_eight', grid: '11000810', subject: 'Smoke in the valley', body: 'Covey saw cooking smoke at first light.', createdAt: '' }
+const input = () => ({
+  campaign: { name: 'Rhino', cycle: 2, gameTime: '1964-01-25T06:00' },
+  profile: getProfile('sog'),
+  guidance: getGuidance('sog'),
+  mission: mission(),
+  state: state(),
+  reports: [report],
+  items: [],
+  places: [{ name: 'Launch Site', kind: 'base', grid: '17802038' }]
+})
+
+describe('what the briefing officer is given', () => {
+  it('lists as tasks only the systems that are something the team is sent to do', () => {
+    for (const id of Object.keys(PLAYER_TASKS)) expect(systemFor('instruction', id), id).toBeDefined()
+    for (const id of ['camp', 'footPatrol', 'nearAmbush', 'tracker', 'reinforcements', 'boobyTrapArea']) expect(PLAYER_TASKS[id], id).toBeUndefined()
+  })
+
+  it('is the team’s own picture: the roster, their intel, their beliefs and their tasks', () => {
+    const request = writeOpordRequest(input())
+    expect(request.job).toBe('writeOpord')
+    expect(request.tools).toBeUndefined()
+    expect(request.user).toContain('Write the mission brief for cycle 2.')
+    for (const known of ['MACV-SOG', 'FOB Operations Officer (S-3)', '25 Jan 1964, 0600', 'Oscar Eight', 'RT Python', 'Shriver', 'One-Zero', 'FOB Kontum launch site', 'Launch Site', 'NVA foot patrols of about four men', 'Covey (FAC) overflight', 'B-3', 'Smoke in the valley']) {
+      expect(request.user, known).toContain(known)
+    }
+    // The one task, with its grid.
+    expect(request.user).toContain('Find the enemy telephone line and tap it')
+    expect(request.user).toContain('11020811')
+    // Men who are not going are not on it.
+    expect(request.user).not.toContain('Brown')
+  })
+
+  it('holds nothing the team’s side does not know', () => {
+    const request = writeOpordRequest(input())
+    const hidden = [
+      // The enemy's real forces and what the enemy believes.
+      'K-25',
+      '10910805',
+      'commandos were seen',
+      // The enemy placements in the mission: their names and their grids.
+      'Hidden patrol base',
+      '11410796',
+      '1141 0796',
+      'Ambush on the eastern trail',
+      '11600812',
+      'Tracker zone',
+      '10650796',
+      // The user's private guidance and the AI's concept for the draft.
+      'make them hunt',
+      'A hidden camp',
+      // Classnames.
+      'O_hssn'
+    ]
+    for (const secret of hidden) expect(request.user, secret).not.toContain(secret)
+    expect(request.system).toContain('Do not invent enemy positions')
+    expect(request.system).toContain('Do not mention difficulty')
+  })
+
+  it('gives the operating area as a block of 1 km squares, never as the points inside it', () => {
+    expect(operatingArea(mission())).toEqual({ southWest: '1007', northEast: '1209' })
+    expect(operatingArea(emptyMission(1, 'rtbf_oscar_eight'))).toBeUndefined()
+    expect(writeOpordRequest(input()).user).toContain('"southWest": "1007"')
+  })
+})
+
+const REPLY = JSON.stringify({
+  title: 'Operation Rhino: trail watch',
+  situationEnemy: 'NVA foot patrols of about four men use the valley trail (confirmed, RT contact). Covey reported cooking smoke at first light (B-3).',
+  situationFriendly: 'RT Python, SFC Shriver One-Zero, launches from the launch site.',
+  mission: 'RT Python taps the enemy telephone line near 1102 0811 to learn what moves on the valley trail.',
+  execution: 'Infiltrate into the operating area, locate the line and tap it.\nExtraction on call.',
+  support: 'To be issued.',
+  commandAndSignal: 'To be issued.',
+  notesForTheDirector: 'No call signs, frequencies or landing zone were given.'
+})
+
+describe('the brief', () => {
+  it('is read into the five paragraphs, with the director’s notes kept apart', () => {
+    const brief = readBrief(REPLY, now)!
+    expect(brief.title).toBe('Operation Rhino: trail watch')
+    expect(brief.sections.map((s) => s.heading)).toEqual(['1. Situation: enemy', '1. Situation: friendly', '2. Mission', '3. Execution', '4. Service and support', '5. Command and signal'])
+    expect(brief.directorNotes).toBe('No call signs, frequencies or landing zone were given.')
+    expect(readBrief('Here is your brief', now)).toBeUndefined()
+    expect(readBrief('{"title":"x","mission":"y"}', now)).toBeUndefined()
+  })
+
+  it('copies out as plain text without the director’s notes', () => {
+    const text = briefText(readBrief(REPLY, now)!)
+    expect(text.split('\n')[0]).toBe('OPERATION RHINO: TRAIL WATCH')
+    expect(text).toContain('2. MISSION\nRT Python taps the enemy telephone line')
+    expect(text).not.toContain('No call signs')
+  })
+
+  it('stays with the mission when the draft is edited', () => {
+    const m = { ...mission(), brief: readBrief(REPLY, now)! }
+    expect(cleanMission(JSON.parse(JSON.stringify(m)), 2)!.brief).toEqual(m.brief)
+    expect(cleanMission({ ...m, brief: { title: 5 } }, 2)!.brief).toBeUndefined()
+  })
+})
+
+describe('writing the brief', () => {
+  let dir: string
+  let campaigns: CampaignStore
+  let missions: MissionService
+  let service: AiService
+  let id: string
+  let calls: AiCall[]
+
+  beforeEach(() => {
+    dir = mkdtempSync(join(tmpdir(), 'rwbm-brief-'))
+    campaigns = new CampaignStore(join(dir, 'campaigns'))
+    const world = new WorldStore(campaigns)
+    const maps = new MapStore(join(dir, 'maps'))
+    missions = new MissionService(campaigns, world, maps, missionIo(join(dir, 'snapshots')))
+    id = campaigns.create({ name: 'Rhino', profileId: 'sog', aggressorId: 'nva', maps: ['rtbf_oscar_eight'] }).id
+    calls = []
+    const provider: AiProvider = {
+      id: 'anthropic',
+      label: 'Recorded',
+      testConnection: async () => ({ ok: true, message: '' }),
+      run: async (call) => {
+        calls.push(call)
+        return { text: REPLY, model: 'claude-opus-5-5', usage: { inputTokens: 4000, outputTokens: 1000, cacheReadTokens: 0, cacheWriteTokens: 0 }, refused: false, toolCalls: [] }
+      }
+    }
+    service = new AiService(campaigns, world, missions, { settings: () => ({ ...DEFAULT_AI_SETTINGS, enabled: true }), key: () => 'sk-ant-test-0000000000000000', provider: () => provider, describeError: (e) => (e as Error).message }, maps)
+  })
+  afterEach(() => rmSync(dir, { recursive: true, force: true }))
+
+  it('needs a mission to brief', async () => {
+    expect(await service.writeOpord(id)).toEqual({ ok: false, message: 'The mission has no instructions yet, so there is nothing to brief. Build or draft the mission first.' })
+    expect(calls).toEqual([])
+  })
+
+  it('keeps the brief with the mission, sends nothing to the game, and can be edited or removed', async () => {
+    const draft = missions.view(id)!.mission
+    missions.saveDraft(id, { ...draft, ...mission(), cycle: draft.cycle })
+    new BriefingStore(campaigns).addReport(id, { ...report })
+
+    expect(await service.writeOpord(id, now)).toMatchObject({ ok: true, message: expect.stringContaining('The brief is written (about $0.04)') })
+    expect(calls[0]!.request.user).toContain('Smoke in the valley')
+    expect(calls[0]!.request.user).not.toContain('Hidden patrol base')
+    const view = missions.view(id)!
+    expect(view.mission).toMatchObject({ status: 'draft', brief: { title: 'Operation Rhino: trail watch', directorNotes: expect.stringContaining('No call signs') } })
+    expect(view.mission.instructions).toHaveLength(4)
+    expect(service.view(id)!.runs[0]).toMatchObject({ job: 'writeOpord', status: 'ok', summary: expect.stringContaining('taps the enemy telephone line') })
+
+    // Editing the draft afterwards does not throw the brief away.
+    missions.saveDraft(id, { ...view.mission, title: 'Trail watch, revised' })
+    expect(missions.view(id)!.mission.brief!.title).toBe('Operation Rhino: trail watch')
+
+    const edited = { ...view.mission.brief!, title: 'Operation Rhino' }
+    expect(missions.setBrief(id, edited)).toMatchObject({ ok: true, mission: { brief: { title: 'Operation Rhino' } } })
+    expect(missions.setBrief(id, { title: 5 })).toEqual({ ok: false, message: 'The brief could not be read.' })
+    expect(missions.setBrief(id, null).ok && missions.view(id)!.mission.brief).toBeUndefined()
+  })
+})

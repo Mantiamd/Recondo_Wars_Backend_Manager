@@ -1,5 +1,8 @@
 import type { DatabaseSync } from 'node:sqlite'
 import type { AiSettings } from '../shared/ai'
+import { readBrief, writeOpordRequest } from '../shared/aiBrief'
+import { checkSetup, readSetup, resolveAreaName, setupCampaignRequest } from '../shared/aiSetup'
+import { mapLabel } from '../shared/maps'
 import { draftMissionRequest, draftToMission, readDraft, runMapTool, type MapLookups } from '../shared/aiDraft'
 import {
   checkProposal,
@@ -22,6 +25,7 @@ import { advanceWorldRequest, findOpportunitiesRequest, opforTurnRequest, readOp
 import { isActive, prepareMission, prepareReport } from '../shared/briefing'
 import { getGuidance } from '../shared/guidance'
 import { hoursBetween } from '../shared/mission'
+import { ruleTexts } from '../shared/rules'
 import { getAggressor } from '../shared/aggressors'
 import type { AiResult } from '../shared/api'
 import type { CampaignSummary } from '../shared/campaign'
@@ -221,7 +225,8 @@ export class AiService {
       campaign: { name: campaign.name, cycle: campaign.cycle, gameTime: campaign.gameTime, blufor: getProfile(campaign.profileId).label, enemy: getAggressor(campaign.aggressorId).label },
       hours,
       assets: this.campaigns.assets(campaign.id)!,
-      state: this.world.state(campaign.id, now)!
+      state: this.world.state(campaign.id, now)!,
+      rules: { gameMaster: ruleTexts(campaign.profileId, 'gameMaster'), bluforToc: ruleTexts(campaign.profileId, 'bluforToc'), opforCommander: ruleTexts(campaign.profileId, 'opforCommander') }
     }
   }
 
@@ -409,7 +414,8 @@ export class AiService {
       campaign: { name: campaign.name, cycle: latest.mission.cycle, gameTime: campaign.gameTime, blufor: getProfile(campaign.profileId).label, enemy: getAggressor(campaign.aggressorId).label },
       mission: latest.mission,
       results: latest.rows,
-      state: data.state
+      state: data.state,
+      rules: ruleTexts(campaign.profileId, 'gameMaster')
     })
     const base = { at: now.toISOString(), cycle: latest.mission.cycle, job: request.job, effort: settings.effort, prompt: `${request.system}\n\n---\n\n${request.user}` }
 
@@ -463,7 +469,11 @@ export class AiService {
 
     const mission = this.missions.view(campaignId)!.mission
     if (mission.status !== 'draft') return fail('The mission has already been issued. Take it back to a draft before asking for a new one.')
-    if (mission.guidance.trim() === '') return fail('Say what you want from this mission first, and save the draft.')
+    const briefing = this.briefing.get(campaignId)
+    const openItems = briefing.missions.filter((m) => isActive(m, campaign.cycle))
+    if (mission.guidance.trim() === '' && openItems.length === 0) {
+      return fail(`Say what you want from this mission first, or have an open ${getProfile(campaign.profileId).briefer.item} for it to work from.`)
+    }
     const map = this.maps.get(mission.map)
     if (!map) return fail(`The AI places things from map data, and ${mission.map} is not in the Map Library yet. Import its Map Index first.`)
     const before = this.view(campaignId)!
@@ -479,7 +489,11 @@ export class AiService {
       mission,
       assets,
       state,
-      worldSize: map.worldSize
+      worldSize: map.worldSize,
+      profileId: campaign.profileId,
+      rules: ruleTexts(campaign.profileId, 'gameMaster'),
+      items: openItems,
+      reports: briefing.reports
     })
     const lookups: MapLookups = {
       squares: () => this.mapTools.squares(mission.map),
@@ -512,16 +526,18 @@ export class AiService {
       })
       if (!draft) return fail(`${error} It cost about ${formatCost(cost)}. The full exchange is in the AI Decision History.`)
 
-      const { mission: drafted, dropped } = draftToMission(draft, mission, assets, state)
+      const { mission: drafted, dropped } = draftToMission(draft, mission, assets, state, campaign.profileId)
       const saved = this.missions.saveDraft(campaignId, drafted, now)
       if (!saved.ok) return fail(`The AI's draft could not be saved: ${saved.message}`)
       this.world.note(campaignId, `The AI drafted the mission for cycle ${mission.cycle}: ${drafted.instructions.length} instructions (about ${formatCost(cost)}).`, { actor: 'llm' }, now)
       const problems = saved.issues.filter((i) => i.level === 'error').length
+      const broken = saved.issues.filter((i) => i.level === 'warning' && i.message.includes('ule')).length
       return this.done(
         campaignId,
         [
           `The AI drafted ${drafted.instructions.length} instructions for about ${formatCost(cost)}.`,
           problems > 0 ? `${problems} need fixing before the mission can be sent; they are listed under Check and send.` : 'Review them, change what you like, then write the file.',
+          ...(broken > 0 ? [`${broken} of your rules are not met; see Check and send.`] : []),
           ...dropped
         ].join(' ')
       )
@@ -529,6 +545,76 @@ export class AiService {
       const error = this.access.describeError(e, settings.model)
       this.record(campaign, { ...base, model: settings.model, status: 'failed', usage: NO_USAGE, cost: 0, durationMs: Date.now() - started, reply: '', summary: '', error })
       return fail(error)
+    } finally {
+      this.running.delete(campaignId)
+    }
+  }
+
+  // Lays out a starting picture for one of the campaign's maps: named areas and the enemy's forces and sites in
+  // them, placed with the map tools. Everything is a proposal for the user to approve.
+  async setupCampaign(campaignId: string, mapName: unknown, guidance: unknown, now = new Date()): Promise<AiResult> {
+    const campaign = this.campaigns.get(campaignId)
+    if (!campaign) return fail('That campaign was not found.')
+    const blocked = this.blocked(campaignId)
+    if (blocked) return fail(blocked)
+    const waiting = this.view(campaignId)!.proposals.filter((p) => p.status === 'pending' && p.job === 'setupCampaign').length
+    if (waiting > 0) return fail(`Decide the ${waiting} areas and entities already waiting before asking for more.`)
+    const name = campaign.maps.find((m) => typeof mapName === 'string' && m.toLowerCase() === mapName.toLowerCase()) ?? campaign.maps[0]
+    const map = name === undefined ? undefined : this.maps.get(name)
+    if (!name || !map) return fail(`The AI places things from map data, and ${name ?? 'this map'} is not in the Map Library yet. Import its Map Index first.`)
+
+    this.running.add(campaignId)
+    try {
+      const data = this.world.data(campaignId, now)!
+      const request = setupCampaignRequest({
+        campaign: { name: campaign.name, gameTime: campaign.gameTime, blufor: getProfile(campaign.profileId).label, enemy: getAggressor(campaign.aggressorId).label },
+        map: { worldName: name, label: mapLabel(name), metresAcross: map.worldSize },
+        assets: this.campaigns.assets(campaignId)!,
+        state: data.state,
+        rules: ruleTexts(campaign.profileId, 'gameMaster'),
+        places: map.places.map((p) => ({ name: p.name, kind: p.kind, grid: p.grid })),
+        guidance: typeof guidance === 'string' ? guidance.slice(0, 2000) : undefined
+      })
+      const asked = await this.ask(campaign, request, readSetup, (v) => v.summary, now, this.mapLookups(name))
+      if (!asked.ok) return fail(asked.message)
+      const proposals = checkSetup(asked.value, data, campaign, name)
+      this.propose(campaign, asked.runId, 'setupCampaign', proposals, now)
+      this.world.note(campaignId, `The AI proposed a starting picture for ${mapLabel(name)}: ${asked.value.areas.length} areas and ${asked.value.entities.length} enemy entities (about ${formatCost(asked.cost)}).`, { actor: 'llm' }, now)
+      return this.done(campaignId, `The AI proposed ${asked.value.areas.length} areas and ${asked.value.entities.length} enemy entities for ${mapLabel(name)} (about ${formatCost(asked.cost)}). Approve the areas first, so the entities can be put in them.`)
+    } finally {
+      this.running.delete(campaignId)
+    }
+  }
+
+  // Writes the mission brief for the players, in the briefing officer's voice, from the players' own picture.
+  // The brief is kept with the mission; it is never sent to the game.
+  async writeOpord(campaignId: string, now = new Date()): Promise<AiResult> {
+    const campaign = this.campaigns.get(campaignId)
+    if (!campaign) return fail('That campaign was not found.')
+    const blocked = this.blocked(campaignId)
+    if (blocked) return fail(blocked)
+    const mission = this.missions.view(campaignId)!.mission
+    if (mission.instructions.length === 0) return fail('The mission has no instructions yet, so there is nothing to brief. Build or draft the mission first.')
+
+    const have = this.briefing.get(campaignId)
+    this.running.add(campaignId)
+    try {
+      const request = writeOpordRequest({
+        campaign: { name: campaign.name, cycle: mission.cycle, gameTime: campaign.gameTime },
+        profile: getProfile(campaign.profileId),
+        guidance: getGuidance(campaign.profileId),
+        mission,
+        state: this.world.state(campaignId, now)!,
+        reports: have.reports,
+        items: have.missions,
+        places: (this.maps.get(mission.map)?.places ?? []).map((p) => ({ name: p.name, kind: p.kind, grid: p.grid })),
+        rules: ruleTexts(campaign.profileId, 'bluforToc')
+      })
+      const asked = await this.ask(campaign, request, (text) => readBrief(text, now), (brief) => brief.sections.find((s) => s.heading.startsWith('2.'))?.body ?? brief.title, now)
+      if (!asked.ok) return fail(asked.message)
+      const saved = this.missions.setBrief(campaignId, asked.value, now)
+      if (!saved.ok) return fail(`The brief was written but could not be saved: ${saved.message}`)
+      return this.done(campaignId, `The brief is written (about ${formatCost(asked.cost)}). Read it through before it goes to the team.`)
     } finally {
       this.running.delete(campaignId)
     }
@@ -547,7 +633,7 @@ export class AiService {
       if (proposal.problem) return fail(`This proposal cannot be applied: ${proposal.problem}`)
       const change = proposal.change
       if (isWorldChange(change)) {
-        const applied = this.world.apply(campaignId, change, { actor: 'llm', reason: proposal.reason.slice(0, 500) }, now)
+        const applied = this.world.apply(campaignId, resolveAreaName(change, this.world.state(campaignId, now)!), { actor: 'llm', reason: proposal.reason.slice(0, 500) }, now)
         if (!applied.ok) return fail(`The world has changed since this was proposed: ${applied.message}`)
         eventId = applied.event.id
       } else {

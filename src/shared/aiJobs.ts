@@ -10,7 +10,7 @@ import { applyChange, ChangeRefused, find, nameOf, STRENGTHS, WORLD, type Change
 // app checks every proposed change against the same rules a person's edit goes through, and holds it for
 // approval. Everything here is free of storage and of the network, so tests run it against recorded replies.
 
-export const AI_JOBS = ['evaluateResults', 'draftMission', 'opforTurn', 'advanceWorld', 'findOpportunities'] as const
+export const AI_JOBS = ['evaluateResults', 'draftMission', 'opforTurn', 'advanceWorld', 'findOpportunities', 'writeOpord', 'setupCampaign'] as const
 export type AiJob = (typeof AI_JOBS)[number]
 
 export const JOB_LABELS: Record<AiJob, string> = {
@@ -18,7 +18,9 @@ export const JOB_LABELS: Record<AiJob, string> = {
   draftMission: 'Draft mission',
   opforTurn: 'Enemy turn',
   advanceWorld: 'Advance world',
-  findOpportunities: 'Intel and leads'
+  findOpportunities: 'Intel and leads',
+  writeOpord: 'Mission brief',
+  setupCampaign: 'Set up the world'
 }
 
 // --- Cost --------------------------------------------------------------------------------------------------------
@@ -159,6 +161,8 @@ export interface EvaluationInput {
   mission: Mission
   results: ResultRow[]
   state: WorldState
+  // The game master's rules from the campaign's author.
+  rules?: string[]
 }
 
 const entityView = (state: WorldState) =>
@@ -182,6 +186,7 @@ export function evaluateResultsRequest(input: EvaluationInput): AiRequest {
   const { mission, state } = input
   const view = {
     campaign: input.campaign,
+    rulesFromTheCampaignAuthor: input.rules ?? [],
     mission: {
       title: mission.title,
       map: mission.map,
@@ -324,9 +329,10 @@ export interface AiRun {
 export type ProposalStatus = 'pending' | 'approved' | 'rejected'
 
 // What an approved proposal does: a change to the world, or a new item on the briefing officer's screens.
-export type ProposalChange = Change | { op: 'report'; report: NewIntelReport } | { op: 'lead'; item: NewMissionItem }
+// A new entity may name its area by name (areaName) when that area is itself only proposed.
+export type ProposalChange = (Change & { areaName?: string }) | { op: 'report'; report: NewIntelReport } | { op: 'lead'; item: NewMissionItem }
 
-export const isWorldChange = (change: ProposalChange): change is Change => change.op === 'create' || change.op === 'update' || change.op === 'remove'
+export const isWorldChange = (change: ProposalChange): change is Change & { areaName?: string } => change.op === 'create' || change.op === 'update' || change.op === 'remove'
 
 export interface Proposal {
   id: number
