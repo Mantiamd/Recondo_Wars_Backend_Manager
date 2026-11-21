@@ -31,6 +31,7 @@ export const SCREENS: ScreenDef[] = [
   { id: 'blufor-briefer', group: 'Team Room', parent: 'blufor', briefer: 'missions', label: 'Briefer Missions', purpose: 'Leads or taskings from the briefing officer.' },
   { id: 'intel', group: 'Team Room', label: 'S-2 Shop', purpose: 'The enemy situation as your side holds it; submit spot reports.' },
   { id: 'intel-briefer', group: 'Team Room', parent: 'intel', briefer: 'reports', label: 'Briefer Reports', purpose: 'Graded intel reports from the briefing officer.' },
+  { id: 'journal', group: 'Team Room', label: 'Unit Journal', purpose: 'The unit’s own record: the background you were briefed on and an entry for each mission.' },
   { id: 'forces', group: 'Team Room', label: 'Task Organization', purpose: 'Teams and the people in them (add or remove a name at any time), bases and assets.' },
 
   { id: 'approvals', group: 'Game Master', label: 'Approvals', purpose: 'What the AI proposed and what became of it; run a step by hand.', devOnly: true },
@@ -38,6 +39,7 @@ export const SCREENS: ScreenDef[] = [
   { id: 'opfor', group: 'Game Master', label: 'Aggressor', purpose: 'The true enemy picture: forces by area and sites.', devOnly: true },
   { id: 'assets', group: 'Game Master', label: 'Enemy Assets', purpose: 'The classnames, variants and RW_2 systems this campaign\'s enemy uses.', devOnly: true },
   { id: 'theaters', group: 'Game Master', label: 'Theaters & Areas', purpose: 'Theaters (groups of maps) and the named areas inside them.', devOnly: true },
+  { id: 'record', group: 'Game Master', label: 'Campaign Record', purpose: 'The game master’s own account of the campaign: its background, the story so far and each mission as it really went.', devOnly: true },
   { id: 'timeline', group: 'Game Master', label: 'Duty Log', purpose: 'Every change to the campaign world, with who made it and why; corrections.', devOnly: true },
   { id: 'ailog', group: 'Game Master', label: 'AI Decision History', purpose: 'Every call to the model in full, what it cost, and the spending limit per cycle.', devOnly: true },
   { id: 'rules', group: 'Game Master', label: 'Rules of Play', purpose: 'Your rules for the Game Master, the BLUFOR TOC and the OPFOR Commander.', devOnly: true },

@@ -302,6 +302,11 @@ export function installBrowserPreview(): void {
     aiFindOpportunities: async () => ({ ok: false, message: 'Not available in a browser preview: start the app with npm run dev.' }),
     aiWriteOpord: async () => ({ ok: false, message: 'Writing the brief needs the model, so it is not available in a browser preview: start the app with npm run dev.' }),
     aiSetupCampaign: async () => ({ ok: false, message: 'Setting up the world needs map data and the model, so it is not available in a browser preview: start the app with npm run dev.' }),
+    aiWriteBackstory: async () => ({ ok: false, message: 'Writing the background needs the model, so it is not available in a browser preview: start the app with npm run dev.' }),
+    aiWriteStory: async () => ({ ok: false, message: 'Writing up a mission needs the model, so it is not available in a browser preview: start the app with npm run dev.' }),
+    journal: async (id) => (campaigns.some((c) => c.id === id) ? { entries: [] } : undefined),
+    campaignRecord: async (id) => (campaigns.some((c) => c.id === id) ? { missions: [], enemyTurns: [] } : undefined),
+    editStoryEntry: async () => ({ ok: false, message: 'Not available in a browser preview: start the app with npm run dev.' }),
     aiDecide: async (id, proposalId, approve, note) => {
       const campaign = campaigns.find((c) => c.id === id)
       const proposal = aiOf(id).proposals.find((x) => x.id === proposalId)
@@ -336,6 +341,7 @@ export function installBrowserPreview(): void {
       }
       return { ok: true, ...aiViewOf(id)! }
     },
+    aiSetAutonomy: async (id) => ({ ok: true, ...aiViewOf(id)! }),
     aiSetCycleLimit: async (id, limit) => {
       aiOf(id).limit = limit
       return { ok: true, ...aiViewOf(id)! }

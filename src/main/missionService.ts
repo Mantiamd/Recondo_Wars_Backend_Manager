@@ -307,6 +307,18 @@ export class MissionService {
     }
   }
 
+  // The last mission the working team finished (back at base), every day of it in order, with what the game
+  // confirmed over all of them. For the campaign's story. None while the team is still in the field.
+  lastOperation(campaignId: string): { days: Mission[]; report?: AfterActionReport } | undefined {
+    return this.campaigns.withDb(campaignId, (db) => {
+      const last = this.lastClosed(db)
+      if (!last || last.ron) return undefined
+      const days = this.all(db).filter((d) => d.status !== 'void' && firstCycleOf(d) === firstCycleOf(last) && d.cycle <= last.cycle)
+      const report = this.operationReport(db, last)
+      return report ? { days, report } : { days }
+    })
+  }
+
   // Every mission as its newest day, for the operations map: with the after action report once the team is back
   // at base, and without it while the team is still out.
   operations(campaignId: string): { mission: Mission; report?: AfterActionReport }[] {

@@ -11,7 +11,7 @@ import type { Debrief, RonReport } from './mission'
 
 export type Api = Pick<
   RwbmApi,
-  'aiView' | 'mission' | 'aiAdvanceWorld' | 'aiFindOpportunities' | 'aiDraftMission' | 'aiWriteOpord' | 'aiSetupCampaign' | 'aiEvaluateResults' | 'aiSettle' | 'closeMission' | 'ronMission'
+  'aiView' | 'mission' | 'aiAdvanceWorld' | 'aiFindOpportunities' | 'aiDraftMission' | 'aiWriteOpord' | 'aiSetupCampaign' | 'aiEvaluateResults' | 'aiWriteBackstory' | 'aiWriteStory' | 'aiSettle' | 'closeMission' | 'ronMission'
 >
 
 export interface RunResult {
@@ -49,6 +49,8 @@ async function spentSince(api: Api, id: string, lastRun: number): Promise<number
 }
 
 const lastRunOf = (runs: { id: number }[]): number => runs.reduce((max, r) => Math.max(max, r.id), 0)
+
+const STORY_BY_HAND = 'It can be written in Dev mode under Game Master → Campaign Record.'
 
 const NEEDS_GM = 'Switch to Dev mode and open Game Master → Mission Builder to put it right; that screen shows the enemy’s placements.'
 
@@ -99,7 +101,15 @@ export async function buildWorld(api: Api, id: string, map: string, guidance: st
     const settled = await api.aiSettle(id)
     if (!settled.ok) return { ok: false, message: settled.message, cost: 0 }
     await stage(api, id, say, 'The campaign world is being laid out… this can take a few minutes', () => api.aiSetupCampaign(id, map, guidance))
-    return { ok: true, message: 'The campaign world is laid out. What is in it is for you to find out.', cost: await spentSince(api, id, before) }
+    // The background is written from the world just laid out. The world stands whether or not it can be written.
+    let background = ' The background you are briefed on is in the Unit Journal.'
+    try {
+      await stage(api, id, say, 'The campaign’s background is being written… this can take a minute', () => api.aiWriteBackstory(id, guidance))
+    } catch (e) {
+      if (!(e instanceof Stopped)) throw e
+      background = ` The background could not be written: ${e.message} ${STORY_BY_HAND}`
+    }
+    return { ok: true, message: `The campaign world is laid out. What is in it is for you to find out.${background}`, cost: await spentSince(api, id, before) }
   } catch (e) {
     if (e instanceof Stopped) return { ok: false, message: e.message, cost: await spentSince(api, id, before) }
     throw e
@@ -128,7 +138,15 @@ export async function closeCycle(api: Api, id: string, debrief: Debrief, say: (l
     const settled = await api.aiSettle(id)
     if (!settled.ok) throw new Stopped(settled.message)
     await stage(api, id, say, 'The results and your debrief are being worked into the campaign… this can take a minute', () => api.aiEvaluateResults(id))
-    return { ok: true, message: `${head} The results and your debrief have been worked into the campaign.`, cost: await spentSince(api, id, before), campaign }
+    // Then the mission is written up: the game master's record and the unit's journal. The cycle stands either way.
+    let journal = ' The Unit Journal has an entry for it.'
+    try {
+      await stage(api, id, say, 'The journal is being written up… this can take a minute', () => api.aiWriteStory(id))
+    } catch (e) {
+      if (!(e instanceof Stopped)) throw e
+      journal = ` The journal could not be written up: ${e.message} ${STORY_BY_HAND}`
+    }
+    return { ok: true, message: `${head} The results and your debrief have been worked into the campaign.${journal}`, cost: await spentSince(api, id, before), campaign }
   } catch (e) {
     if (!(e instanceof Stopped)) throw e
     return {

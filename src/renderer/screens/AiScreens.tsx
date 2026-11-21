@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
-import { formatCost, JOB_LABELS, proposalFields, type AiView, type Proposal } from '../../shared/aiJobs'
+import { costSummary, formatCost, JOB_LABELS, proposalFields, type AiView, type Proposal } from '../../shared/aiJobs'
+import { AUTONOMY_MODES, DEFAULT_AUTONOMY, isHeld, RESPONSIBILITIES, responsibilityLabel, responsibilityOf, type AutonomyMode } from '../../shared/autonomy'
 import type { AiResult } from '../../shared/api'
 import type { CampaignSummary } from '../../shared/campaign'
 import { mapLabel } from '../../shared/maps'
@@ -35,12 +36,13 @@ function useAi(campaign: CampaignSummary): { view?: AiView; world?: WorldState; 
   return { view, world, message, take }
 }
 
-function ProposalCard({ proposal, world, onDecide }: { proposal: Proposal; world?: WorldState; onDecide?: (approve: boolean, note: string) => void }) {
+function ProposalCard({ proposal, world, tag, onDecide }: { proposal: Proposal; world?: WorldState; tag?: string; onDecide?: (approve: boolean, note: string) => void }) {
   const [note, setNote] = useState('')
   const fields = world ? proposalFields(proposal, world) : []
   return (
     <div className="brief-card">
       <strong>{proposal.summary}</strong>
+      {tag && <span className="tag">{tag}</span>}
       <p>{proposal.reason}</p>
       {fields.length > 0 && (
         <table>
@@ -89,6 +91,7 @@ export function Approvals({ campaign }: { campaign: CampaignSummary }) {
   const pending = view.proposals.filter((p) => p.status === 'pending')
   const decided = view.proposals.filter((p) => p.status !== 'pending').reverse()
   const applicable = pending.filter((p) => !p.problem).length
+  const autonomy = view.autonomy ?? DEFAULT_AUTONOMY
 
   return (
     <>
@@ -104,9 +107,16 @@ export function Approvals({ campaign }: { campaign: CampaignSummary }) {
         <EvaluateCard campaign={campaign} view={view} message={message} take={take} />
         <StartingPicture campaign={campaign} view={view} take={take} />
         <BetweenMissions campaign={campaign} view={view} take={take} />
+        <WhoDecides campaign={campaign} view={view} take={take} />
         {pending.length === 0 && <p className="muted">Nothing is waiting.</p>}
         {pending.map((p) => (
-          <ProposalCard key={p.id} proposal={p} world={world} onDecide={async (approve, note) => take(await window.rwbm.aiDecide(campaign.id, p.id, approve, note))} />
+          <ProposalCard
+            key={p.id}
+            proposal={p}
+            world={world}
+            tag={world ? `${responsibilityLabel(responsibilityOf(p, world))}${!p.problem && isHeld(p, world, autonomy) ? ' · held for you' : ''}` : undefined}
+            onDecide={async (approve, note) => take(await window.rwbm.aiDecide(campaign.id, p.id, approve, note))}
+          />
         ))}
       </section>
       {decided.length > 0 && (
@@ -128,7 +138,8 @@ export function AiHistory({ campaign }: { campaign: CampaignSummary }) {
   if (!view) return <div className="panel">Loading…</div>
   const run = view.runs.find((r) => r.id === selected)
   const limitText = limit ?? (view.cycleLimit === null ? '' : String(view.cycleLimit))
-  const total = view.runs.reduce((sum, r) => sum + r.cost, 0)
+  const spent = costSummary(view.runs)
+  const total = spent.total
 
   return (
     <div className="columns">
@@ -158,6 +169,54 @@ export function AiHistory({ campaign }: { campaign: CampaignSummary }) {
         <p className="muted">Once a cycle has spent its limit, the app refuses to call the model again until the next cycle or until you raise it.</p>
         {message && <p className={message.ok ? 'ok' : 'issues error'}>{message.ok ? '✓' : '✗'} {message.text}</p>}
         {!view.ready && <p className="warning-text">{view.notReady}</p>}
+
+        {spent.calls > 0 && (
+          <details>
+            <summary>
+              Where it went: {spent.calls} calls, about {formatCost(spent.perCycle)} a cycle
+            </summary>
+            <div className="columns">
+              <table>
+                <thead>
+                  <tr>
+                    <th>Job</th>
+                    <th>Calls</th>
+                    <th>Cost</th>
+                    <th>Each</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {spent.byJob.map((row) => (
+                    <tr key={row.job}>
+                      <td>{JOB_LABELS[row.job] ?? row.job}</td>
+                      <td>{row.calls}</td>
+                      <td>{formatCost(row.cost)}</td>
+                      <td>{formatCost(row.cost / row.calls)}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+              <table>
+                <thead>
+                  <tr>
+                    <th>Cycle</th>
+                    <th>Calls</th>
+                    <th>Cost</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {spent.byCycle.map((row) => (
+                    <tr key={row.cycle}>
+                      <td>{row.cycle}</td>
+                      <td>{row.calls}</td>
+                      <td>{formatCost(row.cost)}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </details>
+        )}
 
         {view.runs.length === 0 ? (
           <p className="muted">The AI has not been asked anything yet.</p>
@@ -250,6 +309,50 @@ function EvaluateCard({ campaign, view, message, take }: { campaign: CampaignSum
       </div>
       {message && <p className={message.ok ? 'ok' : 'issues error'}>{message.ok ? '✓' : '✗'} {message.text}</p>}
     </div>
+  )
+}
+
+// Which kinds of change apply on their own when the campaign runs straight through, and which wait here.
+function WhoDecides({ campaign, view, take }: { campaign: CampaignSummary; view: AiView; take: (result: AiResult) => boolean }) {
+  const autonomy = view.autonomy ?? DEFAULT_AUTONOMY
+  const held = RESPONSIBILITIES.filter((r) => autonomy[r.id] === 'hold').length
+  return (
+    <details className="brief-card">
+      <summary>
+        <strong>Who decides what</strong> · {held === 0 ? 'everything applies on its own' : `${held} of ${RESPONSIBILITIES.length} kinds of change wait for you`}
+      </summary>
+      <p className="muted">
+        When you play from the Team Room, the game master&apos;s work is applied behind the scenes without stopping. Set a kind of change to wait, and it is
+        held here instead: the campaign goes on without it until you approve or reject it in Dev mode, and the Dashboard says how many are waiting without
+        saying what they are. A held change that the world has since moved past may no longer apply; the app says so when you approve it. A job you start
+        by hand on this screen always waits for you, whatever is set here.
+      </p>
+      <table>
+        <tbody>
+          {RESPONSIBILITIES.map((r) => (
+            <tr key={r.id}>
+              <td>
+                <strong>{r.label}</strong>
+                <div className="muted">{r.what}</div>
+              </td>
+              <td>
+                <select
+                  value={autonomy[r.id]}
+                  aria-label={r.label}
+                  onChange={async (e) => take(await window.rwbm.aiSetAutonomy(campaign.id, { ...autonomy, [r.id]: e.target.value as AutonomyMode }))}
+                >
+                  {AUTONOMY_MODES.map((m) => (
+                    <option key={m.id} value={m.id}>
+                      {m.label}
+                    </option>
+                  ))}
+                </select>
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </details>
   )
 }
 

@@ -1,8 +1,9 @@
 import { useState } from 'react'
 import { getAggressor } from '../../shared/aggressors'
 import type { CampaignSummary } from '../../shared/campaign'
+import { mapLabel } from '../../shared/maps'
 import type { CampaignProfile } from '../../shared/profiles'
-import { BELIEF_STATUS_CHOICES, BELIEF_STATUS_HELP, BELIEF_STATUS_LABELS, find, nameOf, SALUTE, visibleTo, WORLD, type FieldValue, type WorldEvent } from '../../shared/world'
+import { BELIEF_STATUS_CHOICES, BELIEF_STATUS_HELP, BELIEF_STATUS_LABELS, find, nameOf, SALUTE, scopeToTheater, visibleTo, WORLD, type FieldValue, type WorldEvent, type WorldState } from '../../shared/world'
 import type { Mode } from '../navigation'
 import { useWorld, WorldRecords, type FieldText } from '../WorldRecords'
 
@@ -15,11 +16,69 @@ interface Props {
   mode: Mode
 }
 
+// Each theater at a glance: what it holds, counted from the same part of the world the AI is given for it.
+function TheaterOverview({ state, campaign }: { state: WorldState; campaign: CampaignSummary }) {
+  if (state.theater.length < 2) return null
+  const listed = new Set(state.theater.flatMap((t) => (Array.isArray(t.values.maps) ? t.values.maps : [])).map((m) => m.toLowerCase()))
+  const loose = campaign.maps.filter((m) => !listed.has(m.toLowerCase()))
+  return (
+    <section className="panel">
+      <h1>Theaters at a glance</h1>
+      <p className="muted">
+        With more than one theater, each is run on its own: a mission&apos;s jobs are given only its theater&apos;s areas, forces and beliefs, and each theater&apos;s
+        world is moved on when a team next works there. The campaign&apos;s story and the roster are shared by all.
+      </p>
+      <table>
+        <thead>
+          <tr>
+            <th>Theater</th>
+            <th>Status</th>
+            <th>Maps</th>
+            <th>Areas</th>
+            <th>Enemy, active</th>
+            <th>Enemy, out of action</th>
+            <th>Your bases and assets</th>
+            <th>Enemy beliefs</th>
+          </tr>
+        </thead>
+        <tbody>
+          {state.theater.map((t) => {
+            const own = scopeToTheater(state, t.id)
+            const enemy = own.entity.filter((e) => e.values.side === 'opfor' && e.values.kind !== 'character')
+            const out = enemy.filter((e) => e.values.status === 'destroyed' || e.values.status === 'withdrawn').length
+            return (
+              <tr key={t.id}>
+                <td>
+                  <strong>{nameOf('theater', t.values)}</strong>
+                </td>
+                <td>{String(t.values.status)}</td>
+                <td>{(Array.isArray(t.values.maps) ? t.values.maps : []).map(mapLabel).join(', ') || '—'}</td>
+                <td>{own.area.length}</td>
+                <td>{enemy.length - out}</td>
+                <td>{out}</td>
+                <td>{own.entity.filter((e) => e.values.side === 'blufor' && e.values.kind !== 'character').length}</td>
+                <td>{own.knowledge.filter((k) => k.values.side === 'opfor' && k.values.status !== 'superseded').length}</td>
+              </tr>
+            )
+          })}
+        </tbody>
+      </table>
+      {loose.length > 0 && (
+        <p className="warning-text">
+          {loose.map(mapLabel).join(', ')} {loose.length === 1 ? 'is' : 'are'} in no theater. A mission there is given the whole world; add {loose.length === 1 ? 'it' : 'each'} to a
+          theater below.
+        </p>
+      )}
+    </section>
+  )
+}
+
 export function TheatersScreen({ campaign, mode }: Props) {
   const [view, setView] = useWorld(campaign)
   if (!view) return <div className="panel">Loading…</div>
   return (
     <>
+      <TheaterOverview state={view.state} campaign={campaign} />
       <WorldRecords
         campaign={campaign}
         view={view}
@@ -109,6 +168,7 @@ const SPOT_REPORT_TEXT: Record<string, FieldText> = {
     placeholder:
       'S: 6 to 10 men. A: carrying loads east along the north bank. L: 1250 0450. U: khaki, no insignia. T: 0600 this morning. E: AKs, one RPD, bicycles.'
   },
+  grid: { label: 'Grid (the L of SALUTE)', help: 'Give the location as a grid here as well, and the report is pinned on the Operations Map.', placeholder: '1250 0450' },
   subject: { label: 'About (if known)', help: 'The enemy force or site it concerns, if S-2 already has it on file.' },
   status: STATUS_TEXT,
   source: { label: 'Reported by', placeholder: 'e.g. RT Python, Covey 52, a rallier' }

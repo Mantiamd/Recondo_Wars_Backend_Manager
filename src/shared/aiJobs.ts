@@ -1,4 +1,5 @@
 import type { AiModelId } from './ai'
+import type { Autonomy } from './autonomy'
 import type { NewIntelReport, NewMissionItem } from './briefing'
 import type { Mission, ResultRow } from './mission'
 import prompts from './prompts.json'
@@ -10,7 +11,7 @@ import { applyChange, ChangeRefused, find, nameOf, STRENGTHS, WORLD, type Change
 // app checks every proposed change against the same rules a person's edit goes through, and holds it for
 // approval. Everything here is free of storage and of the network, so tests run it against recorded replies.
 
-export const AI_JOBS = ['evaluateResults', 'draftMission', 'opforTurn', 'advanceWorld', 'findOpportunities', 'writeOpord', 'setupCampaign'] as const
+export const AI_JOBS = ['evaluateResults', 'draftMission', 'opforTurn', 'advanceWorld', 'findOpportunities', 'writeOpord', 'setupCampaign', 'writeBackstory', 'writeDigest', 'writeJournal'] as const
 export type AiJob = (typeof AI_JOBS)[number]
 
 export const JOB_LABELS: Record<AiJob, string> = {
@@ -20,7 +21,10 @@ export const JOB_LABELS: Record<AiJob, string> = {
   advanceWorld: 'Advance world',
   findOpportunities: 'Intel and leads',
   writeOpord: 'Mission brief',
-  setupCampaign: 'Set up the world'
+  setupCampaign: 'Set up the world',
+  writeBackstory: 'Campaign background',
+  writeDigest: 'Mission digest',
+  writeJournal: 'Unit journal'
 }
 
 // --- Cost --------------------------------------------------------------------------------------------------------
@@ -49,6 +53,40 @@ export function estimateCost(model: string, usage: AiUsage): number {
 }
 
 export const formatCost = (dollars: number): string => (dollars < 0.01 && dollars > 0 ? '<$0.01' : `$${dollars.toFixed(2)}`)
+
+// What the campaign has spent, counted from the runs kept: in all, cycle by cycle (newest first) and job by job
+// (dearest first). The average is over the cycles that spent anything, so it answers "what does a cycle cost me".
+export interface CostSummary {
+  total: number
+  calls: number
+  perCycle: number
+  byCycle: { cycle: number; cost: number; calls: number }[]
+  byJob: { job: AiJob; cost: number; calls: number }[]
+}
+
+const cents = (dollars: number) => Math.round(dollars * 10_000) / 10_000
+
+export function costSummary(runs: Pick<AiRun, 'cycle' | 'job' | 'cost'>[]): CostSummary {
+  const cycles = new Map<number, { cost: number; calls: number }>()
+  const jobs = new Map<AiJob, { cost: number; calls: number }>()
+  const add = <K>(map: Map<K, { cost: number; calls: number }>, key: K, cost: number) => {
+    const have = map.get(key) ?? { cost: 0, calls: 0 }
+    map.set(key, { cost: have.cost + cost, calls: have.calls + 1 })
+  }
+  for (const run of runs) {
+    add(cycles, run.cycle, run.cost)
+    add(jobs, run.job, run.cost)
+  }
+  const total = cents(runs.reduce((sum, r) => sum + r.cost, 0))
+  const spent = [...cycles.values()].filter((c) => c.cost > 0).length
+  return {
+    total,
+    calls: runs.length,
+    perCycle: spent === 0 ? 0 : cents(total / spent),
+    byCycle: [...cycles.entries()].map(([cycle, v]) => ({ cycle, cost: cents(v.cost), calls: v.calls })).sort((a, b) => b.cycle - a.cycle),
+    byJob: [...jobs.entries()].map(([job, v]) => ({ job, cost: cents(v.cost), calls: v.calls })).sort((a, b) => b.cost - a.cost || a.job.localeCompare(b.job))
+  }
+}
 
 // The most a cycle may spend, or undefined for no limit. A run is refused once the cycle has reached it.
 export const MAX_CYCLE_LIMIT = 1000
@@ -84,6 +122,36 @@ export interface AiToolCall {
   output: string
 }
 
+// The campaign's story as a job is given it (shared/aiStory.ts), so the model has a memory of the campaign without
+// being sent its whole history. The game master's version is the truth and goes only to game master jobs; the
+// players' version is their own journal and goes to the order writer. The enemy commander is given neither.
+export interface GmStory {
+  background?: string
+  campaignSoFar?: string
+  // The last few missions, oldest first.
+  recentMissions: { cycle: number; title: string; text: string }[]
+}
+
+// The enemy commander's own record: what it wrote on its earlier turns. It was written from the enemy's view
+// alone, so handing it back gives the enemy nothing it did not already know.
+export interface OpforStory {
+  standingPlan?: string
+  // Its last few assessments, oldest first.
+  earlierTurns: { cycle: number; text: string }[]
+}
+
+export interface PlayerStory {
+  background?: string
+  // The last entries of the unit's journal, oldest first.
+  journal: { title: string; text: string }[]
+}
+
+// The part of a game master's request that carries the story. Nothing when there is no story yet.
+export const storyView = (story: GmStory | undefined): { theCampaignSoFar?: Record<string, unknown> } =>
+  story
+    ? { theCampaignSoFar: { ...(story.background ? { yourBackground: story.background } : {}), ...(story.campaignSoFar ? { runningAccount: story.campaignSoFar } : {}), ...(story.recentMissions.length > 0 ? { recentMissions: story.recentMissions } : {}) } }
+    : {}
+
 const nullable = (schema: Record<string, unknown>) => ({ anyOf: [schema, { type: 'null' }] })
 const ENTITY = WORLD.entity.fields
 const choices = (key: string) => ENTITY.find((f) => f.key === key)!.choices as readonly string[]
@@ -95,7 +163,8 @@ export interface ProposedChange {
   action: 'update_entity' | 'add_entity' | 'add_belief'
   // update_entity: the entity to change. add_belief: the entity the belief is about, if any.
   entityId: number | null
-  // add_entity: what it is and where. areaId and grid on update_entity move an entity that exists.
+  // add_entity: what it is and where. areaId and grid on update_entity move an entity that exists. grid on
+  // add_belief is the place the belief is about.
   name: string | null
   kind: string | null
   areaId: number | null
@@ -139,7 +208,7 @@ export const EVALUATION_SCHEMA = {
           name: nullable({ type: 'string', description: 'add_entity: a short name.' }),
           kind: nullable({ type: 'string', enum: [...choices('kind')] }),
           areaId: nullable({ type: 'integer', description: 'An id from the areas given. add_entity: the area it lies in. update_entity: the area it moves to.' }),
-          grid: nullable({ type: 'string', description: '8-digit grid. add_entity: where it is. update_entity: where it moves to.' }),
+          grid: nullable({ type: 'string', description: '8-digit grid. add_entity: where it is. update_entity: where it moves to. add_belief: the place the belief is about, when it is about one.' }),
           description: nullable({ type: 'string' }),
           status: nullable({ type: 'string', enum: [...choices('status')] }),
           strength: nullable({ type: 'string', enum: [...STRENGTHS] }),
@@ -157,7 +226,8 @@ export const EVALUATION_SCHEMA = {
 } as const
 
 export interface EvaluationInput {
-  campaign: { name: string; cycle: number; gameTime: string; blufor: string; enemy: string }
+  // `theater` is given when the campaign has more than one: the request then holds that theater's part of the world.
+  campaign: { name: string; cycle: number; gameTime: string; blufor: string; enemy: string; theater?: string }
   mission: Mission
   results: ResultRow[]
   // Reports written by people supporting the team from outside it, for this mission.
@@ -165,6 +235,8 @@ export interface EvaluationInput {
   state: WorldState
   // The game master's rules from the campaign's author.
   rules?: string[]
+  // The game master's record of the campaign so far.
+  story?: GmStory
 }
 
 const entityView = (state: WorldState) =>
@@ -189,6 +261,7 @@ export function evaluateResultsRequest(input: EvaluationInput): AiRequest {
   const view = {
     campaign: input.campaign,
     rulesFromTheCampaignAuthor: input.rules ?? [],
+    ...storyView(input.story),
     mission: {
       title: mission.title,
       map: mission.map,
@@ -291,7 +364,7 @@ export function checkProposal(
     change = {
       op: 'create',
       table: 'knowledge',
-      values: defined({ side: proposed.side, belief: proposed.belief, subject: proposed.entityId, status: proposed.beliefStatus ?? 'reported', source: proposed.source })
+      values: defined({ side: proposed.side, belief: proposed.belief, subject: proposed.entityId, status: proposed.beliefStatus ?? 'reported', source: proposed.source, ...(proposed.grid ? { grid: proposed.grid, map } : {}) })
     }
   } else {
     return { change: { op: 'create', table: 'knowledge', values: {} }, summary: 'An unknown kind of change.', reason: proposed.reason, problem: 'The app does not know this kind of change.' }
@@ -372,6 +445,10 @@ export interface AiView {
   cycle: number
   cycleCost: number
   cycleLimit: number | null
+  // Which responsibilities apply on their own and which are held (shared/autonomy.ts), and how many waiting
+  // proposals are held for the game master.
+  autonomy?: Autonomy
+  held?: number
 }
 
 // What a proposal would change, field by field, for the approvals screen.

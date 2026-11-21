@@ -2,7 +2,7 @@ import { isExcluded } from './assets'
 import { cleanForecast, dayOf, FORECAST_DAYS, WEATHER_LABELS, withWeather, type ForecastDay } from './mission'
 import { assetsFor } from './assets'
 import type { CampaignAssets } from './assets/campaign'
-import type { AiRequest, AiTool } from './aiJobs'
+import { storyView, type AiRequest, type AiTool, type GmStory } from './aiJobs'
 import type { MapProbe } from './mapLibrary'
 import type { FlatSite, Point, Route, SquareSummary } from './mapSearch'
 import type { IntelReport, MissionItem } from './briefing'
@@ -225,6 +225,8 @@ export interface DraftInput {
   history?: RuleHistory
   // The team the mission is for.
   team?: string
+  // The game master's record of the campaign so far.
+  story?: GmStory
 }
 
 export function draftMissionRequest(input: DraftInput): AiRequest {
@@ -234,6 +236,7 @@ export function draftMissionRequest(input: DraftInput): AiRequest {
     campaign: input.campaign,
     map: { worldName: mission.map, metresAcross: input.worldSize ?? 'unknown' },
     rulesFromTheCampaignAuthor: input.rules ?? [],
+    ...storyView(input.story),
     ...(input.history ? { aReconTeamHasBeenDetectedInAnEarlierMission: input.history.playersDetected } : {}),
     ...(input.team ? { theMissionIsFor: input.team } : {}),
     ...((input.history?.otherTeams ?? []).length > 0 ? { otherTeamsAreWorkingAt: input.history!.otherTeams } : {}),

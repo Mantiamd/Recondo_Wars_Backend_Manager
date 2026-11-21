@@ -109,6 +109,15 @@ describe('checking a world advance', () => {
     expect(check({ areaId: 9 }, 24).problem).toBe('Area: that area does not exist.')
   })
 
+  it('keeps the place a proposed belief is about', () => {
+    const at = checkProposal({ ...blank, action: 'add_belief', side: 'blufor', belief: 'Trucks under the canopy.', beliefStatus: 'reported', source: 'team debrief', grid: '1160 0812', reason: 'r' }, data, campaign, 'rtbf_oscar_eight')
+    expect(at.problem).toBeUndefined()
+    expect(at.change).toMatchObject({ op: 'create', table: 'knowledge', values: { side: 'blufor', grid: '1160 0812', map: 'rtbf_oscar_eight' } })
+    const nowhere = checkProposal({ ...blank, action: 'add_belief', side: 'opfor', belief: 'They use helicopters.', reason: 'r' }, data, campaign, 'rtbf_oscar_eight')
+    expect((nowhere.change as { values: Record<string, unknown> }).values).not.toHaveProperty('grid')
+    expect((nowhere.change as { values: Record<string, unknown> }).values).not.toHaveProperty('map')
+  })
+
   it('holds strength to one band a day', () => {
     expect(check({ strength: 'moderate' }, 24).problem).toBeUndefined()
     expect(check({ strength: 'heavy' }, 24).problem).toBe('It moves strength 2 bands in 24 hours; one band a day is the most.')
@@ -180,6 +189,92 @@ describe('the living world, run by the AI service', () => {
       }
     }
     service = new AiService(campaigns, worldStore, missions, { settings: () => ({ ...DEFAULT_AI_SETTINGS, enabled: true }), key: () => 'sk-ant-test-0000000000000000', provider: () => provider, describeError: (e) => (e as Error).message }, maps)
+  })
+
+  it('keeps the enemy commander’s own record and hands it back on its next turn, and only to it', async () => {
+    answers.opforTurn = () => JSON.stringify({ assessment: 'The Americans will return to the trail.', standingPlan: 'Bleed them on the trail, then move the cache north.', intents: [{ entityId: 1, action: 'ambush', areaId: null, nearGrid: '10890805', description: 'Move east and lay an ambush.', reason: 'Commandos were seen there.' }] })
+    expect(await service.advanceWorld(id, at(1))).toMatchObject({ ok: true })
+    // The first turn has no record to be handed, and the game master is told the plan.
+    expect(calls[0]!.request.user).not.toContain('yourOwnRecord')
+    expect(calls[1]!.request.user).toContain('Bleed them on the trail')
+    const record = service.campaignRecord(id)!
+    expect(record.enemyPlan).toMatchObject({ kind: 'plan', view: 'opfor', text: 'Bleed them on the trail, then move the cache north.' })
+    expect(record.enemyTurns).toMatchObject([{ kind: 'turn', view: 'opfor', text: 'The Americans will return to the trail.\n\n- Move east and lay an ambush.' }])
+    // It is the enemy's, so the players' journal has none of it.
+    expect(JSON.stringify(service.journal(id))).not.toContain('Bleed them')
+
+    // A day later comes the next turn: the commander gets its own words back, and nothing else new.
+    service.settle(id, at(2))
+    campaigns.withDb(id, (db) => db.prepare("UPDATE campaign SET cycle = 1, game_time = '1968-06-02T06:00'").run())
+    expect(await service.advanceWorld(id, at(3))).toMatchObject({ ok: true })
+    const second = calls.filter((c) => c.request.job === 'opforTurn')[1]!.request
+    expect(second.user).toContain('yourOwnRecord')
+    expect(second.user).toContain('Bleed them on the trail, then move the cache north.')
+    expect(second.user).toContain('The Americans will return to the trail.')
+    expect(second.user).not.toContain('MACV-SOG')
+    expect(second.user).not.toContain('theCampaignSoFar')
+    expect(second.system).toContain('yourOwnRecord')
+    // One plan is kept current; each turn is kept.
+    expect(service.campaignRecord(id)!.enemyPlan).toBeDefined()
+  })
+
+  it('holds what the game master asked to decide, and goes on without it', async () => {
+    expect(service.setAutonomy(id, { enemyMajor: 'hold' })).toMatchObject({ ok: true, autonomy: { enemyMajor: 'hold', enemyRoutine: 'auto' }, held: 0 })
+    expect(await service.advanceWorld(id, at(1))).toMatchObject({ ok: true })
+    // The patrol is brought up to strength: a reinforcement, so it waits. The other proposal the app refuses anyway.
+    expect(service.settle(id, at(2))).toMatchObject({ ok: true, message: '0 applied, 1 set aside, 1 held for the game master.', held: 1 })
+    expect(worldStore.state(id)!.entity[0]!.values).toMatchObject({ strength: 'light', grid: '10910805' })
+    expect(service.view(id)!.proposals.filter((p) => p.status === 'pending')).toHaveLength(1)
+
+    // The held change does not stop the next turn from being asked for.
+    campaigns.withDb(id, (db) => db.prepare("UPDATE campaign SET cycle = 1, game_time = '1968-06-02T06:00'").run())
+    answers.advanceWorld = () => JSON.stringify({ summary: 'The patrol shifted west.', changes: [{ ...blank, action: 'update_entity', entityId: 1, grid: '10700805', reason: 'Routine movement.' }] })
+    expect(await service.advanceWorld(id, at(3))).toMatchObject({ ok: true })
+    // Routine movement applies on its own; the reinforcement is still waiting.
+    expect(service.settle(id, at(4))).toMatchObject({ ok: true, message: '1 applied, 1 held for the game master.', held: 1 })
+    expect(worldStore.state(id)!.entity[0]!.values).toMatchObject({ strength: 'light', grid: '10700805' })
+
+    // The game master decides it in the end, by hand.
+    const waiting = service.view(id)!.proposals.find((p) => p.status === 'pending')!
+    expect(service.decide(id, waiting.id, true, '', at(5))).toMatchObject({ ok: true, held: 0 })
+    expect(worldStore.state(id)!.entity[0]!.values).toMatchObject({ strength: 'moderate' })
+    // With nothing held, everything applies as it always did.
+    expect(service.setAutonomy(id, {})).toMatchObject({ ok: true, autonomy: { enemyMajor: 'auto' } })
+  })
+
+  it('gives a job only its own theater, and moves each theater on by its own clock', async () => {
+    const two = campaigns.create({ name: 'Two wars', profileId: 'sog', aggressorId: 'nva', maps: ['rtbf_oscar_eight', 'rtbf_tien_giang'] }).id
+    const human = { actor: 'human' as const }
+    worldStore.apply(two, { op: 'update', table: 'theater', id: 1, values: { name: 'Laos', maps: ['rtbf_oscar_eight'] } }, human)
+    worldStore.apply(two, { op: 'create', table: 'theater', values: { name: 'Delta', status: 'active', maps: ['rtbf_tien_giang'] } }, human)
+    worldStore.apply(two, { op: 'create', table: 'entity', values: { name: 'Way station nine', kind: 'camp', side: 'opfor', theater: 1, map: 'rtbf_oscar_eight', grid: '10910805', status: 'active' } }, human)
+    worldStore.apply(two, { op: 'create', table: 'entity', values: { name: 'Canal tax post', kind: 'camp', side: 'opfor', theater: 2, map: 'rtbf_tien_giang', grid: '04520873', status: 'active' } }, human)
+    answers.advanceWorld = () => JSON.stringify({ summary: 'Quiet.', changes: [] })
+
+    // The mission in hand is on the first map, so the turn is Laos's.
+    expect(await service.advanceWorld(two, at(1))).toMatchObject({ ok: true })
+    for (const call of calls) {
+      expect(call.request.user, call.request.job).toContain('Way station nine')
+      expect(call.request.user, call.request.job).not.toContain('Canal tax post')
+      expect(call.request.user, call.request.job).toContain('Laos')
+    }
+    expect(await service.advanceWorld(two, at(2))).toMatchObject({ ok: false, message: expect.stringContaining('No game time has passed') })
+
+    // The next mission is in the Delta: its world has not been moved on, whatever happened in Laos.
+    const mission = missions.view(two)!.mission
+    expect(missions.saveDraft(two, { ...mission, map: 'rtbf_tien_giang' })).toMatchObject({ ok: true })
+    calls.length = 0
+    expect(await service.advanceWorld(two, at(3))).toMatchObject({ ok: true })
+    for (const call of calls) {
+      expect(call.request.user, call.request.job).toContain('Canal tax post')
+      expect(call.request.user, call.request.job).not.toContain('Way station nine')
+    }
+    expect(calls[0]!.request.user).toContain('"yourTheater": "Delta"')
+
+    // A campaign with one theater is given the whole world and no theater is named.
+    calls.length = 0
+    expect(await service.advanceWorld(id, at(4))).toMatchObject({ ok: true })
+    expect(calls[0]!.request.user).not.toContain('yourTheater')
   })
 
   it('runs the enemy’s turn, then the world, and holds every change for approval', async () => {

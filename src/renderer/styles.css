@@ -1305,6 +1305,9 @@ textarea.mono {
 .paper-blue {
   background: linear-gradient(172deg, #c3e0f2, #9cc6e4);
 }
+.paper-tan {
+  background: linear-gradient(172deg, #e9d3a6, #d6b77c);
+}
 .paper-green {
   background: linear-gradient(172deg, #cbe6b3, #a6cf88);
 }
@@ -1567,4 +1570,24 @@ textarea.mono {
 }
 .workspace:has(> .toc-map) > .next-step {
   flex: none;
+}
+
+/* The unit journal and the campaign record: entries of plain prose. */
+.journal-entry {
+  padding: 10px 0 4px;
+  border-top: 1px solid var(--line);
+}
+.journal-entry:first-of-type {
+  border-top: none;
+}
+.journal-entry header {
+  display: flex;
+  gap: 12px;
+  align-items: baseline;
+}
+.journal-entry p {
+  max-width: 78ch;
+  margin: 8px 0;
+  font-family: var(--font-data);
+  white-space: pre-wrap;
 }

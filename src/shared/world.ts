@@ -119,6 +119,8 @@ export const WORLD: Record<WorldTable, TableDef> = {
       { key: 'side', label: 'Held by', type: 'choice', choices: ['blufor', 'opfor'], required: true },
       { key: 'belief', label: 'Belief', type: 'long', required: true, list: true, help: 'What this side thinks is true. It may be stale or wrong.' },
       { key: 'subject', label: 'About', type: 'ref', ref: 'entity', list: true, help: 'The world entity it concerns, if there is one.' },
+      { key: 'grid', label: 'Grid', type: 'grid', list: true, help: 'Optional. Where it is about. One of your own side’s with a grid is pinned on the Operations Map.' },
+      { key: 'map', label: 'Map', type: 'map', help: 'The map the grid is on. Needed only when the campaign has more than one.' },
       { key: 'status', label: 'Status', type: 'choice', choices: ['confirmed', 'reported', 'estimated', 'assumed', 'superseded'], required: true, list: true },
       { key: 'source', label: 'Source', type: 'text', list: true },
       { key: 'reliability', label: 'Source reliability', type: 'choice', choices: ['A', 'B', 'C', 'D', 'E', 'F'] },
@@ -197,6 +199,31 @@ export function scopeOf(table: WorldTable, values: Record<string, FieldValue>): 
 }
 
 // What a side may see: its own picture and the common ground. Dev mode passes no side and sees everything.
+// The theater a map belongs to (decision B8: a theater is a named group of maps).
+export function theaterOfMap(state: WorldState, map: string): WorldRecord | undefined {
+  return state.theater.find((t) => (Array.isArray(t.values.maps) ? t.values.maps : []).some((m) => m.toLowerCase() === map.toLowerCase()))
+}
+
+// The world as one theater sees it (proposal section 13): its own areas and entities, and the beliefs about them.
+// A belief about no entity is kept when it names a map of the theater or names none. Teams and people belong to
+// the unit, not to a theater, and are kept whole. A campaign with one theater is returned as it is, so a small
+// campaign is never narrowed.
+export function scopeToTheater(state: WorldState, theaterId: number | undefined): WorldState {
+  const theater = theaterId === undefined ? undefined : find(state, 'theater', theaterId)
+  if (!theater || state.theater.length <= 1) return state
+  const maps = (Array.isArray(theater.values.maps) ? theater.values.maps : []).map((m) => m.toLowerCase())
+  const entity = state.entity.filter((e) => e.values.theater === theater.id)
+  const mine = new Set(entity.map((e) => e.id))
+  const known = new Set(state.entity.map((e) => e.id))
+  const knowledge = state.knowledge.filter((k) => {
+    const subject = k.values.subject
+    if (typeof subject === 'number' && known.has(subject)) return mine.has(subject)
+    const map = k.values.map
+    return typeof map !== 'string' || map === '' || maps.includes(map.toLowerCase())
+  })
+  return { ...state, area: state.area.filter((a) => a.values.theater === theater.id), entity, knowledge }
+}
+
 export const visibleTo = (scope: Scope, side?: Side): boolean => side === undefined || scope === 'all' || scope === side
 
 const sameMap = (a: string, b: string) => a.toLowerCase() === b.toLowerCase()

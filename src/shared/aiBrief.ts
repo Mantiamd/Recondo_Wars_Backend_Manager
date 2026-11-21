@@ -1,5 +1,5 @@
 import { WEATHER_LABELS } from './mission'
-import type { AiRequest } from './aiJobs'
+import type { AiRequest, PlayerStory } from './aiJobs'
 import { isActive, type IntelReport, type MissionItem } from './briefing'
 import { choiceLabel, type BriefingGuidance, type OrderFormat } from './guidance'
 import { mapLabel } from './maps'
@@ -32,6 +32,8 @@ export interface BriefInput {
   places: { name: string; kind: string; grid: string }[]
   // The BLUFOR TOC's rules from the campaign's author.
   rules?: string[]
+  // The unit's own background and the last entries of its journal: the players' story, never the game master's.
+  story?: PlayerStory
 }
 
 // The 1 km squares the mission's instructions fall in, as one box. It tells the players roughly where they are
@@ -89,6 +91,7 @@ export function writeOpordRequest(input: BriefInput): AiRequest {
       basesAndAssets: state.entity.filter((e) => e.values.side === 'blufor' && onMap(e.values.map)).map((e) => ({ name: e.values.name, kind: e.values.kind, grid: e.values.grid, status: e.values.status, description: e.values.description }))
     },
     namedPlaces: input.places,
+    ...(input.story ? { theUnitsOwnRecord: { ...(input.story.background ? { background: input.story.background } : {}), lastJournalEntries: input.story.journal } } : {}),
     whatWeBelieve: state.knowledge
       .filter((k) => k.values.side === 'blufor' && k.values.status !== 'superseded')
       .map((k) => ({ belief: k.values.belief, status: k.values.status, source: k.values.source })),

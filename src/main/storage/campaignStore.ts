@@ -187,6 +187,19 @@ const MIGRATIONS: string[] = [
      pen TEXT NOT NULL,
      points TEXT NOT NULL,
      created_at TEXT NOT NULL
+   )`,
+  // 10: the campaign's story (shared/aiStory.ts): the background, an account of each mission and the running
+  // account of the campaign, each kept once for the game master and once for the players.
+  `CREATE TABLE story (
+     id INTEGER PRIMARY KEY AUTOINCREMENT,
+     kind TEXT NOT NULL,
+     view TEXT NOT NULL,
+     cycle INTEGER NOT NULL,
+     title TEXT NOT NULL,
+     text TEXT NOT NULL,
+     game_time TEXT NOT NULL DEFAULT '',
+     created_at TEXT NOT NULL,
+     UNIQUE (kind, view, cycle)
    )`
 ]
 

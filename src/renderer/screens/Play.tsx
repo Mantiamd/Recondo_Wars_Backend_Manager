@@ -11,7 +11,7 @@ import { mapLabel } from '../../shared/maps'
 import { dayOf, DEFAULT_HOURS, formatGameTime, partyOf, RON_HOURS, WEATHER_LABELS, weatherOn } from '../../shared/mission'
 import { getProfile, type CampaignProfile } from '../../shared/profiles'
 import { buildWorld, closeCycle, prepareMission, remainOvernight, type RunResult } from '../../shared/runThrough'
-import { nameOf, WORLD } from '../../shared/world'
+import { nameOf, theaterOfMap, WORLD } from '../../shared/world'
 import { campaignChanged } from '../Guide'
 import { useWorld, WorldRecords } from '../WorldRecords'
 import { BriefBody, CopyButton } from './Brief'
@@ -457,6 +457,33 @@ export function MissionRoom({ campaign, profile, onCampaign, onGo }: Props) {
             )}
             {mission.teams.length > 1 && mission.workingTeam === undefined && (
               <p className="warning-text">You have more than one team. Choose which one you are working as with “Working as” at the top of the window.</p>
+            )}
+            {campaign.maps.length > 1 && m.instructions.length === 0 && dayOf(m) === 1 && (
+              <label className="field">
+                <span>Area of operations for the next mission</span>
+                <select
+                  value={m.map}
+                  onChange={async (e) => {
+                    const result = await window.rwbm.saveMission(campaign.id, { ...m, map: e.target.value })
+                    setNote(result.ok ? undefined : { ok: false, text: result.message })
+                    await reload()
+                    campaignChanged()
+                  }}
+                >
+                  {campaign.maps.map((map) => {
+                    const theater = world.state.theater.length > 1 ? theaterOfMap(world.state, map) : undefined
+                    return (
+                      <option key={map} value={map}>
+                        {mapLabel(map)}
+                        {theater ? ` (${nameOf('theater', theater.values)})` : ''}
+                      </option>
+                    )
+                  })}
+                </select>
+                <span className="muted">
+                  The mission is planned on this map{world.state.theater.length > 1 ? ', from that theater’s own situation' : ''}. Each map has its own Arma mission folder.
+                </span>
+              </label>
             )}
             <h2>Team going out</h2>
             <PartyPicker campaign={campaign} mission={mission} world={world} onSaved={reload} />

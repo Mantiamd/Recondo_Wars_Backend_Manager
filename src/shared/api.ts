@@ -1,6 +1,8 @@
 import type { AccessMode, AccessResult, CampaignAccess, TransferResult } from './access'
 import type { AfterActionReport } from './afterAction'
 import type { AiView } from './aiJobs'
+import type { Autonomy } from './autonomy'
+import type { CampaignRecord, Journal, StoryEditResult } from './aiStory'
 import type { Debrief, Mission, MissionBrief, ResultRow, RonReport } from './mission'
 import type { Change, WorldEvent, WorldState } from './world'
 import type { CampaignAssets } from './assets/campaign'
@@ -141,11 +143,24 @@ export interface RwbmApi {
   aiWriteOpord: (id: string) => Promise<AiResult>
   // Proposes a starting picture for one of the campaign's maps: named areas and the enemy's forces and sites. Billed.
   aiSetupCampaign: (id: string, map: string, guidance?: string) => Promise<AiResult>
+  // The campaign's story (shared/aiStory.ts). aiWriteBackstory writes the background once the world is laid out,
+  // with a few named characters as proposals; aiWriteStory writes up the last finished mission: the game master's
+  // digest and the unit's journal entry. Both are billed, and neither writes again what is already written unless
+  // `again` is set. journal is the players' own story; campaignRecord is the game master's and shows the truth.
+  aiWriteBackstory: (id: string, guidance?: string, again?: boolean) => Promise<AiResult>
+  aiWriteStory: (id: string, again?: boolean) => Promise<AiResult>
+  journal: (id: string) => Promise<Journal | undefined>
+  campaignRecord: (id: string) => Promise<CampaignRecord | undefined>
+  // Changes the heading or the words of one entry of the journal or the record by hand.
+  editStoryEntry: (id: string, entryId: number, change: { title: string; text: string }) => Promise<StoryEditResult>
   aiDecide: (id: string, proposalId: number, approve: boolean, note?: string) => Promise<AiResult>
   aiApproveAll: (id: string) => Promise<AiResult>
   // Running straight through: applies every waiting proposal the app can apply and sets aside the ones it
   // cannot, so nothing is left waiting. The message says how many of each.
   aiSettle: (id: string) => Promise<AiResult>
+  // Which kinds of change apply on their own when the campaign runs straight through, and which are held for the
+  // game master's decision (shared/autonomy.ts).
+  aiSetAutonomy: (id: string, autonomy: Autonomy) => Promise<AiResult>
   // The most one cycle may spend, in dollars; null for no limit.
   aiSetCycleLimit: (id: string, limit: number | null) => Promise<AiResult>
   // Marks the campaign as the one in use and returns it with an updated last-opened time.

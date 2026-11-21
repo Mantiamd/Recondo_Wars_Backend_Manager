@@ -355,7 +355,7 @@ export function TocMap({ campaign, profile, mode, focus, onGo }: { campaign: Cam
   const [mapName, setMapName] = useState(campaign.maps[0] ?? '')
   const [tool, setTool] = useState<Tool>('hand')
   const [pen, setPen] = useState<Pen>('black')
-  const [shown, setShown] = useState<Record<NoteSource, boolean>>({ task: true, tasking: true, intel: true, friendly: true, toc: true, pinned: true })
+  const [shown, setShown] = useState<Record<NoteSource, boolean>>({ task: true, tasking: true, intel: true, spot: true, friendly: true, toc: true, pinned: true })
   const [showOld, setShowOld] = useState(false)
   const [hiddenSheets, setHiddenSheets] = useState<string[]>([])
   const [chosenSheet, setChosenSheet] = useState<string>()
@@ -763,7 +763,7 @@ export function TocMap({ campaign, profile, mode, focus, onGo }: { campaign: Cam
           <label key={s.id} className={shown[s.id] ? undefined : 'off'}>
             <input type="checkbox" checked={shown[s.id]} onChange={(e) => setShown({ ...shown, [s.id]: e.target.checked })} />
             <span className={`toc-swatch paper-${s.paper}`} />
-            {s.id === 'tasking' ? `${profile.briefer.title} ${profile.briefer.itemPlural}` : s.label} ({count(s.id)})
+            {s.id === 'tasking' ? `${profile.briefer.title} ${profile.briefer.itemPlural}` : s.id === 'spot' ? `${profile.terms.intelShop} items` : s.label} ({count(s.id)})
           </label>
         ))}
         <span className="spacer" />

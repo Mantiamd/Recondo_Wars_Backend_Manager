@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { costSummary, formatCost } from '../shared/aiJobs'
 import { forTeam, isStale } from '../shared/briefing'
 import type { CampaignSummary } from '../shared/campaign'
 import { getGuidance } from '../shared/guidance'
@@ -23,6 +24,11 @@ export interface Guide {
   time: string
   // Proposals waiting for a decision, in total. Only the game master's screens show it.
   waiting: number
+  // How many of those are held for the game master by the campaign's own settings. Only the number is shown to
+  // a player, never what they are.
+  held: number
+  // What the AI has cost: this cycle, the limit if one is set, the campaign so far and a usual cycle.
+  cost: { cycle: number; limit: number | null; total: number; perCycle: number; calls: number }
 }
 
 // Works the guide out from the campaign's own state: when the campaign opens, when the screen changes, when a
@@ -66,7 +72,10 @@ export function useGuide(campaign: CampaignSummary | undefined, profile: Campaig
         item: profile.briefer.item,
         order: getGuidance(campaign.profileId).order.document
       })
-      setGuide({ steps, teams: mission.teams, workingTeam: mission.workingTeam, time: mission.time, waiting: ai.proposals.filter((p) => p.status === 'pending').length })
+      setGuide({ steps, teams: mission.teams, workingTeam: mission.workingTeam, time: mission.time, waiting: ai.proposals.filter((p) => p.status === 'pending').length, held: ai.held ?? 0, cost: (() => {
+        const spent = costSummary(ai.runs)
+        return { cycle: ai.cycleCost, limit: ai.cycleLimit, total: spent.total, perCycle: spent.perCycle, calls: spent.calls }
+      })() })
     })
     return () => {
       current = false
@@ -134,6 +143,27 @@ export function Dashboard({ campaign, profile, guide, onGo }: { campaign: Campai
           once, then each cycle is the same: get a mission, play it, and report back. The step marked Next is where you are.
         </p>
       </section>
+
+      {guide.held > 0 && (
+        <section className="panel">
+          <p className="warning-text">
+            {guide.held} {guide.held === 1 ? 'decision is' : 'decisions are'} waiting for the game master. The campaign goes on without {guide.held === 1 ? 'it' : 'them'} until{' '}
+            {guide.held === 1 ? 'it is' : 'they are'} decided in Dev mode, under Game Master → Approvals.
+          </p>
+        </section>
+      )}
+
+      {guide.cost.calls > 0 && (
+        <section className="panel">
+          <h1>What the AI has cost</h1>
+          <p>
+            This cycle: <strong>{formatCost(guide.cost.cycle)}</strong>
+            {guide.cost.limit !== null ? ` of a ${formatCost(guide.cost.limit)} limit` : ''} · the campaign so far: <strong>{formatCost(guide.cost.total)}</strong> · a usual cycle:
+            about {formatCost(guide.cost.perCycle)}
+          </p>
+          <p className="muted">Estimates from list prices; your Anthropic bill is the real figure. The breakdown and the limit are in Dev mode, under Game Master → AI Decision History.</p>
+        </section>
+      )}
 
       {guide.teams.length > 1 && (
         <section className="panel">

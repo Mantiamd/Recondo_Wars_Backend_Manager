@@ -8,7 +8,7 @@ import catalog from './missionCatalog.json'
 import { dayOf, firstCycleOf, formatGameTime, type Mission } from './mission'
 import type { CampaignProfile } from './profiles'
 import { normalizeGrid } from './rw2/contract'
-import { find, nameOf, type WorldState } from './world'
+import { BELIEF_STATUS_LABELS, find, nameOf, type WorldState } from './world'
 
 // The Tactical Operations Map: the map on the wall of the TOC. The topographic sheet is the base; every grid the
 // team has been given is a paper note pinned at that grid; anyone may pin a note of their own and draw on the
@@ -16,7 +16,8 @@ import { find, nameOf, type WorldState } from './world'
 //
 // It is a Team Room screen, so it shows the players' own picture and nothing else (decision B19). The notes the
 // app pins are built here from the same records the mission order is allowed to draw on: the tasks the team is
-// sent to do, the leads or taskings from the briefing officer, intel reports and friendly bases. Enemy entities,
+// sent to do, the leads or taskings from the briefing officer, intel reports, the team's own spot reports and
+// friendly bases. Enemy entities,
 // the enemy's beliefs and a mission's enemy placements are never read into a note; a test checks this, keep it
 // true. What a person pins or draws is kept in the campaign file and is not given to any AI job.
 
@@ -29,13 +30,14 @@ export const NOTE_SOURCES = [
   { id: 'task', label: 'Mission tasks', paper: 'yellow' },
   { id: 'tasking', label: 'Leads and taskings', paper: 'orange' },
   { id: 'intel', label: 'Intel reports', paper: 'blue' },
+  { id: 'spot', label: 'Spot reports', paper: 'tan' },
   { id: 'friendly', label: 'Friendly bases and assets', paper: 'green' },
   { id: 'toc', label: 'From the TOC', paper: 'white' },
   { id: 'pinned', label: 'Our own notes', paper: 'pink' }
 ] as const
 export type NoteSource = (typeof NOTE_SOURCES)[number]['id']
 
-export const PAPERS = ['yellow', 'orange', 'blue', 'green', 'white', 'pink', 'lilac'] as const
+export const PAPERS = ['yellow', 'orange', 'blue', 'tan', 'green', 'white', 'pink', 'lilac'] as const
 export type Paper = (typeof PAPERS)[number]
 // The papers a person may choose for a note of their own. The others belong to the notes the app pins.
 export const OWN_PAPERS: readonly Paper[] = ['pink', 'lilac', 'white']
@@ -291,6 +293,38 @@ export function tocNotes(input: TocSources): { notes: TocNote[]; unplaced: numbe
       text: report.body,
       facts: [{ label: 'Age', value: campaign.cycle - report.cycle <= 0 ? 'This cycle' : `${campaign.cycle - report.cycle} ${campaign.cycle - report.cycle === 1 ? 'cycle' : 'cycles'} old` }],
       screen: 'intel-briefer'
+    })
+  }
+
+  // What S-2 holds that names a grid: the team's own spot reports and what missions showed. Only the players'
+  // own beliefs; what the enemy believes is the game master's.
+  for (const belief of state.knowledge) {
+    if (belief.values.side !== 'blufor') continue
+    const at = place(belief.values.map, belief.values.grid)
+    if (!at) continue
+    const words = String(belief.values.belief ?? '')
+    const status = String(belief.values.status ?? '')
+    const about = find(state, 'entity', belief.values.subject)
+    const graded = belief.values.reliability && belief.values.credibility ? `${String(belief.values.reliability)}-${String(belief.values.credibility)}` : ''
+    notes.push({
+      key: `belief:${belief.id}`,
+      source: 'spot',
+      ...at,
+      paper: 'tan',
+      title: words.length > 60 ? `${words.slice(0, 59)}…` : words,
+      stamp: status === 'superseded' ? 'SUPERSEDED' : undefined,
+      old: status === 'superseded',
+      who: typeof belief.values.source === 'string' && belief.values.source !== '' ? belief.values.source : `${profile.terms.intelOffice}, source not recorded`,
+      what: BELIEF_STATUS_LABELS[status] ? `${BELIEF_STATUS_LABELS[status]} enemy activity` : 'Enemy activity',
+      when: status === 'superseded' ? 'No longer held' : `Held by ${profile.terms.intelOffice} now`,
+      text: words,
+      facts: [
+        { label: 'Held as', value: BELIEF_STATUS_LABELS[status] ?? status },
+        ...(graded ? [{ label: 'Grade', value: graded }] : []),
+        // Only something of your own side is named: an enemy entity's name is the game master's to give.
+        ...(about && about.values.side === 'blufor' ? [{ label: 'About', value: nameOf('entity', about.values) }] : [])
+      ],
+      screen: 'intel'
     })
   }
 

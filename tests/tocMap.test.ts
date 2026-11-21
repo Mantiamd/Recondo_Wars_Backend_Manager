@@ -142,6 +142,26 @@ describe('the operations map of a campaign', () => {
     expect(text).not.toContain('03000400')
   })
 
+  it('pins what S-2 holds that names a grid, and never what the enemy believes', async () => {
+    fill()
+    const human = { actor: 'human' as const }
+    expect(world.apply(id, { op: 'create', table: 'knowledge', values: { side: 'blufor', belief: 'S: 6 to 10 men. A: carrying loads east along the north bank.', status: 'reported', source: 'Alfa Platoon', grid: '0125 0045', reliability: 'B', credibility: '2', subject: 2 } }, human)).toMatchObject({ ok: true })
+    world.apply(id, { op: 'create', table: 'knowledge', values: { side: 'blufor', belief: 'An old one.', status: 'superseded', grid: '0130 0050' } }, human)
+    world.apply(id, { op: 'create', table: 'knowledge', values: { side: 'blufor', belief: 'No place given.', status: 'estimated' } }, human)
+    world.apply(id, { op: 'create', table: 'knowledge', values: { side: 'opfor', belief: 'SECRET BELIEF with a grid', status: 'reported', grid: '0140 0060' } }, human)
+    expect(world.apply(id, { op: 'create', table: 'knowledge', values: { side: 'blufor', belief: 'x', status: 'reported', grid: '12' } }, human)).toMatchObject({ ok: false })
+
+    const view1 = await view()
+    const spots = view1.notes.filter((n) => n.source === 'spot')
+    expect(spots.map((n) => [n.grid, n.old, n.stamp])).toEqual([['01250045', false, undefined], ['01300050', true, 'SUPERSEDED']])
+    expect(spots[0]).toMatchObject({ paper: 'tan', who: 'Alfa Platoon', what: 'Probable enemy activity', text: 'S: 6 to 10 men. A: carrying loads east along the north bank.', screen: 'intel', title: 'S: 6 to 10 men. A: carrying loads east along the north bank.' })
+    expect(spots[0]!.facts).toEqual([{ label: 'Held as', value: 'Probable' }, { label: 'Grade', value: 'B-2' }])
+    // It is about an enemy entity, whose name is not the players' to read.
+    const text = JSON.stringify(view1)
+    for (const secret of SECRETS) expect(text).not.toContain(secret)
+    expect(text).not.toContain('01400060')
+  })
+
   it('keeps a mission off the wall until the team has its order', async () => {
     fill()
     expect((await view()).notes.some((n) => n.source === 'task')).toBe(false)

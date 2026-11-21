@@ -46,6 +46,8 @@ function fake(start: { activeItems?: number; cycle?: number; ready?: boolean; wo
     aiWriteOpord: job('writeOpord', 0.08, () => (state.brief = true)),
     aiSetupCampaign: job('setupCampaign', 0.33, () => {}),
     aiEvaluateResults: job('evaluateResults', 0.04, () => {}),
+    aiWriteBackstory: job('writeBackstory', 0.05, () => {}),
+    aiWriteStory: job('writeDigest', 0.03, () => {}),
     ronMission: async (): Promise<MissionResult> => {
       calls.push('ron')
       if (state.status !== 'results') return { ok: false, message: 'Paste the day’s results first. The next day is built from them.' }
@@ -131,8 +133,18 @@ describe('building the campaign world', () => {
   it('lays it out and applies it without showing it', async () => {
     const { api, calls } = fake()
     const result = await buildWorld(api, 'RW_TEST', 'rtbf_oscar_eight', '', () => {})
-    expect(result).toEqual({ ok: true, message: 'The campaign world is laid out. What is in it is for you to find out.', cost: 0.33 })
-    expect(calls).toEqual(['settle', 'setupCampaign', 'settle'])
+    expect(result).toEqual({ ok: true, message: 'The campaign world is laid out. What is in it is for you to find out. The background you are briefed on is in the Unit Journal.', cost: 0.38 })
+    // The characters the background proposes are applied like the rest.
+    expect(calls).toEqual(['settle', 'setupCampaign', 'settle', 'writeBackstory', 'settle'])
+  })
+
+  it('keeps the world when the background cannot be written, and says where to write it', async () => {
+    const { api } = fake({ fail: 'writeBackstory' })
+    const result = await buildWorld(api, 'RW_TEST', 'rtbf_oscar_eight', '', () => {})
+    expect(result.ok).toBe(true)
+    expect(result.message).toContain('The campaign world is laid out.')
+    expect(result.message).toContain('The background could not be written: writeBackstory failed.')
+    expect(result.message).toContain('Game Master → Campaign Record')
   })
 })
 
@@ -140,8 +152,16 @@ describe('closing the cycle', () => {
   it('closes with the debrief first, then has the results and the debrief worked into the campaign', async () => {
     const { api, calls } = fake({ cycle: 1, status: 'results', results: 9 })
     const result = await closeCycle(api, 'RW_TEST', DEBRIEF, () => {})
-    expect(result).toMatchObject({ ok: true, message: 'Cycle 2 is closed. The results and your debrief have been worked into the campaign.', cost: 0.04, campaign: { id: 'RW_TEST' } })
-    expect(calls).toEqual(['close', 'settle', 'evaluateResults', 'settle'])
+    expect(result).toMatchObject({ ok: true, message: 'Cycle 2 is closed. The results and your debrief have been worked into the campaign. The Unit Journal has an entry for it.', cost: 0.07, campaign: { id: 'RW_TEST' } })
+    expect(calls).toEqual(['close', 'settle', 'evaluateResults', 'settle', 'writeDigest', 'settle'])
+  })
+
+  it('keeps the cycle closed and evaluated when the journal cannot be written', async () => {
+    const { api } = fake({ cycle: 1, status: 'results', results: 9, fail: 'writeDigest' })
+    const result = await closeCycle(api, 'RW_TEST', DEBRIEF, () => {})
+    expect(result.ok).toBe(true)
+    expect(result.message).toContain('have been worked into the campaign.')
+    expect(result.message).toContain('The journal could not be written up: writeDigest failed.')
   })
 
   it('still closes when no results were pasted, and asks the model nothing', async () => {

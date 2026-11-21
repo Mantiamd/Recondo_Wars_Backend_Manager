@@ -1,6 +1,9 @@
 import type { DatabaseSync } from 'node:sqlite'
 import type { AiSettings } from '../shared/ai'
 import { readBrief, writeOpordRequest } from '../shared/aiBrief'
+import { checkCharacters, cleanStoryEdit, opforStoryOf, type StoryEditResult, gmStoryOf, journalOf, playerStoryOf, readBackstory, readDigest, readJournal, recordOf, writeBackstoryRequest, writeDigestRequest, writeJournalRequest, type CampaignRecord, type Journal, type NewStoryEntry } from '../shared/aiStory'
+import { firstCycleOf } from '../shared/mission'
+import { StoryStore } from './storage/storyStore'
 import { checkSetup, readSetup, resolveAreaName, setupCampaignRequest } from '../shared/aiSetup'
 import { mapLabel } from '../shared/maps'
 import { draftMissionRequest, draftToMission, readDraft, runMapTool, type MapLookups } from '../shared/aiDraft'
@@ -26,7 +29,8 @@ import { isActive, prepareMission, prepareReport, forTeam } from '../shared/brie
 import { getGuidance } from '../shared/guidance'
 import { dayOf, hoursBetween, RON_HOURS, type Mission } from '../shared/mission'
 import { isObjective, tooCloseToOtherTeams } from '../shared/rules'
-import { nameOf } from '../shared/world'
+import { nameOf, scopeToTheater, theaterOfMap, type WorldState } from '../shared/world'
+import { cleanAutonomy, isHeld, type Autonomy } from '../shared/autonomy'
 import { ruleTexts } from '../shared/rules'
 import { getAggressor } from '../shared/aggressors'
 import type { AiResult } from '../shared/api'
@@ -57,6 +61,8 @@ export interface AiAccess {
 const LIMIT_KEY = 'ai.cycleLimit'
 // The game time the world was last advanced to, so the next advance covers only the time since.
 const ADVANCED_KEY = 'ai.worldAdvancedTo'
+// Which responsibilities apply on their own and which are held for the game master (shared/autonomy.ts).
+const AUTONOMY_KEY = 'ai.autonomy'
 const NO_USAGE: AiUsage = { inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0 }
 const fail = (message: string): AiResult => ({ ok: false, message })
 
@@ -142,10 +148,12 @@ export class AiService {
   ) {
     this.mapTools = new MapTools(maps)
     this.briefing = new BriefingStore(campaigns)
+    this.story = new StoryStore(campaigns)
   }
 
   private readonly mapTools: MapTools
   private readonly briefing: BriefingStore
+  private readonly story: StoryStore
 
   private mapLookups(mapName: string): MapLookups {
     return {
@@ -155,6 +163,50 @@ export class AiService {
       route: (from, to, mode) => this.mapTools.route(mapName, from, to, mode),
       places: () => (this.maps.get(mapName)?.places ?? []).map((p) => ({ name: p.name, kind: p.kind, grid: p.grid }))
     }
+  }
+
+  private setting(campaignId: string, key: string): string | undefined {
+    return this.campaigns.withDb(campaignId, (db) => (db.prepare('SELECT value FROM setting WHERE key = ?').get(key) as { value: string } | undefined)?.value)
+  }
+
+  private autonomy(campaignId: string): Autonomy {
+    try {
+      return cleanAutonomy(JSON.parse(this.setting(campaignId, AUTONOMY_KEY) ?? '{}'))
+    } catch {
+      return cleanAutonomy(undefined)
+    }
+  }
+
+  setAutonomy(campaignId: string, value: unknown): AiResult {
+    if (!this.campaigns.get(campaignId)) return fail('That campaign was not found.')
+    this.campaigns.withDb(campaignId, (db) =>
+      db.prepare('INSERT INTO setting (key, value) VALUES (?, ?) ON CONFLICT (key) DO UPDATE SET value = excluded.value').run(AUTONOMY_KEY, JSON.stringify(cleanAutonomy(value)))
+    )
+    return this.done(campaignId)
+  }
+
+  // The waiting proposals that stand in the way of asking again: every one that is not held for the game master.
+  // A held one may wait as long as the game master likes, so it must not stop the campaign moving on.
+  private inTheWay(campaignId: string): Proposal[] {
+    const state = this.world.state(campaignId)
+    const autonomy = this.autonomy(campaignId)
+    return (this.view(campaignId)?.proposals ?? []).filter((p) => p.status === 'pending' && !(state && !p.problem && isHeld(p, state, autonomy)))
+  }
+
+  // The part of the world a job about one map is given (proposal section 13): that map's theater, when the
+  // campaign has more than one. With one theater it is the whole world, and no theater is named.
+  private scoped(campaignId: string, map: string | undefined, now: Date): { state: WorldState; theater?: string } {
+    const state = this.world.state(campaignId, now)!
+    const theater = map === undefined || state.theater.length <= 1 ? undefined : theaterOfMap(state, map)
+    return theater ? { state: scopeToTheater(state, theater.id), theater: nameOf('theater', theater.values) } : { state }
+  }
+
+  // Where the world's clock is kept for a map: each theater is advanced on its own, so moving one on does not
+  // count as having moved the others.
+  private advancedKey(campaignId: string, map: string | undefined): string {
+    const state = this.world.state(campaignId)
+    const theater = state && map !== undefined && state.theater.length > 1 ? theaterOfMap(state, map) : undefined
+    return theater ? `${ADVANCED_KEY}:t${theater.id}` : ADVANCED_KEY
   }
 
   // Why a job cannot start right now, or undefined when it can.
@@ -240,11 +292,13 @@ export class AiService {
   }
 
   private worldInput(campaign: CampaignSummary, hours: number, now: Date): WorldInput {
+    const { state, theater } = this.scoped(campaign.id, this.missions.view(campaign.id)?.mission.map, now)
     return {
-      campaign: { name: campaign.name, cycle: campaign.cycle, gameTime: this.clock(campaign.id, campaign), blufor: getProfile(campaign.profileId).label, enemy: getAggressor(campaign.aggressorId).label },
+      campaign: { name: campaign.name, cycle: campaign.cycle, gameTime: this.clock(campaign.id, campaign), blufor: getProfile(campaign.profileId).label, enemy: getAggressor(campaign.aggressorId).label, ...(theater ? { theater } : {}) },
       hours,
       assets: this.campaigns.assets(campaign.id)!,
-      state: this.world.state(campaign.id, now)!,
+      state,
+      story: gmStoryOf(this.story.all(campaign.id)),
       rules: { gameMaster: ruleTexts(campaign.profileId, 'gameMaster'), bluforToc: ruleTexts(campaign.profileId, 'bluforToc'), opforCommander: ruleTexts(campaign.profileId, 'opforCommander') }
     }
   }
@@ -257,10 +311,11 @@ export class AiService {
     if (!campaign) return fail('That campaign was not found.')
     const blocked = this.blocked(campaignId)
     if (blocked) return fail(blocked)
-    const waiting = this.view(campaignId)!.proposals.filter((p) => p.status === 'pending' && p.job === 'advanceWorld').length
+    const waiting = this.inTheWay(campaignId).filter((p) => p.job === 'advanceWorld').length
     if (waiting > 0) return fail(`Decide the ${waiting} world changes already waiting before advancing again.`)
 
-    const last = this.campaigns.withDb(campaignId, (db) => (db.prepare('SELECT value FROM setting WHERE key = ?').get(ADVANCED_KEY) as { value: string } | undefined)?.value)
+    const advancedKey = this.advancedKey(campaignId, this.missions.view(campaignId)?.mission.map)
+    const last = this.setting(campaignId, advancedKey)
     // A team's night in the field is its own turn: the hours of that night, around where the team is, whether or
     // not the campaign's clock moved (another team may be further on). Otherwise the first advance covers a day
     // and later ones the game time since the last.
@@ -275,8 +330,15 @@ export class AiService {
       const input = this.worldInput(campaign, hours, now)
       // Only the game master is told where the team was; the enemy commander works from what the enemy knows.
       const forGameMaster = night ? { ...input, night: { day: dayOf(night) - 1, around: night.instructions.filter((i) => isObjective(i.type) && i.grid).map((i) => i.grid) } } : input
-      const turn = await this.ask(campaign, opforTurnRequest(input), readOpforTurn, (v) => v.assessment, now)
+      const turn = await this.ask(campaign, opforTurnRequest({ ...input, opforStory: opforStoryOf(this.story.all(campaignId)) }), readOpforTurn, (v) => v.assessment, now)
       if (!turn.ok) return fail(turn.message)
+      // The commander's own account of this turn is kept as its memory. It was written from what the enemy knows.
+      const kept = { view: 'opfor' as const, cycle: campaign.cycle, gameTime: campaign.gameTime, createdAt: now.toISOString() }
+      const orders = turn.value.intents.map((i) => `- ${i.description}`).join('\n')
+      this.story.put(campaignId, [
+        { ...kept, kind: 'turn', title: `The enemy’s turn after cycle ${campaign.cycle}`, text: `${turn.value.assessment.trim()}${orders ? `\n\n${orders}` : ''}`.slice(0, 6000) },
+        ...(turn.value.standingPlan?.trim() ? [{ ...kept, kind: 'plan' as const, title: 'The enemy commander’s standing plan', text: turn.value.standingPlan.trim().slice(0, 6000) }] : [])
+      ])
       const advance = await this.ask(campaign, advanceWorldRequest(forGameMaster, turn.value), readEvaluation, (v) => v.summary, now, this.mapLookups(mapName))
       if (!advance.ok) return fail(`The enemy's turn was decided, but the world could not be advanced: ${advance.message}`)
 
@@ -284,7 +346,7 @@ export class AiService {
       const checked = advance.value.changes.map((proposed) => checkProposal(proposed, data, campaign, mapName, [], hours))
       this.propose(campaign, advance.runId, 'advanceWorld', checked, now)
       this.campaigns.withDb(campaignId, (db) =>
-        db.prepare('INSERT INTO setting (key, value) VALUES (?, ?) ON CONFLICT (key) DO UPDATE SET value = excluded.value').run(ADVANCED_KEY, campaign.gameTime)
+        db.prepare('INSERT INTO setting (key, value) VALUES (?, ?) ON CONFLICT (key) DO UPDATE SET value = excluded.value').run(advancedKey, campaign.gameTime)
       )
       if (night) this.missions.markNightWorked(campaignId, now)
       const cost = turn.cost + advance.cost
@@ -302,7 +364,7 @@ export class AiService {
     if (!campaign) return fail('That campaign was not found.')
     const blocked = this.blocked(campaignId)
     if (blocked) return fail(blocked)
-    const waiting = this.view(campaignId)!.proposals.filter((p) => p.status === 'pending' && p.job === 'findOpportunities').length
+    const waiting = this.inTheWay(campaignId).filter((p) => p.job === 'findOpportunities').length
     if (waiting > 0) return fail(`Decide the ${waiting} reports and leads already waiting before asking for more.`)
 
     const { briefer } = getProfile(campaign.profileId)
@@ -384,10 +446,13 @@ export class AiService {
     const campaign = this.campaigns.get(campaignId)
     if (!campaign) return undefined
     const notReady = this.notReady()
+    const advancedKey = this.advancedKey(campaignId, this.missions.view(campaignId)?.mission.map)
+    const autonomy = this.autonomy(campaignId)
+    const state = this.world.state(campaignId)
     return this.campaigns.withDb(campaignId, (db) => {
       const runs = (db.prepare('SELECT * FROM ai_run ORDER BY id DESC').all() as unknown as RunRow[]).map(toRun)
       const proposals = (db.prepare('SELECT * FROM proposal ORDER BY id').all() as unknown as ProposalRow[]).map(toProposal)
-      const advancedTo = (db.prepare('SELECT value FROM setting WHERE key = ?').get(ADVANCED_KEY) as { value: string } | undefined)?.value
+      const advancedTo = (db.prepare('SELECT value FROM setting WHERE key = ?').get(advancedKey) as { value: string } | undefined)?.value
       return {
         ready: notReady === undefined,
         notReady,
@@ -398,7 +463,9 @@ export class AiService {
         proposals,
         cycle: campaign.cycle,
         cycleCost: Math.round(runs.filter((r) => r.cycle === campaign.cycle).reduce((sum, r) => sum + r.cost, 0) * 10_000) / 10_000,
-        cycleLimit: this.limit(db)
+        cycleLimit: this.limit(db),
+        autonomy,
+        held: state ? proposals.filter((p) => p.status === 'pending' && !p.problem && isHeld(p, state, autonomy)).length : 0
       }
     })
   }
@@ -463,18 +530,21 @@ export class AiService {
     if (before.cycleLimit !== null && before.cycleCost >= before.cycleLimit) {
       return fail(`This cycle has reached its spending limit (${formatCost(before.cycleCost)} of ${formatCost(before.cycleLimit)}). Raise the limit to run the AI again.`)
     }
-    const pending = before.proposals.filter((p) => p.status === 'pending' && p.cycle === latest.mission.cycle).length
+    const pending = this.inTheWay(campaignId).filter((p) => p.cycle === latest.mission.cycle).length
     if (pending > 0) return fail(`Decide the ${pending} proposals already waiting for this cycle before asking again.`)
 
     const data = this.world.data(campaignId, now)!
+    const theaterView = this.scoped(campaignId, latest.mission.map, now)
     const settings = this.access.settings()
     const request = evaluateResultsRequest({
-      campaign: { name: campaign.name, cycle: latest.mission.cycle, gameTime: latest.mission.time ?? campaign.gameTime, blufor: getProfile(campaign.profileId).label, enemy: getAggressor(campaign.aggressorId).label },
+      campaign: { name: campaign.name, cycle: latest.mission.cycle, gameTime: latest.mission.time ?? campaign.gameTime, blufor: getProfile(campaign.profileId).label, enemy: getAggressor(campaign.aggressorId).label, ...(theaterView.theater ? { theater: theaterView.theater } : {}) },
       mission: latest.mission,
       results: latest.rows,
       enablerReports: this.enablerReports(campaignId, campaign, latest.mission.cycle),
-      state: data.state,
-      rules: ruleTexts(campaign.profileId, 'gameMaster')
+      // The request holds the mission's own theater; the proposals are still checked against the whole world.
+      state: theaterView.state,
+      rules: ruleTexts(campaign.profileId, 'gameMaster'),
+      story: gmStoryOf(this.story.all(campaignId))
     })
     const base = { at: now.toISOString(), cycle: latest.mission.cycle, job: request.job, effort: settings.effort, prompt: `${request.system}\n\n---\n\n${request.user}` }
 
@@ -552,7 +622,8 @@ export class AiService {
       rules: ruleTexts(campaign.profileId, 'gameMaster'),
       items: openItems,
       reports: briefing.reports,
-      history
+      history,
+      story: gmStoryOf(this.story.all(campaignId))
     })
     const lookups: MapLookups = {
       squares: () => this.mapTools.squares(mission.map),
@@ -617,7 +688,7 @@ export class AiService {
     if (!campaign) return fail('That campaign was not found.')
     const blocked = this.blocked(campaignId)
     if (blocked) return fail(blocked)
-    const waiting = this.view(campaignId)!.proposals.filter((p) => p.status === 'pending' && p.job === 'setupCampaign').length
+    const waiting = this.inTheWay(campaignId).filter((p) => p.job === 'setupCampaign').length
     if (waiting > 0) return fail(`Decide the ${waiting} areas and entities already waiting before asking for more.`)
     const name = campaign.maps.find((m) => typeof mapName === 'string' && m.toLowerCase() === mapName.toLowerCase()) ?? campaign.maps[0]
     const map = name === undefined ? undefined : this.maps.get(name)
@@ -664,11 +735,12 @@ export class AiService {
         profile: getProfile(campaign.profileId),
         guidance: getGuidance(campaign.profileId),
         mission,
-        state: this.world.state(campaignId, now)!,
+        state: this.scoped(campaignId, mission.map, now).state,
         reports: have.reports,
         items: have.missions.filter((m) => forTeam(m, mission.team)),
         places: (this.maps.get(mission.map)?.places ?? []).map((p) => ({ name: p.name, kind: p.kind, grid: p.grid })),
-        rules: ruleTexts(campaign.profileId, 'bluforToc')
+        rules: ruleTexts(campaign.profileId, 'bluforToc'),
+        story: playerStoryOf(this.story.all(campaignId))
       })
       const { order } = getGuidance(campaign.profileId)
       const asked = await this.ask(campaign, request, (text) => readBrief(text, now, order), (brief) => brief.sections.find((s) => s.heading.startsWith('2.'))?.body ?? brief.title, now)
@@ -676,6 +748,138 @@ export class AiService {
       const saved = this.missions.setBrief(campaignId, asked.value, now)
       if (!saved.ok) return fail(`The brief was written but could not be saved: ${saved.message}`)
       return this.done(campaignId, `The ${order.document} is written (about ${formatCost(asked.cost)}). Read it through before it goes to the team.`)
+    } finally {
+      this.running.delete(campaignId)
+    }
+  }
+
+  // The unit's journal: the players' own story. Safe to show in Player mode.
+  journal(campaignId: string): Journal | undefined {
+    return this.campaigns.get(campaignId) ? journalOf(this.story.all(campaignId)) : undefined
+  }
+
+  // The game master's record of the campaign: the truth. For Dev mode only.
+  campaignRecord(campaignId: string): CampaignRecord | undefined {
+    return this.campaigns.get(campaignId) ? recordOf(this.story.all(campaignId)) : undefined
+  }
+
+  // Changes the heading or the words of one entry by hand. The game master's doing, from Dev mode.
+  editStory(campaignId: string, entryId: unknown, change: unknown): StoryEditResult {
+    if (!this.campaigns.get(campaignId)) return { ok: false, message: 'That campaign was not found.' }
+    const cleaned = cleanStoryEdit(change)
+    if (!cleaned) return { ok: false, message: 'An entry needs a heading and some words, and neither can be too long.' }
+    if (!this.story.all(campaignId).some((e) => e.id === entryId)) return { ok: false, message: 'That entry is no longer there.' }
+    this.story.edit(campaignId, entryId as number, cleaned.title, cleaned.text)
+    return { ok: true }
+  }
+
+  // Writes the campaign's background once the world is laid out: the version the unit is briefed on, the game
+  // master's own, and a few named characters, which are proposals like any other change to the world. Asked
+  // again without `again`, it does nothing and costs nothing.
+  async writeBackstory(campaignId: string, guidance: unknown, again: unknown, now = new Date()): Promise<AiResult> {
+    const campaign = this.campaigns.get(campaignId)
+    if (!campaign) return fail('That campaign was not found.')
+    if (again !== true && recordOf(this.story.all(campaignId)).background) return this.done(campaignId, 'The campaign background is already written.')
+    const blocked = this.blocked(campaignId)
+    if (blocked) return fail(blocked)
+    const data = this.world.data(campaignId, now)!
+    if (!data.state.entity.some((e) => e.values.side === 'opfor')) return fail('Lay out the campaign world first: the background is written from it.')
+
+    this.running.add(campaignId)
+    try {
+      const request = writeBackstoryRequest({
+        campaign: { name: campaign.name, gameTime: campaign.gameTime, blufor: getProfile(campaign.profileId).label, enemy: getAggressor(campaign.aggressorId).label, maps: campaign.maps },
+        profile: getProfile(campaign.profileId),
+        assets: this.campaigns.assets(campaignId)!,
+        state: data.state,
+        rules: ruleTexts(campaign.profileId, 'gameMaster'),
+        guidance: typeof guidance === 'string' ? guidance.slice(0, 2000) : undefined
+      })
+      const asked = await this.ask(campaign, request, readBackstory, (v) => v.title, now)
+      if (!asked.ok) return fail(asked.message)
+      const entry = { kind: 'backstory' as const, cycle: 0, gameTime: campaign.gameTime, createdAt: now.toISOString() }
+      this.story.put(campaignId, [
+        { ...entry, view: 'blufor', title: asked.value.title, text: asked.value.forThePlayers },
+        { ...entry, view: 'gm', title: 'The game master’s background', text: asked.value.forTheGameMaster }
+      ])
+      const characters = checkCharacters(asked.value, data, campaign)
+      this.propose(campaign, asked.runId, 'writeBackstory', characters, now)
+      this.world.note(campaignId, `The AI wrote the campaign background and proposed ${characters.length} characters (about ${formatCost(asked.cost)}).`, { actor: 'llm' }, now)
+      return this.done(campaignId, `The campaign background is written, with ${characters.length} characters proposed (about ${formatCost(asked.cost)}).`)
+    } finally {
+      this.running.delete(campaignId)
+    }
+  }
+
+  // Writes up the last mission the working team finished: the game master's digest with the running account of
+  // the campaign, and the unit's own journal entry. Two calls with two different views. Whichever is already
+  // written for that mission is not written, or paid for, again unless `again` is set.
+  async writeStory(campaignId: string, again: unknown, now = new Date()): Promise<AiResult> {
+    const campaign = this.campaigns.get(campaignId)
+    if (!campaign) return fail('That campaign was not found.')
+    const operation = this.missions.lastOperation(campaignId)
+    if (!operation) return fail('No mission has finished yet, so there is nothing to write up.')
+    const last = operation.days[operation.days.length - 1]!
+    const cycle = firstCycleOf(last)
+    const cycles = new Set(operation.days.map((d) => d.cycle))
+    const have = this.story.all(campaignId).filter((e) => e.kind === 'mission' && e.cycle === cycle)
+    const wantDigest = again === true || !have.some((e) => e.view === 'gm')
+    const wantJournal = again === true || !have.some((e) => e.view === 'blufor')
+    if (!wantDigest && !wantJournal) return this.done(campaignId, `The mission of cycle ${cycle} is already written up.`)
+    const blocked = this.blocked(campaignId)
+    if (blocked) return fail(blocked)
+
+    const profile = getProfile(campaign.profileId)
+    const state = this.world.state(campaignId, now)!
+    const gameTime = campaign.gameTime
+    const stamp = { cycle, gameTime, createdAt: now.toISOString() }
+    this.running.add(campaignId)
+    try {
+      let cost = 0
+      if (wantDigest) {
+        const before = this.view(campaignId)!
+        // Left out of the story it is given: the account of this very mission, when it is being written again.
+        const entries = this.story.all(campaignId).filter((e) => !(e.cycle === cycle && e.kind !== 'backstory'))
+        const request = writeDigestRequest({
+          campaign: { name: campaign.name, gameTime, blufor: profile.label, enemy: getAggressor(campaign.aggressorId).label },
+          operation,
+          state,
+          evaluations: before.runs.filter((r) => r.job === 'evaluateResults' && r.status === 'ok' && cycles.has(r.cycle)).map((r) => r.summary).reverse(),
+          changes: before.proposals.filter((p) => p.status === 'approved' && p.job === 'evaluateResults' && cycles.has(p.cycle)).map((p) => ({ summary: p.summary, reason: p.reason })),
+          story: gmStoryOf(entries),
+          rules: ruleTexts(campaign.profileId, 'gameMaster')
+        })
+        const asked = await this.ask(campaign, request, readDigest, (v) => v.missionDigest, now)
+        if (!asked.ok) return fail(asked.message)
+        cost += asked.cost
+        const title = last.title.trim() || `Mission, cycle ${cycle}`
+        const written: NewStoryEntry[] = [
+          { ...stamp, kind: 'mission', view: 'gm', title, text: asked.value.missionDigest },
+          { ...stamp, kind: 'campaign', view: 'gm', title: `The campaign after cycle ${cycle}`, text: asked.value.campaignSoFar }
+        ]
+        this.story.put(campaignId, written)
+      }
+      if (wantJournal) {
+        const briefing = this.briefing.get(campaignId)
+        const entries = this.story.all(campaignId).filter((e) => !(e.cycle === cycle && e.kind === 'mission'))
+        const request = writeJournalRequest({
+          campaign: { name: campaign.name, gameTime },
+          profile,
+          guidance: getGuidance(campaign.profileId),
+          operation,
+          state,
+          reports: briefing.reports,
+          items: briefing.missions,
+          story: playerStoryOf(entries),
+          rules: ruleTexts(campaign.profileId, 'bluforToc')
+        })
+        const asked = await this.ask(campaign, request, readJournal, (v) => v.title, now)
+        if (!asked.ok) return fail(`${wantDigest ? 'The game master’s digest was written, but the journal entry was not: ' : ''}${asked.message}`)
+        cost += asked.cost
+        this.story.put(campaignId, [{ ...stamp, kind: 'mission', view: 'blufor', title: asked.value.title, text: asked.value.entry }])
+      }
+      this.world.note(campaignId, `The AI wrote up the mission of cycle ${cycle} (about ${formatCost(cost)}).`, { actor: 'llm' }, now)
+      return this.done(campaignId, `The mission of cycle ${cycle} is written up (about ${formatCost(cost)}).`)
     } finally {
       this.running.delete(campaignId)
     }
@@ -726,7 +930,17 @@ export class AiService {
     if (!view) return fail('That campaign was not found.')
     let applied = 0
     let setAside = 0
+    let held = 0
+    const autonomy = this.autonomy(campaignId)
     for (const proposal of view.proposals.filter((p) => p.status === 'pending')) {
+      // Held for the game master: left waiting under Approvals, and the campaign goes on without it. The world is
+      // read afresh each time, since the proposals before this one may have changed it.
+      const state = this.world.state(campaignId, now)
+      // One the app could never apply is not worth holding: it is set aside with its reason, as before.
+      if (state && !proposal.problem && isHeld(proposal, state, autonomy)) {
+        held += 1
+        continue
+      }
       const result = proposal.problem ? undefined : this.decide(campaignId, proposal.id, true, 'Applied without review (running straight through).', now)
       if (result?.ok) {
         applied += 1
@@ -736,7 +950,7 @@ export class AiService {
       this.decide(campaignId, proposal.id, false, `Set aside without review: ${why}`.slice(0, 500), now)
       setAside += 1
     }
-    return this.done(campaignId, `${applied} applied${setAside > 0 ? `, ${setAside} set aside` : ''}.`)
+    return this.done(campaignId, `${applied} applied${setAside > 0 ? `, ${setAside} set aside` : ''}${held > 0 ? `, ${held} held for the game master` : ''}.`)
   }
 
   // Approves every waiting proposal the app can apply, in the order they were proposed.

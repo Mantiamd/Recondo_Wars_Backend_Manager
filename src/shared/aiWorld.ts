@@ -1,5 +1,5 @@
 import { MAP_TOOLS } from './aiDraft'
-import { EVALUATION_SCHEMA, type AiRequest, type EvaluationReply } from './aiJobs'
+import { EVALUATION_SCHEMA, storyView, type AiRequest, type EvaluationReply, type GmStory, type OpforStory } from './aiJobs'
 import { assetsFor } from './assets'
 import type { CampaignAssets } from './assets/campaign'
 import { CREDIBILITY, RELIABILITY, type MissionItem, type IntelReport, type NewIntelReport, type NewMissionItem } from './briefing'
@@ -22,7 +22,8 @@ import type { WorldState } from './world'
 // commander's request is built without the players' records in it at all.
 
 export interface WorldInput {
-  campaign: { name: string; cycle: number; gameTime: string; blufor: string; enemy: string }
+  // `theater` is given when the campaign has more than one: `state` is then that theater's part of the world.
+  campaign: { name: string; cycle: number; gameTime: string; blufor: string; enemy: string; theater?: string }
   // Game hours since the world was last advanced.
   hours: number
   assets: CampaignAssets
@@ -32,6 +33,11 @@ export interface WorldInput {
   // Set when this turn is one team's night in the field: where that was. For the game master only; the enemy
   // commander is never told where a team is.
   night?: { day: number; around: string[] }
+  // The game master's record of the campaign so far. For the game master's jobs only: it is the truth, so the
+  // enemy commander's request never carries it.
+  story?: GmStory
+  // The enemy commander's own record of its earlier turns. For the enemy commander's request.
+  opforStory?: OpforStory
 }
 
 const current = (state: WorldState, side: string) => state.knowledge.filter((k) => k.values.side === side && k.values.status !== 'superseded')
@@ -72,6 +78,8 @@ export interface OpforIntent {
 
 export interface OpforReply {
   assessment: string
+  // The commander's plan over the coming weeks, rewritten each turn. Kept as its memory from turn to turn.
+  standingPlan?: string
   intents: OpforIntent[]
 }
 
@@ -80,9 +88,10 @@ const nullable = (schema: Record<string, unknown>) => ({ anyOf: [schema, { type:
 const OPFOR_SCHEMA = {
   type: 'object',
   additionalProperties: false,
-  required: ['assessment', 'intents'],
+  required: ['assessment', 'standingPlan', 'intents'],
   properties: {
     assessment: { type: 'string', description: 'The enemy commander’s reading of the situation, three to five sentences, from what the enemy knows.' },
+    standingPlan: { type: 'string', description: 'Your plan over the coming weeks, rewritten to take this turn in: what you are trying to achieve, what you expect of your opponent and what you are holding in reserve. At most 150 words. You will be given it back next turn.' },
     intents: {
       type: 'array',
       items: {
@@ -108,13 +117,15 @@ export function opforTurnRequest(input: WorldInput): AiRequest {
   const { state } = input
   const view = {
     youCommand: input.campaign.enemy,
+    ...(input.campaign.theater ? { yourTheater: input.campaign.theater } : {}),
     rulesFromTheCampaignAuthor: input.rules?.opforCommander ?? [],
     dateAndTime: input.campaign.gameTime,
     hoursSinceYouLastTookStock: input.hours,
     yourForces: factionsOf(input.assets),
     areas: areasOf(state),
     yourEntities: state.entity.filter((e) => e.values.side === 'opfor').map(entityOf),
-    whatYouBelieve: current(state, 'opfor').map((k) => ({ belief: k.values.belief, aboutYourEntityId: k.values.subject, status: k.values.status, source: k.values.source }))
+    whatYouBelieve: current(state, 'opfor').map((k) => ({ belief: k.values.belief, aboutYourEntityId: k.values.subject, status: k.values.status, source: k.values.source, ...(k.values.grid ? { grid: k.values.grid } : {}) })),
+    ...(input.opforStory ? { yourOwnRecord: { ...(input.opforStory.standingPlan ? { standingPlan: input.opforStory.standingPlan } : {}), yourEarlierAssessments: input.opforStory.earlierTurns } } : {})
   }
   return { job: 'opforTurn', system: prompts.opforTurn.system.join('\n'), user: `Decide what your forces do next.\n\n${JSON.stringify(view, null, 1)}`, schema: OPFOR_SCHEMA }
 }
@@ -138,10 +149,11 @@ export function advanceWorldRequest(input: WorldInput, opfor: OpforReply): AiReq
   const view = {
     campaign: input.campaign,
     rulesFromTheCampaignAuthor: input.rules?.gameMaster ?? [],
+    ...storyView(input.story),
     hoursPassing: input.hours,
     ...(input.night ? { theNightAfter: { dayOfTheTeamsMission: input.night.day, theTeamWasWorkingAround: input.night.around } } : {}),
     enemyForces: factionsOf(input.assets),
-    whatTheEnemyIntends: { assessment: opfor.assessment, intents: opfor.intents },
+    whatTheEnemyIntends: { assessment: opfor.assessment, ...(opfor.standingPlan ? { standingPlan: opfor.standingPlan } : {}), intents: opfor.intents },
     world: {
       areas: areasOf(state),
       entities: state.entity.map((e) => ({ ...entityOf(e), side: e.values.side })),
@@ -233,6 +245,7 @@ export function findOpportunitiesRequest(input: OpportunitiesInput): AiRequest {
     missionTypes: guidance.missionTypes,
     rulesFromTheCampaignAuthor: [...guidance.guidance, ...(input.rules?.bluforToc ?? [])],
     roomForNew: { [briefer.itemPlural]: input.room },
+    ...storyView(input.story),
     ...(input.team ? { forTheTeam: input.team } : {}),
     ...((input.otherTeams ?? []).length > 0 ? { otherTeams: input.otherTeams } : {}),
     ...(input.unfinished ? { unfinishedFromTheLastMission: { cycle: input.unfinished.cycle, stillToDo: input.unfinished.unfinished } } : {}),

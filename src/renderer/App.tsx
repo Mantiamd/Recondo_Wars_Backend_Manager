@@ -20,6 +20,7 @@ import { Rules } from './screens/Rules'
 import { AggressorScreen, DutyLog, KnowledgeScreen, TaskOrganizationScreen, TheatersScreen } from './screens/World'
 import { Settings } from './screens/Settings'
 import { TocMap } from './screens/TocMap'
+import { CampaignRecordScreen, UnitJournal } from './screens/Journal'
 import { loadTheme, saveTheme, THEMES, type Theme } from './theme'
 
 function ThemePicker({ theme, onChange }: { theme: Theme; onChange: (theme: Theme) => void }) {
@@ -238,6 +239,10 @@ export function App() {
           <BriefingMissions campaign={campaign} profile={profile} mode={mode} title={screen.label} onShowOnMap={showOnMap} />
         ) : screen.id === 'tocmap' ? (
           <TocMap campaign={campaign} profile={profile} mode={mode} focus={mapFocus} onGo={go} />
+        ) : screen.id === 'journal' ? (
+          <UnitJournal campaign={campaign} profile={profile} mode={mode} />
+        ) : screen.id === 'record' ? (
+          <CampaignRecordScreen campaign={campaign} />
         ) : screen.id === 'maps' ? (
           <MapLibrary campaign={campaign} />
         ) : screen.id === 'dashboard' ? (
