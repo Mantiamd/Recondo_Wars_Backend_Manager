@@ -1227,7 +1227,7 @@
       "label": "Brightlight",
       "category": "Objectives",
       "module": "RW_Core_Brightlight",
-      "description": "Objective. Spawns an aircraft crash site at this module. For jets an empty ejector seat falls under a parachute 100 to 300 meters away and the pilot lies 50 to 100 meters from where it lands; a helicopter pilot lies 50 to 100 meters from the wreck. The pilot has no headgear, facewear, backpack or weapons and one purple smoke, which he throws 45 minutes after he spawns if still free. He never fights and crawls away from enemy AI that come near. The wreck burns with the vanilla fire and smoke modules, and the fire hurts the wreck and anyone standing in it. Sentries and a patrol may guard the wreck and an outer patrol walks 200 to 400 meters out. Smell hints are off unless turned on. Players handcuff the pilot with ACE and bring him alive to a Home Base. The objective is skipped when the mission has no Home Base. Reports in the export whether the pilot was rescued or killed, by whom and when, and the defenders' detections, losses and kills. A pilot rescued or killed in an earlier cycle does not return. Objectives can also be created from rw_import.txt with brightlight instructions.",
+      "description": "Objective. Spawns an aircraft crash site at this module. For jets an empty ejector seat falls under a parachute 100 to 300 meters away and the pilot lies 50 to 100 meters from where it lands; for the C-1A, which has no ejection seats, an empty parachute falls the same way; a helicopter pilot lies 50 to 100 meters from the wreck. The pilot has no headgear, facewear, backpack or weapons and one purple smoke, which he throws 45 minutes after he spawns if still free. He never fights and crawls away from enemy AI that come near. The wreck burns with the vanilla fire and smoke modules, and the fire hurts the wreck and anyone standing in it. Sentries and a patrol may guard the wreck and an outer patrol walks 200 to 400 meters out. Smell hints are off unless turned on. Players handcuff the pilot with ACE and bring him alive to a Home Base. The objective is skipped when the mission has no Home Base. Reports in the export whether the pilot was rescued or killed, by whom and when, and the defenders' detections, losses and kills. A pilot rescued or killed in an earlier cycle does not return. Objectives can also be created from rw_import.txt with brightlight instructions.",
       "importNotes": "Import instruction handler for type \"brightlight\". Requires \"id\" and an 8-digit \"grid\"; every other Brightlight setting, including the crash type and composition, is optional and falls back to its default.",
       "fields": [
         "composition",
@@ -1265,7 +1265,7 @@
           "type": "text",
           "default": "f4",
           "label": "Crash type",
-          "help": "The aircraft that went down. It decides the wreck, the pilot class and whether an ejector seat falls. Helicopter crews do not eject."
+          "help": "The aircraft that went down. It decides the wreck, the pilot class and whether an ejector seat or an empty parachute falls. Helicopter crews do not bail out. The C-1A needs the Unsung mod for its wreck."
         },
         {
           "key": "direction",
@@ -1297,7 +1297,7 @@
           "type": "number",
           "default": 100,
           "label": "Seat minimum distance",
-          "help": "Meters from the module. The ejector seat falls under a parachute and lands in a random direction between the minimum and maximum distance."
+          "help": "Meters from the module. The ejector seat or empty parachute falls and lands in a random direction between the minimum and maximum distance."
         },
         {
           "key": "seatMaxDistance",
