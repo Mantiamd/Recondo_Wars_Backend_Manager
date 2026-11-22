@@ -16,8 +16,18 @@ function enforced(rule: Rule): string | undefined {
   const parts: string[] = []
   const forbid = rule.enforce?.forbidSystems
   if (forbid?.length) parts.push(`the app never offers ${forbid.map((id) => systemFor('instruction', id)?.label ?? id).join(', ')} to the AI and flags it in a mission`)
+  const label = (ids: string[], joiner: string) => ids.map((id) => systemFor('instruction', id)?.label ?? id).join(joiner)
   const near = rule.enforce?.near
-  if (near) parts.push(`the app measures ${near.systems.map((id) => systemFor('instruction', id)?.label ?? id).join(' and ')} against the nearest objective and flags any beyond ${near.withinMetres} m`)
+  if (near) {
+    const limits = [near.minMetres !== undefined ? `closer than ${near.minMetres} m` : '', near.withinMetres !== undefined ? `beyond ${near.withinMetres} m` : ''].filter(Boolean).join(' or ')
+    parts.push(`the app measures ${label(near.systems, ' and ')} against the nearest objective and flags any ${limits}`)
+  }
+  const cover = rule.enforce?.cover
+  if (cover) parts.push(`the app flags an objective with no ${label(cover.systems, ' or ')} within ${cover.withinMetres} m`)
+  const count = rule.enforce?.maxCount
+  if (count) parts.push(`the app flags a mission with more than ${count.max} ${label(count.systems, ' or ')}`)
+  if (rule.enforce?.alone?.length) parts.push(`the app flags ${label(rule.enforce.alone, ' or ')} in a mission with any other objective`)
+  if (rule.enforce?.onlyAfterDetected?.length) parts.push(`the app holds ${label(rule.enforce.onlyAfterDetected, ', ')} back from the AI until a team has been detected, and flags it before then`)
   return parts.length > 0 ? parts.join('; ') : undefined
 }
 

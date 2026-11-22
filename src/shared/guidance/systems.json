@@ -1,0 +1,247 @@
+{
+  "note": "The campaign author's guidance on every RW_2 system, keyed by the registry's system id, written from docs/SYSTEM_GUIDANCE_WORKSHEET.md. standsFor, use, avoid, notes and the sog / seal notes go to the game master's jobs (mission drafting, setting up and advancing the world). enemyKnows is the only part the enemy commander is given: write it as the enemy's own knowledge, never about a particular mission or team. settings are the author's choice of the mod's settings, set by the app on every instruction the AI drafts (overall, then the profile's own on top). manualOnly marks a system the user places by hand and the AI never uses. Hard rules (never in a profile, distances, counts) live in rules.json, not here. Edit this file, not the code.",
+  "systems": {
+    "ambientSound": {
+      "standsFor": "Wildlife noise only: monkeys and birds spooked by someone moving through the jungle.",
+      "use": "In quiet, low-traffic ground, set off once by enemy troops moving about, as if the monkeys were spooked by an enemy patrol walking past.",
+      "avoid": "Near villages.",
+      "notes": "Ambience only. Do not use it in every mission: about one mission in three should have it.",
+      "settings": { "overall": { "triggerSide": "east", "triggerTarget": "ai", "cooldown": 86400 } }
+    },
+    "areaPatrol": {
+      "standsFor": "An enemy patrol working off the roads, trails and paths.",
+      "use": "Here and there within 1 km of the enemy's objectives, assets and positions.",
+      "notes": "Keep it within 1 km of enemy objectives, assets and positions.",
+      "enemyKnows": "Your patrols off the trails. Use them to tighten security around places that matter to you, and wherever you believe or know American teams are, or are likely to be."
+    },
+    "boobyTrapArea": {
+      "standsFor": "Booby traps, mines and the like.",
+      "use": "On ground the enemy commander believes American teams might cross on their way to one of its objectives or assets.",
+      "enemyKnows": "Mines and booby traps deny ground to your opponent. Lay them around something valuable and on the approaches you expect the Americans to use.",
+      "sog": "Never in a MACV-SOG campaign."
+    },
+    "brightlight": {
+      "standsFor": "A Bright Light: a team sent at short notice to rescue a downed aviator or a missing soldier behind enemy lines.",
+      "use": "As the only objective of a mission.",
+      "avoid": "As a secondary task, or mixed in with other tasks.",
+      "notes": "Place it deep in forest or jungle. Pair it with Area Patrols about 1 km out and with Trackers.",
+      "enemyKnows": "When an American aircraft comes down, the Americans will send men to rescue the crew. Expect them, and watch the crash site and the ways to it."
+    },
+    "camp": {
+      "standsFor": "A small camp where the troops there rest, eat and sleep for a short time.",
+      "use": "Here and there, within 2 km of the objectives. It may be close to an objective.",
+      "notes": "Only one or two in a mission.",
+      "enemyKnows": "Your soldiers need somewhere to sleep. A camp has little value of its own beyond adding security far out around what matters.",
+      "sog": "Never in a MACV-SOG campaign.",
+      "settings": { "overall": { "spawnMode": "trigger" } }
+    },
+    "civilianActivity": {
+      "standsFor": "Civilians going about their everyday lives.",
+      "use": "In and around villages, within 300 m of one.",
+      "avoid": "Away from villages and buildings.",
+      "sog": "Never in a MACV-SOG campaign."
+    },
+    "civilianTraffic": {
+      "standsFor": "Civilian vehicles on the roads and trails.",
+      "use": "Where roads and trails run through and around villages, within 300 m of a village.",
+      "avoid": "Where there are no roads or trails, or where there are roads and trails but no villages near them.",
+      "notes": "Only on roads and trails around villages.",
+      "sog": "Never in a MACV-SOG campaign.",
+      "settings": { "overall": { "spawnMode": "trigger" } }
+    },
+    "convoy": {
+      "standsFor": "The enemy moving supplies into and out of the area.",
+      "use": "When the enemy is moving supplies and the map has main roads that come in at one edge of the map and leave at another.",
+      "avoid": "Where there are no main roads.",
+      "notes": "Do not use it when its start and end cannot be put at the edges of the map.",
+      "enemyKnows": "Your convoys carry supplies through your area and on to the main war effort.",
+      "settings": { "overall": { "spawnMode": "timer", "spawnDelay": 0 } }
+    },
+    "destroy": {
+      "standsFor": "Something the Americans want destroyed.",
+      "use": "As a player objective: parked logistics trucks, artillery, ammunition supply points, bivouacs, weapon caches.",
+      "notes": "Pair it with Area Patrols and Foot Patrols. The thing to destroy should be the major asset of the site that the team would sensibly want destroyed, and suit the kind of missions this unit runs.",
+      "enemyKnows": "Your supply points, caches, bivouacs, artillery and parked trucks are valuable to you, and the Americans will try to find and destroy them. Guard and hide them accordingly.",
+      "sog": "Use it for NVA bivouac sites, parked logistics trucks and artillery.",
+      "seal": "Use it for weapon caches and boat launch sites.",
+      "settings": { "overall": { "spawnMode": "trigger" } }
+    },
+    "destroyComms": {
+      "standsFor": "A radio or communications tower linking the enemy's units.",
+      "avoid": "In MACV-SOG and SEAL Teams campaigns: it is meant for later eras."
+    },
+    "footPatrol": {
+      "standsFor": "An enemy patrol on the trails and paths that matter, such as those around objectives and enemy assets.",
+      "use": "Where trails or roads run near objectives and enemy assets.",
+      "avoid": "Where there are no roads or trails. Never on a road a Convoy uses: the convoy will run the patrol over.",
+      "notes": "On roads, trails and paths.",
+      "enemyKnows": "Patrols on the trails and roads around your objectives and assets keep them secure.",
+      "settings": { "overall": { "spawnMode": "trigger" } }
+    },
+    "generic": {
+      "use": "For a site that fits no other kind of objective.",
+      "settings": { "overall": { "spawnMode": "trigger" } }
+    },
+    "hvt": {
+      "standsFor": "A high-value target: a leader, commander or other important figure.",
+      "use": "As the main objective.",
+      "avoid": "As a secondary objective.",
+      "notes": "Pair it with Area and Foot Patrols, Reinforcements and a Mounted QRF.",
+      "enemyKnows": "Your leaders and important figures are worth a great deal to you, and the Americans will try to capture or kill them. Guard them well.",
+      "sog": "Never in a MACV-SOG campaign.",
+      "settings": { "overall": { "spawnMode": "trigger" } }
+    },
+    "landAnimals": {
+      "standsFor": "Animals, for ambience only.",
+      "use": "Mostly in SEAL Teams campaigns, anywhere."
+    },
+    "mobileMortar": {
+      "standsFor": "A mortar crew that fires and then moves.",
+      "use": "Near American outposts and bases.",
+      "notes": "Pair it with one Area Patrol in the area.",
+      "enemyKnows": "Your mortar crews harass the Americans' bases and outposts.",
+      "sog": "Never in a MACV-SOG campaign.",
+      "settings": { "overall": { "spawnDelay": 0 } }
+    },
+    "mountedQrf": {
+      "standsFor": "A quick reaction force in vehicles.",
+      "use": "When roads come close to the area.",
+      "avoid": "Where there are no roads.",
+      "enemyKnows": "Your quick reaction force in vehicles. Keep it near your main objectives and use it sparingly."
+    },
+    "nearAmbush": {
+      "standsFor": "An ambush laid by the enemy for an American team.",
+      "use": "When the enemy commander believes American teams are in the area, probably looking for a leader or for prisoners.",
+      "avoid": "When the enemy knows of no American team in the area.",
+      "notes": "In thick vegetation.",
+      "enemyKnows": "Lay an ambush when you are confident an American team will come through a particular place.",
+      "sog": "Never in a MACV-SOG campaign."
+    },
+    "photograph": {
+      "standsFor": "An American team photographing enemy assets.",
+      "enemyKnows": "The Americans send teams to watch and photograph your sites. You know only that your assets are there, not when they are being watched.",
+      "seal": "Never in a SEAL Teams campaign.",
+      "settings": { "overall": { "spawnMode": "trigger" } }
+    },
+    "reinforcements": {
+      "standsFor": "The enemy's quick reaction once an American team is detected.",
+      "notes": "Pair it with objectives and with Trackers.",
+      "enemyKnows": "Your quick reaction force, sent once an American team is found."
+    },
+    "soilSample": {
+      "standsFor": "The CIA often tasked SOG with collecting soil samples from roads and trails, so the right ordnance could be chosen to cut them and to hit what moves on them.",
+      "use": "In MACV-SOG missions where there are roads and trails.",
+      "seal": "Never in a SEAL Teams campaign."
+    },
+    "sr71": {
+      "standsFor": "A crashed SR-71 whose flight recorder must be recovered.",
+      "use": "Rarely.",
+      "notes": "Pair it with Area Patrols, Reinforcements and a Mounted QRF.",
+      "enemyKnows": "An American aircraft has come down in your area. The Americans will want to reach the wreck.",
+      "settings": { "overall": { "spawnMode": "trigger" } }
+    },
+    "tracker": {
+      "standsFor": "NVA tracker teams, used to hunt SOG recon teams.",
+      "use": "When an American team is believed to be in the area, or has been seen there before.",
+      "avoid": "When the enemy knows of no American team in the area, or does not expect one there.",
+      "notes": "Pair it with Reinforcements.",
+      "enemyKnows": "Your trackers: the tool to hunt down and kill American teams.",
+      "seal": "Never in a SEAL Teams campaign."
+    },
+    "waterwayAmbush": {
+      "standsFor": "An ambush laid by the enemy for American boats.",
+      "use": "On terrain with waterways, when the enemy commander believes the Americans have been using a particular waterway a lot.",
+      "avoid": "On terrain without waterways.",
+      "enemyKnows": "Your men can lie in wait on the banks to ambush American boats.",
+      "sog": "Never in a MACV-SOG campaign."
+    },
+    "wiretap": {
+      "standsFor": "SOG recon teams tapped enemy telephone lines to record NVA traffic.",
+      "use": "Where there are NVA bivouacs, and roads or trails, in the area.",
+      "avoid": "Where there is no heavy NVA presence, or no roads or trails.",
+      "notes": "Pair it with Foot Patrols.",
+      "enemyKnows": "You use telephone lines to talk to your forward units.",
+      "seal": "Never in a SEAL Teams campaign.",
+      "settings": { "overall": { "spawnMode": "trigger" } }
+    },
+    "boatRoute": {
+      "standsFor": "Enemy boat patrols securing the waterways.",
+      "avoid": "On terrain without waterways.",
+      "notes": "Do not overuse it.",
+      "enemyKnows": "Boat patrols, for when you believe the Americans are using a particular waterway often.",
+      "sog": "Never in a MACV-SOG campaign.",
+      "settings": { "overall": { "spawnMode": "trigger" } }
+    },
+    "poo": {
+      "standsFor": "A mortar's point of origin: the site it fires from.",
+      "use": "Near American bases and outposts.",
+      "notes": "Pair it with Area Patrols.",
+      "enemyKnows": "Your mortar sites, for shelling the Americans' bases and outposts.",
+      "sog": "Never in a MACV-SOG campaign."
+    },
+    "pow": {
+      "standsFor": "Prisoners of war.",
+      "use": "As the main objective.",
+      "notes": "Pair it with Reinforcements, Area Patrols and Foot Patrols.",
+      "enemyKnows": "You hold captured Americans, pilots or soldiers. The Americans will try to get them back.",
+      "sog": "Never in a MACV-SOG campaign.",
+      "settings": { "overall": { "spawnMode": "trigger" } }
+    },
+    "badCivi": { "manualOnly": true },
+    "intelTurnIn": { "manualOnly": true },
+    "kitCarson": {
+      "standsFor": "The Kit Carson Scout program: local people and former VC or NVA recruited by the Americans as sources.",
+      "use": "To tell the story of intelligence coming from local sources. Good in the early part of a SEAL Teams campaign.",
+      "avoid": "When the team already has plenty of intelligence to work from.",
+      "notes": "Pair it with Area Patrols. Never within 300 m of an objective.",
+      "sog": "Never in a MACV-SOG campaign."
+    },
+    "logisticsRoute": {
+      "standsFor": "A whole supply route: the enemy brings supplies in from one region and pushes them out to another.",
+      "use": "When the terrain has roads or waterways that reach the edge of the map.",
+      "avoid": "When no road or waterway reaches the edge of the map.",
+      "notes": "Without waterways, use no boats. Without roads that reach the edge of the map, use no vehicles. Have stops pause at objectives near roads; where objectives are away from roads, have mules walk to them.",
+      "enemyKnows": "Your main way of moving supplies through your area."
+    },
+    "staticDefense": {
+      "standsFor": "Mainly light anti-aircraft guns.",
+      "use": "In nearly every mission: one or two in every 1 km square within 3 km of the objectives.",
+      "notes": "Place them in pairs within 200 m of each other, 100 m to 3 km from the objectives. Use them often.",
+      "enemyKnows": "Your anti-aircraft guns deter American air power.",
+      "settings": { "sog": { "spawnMode": "timer", "spawnDelay": 0 }, "seal": { "spawnMode": "detected" } }
+    },
+    "covertDisguise": { "manualOnly": true },
+    "aiCrew": { "manualOnly": true },
+    "areaArsenal": { "manualOnly": true },
+    "disableRations": { "manualOnly": true },
+    "homeBase": { "manualOnly": true },
+    "jip": { "manualOnly": true },
+    "spectator": { "manualOnly": true },
+    "stabo": { "manualOnly": true },
+    "waterwayAmbience": {
+      "standsFor": "Civilian boat traffic.",
+      "use": "When the map has waterways.",
+      "avoid": "When the map has no waterways.",
+      "sog": "Never in a MACV-SOG campaign.",
+      "settings": { "overall": { "spawnMode": "trigger" } }
+    },
+    "aiTweaks": { "manualOnly": true },
+    "eldestSon": {
+      "standsFor": "ELDEST SON: recon teams planted sabotaged ammunition in VC and NVA supplies.",
+      "use": "When an objective's site holds ammunition boxes but is not meant to be destroyed: mostly caches, when the game master decides the intent is not to destroy the cache.",
+      "notes": "An alternative to destroying an objective. When the team completes it, the enemy's morale drops.",
+      "enemyKnows": "Sabotaged ammunition found in your supplies lowers your soldiers' morale."
+    },
+    "playerOptions": { "manualOnly": true },
+    "playerPersistence": { "manualOnly": true },
+    "psychWarfare": {
+      "standsFor": "SEALs left calling cards on dead VC to show they had been there.",
+      "use": "Together with other objectives.",
+      "enemyKnows": "When the Americans leave calling cards on your dead, it hurts your soldiers' morale."
+    },
+    "sideChat": { "manualOnly": true },
+    "weather": {
+      "use": "Every mission: it keeps the game's date and time in step with the campaign's clock."
+    }
+  }
+}

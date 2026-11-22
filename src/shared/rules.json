@@ -1,5 +1,5 @@
 {
-  "note": "The campaign author's rules for the three AI roles. Each rule has a scope (overall, or one BLUFOR profile: sog or seal) and a role (gameMaster, bluforToc, opforCommander). The text is given to the AI word for word, so write it as an instruction. A rule may also carry an 'enforce' block, which the app checks itself: forbidSystems (instruction types that must not appear in a mission), near (systems that must lie within a distance of an objective), cover (every objective must have one of these systems within a distance) onlyAfterDetected (systems allowed only once a player team has been detected in an earlier mission) or apart (the least distance between one team's objectives or tasking and where another team is working). Rules are data: add, change or remove them here, never in code.",
+  "note": "The campaign author's rules for the three AI roles. Each rule has a scope (overall, or one BLUFOR profile: sog or seal) and a role (gameMaster, bluforToc, opforCommander). The text is given to the AI word for word, so write it as an instruction. A rule may also carry an 'enforce' block, which the app checks itself: forbidSystems (instruction types that must not appear in a mission), near (systems that must lie within withinMetres of an objective and no closer than minMetres to one), cover (every objective must have one of these systems within a distance), maxCount (at most this many of these systems in a mission), alone (a mission holding one of these has no other objective), onlyAfterDetected (systems allowed only once a player team has been detected in an earlier mission) or apart (the least distance between one team's objectives or tasking and where another team is working). The author's guidance on each RW_2 system (what it stands for, when to use it, its settings) is in guidance/systems.json. Rules are data: add, change or remove them here, never in code.",
   "rules": [
     {
       "id": "patrols-near-objectives",
@@ -28,6 +28,53 @@
       }
     },
     {
+      "id": "sog-not-used",
+      "scope": "sog",
+      "role": "gameMaster",
+      "text": "Do not use any of these in a MACV-SOG campaign: Camp, Civilian Activity, Civilian Traffic, HVT, Mobile Mortar Crews, Near Ambush, Waterway Ambush, Waterway Ambience, Boat Route, POO Site, POW or Kit Carson.",
+      "enforce": {
+        "forbidSystems": [
+          "camp",
+          "civilianActivity",
+          "civilianTraffic",
+          "hvt",
+          "mobileMortar",
+          "nearAmbush",
+          "waterwayAmbush",
+          "waterwayAmbience",
+          "boatRoute",
+          "poo",
+          "pow",
+          "kitCarson"
+        ]
+      }
+    },
+    {
+      "id": "seal-not-used",
+      "scope": "seal",
+      "role": "gameMaster",
+      "text": "Do not use any of these in a SEAL Teams campaign: Photograph, Soil Sample, Tracker or Wiretap.",
+      "enforce": {
+        "forbidSystems": [
+          "photograph",
+          "soilSample",
+          "tracker",
+          "wiretap"
+        ]
+      }
+    },
+    {
+      "id": "no-destroy-comms",
+      "scope": "overall",
+      "role": "gameMaster",
+      "text": "Do not use Destroy Comms. It belongs to a later era than these campaigns.",
+      "enforce": {
+        "forbidSystems": [
+          "destroyComms"
+        ]
+      }
+    },
+    {
       "id": "sog-trackers-after-detection",
       "scope": "sog",
       "role": "gameMaster",
@@ -51,6 +98,132 @@
           "withinMetres": 500
         }
       }
+    },
+    {
+      "id": "brightlight-alone",
+      "scope": "overall",
+      "role": "gameMaster",
+      "text": "A Brightlight is always the only objective of its mission. Never combine it with another objective.",
+      "enforce": {
+        "alone": [
+          "brightlight"
+        ]
+      }
+    },
+    {
+      "id": "hvt-pow-main-objective",
+      "scope": "overall",
+      "role": "gameMaster",
+      "text": "An HVT or a POW is the mission's main objective, never a secondary one added to another task."
+    },
+    {
+      "id": "camp-placement",
+      "scope": "seal",
+      "role": "gameMaster",
+      "text": "Place a camp within 2 kilometres of the mission's other objectives, and put no more than two camps in a mission.",
+      "enforce": {
+        "near": {
+          "systems": [
+            "camp"
+          ],
+          "withinMetres": 2000
+        },
+        "maxCount": {
+          "systems": [
+            "camp"
+          ],
+          "max": 2
+        }
+      }
+    },
+    {
+      "id": "static-defense-placement",
+      "scope": "overall",
+      "role": "gameMaster",
+      "text": "Place static defenses between 100 metres and 3 kilometres from the mission's objectives.",
+      "enforce": {
+        "near": {
+          "systems": [
+            "staticDefense"
+          ],
+          "minMetres": 100,
+          "withinMetres": 3000
+        }
+      }
+    },
+    {
+      "id": "kit-carson-apart",
+      "scope": "seal",
+      "role": "gameMaster",
+      "text": "Never place a Kit Carson within 300 metres of an objective.",
+      "enforce": {
+        "near": {
+          "systems": [
+            "kitCarson"
+          ],
+          "minMetres": 300
+        }
+      }
+    },
+    {
+      "id": "civilians-at-villages",
+      "scope": "seal",
+      "role": "gameMaster",
+      "text": "Place Civilian Activity and Civilian Traffic only within 300 metres of a village. Use Civilian Traffic only where roads or trails run near that village."
+    },
+    {
+      "id": "foot-patrols-on-trails",
+      "scope": "overall",
+      "role": "gameMaster",
+      "text": "Use a Foot Patrol only where there are roads, trails or paths, and never on a road a Convoy in the same mission uses."
+    },
+    {
+      "id": "convoy-edge-to-edge",
+      "scope": "overall",
+      "role": "gameMaster",
+      "text": "Use a Convoy or a Logistics Route with vehicles only where main roads reach the edges of the map, so it can start at one edge and leave at another. Never use one when the roads do not connect to the map's edges. Use boats in a Logistics Route only where waterways reach the edge of the map."
+    },
+    {
+      "id": "waterways-only",
+      "scope": "seal",
+      "role": "gameMaster",
+      "text": "Use Waterway Ambush, Waterway Ambience and Boat Route only on a map that has waterways."
+    },
+    {
+      "id": "sog-mission-character",
+      "scope": "sog",
+      "role": "gameMaster",
+      "text": "MACV-SOG missions are mostly reconnaissance: reporting, bomb damage assessment, photographing NVA assets, soil samples, and finding bivouacs, convoys and other assets for air strikes to destroy. The team is usually up against large NVA forces in its area of operations, platoons or battalions. Teams usually insert at dawn or just before dark, intending to set up a remain overnight position, and a mission usually lasts three to five days."
+    },
+    {
+      "id": "sog-mission-character-toc",
+      "scope": "sog",
+      "role": "bluforToc",
+      "text": "MACV-SOG missions are mostly reconnaissance: reporting, bomb damage assessment, photographing NVA assets, soil samples, and finding bivouacs, convoys and other assets for air strikes to destroy. Teams usually insert at dawn or just before dark, intending to remain overnight, and a mission usually lasts three to five days. Shape leads, taskings and orders accordingly."
+    },
+    {
+      "id": "seal-mission-character",
+      "scope": "seal",
+      "role": "gameMaster",
+      "text": "SEAL Teams missions are mostly direct action: HVTs, POWs, ambushing enemy foot patrols, destroying weapon caches. The team is usually up against small numbers of VC in its area of operations. Teams usually insert in darkness, hit hard targets just before first light, and extract within 24 hours of inserting."
+    },
+    {
+      "id": "seal-mission-character-toc",
+      "scope": "seal",
+      "role": "bluforToc",
+      "text": "SEAL Teams missions are mostly direct action: HVTs, POWs, ambushing enemy foot patrols, destroying weapon caches. Teams usually insert in darkness, hit hard targets just before first light, and extract within 24 hours of inserting. Shape leads, taskings and orders accordingly."
+    },
+    {
+      "id": "sog-enemy-strength",
+      "scope": "sog",
+      "role": "opforCommander",
+      "text": "Your forces in this area are large: platoons and battalions."
+    },
+    {
+      "id": "seal-enemy-strength",
+      "scope": "seal",
+      "role": "opforCommander",
+      "text": "Your forces in this area are small in number."
     },
     {
       "id": "teams-apart-missions",

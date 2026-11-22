@@ -298,6 +298,7 @@ export class AiService {
       hours,
       assets: this.campaigns.assets(campaign.id)!,
       state,
+      profileId: campaign.profileId,
       story: gmStoryOf(this.story.all(campaign.id)),
       rules: { gameMaster: ruleTexts(campaign.profileId, 'gameMaster'), bluforToc: ruleTexts(campaign.profileId, 'bluforToc'), opforCommander: ruleTexts(campaign.profileId, 'opforCommander') }
     }
@@ -704,6 +705,7 @@ export class AiService {
         assets: this.campaigns.assets(campaignId)!,
         state: data.state,
         rules: ruleTexts(campaign.profileId, 'gameMaster'),
+        profileId: campaign.profileId,
         places: map.places.map((p) => ({ name: p.name, kind: p.kind, grid: p.grid })),
         guidance: typeof guidance === 'string' ? guidance.slice(0, 2000) : undefined
       })

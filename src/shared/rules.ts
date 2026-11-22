@@ -32,8 +32,13 @@ export interface Rule {
   enforce?: {
     // Instruction types that must not appear in a mission.
     forbidSystems?: string[]
-    // These systems must lie within this distance of an objective, when the mission has one.
-    near?: { systems: string[]; withinMetres: number }
+    // These systems must lie within this distance of an objective, and no closer than minMetres to any, when the
+    // mission has an objective. An objective is never measured against itself.
+    near?: { systems: string[]; withinMetres?: number; minMetres?: number }
+    // At most this many of these systems in one mission, all together.
+    maxCount?: { systems: string[]; max: number }
+    // A mission holding one of these must have no other objective.
+    alone?: string[]
     // Every objective must have one of these systems within this distance.
     cover?: { systems: string[]; withinMetres: number }
     // Instruction types allowed only once a player team has been detected in an earlier mission.
@@ -138,19 +143,27 @@ export function ruleIssues(instructions: { type: string; id: string; label: stri
         issues.push(warning(`${name(i)}: breaks the rule "${rule.text}"`))
       }
     }
+    const count = rule.enforce?.maxCount
+    if (count) {
+      const held = instructions.filter((i) => count.systems.includes(i.type))
+      if (held.length > count.max) issues.push(warning(`The mission has ${held.length} of ${count.systems.map((s) => systemFor('instruction', s)?.label ?? s).join(' or ')}, more than ${count.max}. Rule: "${rule.text}"`))
+    }
+    for (const lone of rule.enforce?.alone ?? []) {
+      for (const i of instructions.filter((x) => x.type === lone)) {
+        const others = objectives.filter((o) => o !== i)
+        if (others.length > 0) issues.push(warning(`${name(i)}: the mission has other objectives too (${others.map(name).join(', ')}). Rule: "${rule.text}"`))
+      }
+    }
     const near = rule.enforce?.near
     if (near) {
-      const objectives = instructions
-        .filter((i) => isObjective(i.type))
-        .map((i) => pointOf(i.grid))
-        .filter((p) => p !== undefined)
-      // With no objective in the mission there is nothing to measure from, so the rule cannot be judged.
-      if (objectives.length === 0) continue
       for (const i of instructions.filter((x) => near.systems.includes(x.type))) {
         const at = pointOf(i.grid)
-        if (!at) continue
-        const nearest = Math.round(Math.min(...objectives.map((o) => Math.hypot(o[0] - at[0], o[1] - at[1]))))
-        if (nearest > near.withinMetres) issues.push(warning(`${name(i)}: it is ${nearest} m from the nearest objective. Rule: "${rule.text}"`))
+        const from = objectives.filter((o) => o !== i).map((o) => pointOf(o.grid)).filter((p) => p !== undefined)
+        // With no other objective in the mission there is nothing to measure from, so the rule cannot be judged.
+        if (!at || from.length === 0) continue
+        const nearest = Math.round(Math.min(...from.map((o) => Math.hypot(o[0] - at[0], o[1] - at[1]))))
+        if (near.withinMetres !== undefined && nearest > near.withinMetres) issues.push(warning(`${name(i)}: it is ${nearest} m from the nearest objective. Rule: "${rule.text}"`))
+        if (near.minMetres !== undefined && nearest < near.minMetres) issues.push(warning(`${name(i)}: it is only ${nearest} m from an objective. Rule: "${rule.text}"`))
       }
     }
   }

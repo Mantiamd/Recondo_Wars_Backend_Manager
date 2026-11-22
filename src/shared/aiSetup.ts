@@ -2,7 +2,9 @@ import { MAP_TOOLS } from './aiDraft'
 import type { AiRequest, ProposalChange } from './aiJobs'
 import { assetsFor } from './assets'
 import type { CampaignAssets } from './assets/campaign'
+import type { ProfileId } from './profiles'
 import prompts from './prompts.json'
+import { gmSystemsView } from './systemGuidance'
 import { applyChange, ChangeRefused, STRENGTHS, WORLD, type Change, type WorldData, type WorldState } from './world'
 
 // Setting up a campaign's world. A new campaign knows its maps and its enemy's factions and nothing else. This job
@@ -16,6 +18,8 @@ export interface SetupInput {
   // What the campaign already holds, so a second run adds to it and does not repeat it.
   state: WorldState
   rules?: string[]
+  // The BLUFOR profile, for the author's guidance on the RW_2 systems.
+  profileId?: ProfileId
   places: { name: string; kind: string; grid: string }[]
   // Anything the user wants the picture to reflect.
   guidance?: string
@@ -103,6 +107,7 @@ export function setupCampaignRequest(input: SetupInput): AiRequest {
       const source = assetsFor(f.faction)
       return { faction: f.faction, name: source?.label ?? f.faction, tiers: f.tiers.map((t) => ({ tier: t.id, use: source?.tiers.find((s) => s.id === t.id)?.use ?? '' })), doesNotUse: f.unusedSystems }
     }),
+    rw2Systems: gmSystemsView(input.profileId),
     placesTheUserHasNamed: input.places,
     alreadyInTheCampaign: {
       areas: state.area.filter((a) => onMap(a.values.map)).map((a) => ({ name: a.values.name, southWest: a.values.sw, northEast: a.values.ne })),

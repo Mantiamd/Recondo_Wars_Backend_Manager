@@ -4,9 +4,10 @@ import { assetsFor } from './assets'
 import type { CampaignAssets } from './assets/campaign'
 import { CREDIBILITY, RELIABILITY, type MissionItem, type IntelReport, type NewIntelReport, type NewMissionItem } from './briefing'
 import type { BriefingGuidance } from './guidance'
-import type { BrieferRole } from './profiles'
+import type { BrieferRole, ProfileId } from './profiles'
 import prompts from './prompts.json'
 import type { RuleRole } from './rules'
+import { enemyKnowledge, gmSystemsView } from './systemGuidance'
 import type { WorldState } from './world'
 
 // The living world: what happens between missions. Three jobs, each given a different view of the campaign.
@@ -28,6 +29,8 @@ export interface WorldInput {
   hours: number
   assets: CampaignAssets
   state: WorldState
+  // The BLUFOR profile, for the author's guidance on the RW_2 systems (guidance/systems.json).
+  profileId?: ProfileId
   // The author's rules, by the role that must follow them.
   rules?: Partial<Record<RuleRole, string[]>>
   // Set when this turn is one team's night in the field: where that was. For the game master only; the enemy
@@ -122,6 +125,8 @@ export function opforTurnRequest(input: WorldInput): AiRequest {
     dateAndTime: input.campaign.gameTime,
     hoursSinceYouLastTookStock: input.hours,
     yourForces: factionsOf(input.assets),
+    // The author's enemyKnows text only: the enemy's own knowledge of its means and of what the Americans come for.
+    whatYouKnowOfThisWar: enemyKnowledge(input.profileId, input.assets),
     areas: areasOf(state),
     yourEntities: state.entity.filter((e) => e.values.side === 'opfor').map(entityOf),
     whatYouBelieve: current(state, 'opfor').map((k) => ({ belief: k.values.belief, aboutYourEntityId: k.values.subject, status: k.values.status, source: k.values.source, ...(k.values.grid ? { grid: k.values.grid } : {}) })),
@@ -153,6 +158,7 @@ export function advanceWorldRequest(input: WorldInput, opfor: OpforReply): AiReq
     hoursPassing: input.hours,
     ...(input.night ? { theNightAfter: { dayOfTheTeamsMission: input.night.day, theTeamWasWorkingAround: input.night.around } } : {}),
     enemyForces: factionsOf(input.assets),
+    rw2Systems: gmSystemsView(input.profileId),
     whatTheEnemyIntends: { assessment: opfor.assessment, ...(opfor.standingPlan ? { standingPlan: opfor.standingPlan } : {}), intents: opfor.intents },
     world: {
       areas: areasOf(state),

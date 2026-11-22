@@ -14,6 +14,7 @@ import { newInstruction, type Mission } from './mission'
 import prompts from './prompts.json'
 import { normalizeGrid } from './rw2/contract'
 import { systemFor } from './rw2/registry'
+import { authorSettings, guidanceFor } from './systemGuidance'
 import { find, type WorldState } from './world'
 
 // The mission drafting job. The user says what they want; the model decides what goes into the mission and
@@ -273,7 +274,7 @@ export function draftMissionRequest(input: DraftInput): AiRequest {
         doesNotUse: f.unusedSystems
       }
     }),
-    systemsYouMayUse: draftableFor(input.profileId, input.history).map((s) => ({ ...s, isAnObjective: isObjective(s.id) })),
+    systemsYouMayUse: draftableFor(input.profileId, input.history).map((s) => ({ ...s, isAnObjective: isObjective(s.id), ...guidanceFor(s.id, input.profileId) })),
     world: {
       areas: state.area.filter((a) => onMap(a.values.map)).map((a) => ({ id: a.id, name: a.values.name, southWest: a.values.sw, northEast: a.values.ne, description: a.values.description })),
       entities: state.entity
@@ -338,7 +339,8 @@ export function draftToMission(reply: DraftReply, current: Mission, assets: Camp
       label: name.slice(0, 120),
       grid: normalizeGrid(drafted.grid) ?? drafted.grid,
       entity: find(state, 'entity', drafted.entityId) ? drafted.entityId : null,
-      overrides: { ...made.overrides, ...(target && system.settings.some((s) => s.key === 'targetGrid') ? { targetGrid: target } : {}) },
+      // The author's chosen settings for this system (guidance/systems.json), never the model's.
+      overrides: { ...made.overrides, ...authorSettings(drafted.system, profileId), ...(target && system.settings.some((s) => s.key === 'targetGrid') ? { targetGrid: target } : {}) },
       note: drafted.reason.trim()
     })
   }
