@@ -1591,3 +1591,38 @@ textarea.mono {
   font-family: var(--font-data);
   white-space: pre-wrap;
 }
+
+/* Composition Library: a composition from above. */
+.composition-plan {
+  display: block;
+  width: 100%;
+  max-width: 360px;
+  margin: 12px 0 4px;
+  background: var(--input);
+  border: 1px solid var(--line);
+}
+.composition-plan .ring {
+  fill: none;
+  stroke: var(--line);
+  stroke-width: 1;
+}
+.composition-plan .cleared {
+  fill: none;
+  stroke: var(--muted);
+  stroke-width: 1;
+  stroke-dasharray: 4 3;
+}
+.composition-plan .object {
+  fill: var(--text);
+  opacity: 0.75;
+}
+.composition-plan .target {
+  fill: var(--warning);
+  stroke: var(--input);
+  stroke-width: 1.5;
+}
+.composition-plan text {
+  fill: var(--muted);
+  font-size: 10px;
+  font-family: var(--font-data);
+}

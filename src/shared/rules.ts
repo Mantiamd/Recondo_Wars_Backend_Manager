@@ -98,16 +98,20 @@ export function forbiddenSystems(profileId: ProfileId, history?: RuleHistory): s
 // An objective, for the rules, is anything in the mod's own Objectives group: a camp, a target, a convoy.
 export const isObjective = (type: string): boolean => systemFor('instruction', type)?.category === 'Objectives'
 
+// The system an instruction counts as when asking what is an objective or what the team was sent to do. A Generic
+// Composition (`scenery`) is sent to the game as an objective but is neither: it counts as nothing.
+export const taskType = (i: { type: string; scenery?: boolean }): string => (i.scenery ? '' : i.type)
+
 function pointOf(grid: string): [number, number] | undefined {
   const g = normalizeGrid(grid)
   return g ? [Number(g.slice(0, 4)) * 10 + 5, Number(g.slice(4)) * 10 + 5] : undefined
 }
 
 // Which of the author's rules a mission breaks, in plain words.
-export function ruleIssues(instructions: { type: string; id: string; label: string; grid: string }[], profileId: ProfileId, history?: RuleHistory): Issue[] {
+export function ruleIssues(instructions: { type: string; id: string; label: string; grid: string; scenery?: boolean }[], profileId: ProfileId, history?: RuleHistory): Issue[] {
   const issues: Issue[] = []
   const name = (i: { id: string; label: string }) => i.label || i.id
-  const objectives = instructions.filter((i) => isObjective(i.type))
+  const objectives = instructions.filter((i) => isObjective(taskType(i)))
   for (const rule of rulesFor(profileId)) {
     if (history && !history.playersDetected) {
       for (const waiting of rule.enforce?.onlyAfterDetected ?? []) {

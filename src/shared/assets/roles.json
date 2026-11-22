@@ -240,6 +240,8 @@
     "wiretap.poleClass",
     "wiretap.wireGroundClass",
     "wiretap.tapGroundClass",
-    "wiretap.allowedClasses"
+    "wiretap.allowedClasses",
+    "ignoreAircraft.exemptClassnames",
+    "ignoreAircraft.aircraftClassnames"
   ]
 }

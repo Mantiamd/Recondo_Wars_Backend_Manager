@@ -3,6 +3,7 @@ import type { MissionResult, MissionView } from '../../shared/api'
 import { assetsFor } from '../../shared/assets'
 import type { CampaignAssets } from '../../shared/assets/campaign'
 import type { CampaignSummary } from '../../shared/campaign'
+import { COMPOSITIONS, compositionById, compositionFields, GENERIC_COMPOSITION } from '../../shared/compositions'
 import { mapLabel } from '../../shared/maps'
 import {
   DEFAULT_HOURS,
@@ -107,6 +108,27 @@ function InstructionEditor({
     const kept = Object.fromEntries(Object.entries(instruction.overrides).filter(([k]) => !old.includes(k)))
     set({ faction, tier, overrides: { ...kept, ...factionOverrides(system, assets, faction, tier) } })
   }
+  // The library's sites for this system. By hand any of them may be used, whatever the faction or state.
+  // A Generic Composition takes any of them.
+  const canBeScenery = system.id === GENERIC_COMPOSITION.builtAs
+  const sites = COMPOSITIONS.filter((c) => (canBeScenery && instruction.scenery) || c.fits.includes(system.id))
+  // Making it a Generic Composition takes its defenders out and stops it counting as a task; unmaking it puts the
+  // mod's defaults back.
+  const setScenery = (on: boolean) => {
+    const rest = Object.fromEntries(Object.entries(instruction.overrides).filter(([k]) => !(k in GENERIC_COMPOSITION.settings)))
+    onChange({ ...instruction, scenery: on || undefined, overrides: on ? { ...rest, ...GENERIC_COMPOSITION.settings } : rest })
+  }
+  const site = compositionById(instruction.composition)
+  // Choosing one puts its object list and target into the instruction; choosing none takes both out again.
+  const pickSite = (id: string) => {
+    const chosen = compositionById(id)
+    const { composition: _, ...extra } = instruction.extra
+    // The settings the site in place brought with it (target, cleared ground) go when it does.
+    const brought = site ? Object.keys(compositionFields(site, system.id).overrides) : []
+    const overrides = Object.fromEntries(Object.entries(instruction.overrides).filter(([k]) => !brought.includes(k)))
+    const fields = chosen ? compositionFields(chosen, system.id) : { extra: {}, overrides: {} }
+    onChange({ ...instruction, composition: chosen?.id, extra: { ...extra, ...fields.extra }, overrides: { ...overrides, ...fields.overrides } })
+  }
 
   return (
     <div className="record-form">
@@ -167,6 +189,28 @@ function InstructionEditor({
                 </option>
               ))}
             </select>
+          </label>
+        )}
+        {canBeScenery && (
+          <label className="field">
+            <span>{GENERIC_COMPOSITION.label}</span>
+            <span>
+              <input type="checkbox" checked={instruction.scenery === true} onChange={(e) => setScenery(e.target.checked)} /> A place only: no defenders, and not a task for the team
+            </span>
+          </label>
+        )}
+        {sites.length > 0 && (
+          <label className="field">
+            <span>Composition</span>
+            <select value={instruction.composition ?? ''} onChange={(e) => pickSite(e.target.value)}>
+              <option value="">{instruction.extra.composition?.trim() && !instruction.composition ? '— your own, pasted below —' : '— the mod’s own —'}</option>
+              {sites.map((c) => (
+                <option key={c.id} value={c.id}>
+                  {c.id} ({c.radius} m{c.state === 'intact' ? '' : `, ${c.state}`})
+                </option>
+              ))}
+            </select>
+            <span className="muted">{site ? `${site.name}. ${site.description}` : 'A site from the composition library.'}</span>
           </label>
         )}
       </div>

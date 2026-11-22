@@ -40,6 +40,12 @@ export interface MissionInstruction {
   extra: Record<string, string>
   // Why it is in the mission, when the AI drafted it. For the user's eyes; never sent to the game.
   note?: string
+  // The composition from the library that is its site (compositions/), when one was chosen. Its object list is in
+  // extra.composition; this only remembers which it was. Never sent to the game.
+  composition?: string
+  // A Generic Composition: a composition placed with no defenders and no task (missionCatalog.json). It is sent to
+  // the game as a Generic objective but is not an objective or a player task anywhere in the app.
+  scenery?: boolean
 }
 
 export interface Mission {
@@ -444,8 +450,9 @@ export function cleanMission(value: unknown, cycle: number): Mission | undefined
     if (!record(extra) || !Object.values(extra).every((x) => typeof x === 'string' && x.length <= 200_000)) return undefined
     if (!(raw.entity === null || raw.entity === undefined || (typeof raw.entity === 'number' && Number.isInteger(raw.entity)))) return undefined
     const note = text(raw.note ?? '', MAX_GUIDANCE)
-    if (note === undefined) return undefined
-    instructions.push({ type, id: id.trim(), label: label.trim(), entity: (raw.entity as number | null | undefined) ?? null, faction, tier, grid: grid.trim(), overrides, extra: extra as Record<string, string>, ...(note ? { note } : {}) })
+    const composition = text(raw.composition ?? '', 120)
+    if (note === undefined || composition === undefined) return undefined
+    instructions.push({ type, id: id.trim(), label: label.trim(), entity: (raw.entity as number | null | undefined) ?? null, faction, tier, grid: grid.trim(), overrides, extra: extra as Record<string, string>, ...(note ? { note } : {}), ...(composition ? { composition } : {}), ...(raw.scenery === true ? { scenery: true } : {}) })
   }
   const sections: Record<string, Record<string, SettingValue>> = {}
   for (const [name, raw] of Object.entries((v.sections ?? {}) as Record<string, unknown>)) {

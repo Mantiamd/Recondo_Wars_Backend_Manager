@@ -80,7 +80,7 @@ export function writeOpordRequest(input: BriefInput): AiRequest {
     ...(mission.missionType ? { typeOfMission: choiceLabel(guidance.missionTypes, mission.missionType) } : {}),
     operatingArea: operatingArea(mission) ?? 'not set',
     whatTheTeamIsSentToDo: mission.instructions
-      .filter((i) => i.type in PLAYER_TASKS)
+      .filter((i) => i.type in PLAYER_TASKS && !i.scenery)
       .map((i) => ({ task: PLAYER_TASKS[i.type], what: systemFor('instruction', i.type)?.label ?? i.type, name: i.label, grid: normalizeGrid(i.grid) ?? '' })),
     [profile.briefer.itemPlural]: open.map((m) => ({ type: choiceLabel(guidance.missionTypes, m.missionType), target: m.target, grid: m.grid, summary: m.summary, status: m.status })),
     weatherAndTimeOfDay: weather ? { weather: weather.defaultWeather, timeOfDay: weather.defaultTime } : 'not set',

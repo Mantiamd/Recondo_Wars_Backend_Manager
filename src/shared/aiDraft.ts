@@ -7,6 +7,7 @@ import type { MapProbe } from './mapLibrary'
 import type { FlatSite, Point, Route, SquareSummary } from './mapSearch'
 import type { IntelReport, MissionItem } from './briefing'
 import { choiceLabel, getGuidance } from './guidance'
+import { cardView, compositionById, compositionFields, compositionsIn, fitsSystem, GENERIC_COMPOSITION, usableBy } from './compositions'
 import catalog from './missionCatalog.json'
 import type { ProfileId } from './profiles'
 import { forbiddenSystems, isObjective, type RuleHistory } from './rules'
@@ -15,6 +16,7 @@ import prompts from './prompts.json'
 import { normalizeGrid } from './rw2/contract'
 import { systemFor } from './rw2/registry'
 import { authorSettings, guidanceFor } from './systemGuidance'
+import type { PastMission } from './variety'
 import { find, type WorldState } from './world'
 
 // The mission drafting job. The user says what they want; the model decides what goes into the mission and
@@ -29,9 +31,13 @@ export const DRAFTABLE = catalog.systems.flatMap((entry) => {
 
 // The systems the model may draft in a campaign of this profile: the list above, less any the author's rules forbid
 // now, given what earlier missions showed.
+// The Generic Composition is offered beside them unless the system it is built as is forbidden.
+const GENERIC_SITE = { id: GENERIC_COMPOSITION.id, label: GENERIC_COMPOSITION.label, what: GENERIC_COMPOSITION.what, placement: GENERIC_COMPOSITION.placement, usesTroops: false, takesTarget: false }
 export const draftableFor = (profileId?: ProfileId, history?: RuleHistory) => {
   const forbidden = profileId ? forbiddenSystems(profileId, history) : []
-  return DRAFTABLE.filter((s) => !forbidden.includes(s.id) && !isExcluded(s.id))
+  return [...DRAFTABLE, ...(DRAFTABLE.some((s) => s.id === GENERIC_COMPOSITION.builtAs) ? [GENERIC_SITE] : [])].filter(
+    (s) => !forbidden.includes(s.id === GENERIC_SITE.id ? GENERIC_COMPOSITION.builtAs : s.id) && !isExcluded(s.id)
+  )
 }
 
 // --- Map tools ---------------------------------------------------------------------------------------------------
@@ -152,6 +158,10 @@ export interface DraftedInstruction {
   tier: string | null
   // The world entity this stands for, when it is one that already exists.
   entityId: number | null
+  // The composition from the library that is its site, for a system that takes one; null leaves the mod's own.
+  composition?: string | null
+  // Which of that composition's targets the team is sent against; null takes the author's first choice.
+  compositionTarget?: string | null
   // Why it is here, for the user reviewing the draft.
   reason: string
 }
@@ -166,8 +176,14 @@ export interface DraftReply {
 
 const nullable = (schema: Record<string, unknown>) => ({ anyOf: [schema, { type: 'null' }] })
 
-function draftSchema(assets: CampaignAssets, systems: string[]): Record<string, unknown> {
+// The compositions a campaign's mission may use: its factions' and profile's, and only those some system the model
+// may draft can take.
+const libraryFor = (assets: CampaignAssets, systems: string[], profileId?: ProfileId) =>
+  compositionsIn(assets.map((f) => f.faction), profileId).filter((c) => systems.some((s) => fitsSystem(c, s)))
+
+function draftSchema(assets: CampaignAssets, systems: string[], profileId?: ProfileId): Record<string, unknown> {
   const tiers = [...new Set(assets.flatMap((f) => f.tiers.map((t) => t.id)))]
+  const sites = libraryFor(assets, systems, profileId).map((c) => c.id)
   return {
     type: 'object',
     additionalProperties: false,
@@ -193,7 +209,7 @@ function draftSchema(assets: CampaignAssets, systems: string[]): Record<string, 
         items: {
           type: 'object',
           additionalProperties: false,
-          required: ['system', 'name', 'grid', 'targetGrid', 'faction', 'tier', 'entityId', 'reason'],
+          required: ['system', 'name', 'grid', 'targetGrid', 'faction', 'tier', 'entityId', 'composition', 'compositionTarget', 'reason'],
           properties: {
             system: { type: 'string', enum: systems },
             name: { type: 'string', description: 'A short name for the user, e.g. "Camp above the river bend".' },
@@ -202,6 +218,8 @@ function draftSchema(assets: CampaignAssets, systems: string[]): Record<string, 
             faction: nullable({ type: 'string', enum: assets.map((f) => f.faction), description: 'Whose troops, for a system that has troops.' }),
             tier: nullable(tiers.length > 0 ? { type: 'string', enum: tiers } : { type: 'string' }),
             entityId: nullable({ type: 'integer', description: 'An id from the world entities given, when this instruction is that entity appearing in the mission.' }),
+            composition: nullable(sites.length > 0 ? { type: 'string', enum: sites, description: 'The id of the composition that is its site, from compositionLibrary: one that names this system in forSystems, or any for a Generic Composition.' } : { type: 'string' }),
+            compositionTarget: nullable({ type: 'string', description: 'Only when the composition lists targets and the system has a target: the classname, from that list, the team is sent against.' }),
             reason: { type: 'string', description: 'One or two sentences: why this, and why here.' }
           }
         }
@@ -225,16 +243,22 @@ export interface DraftInput {
   reports?: IntelReport[]
   // What earlier missions showed, for the rules that depend on it.
   history?: RuleHistory
+  // The unit's last finished missions, so this one is not the same again (variety.ts).
+  recent?: PastMission[]
   // The team the mission is for.
   team?: string
   // The game master's record of the campaign so far.
   story?: GmStory
+  // The composition each world entity was last given in a mission (variety.ts), so a site keeps its look.
+  sites?: Record<number, string>
   // A single mission: there is no campaign world, so the whole enemy picture is made for this mission alone.
   standAlone?: boolean
 }
 
 export function draftMissionRequest(input: DraftInput): AiRequest {
   const { mission, state, assets } = input
+  const systems = draftableFor(input.profileId, input.history)
+  const library = libraryFor(assets, systems.map((s) => s.id), input.profileId)
   const onMap = (map: unknown) => typeof map === 'string' && map.toLowerCase() === mission.map.toLowerCase()
   const view = {
     campaign: input.campaign,
@@ -245,6 +269,8 @@ export function draftMissionRequest(input: DraftInput): AiRequest {
     ...(input.team ? { theMissionIsFor: input.team } : {}),
     ...((input.history?.otherTeams ?? []).length > 0 ? { otherTeamsAreWorkingAt: input.history!.otherTeams } : {}),
     ...(input.standAlone ? { aStandAloneMission: prompts.draftMission.standAlone } : {}),
+    // Not on a later day of a mission: that day only adds the enemy's reaction to what is already there.
+    ...(dayOf(mission) === 1 && (input.recent ?? []).length > 0 ? { recentMissions: input.recent } : {}),
     ...(mission.missionType ? { typeOfMissionAskedFor: input.profileId ? choiceLabel(getGuidance(input.profileId).missionTypes, mission.missionType) : mission.missionType } : {}),
     whatTheUserWants:
       mission.guidance.trim() !== ''
@@ -264,7 +290,9 @@ export function draftMissionRequest(input: DraftInput): AiRequest {
             forecast: mission.forecast ?? []
           }
         }
-      : { draftSoFar: mission.instructions.map((i) => ({ system: i.type, name: i.label, grid: i.grid, troops: [i.faction, i.tier].filter(Boolean).join(' '), standsForEntityId: i.entity })) }),
+      : { draftSoFar: mission.instructions.map((i) => ({ system: i.scenery ? GENERIC_COMPOSITION.id : i.type, name: i.label, grid: i.grid, troops: [i.faction, i.tier].filter(Boolean).join(' '), standsForEntityId: i.entity, ...(i.composition ? { composition: i.composition } : {}) })) }),
+    // The object lists themselves are never sent: the model chooses by card.
+    ...(library.length > 0 ? { compositionLibrary: library.map((c) => cardView(c, systems.map((s) => s.id))) } : {}),
     enemy: assets.map((f) => {
       const source = assetsFor(f.faction)
       return {
@@ -274,12 +302,12 @@ export function draftMissionRequest(input: DraftInput): AiRequest {
         doesNotUse: f.unusedSystems
       }
     }),
-    systemsYouMayUse: draftableFor(input.profileId, input.history).map((s) => ({ ...s, isAnObjective: isObjective(s.id), ...guidanceFor(s.id, input.profileId) })),
+    systemsYouMayUse: systems.map((s) => ({ ...s, isAnObjective: isObjective(s.id), ...guidanceFor(s.id, input.profileId) })),
     world: {
       areas: state.area.filter((a) => onMap(a.values.map)).map((a) => ({ id: a.id, name: a.values.name, southWest: a.values.sw, northEast: a.values.ne, description: a.values.description })),
       entities: state.entity
         .filter((e) => e.values.map === '' || onMap(e.values.map))
-        .map((e) => ({ id: e.id, name: e.values.name, kind: e.values.kind, side: e.values.side, faction: e.values.faction, tier: e.values.tier, areaId: e.values.area, grid: e.values.grid, status: e.values.status, strength: e.values.strength, number: e.values.number, description: e.values.description })),
+        .map((e) => ({ id: e.id, name: e.values.name, kind: e.values.kind, side: e.values.side, faction: e.values.faction, tier: e.values.tier, areaId: e.values.area, grid: e.values.grid, status: e.values.status, strength: e.values.strength, number: e.values.number, description: e.values.description, ...(input.sites?.[e.id] ? { siteLastGiven: input.sites[e.id] } : {}) })),
       enemyBeliefs: state.knowledge.filter((k) => k.values.side === 'opfor' && k.values.status !== 'superseded').map((k) => k.values.belief),
       playerBeliefs: state.knowledge.filter((k) => k.values.side === 'blufor' && k.values.status !== 'superseded').map((k) => k.values.belief)
     }
@@ -288,7 +316,7 @@ export function draftMissionRequest(input: DraftInput): AiRequest {
     job: 'draftMission',
     system: prompts.draftMission.system.join('\n'),
     user: `Draft the mission for cycle ${mission.cycle}.\n\n${JSON.stringify(view, null, 1)}`,
-    schema: draftSchema(assets, draftableFor(input.profileId, input.history).map((s) => s.id)),
+    schema: draftSchema(assets, systems.map((s) => s.id), input.profileId),
     tools: MAP_TOOLS
   }
 }
@@ -330,17 +358,33 @@ export function draftToMission(reply: DraftReply, current: Mission, assets: Camp
     const faction = assets.some((f) => f.faction === drafted.faction) ? drafted.faction! : ''
     const mine = assets.find((f) => f.faction === faction)
     const tier = mine?.tiers.some((t) => t.id === drafted.tier) ? drafted.tier! : ''
-    const made = newInstruction(drafted.system, mission, assets, faction, tier)
+    // A Generic Composition is sent to the game as another system, with its own settings and no troops.
+    const scenery = drafted.system === GENERIC_COMPOSITION.id
+    const type = scenery ? GENERIC_COMPOSITION.builtAs : drafted.system
+    const made = newInstruction(type, mission, assets, faction, tier)
     if (!made) continue
-    const system = systemFor('instruction', drafted.system)!
+    const system = systemFor('instruction', type)!
     const target = drafted.targetGrid ? normalizeGrid(drafted.targetGrid) : undefined
+    // The site, from the library. One the app does not know, or that does not fit this system or this enemy, is
+    // left out and said so; the instruction stays, with the mod's own site.
+    const site = compositionById(drafted.composition)
+    const fits = site !== undefined && fitsSystem(site, drafted.system) && usableBy(site, assets.map((f) => f.faction), profileId)
+    // Without a composition a Generic Composition is nothing at all.
+    if (scenery && !fits) {
+      dropped.push(`${name}: a Generic Composition needs a composition from the library${drafted.composition ? `, and '${drafted.composition}' ${site ? 'may not be used in this campaign' : 'is not in it'}` : ''}.`)
+      continue
+    }
+    if (drafted.composition && !fits) dropped.push(`${name}: the composition '${drafted.composition}' ${site ? `does not fit ${system.label} in this campaign` : 'is not in the library'}, so the mod’s own site is used.`)
+    const placed = fits ? compositionFields(site, type, drafted.compositionTarget) : undefined
     mission.instructions.push({
       ...made,
+      ...(placed ? { composition: site!.id, extra: { ...made.extra, ...placed.extra } } : {}),
+      ...(scenery ? { scenery: true, faction: '', tier: '' } : {}),
       label: name.slice(0, 120),
       grid: normalizeGrid(drafted.grid) ?? drafted.grid,
       entity: find(state, 'entity', drafted.entityId) ? drafted.entityId : null,
       // The author's chosen settings for this system (guidance/systems.json), never the model's.
-      overrides: { ...made.overrides, ...authorSettings(drafted.system, profileId), ...(target && system.settings.some((s) => s.key === 'targetGrid') ? { targetGrid: target } : {}) },
+      overrides: { ...(scenery ? {} : made.overrides), ...authorSettings(type, profileId), ...(placed?.overrides ?? {}), ...(scenery ? GENERIC_COMPOSITION.settings : {}), ...(target && system.settings.some((s) => s.key === 'targetGrid') ? { targetGrid: target } : {}) },
       note: drafted.reason.trim()
     })
   }

@@ -28,7 +28,7 @@ import { advanceWorldRequest, findOpportunitiesRequest, opforTurnRequest, readOp
 import { isActive, prepareMission, prepareReport, forTeam } from '../shared/briefing'
 import { getGuidance } from '../shared/guidance'
 import { dayOf, hoursBetween, RON_HOURS, type Mission } from '../shared/mission'
-import { isObjective, tooCloseToOtherTeams } from '../shared/rules'
+import { isObjective, taskType, tooCloseToOtherTeams } from '../shared/rules'
 import { nameOf, scopeToTheater, theaterOfMap, type WorldState } from '../shared/world'
 import { cleanAutonomy, isHeld, type Autonomy } from '../shared/autonomy'
 import { ruleTexts } from '../shared/rules'
@@ -330,7 +330,7 @@ export class AiService {
     try {
       const input = this.worldInput(campaign, hours, now)
       // Only the game master is told where the team was; the enemy commander works from what the enemy knows.
-      const forGameMaster = night ? { ...input, night: { day: dayOf(night) - 1, around: night.instructions.filter((i) => isObjective(i.type) && i.grid).map((i) => i.grid) } } : input
+      const forGameMaster = night ? { ...input, night: { day: dayOf(night) - 1, around: night.instructions.filter((i) => isObjective(taskType(i)) && i.grid).map((i) => i.grid) } } : input
       const turn = await this.ask(campaign, opforTurnRequest({ ...input, opforStory: opforStoryOf(this.story.all(campaignId)) }), readOpforTurn, (v) => v.assessment, now)
       if (!turn.ok) return fail(turn.message)
       // The commander's own account of this turn is kept as its memory. It was written from what the enemy knows.
@@ -389,7 +389,7 @@ export class AiService {
     this.running.add(campaignId)
     try {
       const unfinished = this.missions.lastUnfinished(campaignId)
-      const request = findOpportunitiesRequest({ ...this.worldInput(campaign, 0, now), guidance, briefer, reports: have.reports, items: have.missions.filter((m) => forTeam(m, team)), room, unfinished, team: team === undefined ? undefined : nameOfTeam(team), otherTeams })
+      const request = findOpportunitiesRequest({ ...this.worldInput(campaign, 0, now), guidance, briefer, reports: have.reports, items: have.missions.filter((m) => forTeam(m, team)), room, unfinished, team: team === undefined ? undefined : nameOfTeam(team), otherTeams, recent: this.missions.recentFor(campaignId) })
       const asked = await this.ask(campaign, request, readOpportunities, (v) => `${v.reports.length} reports and ${v.items.length} ${briefer.itemPlural} proposed.`, now)
       if (!asked.ok) return fail(asked.message)
 
@@ -624,6 +624,8 @@ export class AiService {
       items: openItems,
       reports: briefing.reports,
       history,
+      recent: this.missions.recentFor(campaignId),
+      sites: this.missions.sitesFor(campaignId),
       story: gmStoryOf(this.story.all(campaignId)),
       standAlone: campaign.kind === 'single'
     })

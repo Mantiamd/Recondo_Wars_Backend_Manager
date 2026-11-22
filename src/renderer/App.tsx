@@ -16,6 +16,7 @@ import { AiHistory, Approvals } from './screens/AiScreens'
 import { Operations } from './screens/Operations'
 import { AfterAction, CampaignSetup, MissionRoom } from './screens/Play'
 import { Registry } from './screens/Registry'
+import { Compositions } from './screens/Compositions'
 import { Rules } from './screens/Rules'
 import { AggressorScreen, DutyLog, KnowledgeScreen, TaskOrganizationScreen, TheatersScreen } from './screens/World'
 import { Settings } from './screens/Settings'
@@ -290,6 +291,8 @@ export function App() {
           <DutyLog campaign={campaign} mode={mode} />
         ) : screen.id === 'assets' ? (
           <EnemyAssets campaign={campaign} />
+        ) : screen.id === 'compositions' ? (
+          <Compositions campaign={campaign} />
         ) : screen.id === 'rules' ? (
           <Rules campaign={campaign} />
         ) : screen.id === 'registry' ? (

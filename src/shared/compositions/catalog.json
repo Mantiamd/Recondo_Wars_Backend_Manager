@@ -1,0 +1,1031 @@
+{
+  "note": "The composition library's catalogue: one card per file under library/, keyed by the file's path without .json. The folder is faction/kind/name. A card says what the composition is and when to use it; the object list itself is the file. 'faction' is nva, vc, any (either enemy), civilian or 80s (never used: kept for a later setting). 'profiles', when given, are the only campaign profiles it may appear in. 'fits' lists the RW_2 systems it may be the site of; any composition may also be placed as a Generic Composition (no defenders, not a task), so 'fits' may be empty. 'state' is intact, or destroyed / abandoned for what is left where something was, with 'follows' saying what it comes after and 'replaces' naming the intact compositions it is the remains of. 'targets' are the objects the team may be sent to destroy or photograph, the major asset first and the ammunition box last as the fallback; each must be an object in the file. 'settings' are mod settings the composition needs, per system. 'source' is the file it came from in the author's own folder.",
+  "compositions": {
+    "eighties/comms/comms_tower_01": {
+      "name": "Fenced signal tower",
+      "faction": "80s",
+      "fits": [
+        "destroyComms"
+      ],
+      "state": "intact",
+      "description": "A signal tower inside a wire fence with a gate, a guard house, camp chairs and a lit fire drum.",
+      "targets": [
+        "Land_vn_tower_signal_01"
+      ],
+      "tags": [],
+      "source": "80s/comms_tower1_destroy.txt"
+    },
+    "civilian/village/small_village_with_market": {
+      "name": "Small village with market",
+      "faction": "civilian",
+      "fits": [],
+      "state": "intact",
+      "description": "Five montagnard huts, an animal pen, two market stalls, wash lines and a burning fireplace. A civilian place.",
+      "tags": [
+        "civilian",
+        "fire"
+      ],
+      "source": "Civilian/Civilian_small_village_wmarket.txt"
+    },
+    "civilian/village/market": {
+      "name": "Village market",
+      "faction": "civilian",
+      "fits": [],
+      "state": "intact",
+      "description": "A busy market: stalls, sun shades, shelves and counters laden with food, pots, tools, medicine and household goods. A civilian place: put it in or at the edge of a village.",
+      "profiles": [
+        "seal"
+      ],
+      "tags": [
+        "civilian"
+      ],
+      "source": "Civilian/civilian_market.txt"
+    },
+    "nva/aftermath/abandoned_casualty_collection_point": {
+      "name": "Abandoned casualty collection point",
+      "faction": "nva",
+      "fits": [
+        "photograph"
+      ],
+      "state": "abandoned",
+      "description": "Four shelters littered with used bandages, medical rubbish and blood, and a medical supply crate left behind.",
+      "follows": "A fight or strike nearby in which the NVA took heavy casualties. They treated their wounded here and moved on.",
+      "targets": [
+        "ACE_medicalSupplyCrate"
+      ],
+      "tags": [
+        "medical"
+      ],
+      "source": "NVA/BDA/abandoned_nva_casualty_collection_point.txt"
+    },
+    "nva/aftermath/destroyed_btr": {
+      "name": "Destroyed BTR-50",
+      "faction": "nva",
+      "fits": [
+        "photograph"
+      ],
+      "state": "destroyed",
+      "description": "A burnt-out BTR-50 on scorched ground among smouldering trees.",
+      "follows": "An armoured vehicle destroyed on the move or where it was parked, by an air strike or by the team.",
+      "targets": [
+        "vn_armor_btr50pk_02_wreck"
+      ],
+      "tags": [
+        "vehicles",
+        "fire"
+      ],
+      "source": "NVA/BDA/destroyed_BTR.txt"
+    },
+    "nva/aftermath/destroyed_t54": {
+      "name": "Destroyed T-54 beside a surviving tank",
+      "faction": "nva",
+      "fits": [
+        "photograph"
+      ],
+      "state": "destroyed",
+      "description": "Two long bomb craters, a T-54 wreck, and a second T-54 that survived.",
+      "follows": "An air strike on NVA armour that knocked out one tank and missed another.",
+      "targets": [
+        "vn_armor_ot54_wreck",
+        "vn_o_armor_t54b_01"
+      ],
+      "tags": [
+        "vehicles",
+        "armour"
+      ],
+      "source": "NVA/BDA/destroyed_T54.txt"
+    },
+    "nva/aftermath/destroyed_air_raid_pulloff": {
+      "name": "Destroyed air raid pull-off",
+      "faction": "nva",
+      "fits": [
+        "photograph"
+      ],
+      "state": "destroyed",
+      "description": "Two burnt truck wrecks between firing trenches, on burned ground under scorched trees.",
+      "follows": "The air raid pull-off, after the trucks hiding in it were destroyed.",
+      "replaces": [
+        "nva/vehicles/air_raid_pulloff"
+      ],
+      "targets": [
+        "vn_wheeled_z157_01_wreck"
+      ],
+      "tags": [
+        "vehicles"
+      ],
+      "source": "NVA/BDA/destroyed_air_raid_pulloff.txt"
+    },
+    "nva/aftermath/destroyed_logistics_trucks": {
+      "name": "Destroyed logistics trucks",
+      "faction": "nva",
+      "fits": [
+        "photograph"
+      ],
+      "state": "destroyed",
+      "description": "Two burnt truck wrecks on burned ground under scorched trees.",
+      "follows": "Parked logistics trucks or a truck convoy, after it was destroyed.",
+      "replaces": [
+        "nva/vehicles/logistics_trucks"
+      ],
+      "targets": [
+        "vn_wheeled_z157_01_wreck"
+      ],
+      "tags": [
+        "vehicles"
+      ],
+      "source": "NVA/BDA/destroyed_logistic_trucks.txt"
+    },
+    "nva/comms/roadside_telegraph_station": {
+      "name": "Roadside telegraph station",
+      "faction": "nva",
+      "fits": [
+        "generic"
+      ],
+      "state": "intact",
+      "description": "One shelter with field radios and a telegraph set on tables, a map case, a map on a tripod and an NVA flag. Very small.",
+      "tags": [
+        "radios",
+        "documents"
+      ],
+      "source": "NVA/Roadside_Telegraph_Station.txt"
+    },
+    "nva/bivouac/bivouac_small_10_tents": {
+      "name": "Small bivouac around a cook fire",
+      "faction": "nva",
+      "fits": [
+        "destroy",
+        "generic"
+      ],
+      "state": "intact",
+      "description": "Twelve small tents and four shelters around a cook fire, with log seats, food sacks, hand carts and an ammunition box.",
+      "targets": [
+        "vn_o_ammobox_full_06"
+      ],
+      "tags": [
+        "hasAmmo",
+        "fire"
+      ],
+      "source": "NVA/destroyable_objectives/Bivouacs/Bivouac_small_destroyable_10tents_destroyable.txt"
+    },
+    "nva/bivouac/bivouac_01": {
+      "name": "Bivouac with truck and scout car",
+      "faction": "nva",
+      "fits": [
+        "destroy",
+        "generic"
+      ],
+      "state": "intact",
+      "description": "Five tents with hay bedding, two huts and a shelter behind foliage screens, a parked truck and a BTR-40 scout car, a PAVN flag and an ammunition box.",
+      "targets": [
+        "vn_o_ammobox_full_06",
+        "vn_o_wheeled_z157_01",
+        "vn_o_wheeled_btr40_mg_02"
+      ],
+      "tags": [
+        "hasAmmo",
+        "vehicles"
+      ],
+      "source": "NVA/destroyable_objectives/Bivouacs/bivouac1_destroyable.txt"
+    },
+    "nva/bivouac/bivouac_02": {
+      "name": "Dug-in bivouac",
+      "faction": "nva",
+      "fits": [
+        "destroy",
+        "generic"
+      ],
+      "state": "intact",
+      "description": "Ten tents with hay bedding and three shelters behind foliage screens, two bunkers, two firing trenches, a map on a tripod and an ammunition box.",
+      "targets": [
+        "vn_o_ammobox_full_06"
+      ],
+      "tags": [
+        "hasAmmo",
+        "fortified"
+      ],
+      "source": "NVA/destroyable_objectives/Bivouacs/bivouac2_destroyable.txt"
+    },
+    "nva/bivouac/bivouac_03": {
+      "name": "Fortified bivouac with heavy machine guns",
+      "faction": "nva",
+      "fits": [
+        "destroy",
+        "generic"
+      ],
+      "state": "intact",
+      "description": "Seven bunkers, a watch tower, sandbag walls, two DShK heavy machine guns, shelters and tents behind foliage screens, and an ammunition box.",
+      "targets": [
+        "vn_o_ammobox_full_06"
+      ],
+      "tags": [
+        "hasAmmo",
+        "fortified",
+        "staticWeapons"
+      ],
+      "source": "NVA/destroyable_objectives/Bivouacs/bivouac3_destroyable.txt"
+    },
+    "nva/bivouac/bivouac_04": {
+      "name": "Bivouac behind punji fences",
+      "faction": "nva",
+      "fits": [
+        "destroy",
+        "generic"
+      ],
+      "state": "intact",
+      "description": "Ten tents with hay bedding behind bamboo and punji fences, four bunkers, two spider holes, a DShK heavy machine gun, a gun truck and an ammunition box.",
+      "targets": [
+        "vn_o_ammobox_full_06",
+        "vn_o_wheeled_z157_mg_02"
+      ],
+      "tags": [
+        "hasAmmo",
+        "fortified",
+        "staticWeapons",
+        "vehicles"
+      ],
+      "source": "NVA/destroyable_objectives/Bivouacs/bivouac4_destroyable.txt"
+    },
+    "nva/bivouac/bivouac_06": {
+      "name": "Open bivouac, thirteen tents",
+      "faction": "nva",
+      "fits": [
+        "destroy",
+        "generic"
+      ],
+      "state": "intact",
+      "description": "Thirteen tents with hay bedding, a shelter, baskets, a water stand and an ammunition box. No defences.",
+      "targets": [
+        "vn_o_ammobox_full_06"
+      ],
+      "tags": [
+        "hasAmmo"
+      ],
+      "source": "NVA/destroyable_objectives/Bivouacs/bivouac6_destroyable.txt"
+    },
+    "nva/bivouac/bivouac_07": {
+      "name": "Bivouac with food stores",
+      "faction": "nva",
+      "fits": [
+        "destroy",
+        "generic"
+      ],
+      "state": "intact",
+      "description": "Five tents with hay bedding, a shelter, stacked crates, sacks of goods, meat and water stands and an ammunition box.",
+      "targets": [
+        "vn_o_ammobox_full_06"
+      ],
+      "tags": [
+        "hasAmmo",
+        "supplies"
+      ],
+      "source": "NVA/destroyable_objectives/Bivouacs/bivouac7_destroyable.txt"
+    },
+    "nva/bivouac/bivouac_08": {
+      "name": "Fenced bivouac with cook fire",
+      "faction": "nva",
+      "fits": [
+        "destroy",
+        "generic"
+      ],
+      "state": "intact",
+      "description": "Eleven tents and a hut inside bamboo and punji fences and foliage screens, a cook fire with log seats, hand carts and an ammunition box.",
+      "targets": [
+        "vn_o_ammobox_full_06"
+      ],
+      "tags": [
+        "hasAmmo",
+        "fortified",
+        "fire"
+      ],
+      "source": "NVA/destroyable_objectives/Bivouacs/bivouac8_destroyable.txt"
+    },
+    "nva/bivouac/bivouac_09": {
+      "name": "Work camp with watch towers",
+      "faction": "nva",
+      "fits": [
+        "destroy",
+        "generic"
+      ],
+      "state": "intact",
+      "description": "Twenty-two bedrolls with canteens and shovels, two watch towers, shelters, punji and bamboo fences, a wrecked bulldozer and an ammunition box.",
+      "targets": [
+        "vn_o_ammobox_full_06"
+      ],
+      "tags": [
+        "hasAmmo",
+        "fortified",
+        "engineering"
+      ],
+      "source": "NVA/destroyable_objectives/Bivouacs/bivouac9_destroyable.txt"
+    },
+    "nva/bivouac/bivouac_10": {
+      "name": "Bivouac with sniper tree",
+      "faction": "nva",
+      "fits": [
+        "destroy",
+        "generic"
+      ],
+      "state": "intact",
+      "description": "Twelve tents and five shelters around a cook fire, a sniper platform in a tree, food sacks, hand carts and an ammunition box.",
+      "targets": [
+        "vn_o_ammobox_full_06"
+      ],
+      "tags": [
+        "hasAmmo",
+        "fire"
+      ],
+      "source": "NVA/destroyable_objectives/Bivouacs/bivouac10_destroyable.txt"
+    },
+    "nva/bivouac/bivouac_11": {
+      "name": "Bivouac with bunkers and platforms",
+      "faction": "nva",
+      "fits": [
+        "destroy",
+        "generic"
+      ],
+      "state": "intact",
+      "description": "Ten tents, two bunkers and three raised platforms behind punji fences, bedrolls and an ammunition box.",
+      "targets": [
+        "vn_o_ammobox_full_06"
+      ],
+      "tags": [
+        "hasAmmo",
+        "fortified"
+      ],
+      "source": "NVA/destroyable_objectives/Bivouacs/bivouac11_destroyable.txt"
+    },
+    "nva/bivouac/bivouac_12": {
+      "name": "Screened compound",
+      "faction": "nva",
+      "fits": [
+        "destroy",
+        "generic"
+      ],
+      "state": "intact",
+      "description": "A compound closed in by bamboo fence, wire and foliage screens with gates: four shelters, a weapon stack, a table with papers and an ammunition box.",
+      "targets": [
+        "vn_o_ammobox_full_06"
+      ],
+      "tags": [
+        "hasAmmo",
+        "fortified",
+        "documents"
+      ],
+      "source": "NVA/destroyable_objectives/Bivouacs/bivouac12_destroyable.txt"
+    },
+    "nva/vehicles/air_raid_pulloff": {
+      "name": "Air raid pull-off",
+      "faction": "nva",
+      "fits": [
+        "destroy",
+        "generic"
+      ],
+      "state": "intact",
+      "description": "An ammunition truck and a fuel truck pulled off the road under the trees, between two firing trenches, with an ammunition box.",
+      "targets": [
+        "vn_o_wheeled_z157_ammo",
+        "vn_o_wheeled_z157_fuel",
+        "vn_o_ammobox_06"
+      ],
+      "tags": [
+        "hasAmmo",
+        "vehicles",
+        "fuel"
+      ],
+      "source": "NVA/destroyable_objectives/air_raid_pulloff_destroyable.txt"
+    },
+    "nva/cache/ammo_supply_point": {
+      "name": "Ammunition supply point",
+      "faction": "nva",
+      "fits": [
+        "destroy",
+        "generic"
+      ],
+      "state": "intact",
+      "description": "Three shelters holding a weapons cache, stacked weapons and an ammunition box, covered by a DShK heavy machine gun and an RPD position.",
+      "targets": [
+        "vn_o_ammobox_full_06"
+      ],
+      "tags": [
+        "hasAmmo",
+        "staticWeapons"
+      ],
+      "source": "NVA/destroyable_objectives/ammo_supply_point_destroyable.txt"
+    },
+    "nva/guns/divisional_artillery_gun": {
+      "name": "Divisional artillery gun",
+      "faction": "nva",
+      "fits": [
+        "destroy",
+        "generic"
+      ],
+      "state": "intact",
+      "description": "A D-44 field gun in a sandbagged position, with a shelter and two ammunition boxes.",
+      "targets": [
+        "vn_o_nva_static_d44_01",
+        "vn_o_ammobox_full_10"
+      ],
+      "tags": [
+        "hasAmmo",
+        "artillery"
+      ],
+      "source": "NVA/destroyable_objectives/divisional_arty_guns_destroyable.txt"
+    },
+    "nva/cache/heavy_weapons_cache": {
+      "name": "Heavy weapons cache",
+      "faction": "nva",
+      "fits": [
+        "destroy",
+        "generic"
+      ],
+      "state": "intact",
+      "description": "Two shelters holding a weapons cache, stacked weapons, a Type 56 recoilless rifle and an ammunition box.",
+      "targets": [
+        "vn_o_ammobox_06",
+        "vn_o_nva_static_type56rr"
+      ],
+      "tags": [
+        "hasAmmo",
+        "staticWeapons"
+      ],
+      "source": "NVA/destroyable_objectives/heavy_weapons_cache_destroyable.txt"
+    },
+    "nva/guns/aa_gun_position": {
+      "name": "Anti-aircraft gun position",
+      "faction": "nva",
+      "fits": [
+        "destroy",
+        "generic"
+      ],
+      "state": "intact",
+      "description": "A ZPU-4 anti-aircraft gun behind foliage screens, with a shed, a shelter and an ammunition box.",
+      "targets": [
+        "vn_o_nva_static_zpu4",
+        "vn_o_ammobox_full_06"
+      ],
+      "tags": [
+        "hasAmmo",
+        "antiAircraft"
+      ],
+      "source": "NVA/destroyable_objectives/nva_AA_cache_destroyable.txt"
+    },
+    "nva/vehicles/logistics_trucks": {
+      "name": "Parked logistics trucks",
+      "faction": "nva",
+      "fits": [
+        "destroy",
+        "generic"
+      ],
+      "state": "intact",
+      "description": "Three trucks parked on a track under the trees, with an ammunition box.",
+      "targets": [
+        "vn_o_wheeled_z157_02",
+        "vn_o_ammobox_06"
+      ],
+      "tags": [
+        "hasAmmo",
+        "vehicles"
+      ],
+      "source": "NVA/destroyable_objectives/nva_logistics_trucks.txt"
+    },
+    "nva/vehicles/refuel_point": {
+      "name": "Refuel point",
+      "faction": "nva",
+      "fits": [
+        "destroy",
+        "generic"
+      ],
+      "state": "intact",
+      "description": "A fuel truck and a repair truck on a track beside two wrecked tank trailers and a shelter, with an ammunition box.",
+      "targets": [
+        "vn_o_wheeled_z157_fuel",
+        "vn_o_wheeled_z157_repair",
+        "vn_o_ammobox_06"
+      ],
+      "tags": [
+        "hasAmmo",
+        "vehicles",
+        "fuel"
+      ],
+      "source": "NVA/destroyable_objectives/refuel_point_destroyable.txt"
+    },
+    "nva/vehicles/waystation_service_point": {
+      "name": "Way station service point",
+      "faction": "nva",
+      "fits": [
+        "destroy",
+        "generic"
+      ],
+      "state": "intact",
+      "description": "A vehicle service point with a shelter and an ammunition box, covered by a DShK heavy machine gun.",
+      "targets": [
+        "vn_o_ammobox_06"
+      ],
+      "tags": [
+        "hasAmmo",
+        "staticWeapons"
+      ],
+      "source": "NVA/destroyable_objectives/waystation_service_point_destroyable.txt"
+    },
+    "nva/trail_works/trail_construction_01": {
+      "name": "Trail construction with bulldozer",
+      "faction": "nva",
+      "fits": [
+        "photograph",
+        "generic"
+      ],
+      "state": "intact",
+      "description": "A stretch of new trail being cut through the forest, with a bulldozer.",
+      "targets": [
+        "Land_Bulldozer_01_wreck_F"
+      ],
+      "tags": [
+        "engineering"
+      ],
+      "source": "NVA/photographs/logistics_trail_construct1_photo.txt"
+    },
+    "nva/trail_works/trail_construction_02": {
+      "name": "Trail construction site with shelter",
+      "faction": "nva",
+      "fits": [
+        "photograph",
+        "generic"
+      ],
+      "state": "intact",
+      "description": "New trail being cut through the forest: a bulldozer, spoil heaps, a tank trailer, a hand cart and a shelter behind foliage screens.",
+      "targets": [
+        "Land_Bulldozer_01_wreck_F"
+      ],
+      "tags": [
+        "engineering"
+      ],
+      "source": "NVA/photographs/logistics_trail_construct2_photo.txt"
+    },
+    "any/crash/ch47_crash": {
+      "name": "CH-47 crash site",
+      "faction": "any",
+      "fits": [
+        "brightlight",
+        "generic"
+      ],
+      "state": "intact",
+      "description": "A burnt CH-47 wreck on scorched ground among smouldering trees. As a Bright Light it is a helicopter down: the crew did not bail out.",
+      "settings": {
+        "brightlight": {
+          "crashType": "uh1"
+        }
+      },
+      "tags": [
+        "aircraft",
+        "fire"
+      ],
+      "source": "Neutral/CH47_crash_check_for_Survivors/CH47_crash.txt"
+    },
+    "any/camp/camp_11_tents": {
+      "name": "Camp, eleven tents",
+      "faction": "any",
+      "fits": [
+        "camp",
+        "generic"
+      ],
+      "state": "intact",
+      "description": "Eleven small tents around a cook fire with log seats, an axe and hand carts.",
+      "tags": [
+        "fire"
+      ],
+      "source": "Neutral/Camps/camp_11tents.txt"
+    },
+    "any/camp/camp_4_tents_cooking_pots": {
+      "name": "Small camp, four tents",
+      "faction": "any",
+      "fits": [
+        "camp",
+        "generic"
+      ],
+      "state": "intact",
+      "description": "Four small tents on sleeping platforms with bedrolls, a shelter, a cooking pot and a candle. Very small.",
+      "tags": [],
+      "source": "Neutral/Camps/camp_4tents_cookingpots.txt"
+    },
+    "any/crash/sr71_crash_01": {
+      "name": "SR-71 crash site",
+      "faction": "any",
+      "fits": [
+        "sr71"
+      ],
+      "state": "intact",
+      "description": "Aircraft debris scattered across burned ground among scorched and smouldering trees.",
+      "tags": [
+        "aircraft",
+        "fire"
+      ],
+      "source": "Neutral/SR71_BLACKBOX/SR71_blackbox1.txt"
+    },
+    "vc/aftermath/abandoned_camp_01": {
+      "name": "Abandoned camp",
+      "faction": "vc",
+      "fits": [],
+      "state": "abandoned",
+      "description": "One tent and a sleeping platform by a dead fire, overgrown.",
+      "follows": "A small VC camp left after it was found or attacked, or after its people moved on.",
+      "tags": [],
+      "source": "VC/Abandoned/Abandoned_Camp.txt"
+    },
+    "vc/aftermath/abandoned_camp_02": {
+      "name": "Abandoned hide",
+      "faction": "vc",
+      "fits": [],
+      "state": "abandoned",
+      "description": "A sleeping place under fallen branches with a cooking pot, a canteen and two rifles left behind. Very small.",
+      "follows": "A VC hide left in a hurry.",
+      "tags": [
+        "weapons"
+      ],
+      "source": "VC/Abandoned/abandoned_camp2.txt"
+    },
+    "vc/cache/cache_01": {
+      "name": "Cache under two shelters",
+      "faction": "vc",
+      "fits": [
+        "destroy",
+        "generic"
+      ],
+      "state": "intact",
+      "description": "An ammunition box under two shelters, with a wooden cart.",
+      "targets": [
+        "vn_o_ammobox_full_06"
+      ],
+      "tags": [
+        "hasAmmo"
+      ],
+      "source": "VC/Cache_Destroy/vc_cache1_destroyable.txt"
+    },
+    "vc/cache/cache_02": {
+      "name": "Screened cache with cart",
+      "faction": "vc",
+      "fits": [
+        "destroy",
+        "generic"
+      ],
+      "state": "intact",
+      "description": "An ammunition box under a shelter behind foliage screens, with a wooden cart.",
+      "targets": [
+        "vn_o_ammobox_full_06"
+      ],
+      "tags": [
+        "hasAmmo"
+      ],
+      "source": "VC/Cache_Destroy/vc_cache2_destroyable.txt"
+    },
+    "vc/cache/cache_03": {
+      "name": "Screened cache with rice",
+      "faction": "vc",
+      "fits": [
+        "destroy",
+        "generic"
+      ],
+      "state": "intact",
+      "description": "An ammunition box behind foliage screens, with a basket and sacks of goods.",
+      "targets": [
+        "vn_o_ammobox_full_06"
+      ],
+      "tags": [
+        "hasAmmo",
+        "supplies"
+      ],
+      "source": "VC/Cache_Destroy/vc_cache3_destroyable.txt"
+    },
+    "vc/cache/cache_04": {
+      "name": "Cache with water stand",
+      "faction": "vc",
+      "fits": [
+        "destroy",
+        "generic"
+      ],
+      "state": "intact",
+      "description": "An ammunition box under two shelters, with a water stand.",
+      "targets": [
+        "vn_o_ammobox_full_06"
+      ],
+      "tags": [
+        "hasAmmo"
+      ],
+      "source": "VC/Cache_Destroy/vc_cache4_destroyable.txt"
+    },
+    "vc/cache/cache_05": {
+      "name": "Cache with sacks",
+      "faction": "vc",
+      "fits": [
+        "destroy",
+        "generic"
+      ],
+      "state": "intact",
+      "description": "An ammunition box under two shelters, with sacks of goods and log seats.",
+      "targets": [
+        "vn_o_ammobox_full_06"
+      ],
+      "tags": [
+        "hasAmmo",
+        "supplies"
+      ],
+      "source": "VC/Cache_Destroy/vc_cache5_destroyable.txt"
+    },
+    "vc/cache/cache_briarbush_01": {
+      "name": "Cache in a thicket, three sleepers",
+      "faction": "vc",
+      "fits": [
+        "destroy",
+        "generic"
+      ],
+      "state": "intact",
+      "description": "An ammunition box hidden in thick brush beside a campfire, with three bedrolls on hay, weapons laid on the ground and a cooking pot.",
+      "targets": [
+        "vn_o_ammobox_full_06"
+      ],
+      "tags": [
+        "hasAmmo",
+        "fire",
+        "weapons"
+      ],
+      "source": "VC/Cache_Destroy/vc_cachebriarbush1_destroyable.txt"
+    },
+    "vc/cache/cache_briarbush_02": {
+      "name": "Cache in a thicket, two sleepers",
+      "faction": "vc",
+      "fits": [
+        "destroy",
+        "generic"
+      ],
+      "state": "intact",
+      "description": "An ammunition box hidden in thick brush beside a campfire, with two bedrolls on hay, weapons laid on the ground and a cooking pot.",
+      "targets": [
+        "vn_o_ammobox_full_06"
+      ],
+      "tags": [
+        "hasAmmo",
+        "fire",
+        "weapons"
+      ],
+      "source": "VC/Cache_Destroy/vc_cachebriarbush2_destroyable.txt"
+    },
+    "vc/pow/remote_pow_camp": {
+      "name": "Remote prisoner camp",
+      "faction": "vc",
+      "fits": [
+        "pow"
+      ],
+      "state": "intact",
+      "description": "Two huts, a shed and a shelter among pines, with two bamboo prisoner cages, food sacks and blood on the ground.",
+      "tags": [
+        "cages"
+      ],
+      "source": "VC/POW/remote_POW_camp.txt"
+    },
+    "vc/pow/temporary_pow_location": {
+      "name": "Temporary prisoner holding site",
+      "faction": "vc",
+      "fits": [
+        "pow"
+      ],
+      "state": "intact",
+      "description": "Two huts and two bamboo prisoner cages by a fireplace.",
+      "tags": [
+        "cages",
+        "fire"
+      ],
+      "source": "VC/POW/temporary_POW_location.txt"
+    },
+    "vc/shack/shack_01": {
+      "name": "Slum shack with campfire",
+      "faction": "vc",
+      "fits": [
+        "hvt",
+        "pow"
+      ],
+      "state": "intact",
+      "description": "One slum shack with two benches by a campfire.",
+      "tags": [
+        "fire"
+      ],
+      "source": "VC/POWandHVT/POWandHVT_shack1.txt"
+    },
+    "vc/shack/shack_02": {
+      "name": "Three slum houses",
+      "faction": "vc",
+      "fits": [
+        "hvt",
+        "pow"
+      ],
+      "state": "intact",
+      "description": "Three slum houses close together.",
+      "tags": [],
+      "source": "VC/POWandHVT/POWandHVT_shack2.txt"
+    },
+    "vc/shack/shack_03": {
+      "name": "Two sheds with wash line",
+      "faction": "vc",
+      "fits": [
+        "hvt",
+        "pow"
+      ],
+      "state": "intact",
+      "description": "Two sheds, a wash line and a rubbish drum.",
+      "tags": [],
+      "source": "VC/POWandHVT/POWandHVT_shack3.txt"
+    },
+    "vc/shack/shack_04": {
+      "name": "Shack and shed with wrecked jeep",
+      "faction": "vc",
+      "fits": [
+        "hvt",
+        "pow"
+      ],
+      "state": "intact",
+      "description": "A slum shack and a shed, a wash line, a rubbish drum and a wrecked UAZ.",
+      "tags": [],
+      "source": "VC/POWandHVT/POWandHVT_shack4.txt"
+    },
+    "vc/shack/shack_05": {
+      "name": "Shed with covered boat",
+      "faction": "vc",
+      "fits": [
+        "hvt",
+        "pow"
+      ],
+      "state": "intact",
+      "description": "One shed, a boat under a cover and a rubbish drum.",
+      "tags": [],
+      "source": "VC/POWandHVT/POWandHVT_shack5.txt"
+    },
+    "vc/shack/shack_06": {
+      "name": "Two sheds with covered boat",
+      "faction": "vc",
+      "fits": [
+        "hvt",
+        "pow"
+      ],
+      "state": "intact",
+      "description": "Two sheds, a boat under a cover, a wash line and a rubbish drum.",
+      "tags": [],
+      "source": "VC/POWandHVT/POWandHVT_shack6.txt"
+    },
+    "vc/shack/shack_07": {
+      "name": "Three slum houses with lean-to",
+      "faction": "vc",
+      "fits": [
+        "hvt",
+        "pow"
+      ],
+      "state": "intact",
+      "description": "Three slum houses and a lean-to, with a rubbish drum.",
+      "tags": [],
+      "source": "VC/POWandHVT/POWandHVT_shack7.txt"
+    },
+    "nva/aftermath/destroyed_logistics_trucks_02": {
+      "name": "Three destroyed trucks",
+      "faction": "nva",
+      "fits": [
+        "photograph"
+      ],
+      "state": "destroyed",
+      "description": "Three burnt truck wrecks spread along thirty metres of burned ground, among scorched and smouldering trees.",
+      "follows": "Parked logistics trucks or a truck convoy, after it was destroyed.",
+      "replaces": [
+        "nva/vehicles/logistics_trucks",
+        "nva/vehicles/refuel_point"
+      ],
+      "targets": [
+        "vn_wheeled_m54_01_wreck",
+        "vn_wheeled_m54_mg_01_wreck",
+        "vn_wheeled_m54_mg_02_wreck"
+      ],
+      "tags": [
+        "vehicles",
+        "fire"
+      ],
+      "source": "destroyed compositions/destroyed_logisticstrucks.txt"
+    },
+    "nva/aftermath/destroyed_trucks_and_huts_01": {
+      "name": "Destroyed trucks beside a ruined hut and hootch",
+      "faction": "nva",
+      "fits": [
+        "photograph"
+      ],
+      "state": "destroyed",
+      "description": "Three burnt truck wrecks beside the ruins of a hut and a hootch, on burned ground among smouldering trees.",
+      "follows": "A truck stop with buildings, such as a way station or a bivouac with vehicles, after it was destroyed.",
+      "replaces": [
+        "nva/bivouac/bivouac_01",
+        "nva/vehicles/waystation_service_point"
+      ],
+      "targets": [
+        "vn_wheeled_m54_mg_01_wreck",
+        "Land_vn_hootch_01_ruin",
+        "Land_vn_hut_03_ruin"
+      ],
+      "tags": [
+        "vehicles",
+        "buildings",
+        "fire"
+      ],
+      "source": "destroyed compositions/destroyed_logistictrucks_and_bldg.txt"
+    },
+    "nva/aftermath/destroyed_trucks_and_huts_02": {
+      "name": "Destroyed trucks in a ruined hamlet",
+      "faction": "nva",
+      "fits": [
+        "photograph"
+      ],
+      "state": "destroyed",
+      "description": "Three burnt truck wrecks among the ruins of five huts, close together, on burned ground under scorched trees.",
+      "follows": "Trucks sheltering in a hamlet or a hutted bivouac, after it was destroyed.",
+      "replaces": [
+        "nva/bivouac/bivouac_01",
+        "nva/vehicles/waystation_service_point"
+      ],
+      "targets": [
+        "vn_wheeled_m54_mg_01_wreck",
+        "Land_vn_hut02_ruins",
+        "Land_vn_hut_mont_02_ruin"
+      ],
+      "tags": [
+        "vehicles",
+        "buildings",
+        "fire"
+      ],
+      "source": "destroyed compositions/destroyed_logistictrucks_and_bldg2.txt"
+    },
+    "nva/aftermath/destroyed_trucks_and_huts_03": {
+      "name": "Two destroyed trucks and two ruined huts",
+      "faction": "nva",
+      "fits": [
+        "photograph"
+      ],
+      "state": "destroyed",
+      "description": "Two burnt truck wrecks and the ruins of two huts on burned ground among smouldering trees. The smallest of its kind.",
+      "follows": "A small truck stop with huts, after it was destroyed.",
+      "replaces": [
+        "nva/bivouac/bivouac_01",
+        "nva/vehicles/waystation_service_point"
+      ],
+      "targets": [
+        "vn_wheeled_m54_mg_01_wreck",
+        "Land_vn_hut_mont_01_ruin",
+        "Land_vn_hut_mont_02_ruin"
+      ],
+      "tags": [
+        "vehicles",
+        "buildings",
+        "fire"
+      ],
+      "source": "destroyed compositions/destroyed_logistictrucks_and_bldg3.txt"
+    },
+    "nva/aftermath/destroyed_trucks_and_huts_04": {
+      "name": "Two destroyed trucks and two ruined huts, spread out",
+      "faction": "nva",
+      "fits": [
+        "photograph"
+      ],
+      "state": "destroyed",
+      "description": "Two burnt truck wrecks of different types and the ruins of two huts, spread over thirty metres of burned ground, with one pine left standing.",
+      "follows": "A truck stop with huts, after it was destroyed.",
+      "replaces": [
+        "nva/bivouac/bivouac_01",
+        "nva/vehicles/waystation_service_point"
+      ],
+      "targets": [
+        "vn_wheeled_z157_01_wreck",
+        "vn_wheeled_m54_mg_02_wreck",
+        "Land_vn_hut_mont_01_ruin",
+        "Land_vn_hut_mont_02_ruin"
+      ],
+      "tags": [
+        "vehicles",
+        "buildings"
+      ],
+      "source": "destroyed compositions/destroyed_logistictrucks_and_bldg4.txt"
+    },
+    "any/aftermath/destroyed_boathouse_and_huts": {
+      "name": "Destroyed boathouse, huts and trucks",
+      "faction": "any",
+      "fits": [
+        "photograph"
+      ],
+      "state": "destroyed",
+      "description": "The ruins of a boathouse, three huts and a wooden shelter with two burnt truck wrecks, spread over more than thirty metres of burned ground.",
+      "follows": "A place where supplies moved between boats and trucks, or a hutted site by the water, after it was destroyed.",
+      "targets": [
+        "Land_vn_nav_boathouse_ruins",
+        "vn_wheeled_m54_mg_01_wreck",
+        "Land_vn_woodenshelter_01_ruins_f"
+      ],
+      "tags": [
+        "vehicles",
+        "buildings",
+        "waterside",
+        "fire"
+      ],
+      "source": "destroyed compositions/destroyed_building1.txt"
+    }
+  }
+}

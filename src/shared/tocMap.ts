@@ -227,7 +227,7 @@ export function tocNotes(input: TocSources): { notes: TocNote[]; unplaced: numbe
     const title = mission.brief?.title || mission.title || `Mission, cycle ${firstCycleOf(mission)}`
     for (const instruction of mission.instructions) {
       const task = PLAYER_TASKS[instruction.type]
-      if (!task) continue
+      if (!task || instruction.scenery) continue
       const at = place(mission.map, instruction.grid)
       if (!at) continue
       const outcome = report?.tasks.find((t) => t.name === instruction.label && t.task === task && (t.grid === at.grid || t.grid === ''))

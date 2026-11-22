@@ -1,10 +1,11 @@
 import { nameOf } from '../shared/world'
 import { operationsOf } from '../shared/tocMap'
 import { playersDetectedIn, type RuleHistory } from '../shared/rules'
+import { entitySites, recentMissions, type PastMission } from '../shared/variety'
 import { afterActionReport, mergeReports, taskingOutcome, type AfterActionReport } from '../shared/afterAction'
 import { getProfile } from '../shared/profiles'
 import { isActive } from '../shared/briefing'
-import { isObjective } from '../shared/rules'
+import { isObjective, taskType } from '../shared/rules'
 import { BriefingStore } from './storage/briefingStore'
 import { createHash } from 'node:crypto'
 import type { DatabaseSync } from 'node:sqlite'
@@ -167,7 +168,7 @@ export class MissionService {
       const mine = this.workingTeam(db, campaignId)
       return this.all(db)
         .filter((m) => m.status !== 'closed' && m.status !== 'void' && m.team !== undefined && m.team !== mine)
-        .map((m) => ({ team: m.team!, grids: m.instructions.filter((i) => isObjective(i.type) && i.grid).map((i) => i.grid) }))
+        .map((m) => ({ team: m.team!, grids: m.instructions.filter((i) => isObjective(taskType(i)) && i.grid).map((i) => i.grid) }))
         .filter((m) => m.grids.length > 0)
     })
   }
@@ -186,7 +187,7 @@ export class MissionService {
     const mine = this.workingTeam(db, this.campaignOf(db))
     const others = this.all(db)
       .filter((m) => m.status !== 'closed' && m.status !== 'void' && m.team !== undefined && m.team !== mine)
-      .flatMap((m) => m.instructions.filter((i) => isObjective(i.type) && i.grid).map((i) => i.grid))
+      .flatMap((m) => m.instructions.filter((i) => isObjective(taskType(i)) && i.grid).map((i) => i.grid))
     return { playersDetected: exports.some((e) => { const doc = readExport(e.text).doc; return doc !== undefined && playersDetectedIn(doc) }), otherTeams: others }
   }
 
@@ -194,6 +195,17 @@ export class MissionService {
   historyFor(campaignId: string): RuleHistory | undefined {
     const campaign = this.campaigns.get(campaignId)
     return campaign && this.campaigns.withDb(campaignId, (db) => this.history(db, this.load(db, campaign).cycle))
+  }
+
+  // The unit's last finished missions, for the AI's variety memory. Not the mission in hand, nor any still under way.
+  recentFor(campaignId: string): PastMission[] {
+    const campaign = this.campaigns.get(campaignId)
+    return campaign ? this.campaigns.withDb(campaignId, (db) => recentMissions(this.all(db), this.load(db, campaign))) : []
+  }
+
+  // The composition each world entity was last given in a mission, so a site keeps its look.
+  sitesFor(campaignId: string): Record<number, string> {
+    return this.campaigns.get(campaignId) ? this.campaigns.withDb(campaignId, (db) => entitySites(this.all(db))) : {}
   }
 
   private context(campaign: CampaignSummary, history?: RuleHistory): MissionContext {

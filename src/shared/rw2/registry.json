@@ -11323,6 +11323,82 @@
       ]
     },
     {
+      "id": "ignoreAircraft",
+      "kind": "section",
+      "label": "Ignore Aircraft",
+      "category": "Core",
+      "module": "RW_Core_IgnoreAircraft",
+      "description": "Place one per mission. AI groups of the chosen side ignore hostile aircraft that are above the height limit or faster than the speed limit, so they do not shoot at them, and they stay on their waypoints. An aircraft that is low and slow, such as a landing helicopter, is a normal target. Groups with an exempt classname and crews of Smarter AA guns are not touched. Works on editor-placed and spawned groups that stay on the server. If rw_import.txt has an ignoreAircraft settings section, it replaces all of these values.",
+      "importNotes": "Server-side init for the Ignore Aircraft module: a mission-wide layer over every AI group of one side, editor-placed or spawned by any system. Those groups ignore hostile aircraft that are high or fast, so a helicopter or jet passing over does not pull them off their waypoints or away from the players on the ground. An aircraft that is low and slow (landing, hovering, extracting) stays a target. Settings come from the import file's ignoreAircraft section when it exists, otherwise from Eden.  It is settings-only, like AI Tweaks: no instruction, ID or result.  Groups must stay local to the server, because ignoreTarget works where the group is local. Groups on other machines are skipped.  Anti-aircraft crews are left out by classname (exemptClassnames), and so is any group crewing a gun Smarter AA manages. Overrides: RW_ia_exempt true on a group leaves it out; RW_ia_ignore true or false on an aircraft fixes its answer whatever its height and speed.",
+      "fields": [],
+      "settings": [
+        {
+          "key": "debug",
+          "eden": "Debug",
+          "type": "bool",
+          "default": false,
+          "label": "Debug",
+          "help": "Log each aircraft that becomes ignored or a target again to the server RPT and draw each hostile aircraft as a debug map marker. Admins show the markers with the rwdebug chat command or the ACE menu."
+        },
+        {
+          "key": "side",
+          "eden": "Side",
+          "type": "text",
+          "default": "east",
+          "allowed": [
+            "east",
+            "west",
+            "independent",
+            "civilian"
+          ],
+          "label": "Side",
+          "help": "AI groups of this side ignore hostile aircraft that are high or fast."
+        },
+        {
+          "key": "exemptClassnames",
+          "eden": "ExemptClassnames",
+          "type": "list",
+          "default": [
+            "o_hssn_pavn65_gunner_dshkm"
+          ],
+          "label": "Exempt classnames",
+          "help": "Unit or vehicle classnames. A group with one of these units or with a unit in one of these vehicles is left alone and fights aircraft as normal. Use it for anti-aircraft crews. Crews of Smarter AA guns are always left alone. Separate with commas or new lines."
+        },
+        {
+          "key": "ignoreHeight",
+          "eden": "IgnoreHeight",
+          "type": "number",
+          "default": 30,
+          "label": "Ignore height",
+          "help": "Meters above the ground. A hostile aircraft higher than this is ignored. Minimum 1."
+        },
+        {
+          "key": "ignoreSpeed",
+          "eden": "IgnoreSpeed",
+          "type": "number",
+          "default": 60,
+          "label": "Ignore speed",
+          "help": "Kilometers per hour. A hostile aircraft faster than this is ignored at any height. 0 turns the speed rule off. An aircraft below both limits is a normal target so a landing helicopter can be shot at."
+        },
+        {
+          "key": "aircraftClassnames",
+          "eden": "AircraftClassnames",
+          "type": "list",
+          "default": [],
+          "label": "Always ignored aircraft",
+          "help": "Aircraft classnames that are ignored at any height and speed. Child classes are included. Separate with commas or new lines."
+        },
+        {
+          "key": "restoreBehaviour",
+          "eden": "RestoreBehaviour",
+          "type": "bool",
+          "default": true,
+          "label": "Stay on task",
+          "help": "A group that is in combat mode only because of ignored aircraft is put back to the behaviour it had before and carries on with its waypoints. A group that knows about any other enemy keeps fighting."
+        }
+      ]
+    },
+    {
       "id": "playerOptions",
       "kind": "section",
       "label": "Player Options",

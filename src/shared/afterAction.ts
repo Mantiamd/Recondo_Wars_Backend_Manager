@@ -108,7 +108,8 @@ export function afterActionReport(mission: Mission, doc: ExportDocument): AfterA
     const type = text(fields.get('type')) || instruction?.type || ''
 
     const task = PLAYER_TASKS[type]
-    if (task && instruction) {
+    // A Generic Composition is a place, not something the team was sent to do.
+    if (task && instruction && !instruction.scenery) {
       const { outcome, outcomeText } = outcomeOf(fields)
       report.tasks.push({ task, name: instruction.label, grid: gridOf(instruction.grid) || text(fields.get('grid')), outcome, outcomeText, details: detailsOf(type, fields, outcome === 'done') })
     }
@@ -175,7 +176,7 @@ export interface TaskingOutcome {
 }
 
 export function taskingOutcome(mission: Mission, report: AfterActionReport | undefined): TaskingOutcome {
-  const given = mission.instructions.filter((i) => PLAYER_TASKS[i.type])
+  const given = mission.instructions.filter((i) => PLAYER_TASKS[i.type] && !i.scenery)
   const unfinished = given.flatMap((i) => {
     const task = report?.tasks.find((t) => t.name === i.label && t.grid === gridOf(i.grid))
     if (task?.outcome === 'done') return []

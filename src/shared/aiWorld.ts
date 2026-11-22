@@ -8,6 +8,7 @@ import type { BrieferRole, ProfileId } from './profiles'
 import prompts from './prompts.json'
 import type { RuleRole } from './rules'
 import { enemyKnowledge, gmSystemsView } from './systemGuidance'
+import type { PastMission } from './variety'
 import type { WorldState } from './world'
 
 // The living world: what happens between missions. Three jobs, each given a different view of the campaign.
@@ -198,6 +199,8 @@ export interface OpportunitiesInput extends WorldInput {
   // The team these are for, and where the unit's other teams are working or tasked.
   team?: string
   otherTeams?: { team: string; target?: string; grids: string[] }[]
+  // The unit's last finished missions, so leads and taskings vary (variety.ts).
+  recent?: PastMission[]
 }
 
 function opportunitiesSchema(guidance: BriefingGuidance): Record<string, unknown> {
@@ -254,6 +257,8 @@ export function findOpportunitiesRequest(input: OpportunitiesInput): AiRequest {
     ...storyView(input.story),
     ...(input.team ? { forTheTeam: input.team } : {}),
     ...((input.otherTeams ?? []).length > 0 ? { otherTeams: input.otherTeams } : {}),
+    // What each was sent to and where; the enemy's layout is the planner's business and is left out here.
+    ...((input.recent ?? []).length > 0 ? { recentMissionsOfTheUnit: input.recent!.map(({ enemyLayout: _layout, ...m }) => m) } : {}),
     ...(input.unfinished ? { unfinishedFromTheLastMission: { cycle: input.unfinished.cycle, stillToDo: input.unfinished.unfinished } } : {}),
     whatThePlayersAlreadyHave: {
       beliefs: current(state, 'blufor').map((k) => ({ belief: k.values.belief, status: k.values.status, source: k.values.source })),

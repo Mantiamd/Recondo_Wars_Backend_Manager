@@ -98,6 +98,24 @@
       "placement": "Any grid on the map. Animals follow the players wherever they are."
     }
   ],
+  "genericCompositionNote": "The Generic Composition: a composition from the library put on the map with nothing of the mod's own in it, for the game master to make of it what the situation calls for. It is sent to the game as the Generic objective ('builtAs') with these settings, which leave out its defenders, smell and traps, and the app does not count it as an objective or as something the team is sent to do.",
+  "genericComposition": {
+    "id": "genericComposition",
+    "label": "Generic Composition",
+    "builtAs": "generic",
+    "what": "A composition from the library placed on the map with no defenders of its own and no task attached: a place, not an objective. You decide what it is by what you put around it. Any composition in the library may be used.",
+    "placement": "Flat ground with a clear radius of at least the composition’s own. What is left of a destroyed or abandoned site goes where that site was. A civilian place goes in or at the edge of a village, with Civilian Activity on that village so that people are about. Give it enemy patrols or a camp nearby only when the enemy would be there.",
+    "settings": {
+      "sentryChance": 0,
+      "patrolChance": 0,
+      "outerPatrolChance": 0,
+      "smellHints": false,
+      "traps": false,
+      "intelChance": 0
+    }
+  },
+  "recentMissionsRememberedNote": "Mission variety memory: how many of the unit's last finished missions the mission planner and the briefing officer's staff are shown, so the next one is not the same again.",
+  "recentMissionsRemembered": 5,
   "playerTasksNote": "The systems that are something the players are sent to do, and how each is put to them in the mission brief. Everything else in a mission is the enemy or the world, and is never named in a brief.",
   "playerTasks": {
     "destroy": "Find and destroy the target",

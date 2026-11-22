@@ -226,6 +226,18 @@
       "text": "Your forces in this area are small in number."
     },
     {
+      "id": "mission-variety",
+      "scope": "overall",
+      "role": "gameMaster",
+      "text": "Do not build the same mission twice running. Look at the recent missions you are given and make this one differ from them: in the kind of objective where the choice is yours, in the ground, and in how the enemy is laid out around it."
+    },
+    {
+      "id": "tasking-variety",
+      "scope": "overall",
+      "role": "bluforToc",
+      "text": "Vary what the teams are sent to do. Do not issue the same type of lead or tasking on the same ground as the unit's recent missions unless it is a follow-up or the intelligence leaves no other choice."
+    },
+    {
       "id": "teams-apart-missions",
       "scope": "overall",
       "role": "gameMaster",

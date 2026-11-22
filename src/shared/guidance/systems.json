@@ -232,6 +232,7 @@
       "notes": "An alternative to destroying an objective. When the team completes it, the enemy's morale drops.",
       "enemyKnows": "Sabotaged ammunition found in your supplies lowers your soldiers' morale."
     },
+    "ignoreAircraft": { "manualOnly": true },
     "playerOptions": { "manualOnly": true },
     "playerPersistence": { "manualOnly": true },
     "psychWarfare": {
