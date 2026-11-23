@@ -31,6 +31,8 @@ import { dayOf, hoursBetween, RON_HOURS, type Mission } from '../shared/mission'
 import { isObjective, taskType, tooCloseToOtherTeams } from '../shared/rules'
 import { nameOf, scopeToTheater, theaterOfMap, type WorldState } from '../shared/world'
 import { cleanAutonomy, isHeld, type Autonomy } from '../shared/autonomy'
+import { ideaTexts } from '../shared/ideas'
+import { placesForAi } from '../shared/terrainNames'
 import { ruleTexts } from '../shared/rules'
 import { getAggressor } from '../shared/aggressors'
 import type { AiResult } from '../shared/api'
@@ -161,7 +163,10 @@ export class AiService {
       probe: (pos) => this.mapTools.probe(mapName, pos),
       flatSites: (pos, within, minRadius) => this.mapTools.flatSites(mapName, pos, within, minRadius),
       route: (from, to, mode) => this.mapTools.route(mapName, from, to, mode),
-      places: () => (this.maps.get(mapName)?.places ?? []).map((p) => ({ name: p.name, kind: p.kind, grid: p.grid }))
+      fields: (pos, within) => this.mapTools.fields(mapName, pos, within),
+      offRoad: (pos, metres, radius, gap) => this.mapTools.offRoad(mapName, pos, metres, radius, gap),
+      clearSpot: (pos, radius, gap) => this.mapTools.clearSpot(mapName, pos, radius, gap),
+      places: () => placesForAi(mapName, this.maps.get(mapName)?.places ?? [])
     }
   }
 
@@ -300,7 +305,9 @@ export class AiService {
       state,
       profileId: campaign.profileId,
       story: gmStoryOf(this.story.all(campaign.id)),
-      rules: { gameMaster: ruleTexts(campaign.profileId, 'gameMaster'), bluforToc: ruleTexts(campaign.profileId, 'bluforToc'), opforCommander: ruleTexts(campaign.profileId, 'opforCommander') }
+      rules: { gameMaster: ruleTexts(campaign.profileId, 'gameMaster'), bluforToc: ruleTexts(campaign.profileId, 'bluforToc'), opforCommander: ruleTexts(campaign.profileId, 'opforCommander') },
+      // Each role's ideas go to one job here: the game master's to advanceWorld, the TOC's to findOpportunities.
+      ideas: { gameMaster: ideaTexts(campaign.profileId, 'gameMaster', { job: 'advanceWorld' }), bluforToc: ideaTexts(campaign.profileId, 'bluforToc', { job: 'findOpportunities' }), opforCommander: ideaTexts(campaign.profileId, 'opforCommander', { job: 'opforTurn' }) }
     }
   }
 
@@ -545,6 +552,7 @@ export class AiService {
       // The request holds the mission's own theater; the proposals are still checked against the whole world.
       state: theaterView.state,
       rules: ruleTexts(campaign.profileId, 'gameMaster'),
+      ideas: ideaTexts(campaign.profileId, 'gameMaster', { job: 'evaluateResults' }),
       story: gmStoryOf(this.story.all(campaignId))
     })
     const base = { at: now.toISOString(), cycle: latest.mission.cycle, job: request.job, effort: settings.effort, prompt: `${request.system}\n\n---\n\n${request.user}` }
@@ -621,6 +629,7 @@ export class AiService {
       worldSize: map.worldSize,
       profileId: campaign.profileId,
       rules: ruleTexts(campaign.profileId, 'gameMaster'),
+      ideas: ideaTexts(campaign.profileId, 'gameMaster', { job: 'draftMission', standAlone: campaign.kind === 'single' }),
       items: openItems,
       reports: briefing.reports,
       history,
@@ -634,7 +643,10 @@ export class AiService {
       probe: (pos) => this.mapTools.probe(mission.map, pos),
       flatSites: (pos, within, minRadius) => this.mapTools.flatSites(mission.map, pos, within, minRadius),
       route: (from, to, mode) => this.mapTools.route(mission.map, from, to, mode),
-      places: () => map.places.map((p) => ({ name: p.name, kind: p.kind, grid: p.grid }))
+      fields: (pos, within) => this.mapTools.fields(mission.map, pos, within),
+      offRoad: (pos, metres, radius, gap) => this.mapTools.offRoad(mission.map, pos, metres, radius, gap),
+      clearSpot: (pos, radius, gap) => this.mapTools.clearSpot(mission.map, pos, radius, gap),
+      places: () => placesForAi(mission.map, map.places)
     }
     // The run is filed under the campaign's current cycle, which is the one whose spending it counts against.
     const base = { at: now.toISOString(), cycle: campaign.cycle, job: request.job, effort: settings.effort, prompt: `${request.system}\n\n---\n\n${request.user}` }
@@ -660,7 +672,14 @@ export class AiService {
       })
       if (!draft) return fail(`${error} It cost about ${formatCost(cost)}. The full exchange is in the AI Decision History.`)
 
-      const { mission: drafted, dropped } = draftToMission(draft, mission, assets, state, campaign.profileId, history)
+      const { mission: drafted, dropped } = draftToMission(draft, mission, assets, state, campaign.profileId, history, {
+        fields: lookups.fields,
+        offRoad: lookups.offRoad,
+        clearSpot: lookups.clearSpot,
+        now: mission.time ?? this.clock(campaignId, campaign),
+        roadside: (losses, how, stage, seed) => this.mapTools.roadside(mission.map, losses, how, stage, seed),
+        sites: this.missions.sitesFor(campaignId)
+      })
       const saved = this.missions.saveDraft(campaignId, drafted, now)
       if (!saved.ok) return fail(`The AI's draft could not be saved: ${saved.message}`)
       this.world.note(campaignId, `The AI drafted the mission for cycle ${mission.cycle}: ${drafted.instructions.length} instructions (about ${formatCost(cost)}).`, { actor: 'llm' }, now)
@@ -707,8 +726,9 @@ export class AiService {
         assets: this.campaigns.assets(campaignId)!,
         state: data.state,
         rules: ruleTexts(campaign.profileId, 'gameMaster'),
+        ideas: ideaTexts(campaign.profileId, 'gameMaster', { job: 'setupCampaign' }),
         profileId: campaign.profileId,
-        places: map.places.map((p) => ({ name: p.name, kind: p.kind, grid: p.grid })),
+        places: placesForAi(name, map.places),
         guidance: typeof guidance === 'string' ? guidance.slice(0, 2000) : undefined
       })
       const asked = await this.ask(campaign, request, readSetup, (v) => v.summary, now, this.mapLookups(name))
@@ -743,8 +763,9 @@ export class AiService {
         state: this.scoped(campaignId, mission.map, now).state,
         reports: have.reports,
         items: have.missions.filter((m) => forTeam(m, mission.team)),
-        places: (this.maps.get(mission.map)?.places ?? []).map((p) => ({ name: p.name, kind: p.kind, grid: p.grid })),
+        places: placesForAi(mission.map, this.maps.get(mission.map)?.places ?? [], { forPlayers: true }),
         rules: ruleTexts(campaign.profileId, 'bluforToc'),
+        ideas: ideaTexts(campaign.profileId, 'bluforToc', { job: 'writeOpord', standAlone: campaign.kind === 'single' }),
         story: playerStoryOf(this.story.all(campaignId)),
         standAlone: campaign.kind === 'single'
       })
@@ -799,6 +820,7 @@ export class AiService {
         assets: this.campaigns.assets(campaignId)!,
         state: data.state,
         rules: ruleTexts(campaign.profileId, 'gameMaster'),
+        ideas: ideaTexts(campaign.profileId, 'gameMaster', { job: 'writeBackstory' }),
         guidance: typeof guidance === 'string' ? guidance.slice(0, 2000) : undefined
       })
       const asked = await this.ask(campaign, request, readBackstory, (v) => v.title, now)

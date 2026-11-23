@@ -1,11 +1,13 @@
+import type { PlaceForAi } from './terrainNames'
 import { MAP_TOOLS } from './aiDraft'
 import type { AiRequest, ProposalChange } from './aiJobs'
 import { assetsFor } from './assets'
 import type { CampaignAssets } from './assets/campaign'
 import type { ProfileId } from './profiles'
+import { ideasView } from './ideas'
 import prompts from './prompts.json'
 import { gmSystemsView } from './systemGuidance'
-import { applyChange, ChangeRefused, STRENGTHS, WORLD, type Change, type WorldData, type WorldState } from './world'
+import { APP_ENTITY_KINDS, applyChange, ChangeRefused, STRENGTHS, WORLD, type Change, type WorldData, type WorldState } from './world'
 
 // Setting up a campaign's world. A new campaign knows its maps and its enemy's factions and nothing else. This job
 // has the game master read the map and propose a starting picture: named areas, and the enemy's forces, camps,
@@ -18,9 +20,11 @@ export interface SetupInput {
   // What the campaign already holds, so a second run adds to it and does not repeat it.
   state: WorldState
   rules?: string[]
+  // The author's ideas for this role (ideas.json): inspiration, never rules.
+  ideas?: string[]
   // The BLUFOR profile, for the author's guidance on the RW_2 systems.
   profileId?: ProfileId
-  places: { name: string; kind: string; grid: string }[]
+  places: PlaceForAi[]
   // Anything the user wants the picture to reflect.
   guidance?: string
 }
@@ -44,7 +48,7 @@ export interface SetupReply {
 }
 
 const nullable = (schema: Record<string, unknown>) => ({ anyOf: [schema, { type: 'null' }] })
-const kinds = WORLD.entity.fields.find((f) => f.key === 'kind')!.choices as readonly string[]
+const kinds = (WORLD.entity.fields.find((f) => f.key === 'kind')!.choices as readonly string[]).filter((k) => !APP_ENTITY_KINDS.includes(k))
 
 function setupSchema(assets: CampaignAssets): Record<string, unknown> {
   const tiers = [...new Set(assets.flatMap((f) => f.tiers.map((t) => t.id)))]
@@ -101,6 +105,7 @@ export function setupCampaignRequest(input: SetupInput): AiRequest {
   const view = {
     campaign: input.campaign,
     rulesFromTheCampaignAuthor: input.rules ?? [],
+    ...ideasView(input.ideas),
     map: input.map,
     whatTheUserAsksFor: input.guidance?.trim() || 'Nothing further. Use your judgement.',
     enemy: input.assets.map((f) => {
@@ -108,7 +113,7 @@ export function setupCampaignRequest(input: SetupInput): AiRequest {
       return { faction: f.faction, name: source?.label ?? f.faction, tiers: f.tiers.map((t) => ({ tier: t.id, use: source?.tiers.find((s) => s.id === t.id)?.use ?? '' })), doesNotUse: f.unusedSystems }
     }),
     rw2Systems: gmSystemsView(input.profileId),
-    placesTheUserHasNamed: input.places,
+    namedPlaces: input.places,
     alreadyInTheCampaign: {
       areas: state.area.filter((a) => onMap(a.values.map)).map((a) => ({ name: a.values.name, southWest: a.values.sw, northEast: a.values.ne })),
       entities: state.entity.filter((e) => onMap(e.values.map)).map((e) => ({ name: e.values.name, kind: e.values.kind, side: e.values.side, grid: e.values.grid, status: e.values.status }))

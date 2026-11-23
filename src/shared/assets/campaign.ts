@@ -40,7 +40,7 @@ export const FACTION_SYSTEMS: readonly RegistrySystem[] = REGISTRY.systems.filte
 
 // A role is needed while at least one system that asks for it is in use.
 export function roleNeeded(role: AssetRole, unusedSystems: string[]): boolean {
-  return role.settings.some((s) => !unusedSystems.includes(s.split('.')[0]!))
+  return [...role.settings.map((s) => s.split('.')[0]!), ...(role.systems ?? [])].some((system) => !unusedSystems.includes(system))
 }
 
 // One faction's assets as a campaign starts with them. For a faction whose variant is a campaign choice, the
@@ -118,7 +118,9 @@ export function cleanCampaignAssets(value: unknown, aggressorId: AggressorId): {
       faction: faction.faction,
       ...(byCampaign ? { variant: given.variant } : {}),
       unusedSystems: [...new Set(unused as string[])],
-      roles: Object.fromEntries(roleIds.map((id) => [id, roles[id] ?? []])),
+      // A role the stored assets do not mention at all is one added since the campaign was made: it starts from the
+      // faction file. A role stored empty stays empty.
+      roles: Object.fromEntries(roleIds.map((id) => [id, roles[id] ?? [...classnamesFor(faction, id, byCampaign ? given.variant : undefined)]])),
       tiers
     })
   }

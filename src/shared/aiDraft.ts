@@ -1,23 +1,30 @@
+import type { PlaceForAi } from './terrainNames'
 import { isExcluded } from './assets'
 import { cleanForecast, dayOf, FORECAST_DAYS, WEATHER_LABELS, withWeather, type ForecastDay } from './mission'
 import { assetsFor } from './assets'
 import type { CampaignAssets } from './assets/campaign'
 import { storyView, type AiRequest, type AiTool, type GmStory } from './aiJobs'
 import type { MapProbe } from './mapLibrary'
-import type { FlatSite, Point, Route, SquareSummary } from './mapSearch'
+import type { ClearSpot, FieldRow, FlatSite, OffRoadSpot, Point, Route, SquareSummary } from './mapSearch'
 import type { IntelReport, MissionItem } from './briefing'
 import { choiceLabel, getGuidance } from './guidance'
-import { cardView, compositionById, compositionFields, compositionsIn, fitsSystem, GENERIC_COMPOSITION, usableBy } from './compositions'
+import { cardView, compositionById, compositionFields, compositionsIn, fitsSystem, GENERIC_COMPOSITION, SITE_GAP, usableBy } from './compositions'
 import catalog from './missionCatalog.json'
 import type { ProfileId } from './profiles'
 import { forbiddenSystems, isObjective, type RuleHistory } from './rules'
 import { newInstruction, type Mission } from './mission'
+import { ideasView } from './ideas'
 import prompts from './prompts.json'
 import { normalizeGrid } from './rw2/contract'
 import { systemFor } from './rw2/registry'
 import { authorSettings, guidanceFor } from './systemGuidance'
+import { aaGunsOf, gunSites, STATIC_DEFENSE } from './staticDefense'
+import { answerSchema, answersOf, answersView, applyAnswers, conversationOf, type DraftedAnswers, type DraftedInformant } from './answers'
 import type { PastMission } from './variety'
 import { find, type WorldState } from './world'
+import { mainWreck } from './aftermath'
+import type { CompositionObject } from './compositions'
+import { partialWrecksOf, partlyDestroyedView, partOfStandingSite, withPartialWrecks, wreckageFor, wreckScenery, wreckView, type RoadsidePlacer } from './wreckSites'
 
 // The mission drafting job. The user says what they want; the model decides what goes into the mission and
 // where, looking at the map through tools as it works; the answer becomes a draft on the Operations screen for
@@ -26,7 +33,7 @@ import { find, type WorldState } from './world'
 // The systems the model may draft, with the registry's own description of each.
 export const DRAFTABLE = catalog.systems.flatMap((entry) => {
   const system = systemFor('instruction', entry.id)
-  return system ? [{ id: entry.id, label: system.label, what: system.description.split('. ').slice(0, 2).join('. '), placement: entry.placement, usesTroops: system.settings.some((s) => /classname/i.test(s.key)), takesTarget: system.settings.some((s) => s.key === 'targetGrid') }] : []
+  return system ? [{ id: entry.id, label: system.label, what: system.description.split('. ').slice(0, 2).join('. '), placement: entry.placement, usesTroops: system.settings.some((s) => /classname/i.test(s.key)), takesTarget: system.settings.some((s) => s.key === 'targetGrid'), ...(answersOf(entry.id).length > 0 ? { answers: answersOf(entry.id) } : {}) }] : []
 })
 
 // The systems the model may draft in a campaign of this profile: the list above, less any the author's rules forbid
@@ -40,12 +47,22 @@ export const draftableFor = (profileId?: ProfileId, history?: RuleHistory) => {
   )
 }
 
+const PHOTOGRAPH = 'photograph'
+
 // --- Map tools ---------------------------------------------------------------------------------------------------
 
 // Arma's 8-digit grid names a 10 m square; its centre is the position.
 export function gridToPoint(grid: string): Point | undefined {
   const digits = normalizeGrid(grid)
   return digits ? [Number(digits.slice(0, 4)) * 10 + 5, Number(digits.slice(4)) * 10 + 5] : undefined
+}
+
+// The radius of the mod's own site for an objective with no composition from the library, or undefined for one
+// that is left where it is: not an objective, or one that belongs on a road or waterway (missionCatalog onRoutes).
+export function ownSiteRadius(type: string, overrides: Record<string, unknown>): number | undefined {
+  if (!isObjective(type) || catalog.onRoutes.includes(type)) return undefined
+  const set = Number(overrides.clearRadius ?? systemFor('instruction', type)?.settings.find((x) => x.key === 'clearRadius')?.default)
+  return Number.isFinite(set) && set > 0 ? set : catalog.ownSiteRadius
 }
 
 const gridParam = (description: string) => ({ type: 'string', description: `${description} 8-digit grid, easting then northing, e.g. "04521873".` })
@@ -82,10 +99,30 @@ export interface MapLookups {
   probe(pos: Point): MapProbe | undefined
   flatSites(pos: Point, within: number, minRadius: number): FlatSite[]
   route(from: Point, to: Point, mode: 'foot' | 'vehicle' | 'boat'): Route | undefined
-  places(): { name: string; kind: string; grid: string }[]
+  places(): PlaceForAi[]
+  // The Map Index fields near a point, for Civilian Activity. Optional: without it a village gets no fields.
+  fields?(pos: Point, within: number): FieldRow[]
+  // A spot this many metres off the nearest road or trail for a composition whose card says offRoad, with the
+  // edge of its radius `gap` metres from every road and waterway and no building in its cleared ground.
+  offRoad?(pos: Point, metres: number, radius: number, gap: number): OffRoadSpot | undefined
+  // The nearest spot where any other composition's edge is `gap` metres from every road, trail and waterway, with
+  // no building inside it. Optional: without these the composition stays at the planner's grid.
+  clearSpot?(pos: Point, radius: number, gap: number): ClearSpot | undefined
 }
 
 const round = (n: number) => Math.round(n)
+
+// The Map Index's road and trail types in plain words for the AI. HIDE is a trail that is on the ground but not drawn
+// on the map sheet; left as it is, the model took it for a place name ("the hide trail", "the Hide Line").
+export const ROAD_WORDS: Record<string, string> = {
+  TRAIL: 'trail',
+  TRACK: 'track',
+  ROAD: 'road',
+  'MAIN ROAD': 'main road',
+  HIDE: 'unmarked trail (on the ground, not drawn on the map)'
+}
+const roadWord = (kind: string) => ROAD_WORDS[kind] ?? kind.toLowerCase()
+const inWords = (byKind: Record<string, number>) => Object.fromEntries(Object.entries(byKind).map(([k, v]) => [roadWord(k), v]))
 
 // Runs one tool call and returns what the model reads back. A bad call returns a plain message, not an error, so
 // the model can correct itself.
@@ -106,7 +143,7 @@ export function runMapTool(maps: MapLookups, name: string, input: unknown): stri
         Object.values(s.flatSites).reduce((a, b) => a + b, 0)
       ])
       return JSON.stringify({
-        note: 'A square "0512" is the 1 km square east of grid line 05 and north of line 12; its south-west corner is grid 05001200. Squares that hold nothing are left out.',
+        note: 'A square "0512" is the 1 km square east of grid line 05 and north of line 12; its south-west corner is grid 05001200. Squares that hold nothing are left out. trailMetres counts marked trails and unmarked ones (on the ground, not drawn on the map).',
         namedPlaces: maps.places(),
         columns: ['square', 'trailMetres', 'roadMetres', 'waterwayMetres', 'widestWaterMetres', 'buildings', 'namedVillages', 'flatSites'],
         rows
@@ -116,7 +153,12 @@ export function runMapTool(maps: MapLookups, name: string, input: unknown): stri
       const pos = point('grid')
       if (typeof pos === 'string') return pos
       const probe = maps.probe(pos)
-      return probe ? JSON.stringify(probe) : 'That grid is off the map.'
+      if (!probe) return 'That grid is off the map.'
+      return JSON.stringify({
+        ...probe,
+        area: { ...probe.area, roadMetres: inWords(probe.area.roadMetres) },
+        ...(probe.road ? { road: { ...probe.road, name: roadWord(probe.road.name) } } : {})
+      })
     }
     case 'flat_ground': {
       const pos = point('grid')
@@ -138,7 +180,7 @@ export function runMapTool(maps: MapLookups, name: string, input: unknown): stri
       // A dozen grids along the way are enough to describe it.
       const step = Math.max(1, Math.floor(found.points.length / 12))
       const along = found.points.filter((_, i) => i % step === 0).map(([x, y]) => `${String(Math.floor(x / 10)).padStart(4, '0')}${String(Math.floor(y / 10)).padStart(4, '0')}`)
-      return JSON.stringify({ lengthMetres: found.distance, straightLineMetres: found.straightLine, joinsAt: found.start.grid, leavesAt: found.end.grid, metresByKind: found.byKind, gridsAlongIt: along })
+      return JSON.stringify({ lengthMetres: found.distance, straightLineMetres: found.straightLine, joinsAt: found.start.grid, leavesAt: found.end.grid, metresByKind: mode === 'boat' ? found.byKind : inWords(found.byKind), gridsAlongIt: along })
     }
     default:
       return `There is no tool called ${name}.`
@@ -147,7 +189,7 @@ export function runMapTool(maps: MapLookups, name: string, input: unknown): stri
 
 // --- The request -------------------------------------------------------------------------------------------------
 
-export interface DraftedInstruction {
+export interface DraftedInstruction extends DraftedAnswers {
   system: string
   name: string
   grid: string
@@ -162,6 +204,8 @@ export interface DraftedInstruction {
   composition?: string | null
   // Which of that composition's targets the team is sent against; null takes the author's first choice.
   compositionTarget?: string | null
+  // Static Defense only: one 8-digit grid per gun. Its own grid is not used.
+  sites?: string[] | null
   // Why it is here, for the user reviewing the draft.
   reason: string
 }
@@ -174,14 +218,14 @@ export interface DraftReply {
   forecast?: ForecastDay[]
 }
 
-const nullable = (schema: Record<string, unknown>) => ({ anyOf: [schema, { type: 'null' }] })
-
 // The compositions a campaign's mission may use: its factions' and profile's, and only those some system the model
-// may draft can take.
+// may draft can take. Never the hand-made destroyed ones: what is left of a destroyed site is its wreck site, built
+// by the app (wreckSites.ts). They stay in the library for the Mission Builder.
 const libraryFor = (assets: CampaignAssets, systems: string[], profileId?: ProfileId) =>
-  compositionsIn(assets.map((f) => f.faction), profileId).filter((c) => systems.some((s) => fitsSystem(c, s)))
+  compositionsIn(assets.map((f) => f.faction), profileId).filter((c) => c.state !== 'destroyed' && systems.some((s) => fitsSystem(c, s)))
 
 function draftSchema(assets: CampaignAssets, systems: string[], profileId?: ProfileId): Record<string, unknown> {
+  const answers = answerSchema(profileId, libraryFor(assets, systems, profileId).filter((c) => c.fits.includes('logisticsRoute')).map((c) => c.id))
   const tiers = [...new Set(assets.flatMap((f) => f.tiers.map((t) => t.id)))]
   const sites = libraryFor(assets, systems, profileId).map((c) => c.id)
   return {
@@ -209,17 +253,19 @@ function draftSchema(assets: CampaignAssets, systems: string[], profileId?: Prof
         items: {
           type: 'object',
           additionalProperties: false,
-          required: ['system', 'name', 'grid', 'targetGrid', 'faction', 'tier', 'entityId', 'composition', 'compositionTarget', 'reason'],
+          required: ['system', 'name', 'grid', 'targetGrid', 'sites', ...Object.keys(answers), 'faction', 'tier', 'entityId', 'composition', 'compositionTarget', 'reason'],
           properties: {
             system: { type: 'string', enum: systems },
             name: { type: 'string', description: 'A short name for the user, e.g. "Camp above the river bend".' },
             grid: { type: 'string', description: '8-digit grid where it goes. Every grid must come from a map tool result.' },
-            targetGrid: nullable({ type: 'string', description: 'Only for a system that takes a target: the 8-digit grid it shells.' }),
-            faction: nullable({ type: 'string', enum: assets.map((f) => f.faction), description: 'Whose troops, for a system that has troops.' }),
-            tier: nullable(tiers.length > 0 ? { type: 'string', enum: tiers } : { type: 'string' }),
-            entityId: nullable({ type: 'integer', description: 'An id from the world entities given, when this instruction is that entity appearing in the mission.' }),
-            composition: nullable(sites.length > 0 ? { type: 'string', enum: sites, description: 'The id of the composition that is its site, from compositionLibrary: one that names this system in forSystems, or any for a Generic Composition.' } : { type: 'string' }),
-            compositionTarget: nullable({ type: 'string', description: 'Only when the composition lists targets and the system has a target: the classname, from that list, the team is sent against.' }),
+            targetGrid: { type: 'string', description: 'Only for a system that takes a target: the 8-digit grid it shells. Empty otherwise.' },
+            sites: { type: 'array', items: { type: 'string' }, description: 'Only for a system that takes sites (Static Defense): one 8-digit grid per gun, every one from a map tool result. Its grid is then ignored; give the first gun’s grid there. The app chooses each gun. Empty for every other system.' },
+            ...answers,
+            faction: { type: 'string', enum: ['', ...assets.map((f) => f.faction)], description: 'Whose troops, for a system that has troops. Empty otherwise.' },
+            tier: tiers.length > 0 ? { type: 'string', enum: ['', ...tiers], description: 'Which tier of that faction. Empty for none.' } : { type: 'string', description: 'Empty.' },
+            entityId: { type: 'integer', description: 'An id from the world entities given, when this instruction is that entity appearing in the mission. For wreckage, the wreck’s id (or a destroyed entity’s), with Generic Composition or Photograph and no composition. 0 otherwise.' },
+            composition: sites.length > 0 ? { type: 'string', enum: ['', ...sites], description: 'The id of the composition that is its site, from compositionLibrary: one that names this system in forSystems, or any for a Generic Composition. Empty for the game’s own site.' } : { type: 'string', description: 'Empty.' },
+            compositionTarget: { type: 'string', description: 'Only when the composition lists targets and the system has a target: the classname, from that list, the team is sent against. Empty takes the first listed.' },
             reason: { type: 'string', description: 'One or two sentences: why this, and why here.' }
           }
         }
@@ -238,6 +284,8 @@ export interface DraftInput {
   profileId?: ProfileId
   // The game master's rules from the campaign's author.
   rules?: string[]
+  // The author's ideas for this role (ideas.json): inspiration, never rules.
+  ideas?: string[]
   // The briefing officer's open leads or taskings, and the intel reports held, so the mission can follow from them.
   items?: MissionItem[]
   reports?: IntelReport[]
@@ -260,10 +308,13 @@ export function draftMissionRequest(input: DraftInput): AiRequest {
   const systems = draftableFor(input.profileId, input.history)
   const library = libraryFor(assets, systems.map((s) => s.id), input.profileId)
   const onMap = (map: unknown) => typeof map === 'string' && map.toLowerCase() === mission.map.toLowerCase()
+  // The time the mission is played at, for how old each wreckage is.
+  const now = mission.time ?? input.campaign.gameTime
   const view = {
     campaign: input.campaign,
     map: { worldName: mission.map, metresAcross: input.worldSize ?? 'unknown' },
     rulesFromTheCampaignAuthor: input.rules ?? [],
+    ...ideasView(input.ideas),
     ...storyView(input.story),
     ...(input.history ? { aReconTeamHasBeenDetectedInAnEarlierMission: input.history.playersDetected } : {}),
     ...(input.team ? { theMissionIsFor: input.team } : {}),
@@ -286,11 +337,11 @@ export function draftMissionRequest(input: DraftInput): AiRequest {
       ? {
           continuingTheMission: {
             day: dayOf(mission),
-            carriedOver: mission.instructions.map((i) => ({ system: i.type, name: i.label, grid: i.grid, troops: [i.faction, i.tier].filter(Boolean).join(' '), standsForEntityId: i.entity, ...(typeof i.overrides.status === 'string' ? { stateFromYesterday: i.overrides.status } : {}) })),
+            carriedOver: mission.instructions.map((i) => ({ system: i.type, name: i.label, grid: i.grid, ...answersView(i), troops: [i.faction, i.tier].filter(Boolean).join(' '), standsForEntityId: i.entity, ...(typeof i.overrides.status === 'string' ? { stateFromYesterday: i.overrides.status } : {}) })),
             forecast: mission.forecast ?? []
           }
         }
-      : { draftSoFar: mission.instructions.map((i) => ({ system: i.scenery ? GENERIC_COMPOSITION.id : i.type, name: i.label, grid: i.grid, troops: [i.faction, i.tier].filter(Boolean).join(' '), standsForEntityId: i.entity, ...(i.composition ? { composition: i.composition } : {}) })) }),
+      : { draftSoFar: mission.instructions.map((i) => ({ system: i.scenery ? GENERIC_COMPOSITION.id : i.type, name: i.label, grid: i.grid, ...answersView(i), troops: [i.faction, i.tier].filter(Boolean).join(' '), standsForEntityId: i.entity, ...(i.composition ? { composition: i.composition } : {}) })) }),
     // The object lists themselves are never sent: the model chooses by card.
     ...(library.length > 0 ? { compositionLibrary: library.map((c) => cardView(c, systems.map((s) => s.id))) } : {}),
     enemy: assets.map((f) => {
@@ -307,7 +358,26 @@ export function draftMissionRequest(input: DraftInput): AiRequest {
       areas: state.area.filter((a) => onMap(a.values.map)).map((a) => ({ id: a.id, name: a.values.name, southWest: a.values.sw, northEast: a.values.ne, description: a.values.description })),
       entities: state.entity
         .filter((e) => e.values.map === '' || onMap(e.values.map))
-        .map((e) => ({ id: e.id, name: e.values.name, kind: e.values.kind, side: e.values.side, faction: e.values.faction, tier: e.values.tier, areaId: e.values.area, grid: e.values.grid, status: e.values.status, strength: e.values.strength, number: e.values.number, description: e.values.description, ...(input.sites?.[e.id] ? { siteLastGiven: input.sites[e.id] } : {}) })),
+        .map((e) => {
+          const partly = e.values.kind === 'wreck' ? undefined : partlyDestroyedView(state, e.id)
+          return {
+            id: e.id,
+            name: e.values.name,
+            kind: e.values.kind,
+            side: e.values.side,
+            faction: e.values.faction,
+            tier: e.values.tier,
+            areaId: e.values.area,
+            grid: e.values.grid,
+            status: e.values.status,
+            strength: e.values.strength,
+            number: e.values.number,
+            description: e.values.description,
+            ...(input.sites?.[e.id] ? { siteLastGiven: input.sites[e.id] } : {}),
+            ...(e.values.kind === 'wreck' ? { wreckage: wreckView(e, state, now) } : {}),
+            ...(partly ? { partlyDestroyed: partly } : {})
+          }
+        }),
       enemyBeliefs: state.knowledge.filter((k) => k.values.side === 'opfor' && k.values.status !== 'superseded').map((k) => k.values.belief),
       playerBeliefs: state.knowledge.filter((k) => k.values.side === 'blufor' && k.values.status !== 'superseded').map((k) => k.values.belief)
     }
@@ -339,7 +409,29 @@ export function readDraft(text: string): DraftReply | undefined {
 // Turns the model's answer into a draft mission. Each instruction is built the same way a person's is, so it is
 // filled from the campaign's enemy assets; the model supplies only what, where and whose. Anything it names that
 // the app does not know is left out and listed, never guessed at.
-export function draftToMission(reply: DraftReply, current: Mission, assets: CampaignAssets, state: WorldState, profileId?: ProfileId, history?: RuleHistory): { mission: Mission; dropped: string[] } {
+export interface DraftOptions {
+  // Picks each Static Defense gun and each Kit Carson informant; tests pass their own.
+  random?: () => number
+  // The map's fields near a point, for Civilian Activity.
+  fields?: MapLookups['fields']
+  // Sets a truck composition back from the road (card `offRoad`).
+  offRoad?: MapLookups['offRoad']
+  // Keeps every other composition off roads, trails and water.
+  clearSpot?: MapLookups['clearSpot']
+  // The game time the mission is played at, for how old each wreckage is; the mission's own clock when not given.
+  now?: string
+  // Lays wrecks beside the map's roads (MapTools.roadside); without it each stays where it was lost.
+  roadside?: RoadsidePlacer
+  // The composition each world entity was last given (variety.ts), for the wreckage of a destroyed entity that has
+  // no wreck site of its own.
+  sites?: Record<number, string>
+}
+
+export function draftToMission(reply: DraftReply, current: Mission, assets: CampaignAssets, state: WorldState, profileId?: ProfileId, history?: RuleHistory, options: DraftOptions = {}): { mission: Mission; dropped: string[] } {
+  const random = options.random ?? Math.random
+  const now = options.now ?? current.time ?? ''
+  // Kit Carson's lines are written once every instruction is in, so his tips can find theirs.
+  const informants = new Map<string, DraftedInformant>()
   const allowed = draftableFor(profileId, history)
   // The next day of a mission keeps what it holds, its title and its forecast; the answer only adds to it. A new
   // mission is built from the answer alone, in its first day's weather.
@@ -365,28 +457,135 @@ export function draftToMission(reply: DraftReply, current: Mission, assets: Camp
     if (!made) continue
     const system = systemFor('instruction', type)!
     const target = drafted.targetGrid ? normalizeGrid(drafted.targetGrid) : undefined
+    // Wreckage: a wreck site, or a destroyed entity, named with no composition (or with the one it had standing). The
+    // app lays out what is left itself; the planner says only that it is in the mission, and whether the team is
+    // sent to photograph it.
+    const standsFor = find(state, 'entity', drafted.entityId)
+    const lastSite = standsFor ? options.sites?.[standsFor.id] : undefined
+    // The hand-made destroyed compositions are not offered: wreckage is built from what stood there.
+    const handMadeWreck = compositionById(drafted.composition)?.state === 'destroyed'
+    const wreckage = !drafted.composition || handMadeWreck || drafted.composition === lastSite ? wreckageFor(standsFor, state, now, options.sites, drafted.grid) : undefined
+    if (wreckage || standsFor?.values.kind === 'wreck') {
+      if (!wreckage || (!scenery && type !== PHOTOGRAPH)) {
+        dropped.push(`${name}: wreckage is shown only as a Generic Composition or photographed for a battle damage assessment.`)
+        continue
+      }
+      if (partOfStandingSite(wreckage, state)) {
+        dropped.push(`${name}: these wrecks are part of a site that still stands, and are shown with it.`)
+        continue
+      }
+      const laid = wreckScenery([wreckage], mission, now, options.roadside)
+      if (laid.length === 0) {
+        dropped.push(`${name}: there is nothing of it to show.`)
+        continue
+      }
+      const note = drafted.reason.trim()
+      const [first, ...more] = scenery ? [undefined, ...laid] : laid
+      if (first) {
+        // The battle damage assessment: the photograph's site is the wreckage, its target the main wreck.
+        const objects = JSON.parse(first.extra.composition!) as CompositionObject[]
+        const main = mainWreck(objects)
+        const cls = objects[main]?.[0]
+        const several = cls !== undefined && objects.filter((o) => o[0] === cls).length > 1
+        const marked = objects.map((o, i): CompositionObject => (several && i === main ? [o[0], o[1], o[2], true] : o))
+        mission.instructions.push({
+          ...made,
+          label: name.slice(0, 120),
+          grid: first.grid,
+          entity: wreckage.id,
+          extra: { ...made.extra, composition: JSON.stringify(marked) },
+          overrides: { ...made.overrides, ...authorSettings(type, profileId), clearRadius: first.overrides.clearRadius!, ...(cls ? { targetClass: cls } : {}) },
+          note
+        })
+      }
+      more.forEach((piece, i) => mission.instructions.push({ ...piece!, label: (more.length > 1 ? `${name} (${i + 1})` : name).slice(0, 120), note }))
+      continue
+    }
+    // Static Defense: one site per gun, each gun chosen by the app. No composition: the mod's own gun pit is used.
+    if (type === STATIC_DEFENSE) {
+      const asked = Array.isArray(drafted.sites) && drafted.sites.length > 0 ? drafted.sites : [drafted.grid]
+      const { sites, kept } = gunSites(asked, aaGunsOf(assets, made.faction, made.tier), profileId, random)
+      if (kept.length === 0) {
+        dropped.push(`${name}: no gun was given a grid.`)
+        continue
+      }
+      if (kept.length < asked.length) dropped.push(`${name}: ${asked.length - kept.length} gun site(s) had no proper grid and were left out.`)
+      if (drafted.composition) dropped.push(`${name}: Static Defense takes no composition from the library, so the mod’s own is used.`)
+      mission.instructions.push({
+        ...made,
+        label: name.slice(0, 120),
+        grid: '',
+        entity: find(state, 'entity', drafted.entityId) ? drafted.entityId : null,
+        overrides: { ...made.overrides, ...authorSettings(type, profileId) },
+        extra: { ...made.extra, sites },
+        note: drafted.reason.trim()
+      })
+      continue
+    }
     // The site, from the library. One the app does not know, or that does not fit this system or this enemy, is
     // left out and said so; the instruction stays, with the mod's own site.
-    const site = compositionById(drafted.composition)
+    const site = handMadeWreck ? undefined : compositionById(drafted.composition)
     const fits = site !== undefined && fitsSystem(site, drafted.system) && usableBy(site, assets.map((f) => f.faction), profileId)
+    if (handMadeWreck) {
+      dropped.push(`${name}: '${drafted.composition}' is a hand-made wreck, which the planner is no longer given: wreckage is built by the app from what stood there.`)
+      if (scenery) continue
+    }
     // Without a composition a Generic Composition is nothing at all.
-    if (scenery && !fits) {
+    if (scenery && !fits && !handMadeWreck) {
       dropped.push(`${name}: a Generic Composition needs a composition from the library${drafted.composition ? `, and '${drafted.composition}' ${site ? 'may not be used in this campaign' : 'is not in it'}` : ''}.`)
       continue
     }
-    if (drafted.composition && !fits) dropped.push(`${name}: the composition '${drafted.composition}' ${site ? `does not fit ${system.label} in this campaign` : 'is not in the library'}, so the mod’s own site is used.`)
-    const placed = fits ? compositionFields(site, type, drafted.compositionTarget) : undefined
+    if (drafted.composition && !fits && !handMadeWreck) dropped.push(`${name}: the composition '${drafted.composition}' ${site ? `does not fit ${system.label} in this campaign` : 'is not in the library'}, so the mod’s own site is used.`)
+    // Part of the site destroyed in an earlier mission: those objects are left out and their wrecks lie where they stood.
+    const standing = fits ? withPartialWrecks(site, partialWrecksOf(state, standsFor?.id, site.id), now) : undefined
+    const placed = standing ? compositionFields(standing, type, drafted.compositionTarget) : undefined
+    let grid = normalizeGrid(drafted.grid) ?? drafted.grid
+    // No composition stands on a road, a trail or a waterway; trucks are hidden under the trees beside a road. The
+    // app, not the planner, works out where: the planner gives the place, the app the exact spot.
+    // The mod's own site of an objective is kept off roads and water too, by the ground it clears.
+    const ownRadius = placed ? undefined : ownSiteRadius(type, { ...made.overrides, ...authorSettings(type, profileId) })
+    const at = placed || ownRadius !== undefined ? gridToPoint(grid) : undefined
+    const radius = placed ? site!.radius : ownRadius ?? 0
+    const truckSpot = at && placed && site!.offRoad && options.offRoad ? options.offRoad(at, site!.offRoad, site!.radius, SITE_GAP) : undefined
+    if (truckSpot) {
+      if (truckSpot.moved > 100) dropped.push(`${name}: moved ${truckSpot.moved} m from ${grid} to ${truckSpot.grid}, ${site!.offRoad} m off the nearest road or trail.`)
+      grid = truckSpot.grid
+    } else if (at && options.clearSpot) {
+      // Trucks with no spot that far off the road are still never left on it.
+      const trucks = placed && site!.offRoad && options.offRoad ? ` (no spot ${site!.offRoad} m off a road or trail)` : ''
+      const spot = options.clearSpot(at, radius, SITE_GAP)
+      const off = 'roads, trails and water'
+      if (spot && (spot.moved > 100 || trucks)) dropped.push(`${name}: moved ${spot.moved} m from ${grid} to ${spot.grid}, to stand clear of ${off}${trucks}.`)
+      if (spot) grid = spot.grid
+      else dropped.push(`${name}: no spot within 300 m of ${grid} clear of ${off}${trucks}, so it stays where the planner put it.`)
+    } else if (at && placed && site!.offRoad && options.offRoad) {
+      dropped.push(`${name}: no spot near ${grid} ${site!.offRoad} m off a road or trail and clear of water and buildings, so it stays where the planner put it.`)
+    }
+    const answered = applyAnswers(type, drafted, { profileId, grid, overrides: made.overrides, random, composition: compositionById, fields: options.fields })
+    if (answered.fatal) {
+      dropped.push(`${name}: ${answered.fatal}.`)
+      continue
+    }
+    dropped.push(...answered.problems.map((p) => `${name}: ${p}.`))
+    if (answered.informant) informants.set(made.id, answered.informant)
     mission.instructions.push({
       ...made,
-      ...(placed ? { composition: site!.id, extra: { ...made.extra, ...placed.extra } } : {}),
+      extra: { ...made.extra, ...(placed?.extra ?? {}), ...answered.extra },
+      ...(placed ? { composition: site!.id } : {}),
       ...(scenery ? { scenery: true, faction: '', tier: '' } : {}),
       label: name.slice(0, 120),
-      grid: normalizeGrid(drafted.grid) ?? drafted.grid,
+      grid,
       entity: find(state, 'entity', drafted.entityId) ? drafted.entityId : null,
       // The author's chosen settings for this system (guidance/systems.json), never the model's.
-      overrides: { ...(scenery ? {} : made.overrides), ...authorSettings(type, profileId), ...(placed?.overrides ?? {}), ...(scenery ? GENERIC_COMPOSITION.settings : {}), ...(target && system.settings.some((s) => s.key === 'targetGrid') ? { targetGrid: target } : {}) },
+      overrides: { ...(scenery ? {} : made.overrides), ...authorSettings(type, profileId), ...(placed?.overrides ?? {}), ...(scenery ? GENERIC_COMPOSITION.settings : {}), ...answered.overrides, ...(target && system.settings.some((s) => s.key === 'targetGrid') ? { targetGrid: target } : {}) },
       note: drafted.reason.trim()
     })
+  }
+  for (const [id, informant] of informants) {
+    const at = mission.instructions.find((i) => i.id === id)!
+    const { conversation, items, problems } = conversationOf(informant, mission.instructions)
+    at.extra = { ...at.extra, conversation, ...(items !== '[]' ? { items } : {}) }
+    dropped.push(...problems.map((p) => `${at.label}: ${p}.`))
   }
   return { mission, dropped }
 }

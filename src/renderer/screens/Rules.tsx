@@ -1,10 +1,12 @@
+import { JOB_LABELS } from '../../shared/aiJobs'
 import type { CampaignSummary } from '../../shared/campaign'
+import { ideasFor } from '../../shared/ideas'
 import { getProfile } from '../../shared/profiles'
 import { ROLE_LABELS, RULE_ROLES, RULES, rulesFor, SCOPE_LABELS, type Rule } from '../../shared/rules'
 import { systemFor } from '../../shared/rw2/registry'
 
-// Rules of Play: the campaign author's rules for the three AI roles. This screen only shows them; they are kept
-// as data in src/shared/rules.json and are changed there.
+// Rules of Play: the campaign author's rules for the three AI roles, and below them the ideas each role may draw
+// on. This screen only shows them; they are kept as data in src/shared/rules.json and src/shared/ideas.json.
 
 const ROLE_NOTES = {
   gameMaster: 'The White Cell: drafts missions, sets up and advances the world, and evaluates results.',
@@ -20,7 +22,8 @@ function enforced(rule: Rule): string | undefined {
   const near = rule.enforce?.near
   if (near) {
     const limits = [near.minMetres !== undefined ? `closer than ${near.minMetres} m` : '', near.withinMetres !== undefined ? `beyond ${near.withinMetres} m` : ''].filter(Boolean).join(' or ')
-    parts.push(`the app measures ${label(near.systems, ' and ')} against the nearest objective and flags any ${limits}`)
+    const when = near.when ? ` set to ${Object.entries(near.when).map(([k, v]) => `${k} ${String(v)}`).join(', ')}` : ''
+    parts.push(`the app measures ${label(near.systems, ' and ')}${when} against the nearest objective and flags any ${limits}`)
   }
   const cover = rule.enforce?.cover
   if (cover) parts.push(`the app flags an objective with no ${label(cover.systems, ' or ')} within ${cover.withinMetres} m`)
@@ -35,6 +38,7 @@ export function Rules({ campaign }: { campaign: CampaignSummary }) {
   const profile = getProfile(campaign.profileId)
   const inForce = rulesFor(campaign.profileId)
   const elsewhere = RULES.filter((r) => !inForce.includes(r))
+  const ideas = ideasFor(campaign.profileId)
   return (
     <>
       <section className="panel">
@@ -82,6 +86,44 @@ export function Rules({ campaign }: { campaign: CampaignSummary }) {
           </section>
         )
       })}
+
+      <section className="panel">
+        <h1>Ideas to draw on</h1>
+        <p className="muted">
+          Inspiration, not rules. Each AI role is given its ideas apart from your rules and told it may use one where it fits, change it, or leave it. The app
+          never checks a mission against them. They are kept in <code>src/shared/ideas.json</code>.
+        </p>
+        {RULE_ROLES.map((role) => {
+          const mine = ideas.filter((i) => i.role === role)
+          return mine.length === 0 ? null : (
+            <div key={role}>
+              <h2>{ROLE_LABELS[role]}</h2>
+              <table>
+                <thead>
+                  <tr>
+                    <th>Applies to</th>
+                    <th>Idea</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {mine.map((idea) => (
+                    <tr key={idea.id}>
+                      <td>{SCOPE_LABELS[idea.scope]}</td>
+                      <td>
+                        {idea.text}
+                        <div className="muted">
+                          From: {idea.from}.{idea.jobs && ` Given only to: ${idea.jobs.map((j) => JOB_LABELS[j]).join(', ')}.`}
+                          {idea.campaignOnly && ' Not given for a single mission.'}
+                        </div>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )
+        })}
+      </section>
 
       {elsewhere.length > 0 && (
         <section className="panel">

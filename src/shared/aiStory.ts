@@ -7,6 +7,7 @@ import { choiceLabel, type BriefingGuidance } from './guidance'
 import { mapLabel } from './maps'
 import { dayOf, firstCycleOf, formatGameTime, type Mission } from './mission'
 import type { CampaignProfile } from './profiles'
+import { ideasView } from './ideas'
 import prompts from './prompts.json'
 import { applyChange, ChangeRefused, find, nameOf, type Change, type WorldData, type WorldState } from './world'
 
@@ -138,6 +139,8 @@ export interface BackstoryInput {
   assets: CampaignAssets
   state: WorldState
   rules?: string[]
+  // The author's ideas for this role (ideas.json): inspiration, never rules.
+  ideas?: string[]
   // Anything the user wants the background to reflect.
   guidance?: string
 }
@@ -186,6 +189,7 @@ export function writeBackstoryRequest(input: BackstoryInput): AiRequest {
   const view = {
     campaign: { name: input.campaign.name, dateAndTime: formatGameTime(input.campaign.gameTime), maps: input.campaign.maps.map(mapLabel) },
     rulesFromTheCampaignAuthor: input.rules ?? [],
+    ...ideasView(input.ideas),
     whatTheUserAsksFor: input.guidance?.trim() || 'Nothing further. Use your judgement.',
     theUnit: { name: profile.terms.force, label: input.campaign.blufor, base: profile.terms.base, teamsAreCalled: profile.terms.teamPlural, briefingOfficer: profile.briefer.fullTitle, period: profile.period },
     theEnemy: { name: input.campaign.enemy, factions: factionsOf(input.assets) },
@@ -243,6 +247,13 @@ export interface Operation {
 
 const lastDay = (operation: Operation): Mission => operation.days[operation.days.length - 1]!
 const notesOf = (operation: Operation): string[] => operation.days.map((d) => d.notes.trim()).filter((n) => n !== '')
+// The team's answers to the debrief's questions, given when it came home. The journal is not given the ones meant for
+// the game master alone.
+const answersOf = (operation: Operation, journal = false) =>
+  operation.days
+    .flatMap((d) => d.debriefAnswers ?? [])
+    .filter((a) => !(journal && a.gameMasterOnly))
+    .map(({ section, question, answer }) => ({ section, question, answer }))
 
 // --- The game master's digest --------------------------------------------------------------------------------------
 
@@ -293,6 +304,7 @@ export function writeDigestRequest(input: DigestInput): AiRequest {
       yourConcept: operation.days[0]!.concept ?? '',
       whatWasInIt: mission.instructions.map((i) => ({ system: i.type, name: i.label, grid: i.grid, troops: [i.faction, i.tier].filter(Boolean).join(' ') })),
       debriefNotesFromTheUser: notesOf(operation),
+      ...(answersOf(operation).length > 0 ? { theTeamsDebrief: answersOf(operation) } : {}),
       whatTheGameConfirmed: operation.report ?? 'No results were pasted.',
       ...(mission.unfinished && mission.unfinished.length > 0 ? { leftUnfinished: mission.unfinished } : {}),
       yourEvaluationOfEachDay: input.evaluations,
@@ -372,7 +384,8 @@ export function writeJournalRequest(input: JournalInput): AiRequest {
       [profile.briefer.itemPlural]: input.items.filter((m) => mine(m) && m.cycle <= mission.cycle && (m.status === 'accepted' || m.status === 'complete' || m.status === 'cancelled')).slice(0, 4).map((m) => ({ type: choiceLabel(guidance.missionTypes, m.missionType), target: m.target, summary: m.summary, status: m.status, ...(m.response ? { outcome: m.response } : {}) })),
       whatTheGameConfirmed: operation.report ?? 'Nothing was confirmed: no results came back.',
       ...(mission.unfinished && mission.unfinished.length > 0 ? { leftUnfinished: mission.unfinished } : {}),
-      theTeamsOwnDebrief: notesOf(operation)
+      theTeamsOwnDebrief: notesOf(operation),
+      ...(answersOf(operation, true).length > 0 ? { theTeamsDebriefAnswers: answersOf(operation, true) } : {})
     },
     reportsThatCameInDuringIt: input.reports.filter((r) => cycles.has(r.cycle)).map((r) => ({ source: choiceLabel(guidance.intelSources, r.source), grade: `${r.reliability}-${r.credibility}`, subject: r.subject, body: r.body }))
   }

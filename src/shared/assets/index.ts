@@ -20,6 +20,9 @@ export interface AssetRole {
   description: string
   // The settings this role fills, as "system.setting" (for example "footPatrol.unitClassnames").
   settings: string[]
+  // Systems that use the role without a setting of its own, because the app names the classname itself (the
+  // heavy AA guns on Static Defense sites).
+  systems?: string[]
 }
 
 export interface FactionAssets {

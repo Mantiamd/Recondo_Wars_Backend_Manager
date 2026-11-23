@@ -12,7 +12,7 @@ import { tocMapRepo } from '../src/main/tocMap'
 import { SCREENS } from '../src/renderer/navigation'
 import { prepareMission, prepareReport } from '../src/shared/briefing'
 import { newInstruction } from '../src/shared/mission'
-import { cleanNewNote, cleanStrokes, distanceToLine, LIMITS, missionSheet, NOTE_SOURCES, operationsOf, thinLine, tocSheets, type TocMapInfo, type TocMapView } from '../src/shared/tocMap'
+import { cleanNewNote, cleanString, cleanStrokes, distanceToLine, LIMITS, missionSheet, NOTE_SOURCES, operationsOf, stringLegs, stringLength, thinLine, tocSheets, type TocMapInfo, type TocMapView } from '../src/shared/tocMap'
 import { tocMapApi, type TocMapApi } from '../src/shared/tocMapService'
 
 const MAP = 'rtbf_tien_giang'
@@ -40,6 +40,17 @@ describe('what a person may pin or draw', () => {
     expect(cleanStrokes([{ ...line, points: [[1, 1], [5, 20000]] }], maps, sheets)).toMatchObject({ problem: expect.stringContaining('inside the map') })
     expect(cleanStrokes([{ ...line, pen: 'gold' }], maps, sheets)).toMatchObject({ problem: expect.any(String) })
     expect(cleanStrokes([{ ...line, sheet: 'm9' }], maps, sheets)).toMatchObject({ problem: expect.stringContaining('overlay') })
+  })
+
+  it('takes a string of two or more pins inside the map and measures it leg by leg', () => {
+    expect(cleanString({ map: MAP, points: [[10.2, 10.7], [20, 30]] }, maps)).toEqual({ value: { map: MAP, points: [[10, 11], [20, 30]] } })
+    expect(cleanString({ map: MAP, points: [[1, 1]] }, maps)).toMatchObject({ problem: expect.stringContaining('each end') })
+    expect(cleanString({ map: MAP, points: [[1, 1], [5, 20000]] }, maps)).toMatchObject({ problem: expect.stringContaining('inside the map') })
+    expect(cleanString({ map: 'altis', points: [[1, 1], [2, 2]] }, maps)).toMatchObject({ problem: expect.stringContaining('campaign maps') })
+    expect(cleanString({ map: MAP, points: Array.from({ length: LIMITS.stringPins + 1 }, (_, i) => [i, i]) }, maps)).toMatchObject({ problem: expect.stringContaining('at most') })
+    const pins: [number, number][] = [[0, 0], [0, 1000], [500, 1000]]
+    expect(stringLegs(pins)).toEqual([{ from: [0, 0], to: [0, 1000], distance: 1000, bearing: 0 }, { from: [0, 1000], to: [500, 1000], distance: 500, bearing: 90 }])
+    expect(stringLength(pins)).toBe(1500)
   })
 
   it('thins a hand-drawn line and measures how near a point is to it', () => {
@@ -119,9 +130,9 @@ describe('the operations map of a campaign', () => {
     const { notes, maps: listed, unplaced } = await view()
     expect(listed).toEqual([{ worldName: MAP, label: 'Tien Giang', worldSize: 20480 }])
     expect(unplaced).toBe(0)
-    expect(notes.map((n) => n.key).sort()).toEqual(['entity:1', 'item:1', 'report:1', 'task:1:photograph_1_1'])
+    expect(notes.map((n) => n.key).sort()).toEqual(['ao:1', 'entity:1', 'item:1', 'report:1', 'task:1:photograph_1_1'])
 
-    const task = notes.find((n) => n.source === 'task')!
+    const task = notes.find((n) => n.source === 'task' && !n.area)!
     expect(task).toMatchObject({ paper: 'yellow', title: 'River landing', grid: '04520873', pos: [4525, 8735], old: false, who: 'Alfa Platoon: PO2 Miller', what: 'Find and photograph the target: River landing', where: 'Grid 0452 0873, Tien Giang', screen: 'blufor' })
     expect(task.facts).toContainEqual({ label: 'Order', value: 'Patrol order 1' })
 
@@ -130,6 +141,16 @@ describe('the operations map of a campaign', () => {
     expect(notes.find((n) => n.source === 'friendly')).toMatchObject({ paper: 'green', title: 'Nha Be', text: 'Home base.' })
     // Every source of note has a paper of its own.
     expect(new Set(NOTE_SOURCES.map((s) => s.paper)).size).toBe(NOTE_SOURCES.length)
+  })
+
+  it('draws the area of operations the order gives, even for a mission with no task at one grid', async () => {
+    fill()
+    order()
+    const ao = (await view()).notes.find((n) => n.area)!
+    expect(ao).toMatchObject({ key: 'ao:1', source: 'task', paper: 'yellow', title: 'AO: Patrol order 1', what: 'Area of operations' })
+    // The box of 1 km squares round the mission's instructions, the same box the order is given.
+    expect(ao.area).toEqual({ sw: [4000, 8000], ne: [5000, 9000] })
+    expect(ao.pos).toEqual([4500, 8500])
   })
 
   it('shows nothing of the enemy: no enemy entity, belief or placement, nor the game master\'s own words', async () => {
@@ -164,11 +185,11 @@ describe('the operations map of a campaign', () => {
 
   it('keeps a mission off the wall until the team has its order', async () => {
     fill()
-    expect((await view()).notes.some((n) => n.source === 'task')).toBe(false)
+    expect((await view()).notes.some((n) => n.source === 'task' && !n.area)).toBe(false)
     expect((await view()).sheets.map((s) => s.id)).toEqual(['standing'])
     order()
     const told = await view()
-    expect(told.notes.some((n) => n.source === 'task')).toBe(true)
+    expect(told.notes.some((n) => n.source === 'task' && !n.area)).toBe(true)
     expect(told.sheets).toMatchObject([{ id: 'standing' }, { id: missionSheet(1), label: 'Alfa Platoon: Patrol order 1', old: false }])
     expect(told.workingSheet).toBe(missionSheet(1))
   })
@@ -177,16 +198,16 @@ describe('the operations map of a campaign', () => {
     fill()
     order()
     expect(missions.issue(id, new Date(), join(dir, 'rw_import.txt'))).toMatchObject({ ok: true })
-    expect((await view()).notes.find((n) => n.source === 'task')!.facts).toContainEqual({ label: 'Status', value: 'Team out, day 1' })
+    expect((await view()).notes.find((n) => n.source === 'task' && !n.area)!.facts).toContainEqual({ label: 'Status', value: 'Team out, day 1' })
     const results =
       `[["header",[["type","export"],["campaignId","${id}"],["map","${MAP}"],["cycle",1],["formatVersion",1]]],["results",[` +
       '["photograph_1_1",[["type","photograph"],["status","completed"],["grid","04520873"],["photoTaken",true],["photoTakenBy","Alfa"]]],' +
       '["areaPatrol_1_1",[["type","areaPatrol"],["grid","04600880"],["kia",2],["detected",true]]]]]]'
     expect(missions.acceptExport(id, results)).toMatchObject({ ok: true })
-    expect((await view()).notes.find((n) => n.source === 'task')!.stamp).toBeUndefined()
+    expect((await view()).notes.find((n) => n.source === 'task' && !n.area)!.stamp).toBeUndefined()
     expect(missions.close(id, { notes: '', hours: 24, people: [], entities: [] })).toMatchObject({ ok: true })
     const after = await view()
-    expect(after.notes.find((n) => n.source === 'task')).toMatchObject({ stamp: 'DONE', old: true, screen: 'after' })
+    expect(after.notes.find((n) => n.source === 'task' && !n.area)).toMatchObject({ stamp: 'DONE', old: true, screen: 'after' })
     expect(after.sheets.find((s) => s.id === missionSheet(1))).toMatchObject({ old: true })
     expect(after.workingSheet).toBe('standing')
     expect(JSON.stringify(after)).not.toContain('SECRET')
@@ -243,6 +264,16 @@ describe('the operations map of a campaign', () => {
     const copy = join(dir, 'copy.sqlite')
     campaigns.exportTo(id, copy)
     expect(campaigns.inspectFile(copy)).toMatchObject({ campaign: { id } })
+  })
+
+  it('keeps the strings people run between push pins until they are pulled out', async () => {
+    expect(await api.stringOnMap(id, { map: MAP, points: [[100, 100], [100, 600], [400, 600]] })).toMatchObject({ ok: true, strings: [{ id: 1, map: MAP, points: [[100, 100], [100, 600], [400, 600]] }] })
+    expect(await api.stringOnMap(id, { map: MAP, points: [[100, 100]] })).toMatchObject({ ok: false })
+    expect(await api.stringOnMap(id, { map: MAP, points: [[900, 900], [950, 900]] })).toMatchObject({ ok: true })
+    expect((await view()).strings.map((s) => s.id)).toEqual([1, 2])
+    expect(await api.pullMapString(id, 1)).toMatchObject({ ok: true, strings: [{ id: 2 }] })
+    expect(await api.pullMapString(id, 'x' as unknown as number)).toMatchObject({ ok: false })
+    expect(await api.stringOnMap('RW_NOPE_XYZ', { map: MAP, points: [[1, 1], [2, 2]] })).toMatchObject({ ok: false })
   })
 
   it('answers for a campaign that is not there without making one', async () => {

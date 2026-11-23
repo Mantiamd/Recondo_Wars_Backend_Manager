@@ -1,7 +1,7 @@
 import { memo, useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type PointerEvent as ReactPointerEvent } from 'react'
 import type { CampaignSummary } from '../../shared/campaign'
 import type { MapProbe, Nearby } from '../../shared/mapLibrary'
-import { bearing, distance, gridOf, type Point } from '../../shared/mapSearch'
+import { distance, gridOf, type Point } from '../../shared/mapSearch'
 import type { CampaignProfile } from '../../shared/profiles'
 import {
   distanceToLine,
@@ -9,7 +9,10 @@ import {
   NOTE_SOURCES,
   OWN_PAPERS,
   PENS,
+  stringLegs,
+  stringLength,
   thinLine,
+  type MapString,
   type NoteSource,
   type Paper,
   type Pen,
@@ -22,7 +25,8 @@ import { SCREENS, screenLabel, type Mode } from '../navigation'
 
 // The Tactical Operations Map: the map on the wall of the TOC. The sheet is the base. Every grid the team has been
 // given hangs on it as a paper note on a push pin; clicking a note opens its card (who, what, when, where). Anyone
-// can pin a note of their own and draw on the acetate with a grease pencil. What is shown is worked out in
+// can pin a note of their own, draw on the acetate with a grease pencil, and measure by running a string from
+// push pin to push pin. What is shown is worked out in
 // shared/tocMap.ts from the players' own records, so this screen is safe in Player mode.
 //
 // The map is moved by dragging and zoomed with the wheel. Positions are kept in map metres throughout; `Cam` says
@@ -35,7 +39,7 @@ const TOOLS: { id: Tool; label: string; hint: string }[] = [
   { id: 'pin', label: 'Pin a note', hint: 'Click the map where the note goes.' },
   { id: 'pen', label: 'Grease pencil', hint: 'Draw on the acetate. Right-drag still moves the map.' },
   { id: 'eraser', label: 'Rub out', hint: 'Drag across a line to rub it out.' },
-  { id: 'ruler', label: 'Ruler', hint: 'Drag from one point to another for distance and bearing.' }
+  { id: 'ruler', label: 'Pin & string', hint: 'Click to push in a pin, click again for the next. Double-click or Enter ties the string off; Escape drops it.' }
 ]
 
 const PEN_INK: Record<Pen, string> = { black: '#1c1c1c', red: '#c3201c', blue: '#1b3f9c', green: '#1f6b2e' }
@@ -104,8 +108,21 @@ const NotesLayer = memo(function NotesLayer({ notes, geometry, selected, onOpen 
   // Notes pinned at the same grid share a pin and fan out from it.
   const stacks = new Map<string, TocNote[]>()
   for (const note of notes) stacks.set(note.grid, [...(stacks.get(note.grid) ?? []), note])
+  const across = (x: number) => `${((x + geometry.offX) / geometry.span) * 100}%`
+  const down = (y: number) => `${((geometry.size - y + geometry.offY) / geometry.spanY) * 100}%`
   return (
     <>
+      {notes.flatMap((note) =>
+        note.area
+          ? [
+              <div
+                key={`area-${note.key}`}
+                className={['toc-area', `paper-${note.paper}`, note.old && 'old'].filter(Boolean).join(' ')}
+                style={{ left: across(note.area.sw[0]), top: down(note.area.ne[1]), right: `calc(100% - ${across(note.area.ne[0])})`, bottom: `calc(100% - ${down(note.area.sw[1])})` }}
+              />
+            ]
+          : []
+      )}
       {notes.map((note) => {
         const stack = stacks.get(note.grid)!
         const fan = stack.length > 1 ? (stack.indexOf(note) - (stack.length - 1) / 2) * Math.min(26, 70 / (stack.length - 1)) : 0
@@ -146,6 +163,30 @@ const StrokesLayer = memo(function StrokesLayer({ strokes }: { strokes: Stroke[]
     </>
   )
 })
+
+// --- Pins and string -----------------------------------------------------------------------------------------------
+
+// The loose end of a string held in the hand: a little slack past the fingers, frayed where it was cut. In window
+// pixels, from the last pin `a` towards the pointer `b`.
+function looseEnd(a: Point, b: Point): string {
+  const length = Math.hypot(b[0] - a[0], b[1] - a[1])
+  const [ux, uy] = length === 0 ? [1, 0] : [(b[0] - a[0]) / length, (b[1] - a[1]) / length]
+  const ex = b[0] + ux * 13
+  const ey = b[1] + uy * 13 + 11
+  return `M${b[0]} ${b[1]}Q${b[0] + ux * 11} ${b[1] + uy * 11} ${ex} ${ey}M${ex} ${ey}l3 4M${ex} ${ey}l-1 5M${ex} ${ey}l-4 3`
+}
+
+// A string through its pins, in window pixels: the twine, and a lighter thread over it for the twist.
+function StringLine({ points, loose }: { points: Point[]; loose?: boolean }) {
+  const line = points.map(([x, y]) => `${x},${y}`).join(' ')
+  return (
+    <g>
+      <polyline className="twine" points={line} />
+      <polyline className="twist" points={line} />
+      {loose && points.length > 1 && <path className="twine" d={looseEnd(points[points.length - 2]!, points[points.length - 1]!)} />}
+    </g>
+  )
+}
 
 // --- The card behind a note ----------------------------------------------------------------------------------------
 
@@ -337,7 +378,7 @@ function DraftCard({ draft, mode, message, onChange, onSave, onCancel }: { draft
 type Undo = { kind: 'drew'; ids: number[] } | { kind: 'erased'; strokes: Stroke[] }
 
 interface Drag {
-  kind: 'pan' | 'pen' | 'erase' | 'ruler'
+  kind: 'pan' | 'pen' | 'erase'
   sx: number
   sy: number
   cam: Cam
@@ -365,7 +406,11 @@ export function TocMap({ campaign, profile, mode, focus, onGo }: { campaign: Cam
   const [cam, setCam] = useState<Cam>()
   const [box, setBox] = useState({ w: 0, h: 0 })
   const [live, setLive] = useState<Point[]>()
-  const [ruler, setRuler] = useState<{ a: Point; b: Point }>()
+  // The string in the hand: the pins pushed in so far, and where the loose end is being held.
+  const [inHand, setInHand] = useState<Point[]>([])
+  const [loose, setLoose] = useState<Point>()
+  const [openString, setOpenString] = useState<number>()
+  const [showStrings, setShowStrings] = useState(true)
   const [undo, setUndo] = useState<Undo[]>([])
   const [probe, setProbe] = useState<MapProbe>()
 
@@ -440,7 +485,9 @@ export function TocMap({ campaign, profile, mode, focus, onGo }: { campaign: Cam
     const wanted = wantFocus.current ? view.notes.find((n) => n.key === wantFocus.current && n.map === mapName) : undefined
     wantFocus.current = undefined
     setCam(wanted ? settle(centredOn(wanted.pos, Math.min(maxScale, fitScale * 4))) : fit())
-    setRuler(undefined)
+    setInHand([])
+    setLoose(undefined)
+    setOpenString(undefined)
     setLive(undefined)
   }, [view, mapName, geometry.size, fitScale, maxScale, fit, settle, centredOn])
 
@@ -475,6 +522,8 @@ export function TocMap({ campaign, profile, mode, focus, onGo }: { campaign: Cam
     // A line on a sheet that is no longer listed (its mission was abandoned) is finished business too.
     return (view?.strokes ?? []).filter((s) => s.map.toLowerCase() === mapName.toLowerCase() && (visible.has(s.sheet) || (showOld && !known.has(s.sheet))))
   }, [view, mapName, sheets, hiddenSheets, showOld])
+
+  const strings = useMemo(() => (showStrings ? (view?.strings ?? []).filter((s) => s.map.toLowerCase() === mapName.toLowerCase()) : []), [view, mapName, showStrings])
 
   const note = selected ? view?.notes.find((n) => n.key === selected) : undefined
   const others = useMemo(() => (note ? notes.filter((n) => n.key !== note.key && distance(n.pos, note.pos) <= 150) : []), [note, notes])
@@ -550,6 +599,34 @@ export function TocMap({ campaign, profile, mode, focus, onGo }: { campaign: Cam
     setUndo((u) => [...u.slice(-49), { kind: 'drew', ids: result.strokes.filter((s) => !had.has(s.id)).map((s) => s.id) }])
   }
 
+  const setStrings = (next: MapString[]) => setView((v) => (v ? { ...v, strings: next } : v))
+  const dropString = () => {
+    setInHand([])
+    setLoose(undefined)
+  }
+
+  // The string is tied off at its last pin and stays on the map. One pin alone measures nothing and comes out.
+  const tieOff = async () => {
+    const points = inHand
+    dropString()
+    if (points.length < 2) return
+    const had = new Set((view?.strings ?? []).map((s) => s.id))
+    const result = await window.rwbm.stringOnMap(campaign.id, { map: mapName, points })
+    say(result)
+    if (!result.ok) return
+    setStrings(result.strings)
+    setShowStrings(true)
+    setOpenString(result.strings.find((s) => !had.has(s.id))?.id)
+  }
+
+  const pullString = async (id: number) => {
+    const result = await window.rwbm.pullMapString(campaign.id, id)
+    say(result)
+    if (!result.ok) return
+    setStrings(result.strings)
+    setOpenString(undefined)
+  }
+
   const finishErase = async (erased: Stroke[]) => {
     const result = await window.rwbm.eraseFromMap(campaign.id, erased.map((s) => s.id))
     say(result)
@@ -579,18 +656,25 @@ export function TocMap({ campaign, profile, mode, focus, onGo }: { campaign: Cam
     setUndo((u) => [...u.slice(-49), { kind: 'erased', strokes: mine }])
   }
 
-  // Ctrl+Z takes back the last line or rub-out; Escape puts the tool down.
+  // Ctrl+Z takes back the last line or rub-out, or the last pin of the string in hand; Enter ties the string off;
+  // Escape drops it, then puts the tool down.
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const typing = e.target instanceof HTMLElement && e.target.closest('input, textarea, select') !== null
       if (e.key === 'Escape') {
         if (moving !== undefined) setMoving(undefined)
         else if (draft) setDraft(undefined)
+        else if (inHand.length > 0) dropString()
         else if (tool !== 'hand') setTool('hand')
+        else if (openString !== undefined) setOpenString(undefined)
         else setSelected(undefined)
+      } else if (!typing && e.key === 'Enter' && inHand.length > 0) {
+        e.preventDefault()
+        void tieOff()
       } else if (!typing && (e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') {
         e.preventDefault()
-        void undoLast()
+        if (inHand.length > 0) setInHand(inHand.slice(0, -1))
+        else void undoLast()
       }
     }
     window.addEventListener('keydown', onKey)
@@ -627,9 +711,6 @@ export function TocMap({ campaign, profile, mode, focus, onGo }: { campaign: Cam
       } else if (tool === 'eraser') {
         d.kind = 'erase'
         eraseAt(d, world, cam.k)
-      } else if (tool === 'ruler') {
-        d.kind = 'ruler'
-        setRuler({ a: world, b: world })
       } else d.click = world
     } else if (e.button === 0) d.click = world
     drag.current = d
@@ -640,6 +721,7 @@ export function TocMap({ campaign, profile, mode, focus, onGo }: { campaign: Cam
     const { sx, sy } = pointOf(e)
     const world = toWorld(geometry, cam, sx, sy)
     if (readout.current) readout.current.textContent = inside(geometry, world) ? `Grid ${spaced(gridOf(world))}` : 'Off the map'
+    if (tool === 'ruler' && inHand.length > 0) setLoose(world)
     const d = drag.current
     if (!d) return
     if (Math.hypot(sx - d.sx, sy - d.sy) > 4) d.moved = true
@@ -653,8 +735,6 @@ export function TocMap({ campaign, profile, mode, focus, onGo }: { campaign: Cam
       setLive([...d.points])
     } else if (d.kind === 'erase') {
       eraseAt(d, world, cam.k)
-    } else if (d.kind === 'ruler') {
-      setRuler((r) => (r ? { a: r.a, b: world } : r))
     }
   }
 
@@ -668,18 +748,29 @@ export function TocMap({ campaign, profile, mode, focus, onGo }: { campaign: Cam
       void finishLine(d.points)
     } else if (d.kind === 'erase') {
       if (d.erased.length > 0) void finishErase(d.erased)
-    } else if (d.kind === 'ruler') {
-      if (!d.moved) setRuler(undefined)
     } else if (!d.moved && d.click) {
       // A plain click on the sheet.
       if (moving !== undefined) {
         if (inside(geometry, d.click)) void moveNote(moving, d.click)
+      } else if (tool === 'ruler') {
+        // A click on the last pin (the second click of a double-click lands there) ties the string off.
+        const last = inHand[inHand.length - 1]
+        if (last && cam && distance(last, d.click) * cam.k <= 8) return void tieOff()
+        if (!inside(geometry, d.click)) return
+        if (inHand.length >= LIMITS.stringPins) return setMessage(`A string takes ${LIMITS.stringPins} pins at most. Tie this one off and start another.`)
+        setMessage(undefined)
+        setOpenString(undefined)
+        setInHand([...inHand, [Math.round(d.click[0]), Math.round(d.click[1])]])
+        setLoose(d.click)
       } else if (tool === 'pin') {
         if (!inside(geometry, d.click)) return
         setSelected(undefined)
         setMessage(undefined)
         setDraft({ map: mapName, pos: [Math.round(d.click[0]), Math.round(d.click[1])], title: '', body: '', author: loadAuthor(), paper: mode === 'dev' ? 'white' : 'pink', asGm: mode === 'dev' })
-      } else if (!draft) setSelected(undefined)
+      } else if (!draft) {
+        setSelected(undefined)
+        setOpenString(undefined)
+      }
     }
   }
 
@@ -697,7 +788,18 @@ export function TocMap({ campaign, profile, mode, focus, onGo }: { campaign: Cam
   // Map metres to window pixels, north up.
   const matrix = cam ? `matrix(${cam.k} 0 0 ${-cam.k} ${cam.x + geometry.offX * cam.k} ${cam.y + (geometry.size + geometry.offY) * cam.k})` : undefined
   const ink = Math.max(3, Math.min(7, 3 * Math.sqrt((cam?.k ?? fitScale) / (fitScale || 1))))
-  const rulerEnds = cam && ruler ? { a: toScreen(geometry, cam, ruler.a), b: toScreen(geometry, cam, ruler.b) } : undefined
+  // The string in hand runs through its pins to wherever the loose end is held.
+  const held = inHand.length > 0 ? [...inHand, ...(loose ? [loose] : [])] : undefined
+  const heldLegs = held ? stringLegs(held) : []
+  const liveLeg = loose ? heldLegs[heldLegs.length - 1] : undefined
+  // A string's pins and tag can be clicked when the hand is free; otherwise they must not catch a click meant for the map.
+  const stringsOpen = (tool === 'hand' || tool === 'ruler') && inHand.length === 0 && moving === undefined
+  const at = (p: Point) => {
+    const [left, top] = toScreen(geometry, cam!, p)
+    return { left, top }
+  }
+  const middle = (a: Point, b: Point): Point => [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2]
+  const stringsHere = view.strings.filter((s) => s.map.toLowerCase() === mapName.toLowerCase()).length
   const draftAt = cam && draft ? toScreen(geometry, cam, draft.pos) : undefined
   const count = (source: NoteSource) => view.notes.filter((n) => n.map === mapName && n.source === source && (showOld || !n.old)).length
   const hint = moving !== undefined ? 'Click the map where the pin should go. Escape to leave it where it is.' : TOOLS.find((t) => t.id === tool)!.hint
@@ -723,7 +825,7 @@ export function TocMap({ campaign, profile, mode, focus, onGo }: { campaign: Cam
       <div className="toc-bar">
         <div className="toc-tools" role="toolbar" aria-label="Map tools">
           {TOOLS.map((t) => (
-            <button key={t.id} type="button" className={tool === t.id && moving === undefined ? 'active' : undefined} aria-pressed={tool === t.id} onClick={() => { setTool(t.id); setMoving(undefined); setRuler(undefined); if (t.id !== 'pin') setDraft(undefined) }}>
+            <button key={t.id} type="button" className={tool === t.id && moving === undefined ? 'active' : undefined} aria-pressed={tool === t.id} onClick={() => { setTool(t.id); setMoving(undefined); dropString(); if (t.id !== 'pin') setDraft(undefined) }}>
               {t.label}
             </button>
           ))}
@@ -774,6 +876,11 @@ export function TocMap({ campaign, profile, mode, focus, onGo }: { campaign: Cam
               {s.label}
             </label>
           ))}
+        {stringsHere > 0 && (
+          <label className={showStrings ? undefined : 'off'} title="Show or hide the measuring strings">
+            <input type="checkbox" checked={showStrings} onChange={(e) => { setShowStrings(e.target.checked); setOpenString(undefined) }} /> Strings ({stringsHere})
+          </label>
+        )}
         <label title="Closed missions, finished taskings and their overlays">
           <input type="checkbox" checked={showOld} onChange={(e) => setShowOld(e.target.checked)} /> Finished business{oldCount > 0 ? ` (${oldCount})` : ''}
         </label>
@@ -817,20 +924,79 @@ export function TocMap({ campaign, profile, mode, focus, onGo }: { campaign: Cam
                     {live && <path d={pathOf(live)} stroke={PEN_INK[pen]} vectorEffect="non-scaling-stroke" />}
                   </g>
                 </g>
-                {rulerEnds && ruler && (
-                  <g className="toc-ruler">
-                    <line x1={rulerEnds.a[0]} y1={rulerEnds.a[1]} x2={rulerEnds.b[0]} y2={rulerEnds.b[1]} />
-                    <circle cx={rulerEnds.a[0]} cy={rulerEnds.a[1]} r={4} />
-                    <circle cx={rulerEnds.b[0]} cy={rulerEnds.b[1]} r={4} />
-                  </g>
-                )}
+                <g className="toc-string">
+                  {strings.map((s) => (
+                    <StringLine key={s.id} points={s.points.map((p) => toScreen(geometry, cam, p))} />
+                  ))}
+                  {held && <StringLine points={held.map((p) => toScreen(geometry, cam, p))} loose={loose !== undefined} />}
+                </g>
               </svg>
-              {rulerEnds && ruler && distance(ruler.a, ruler.b) > 0 && (
-                <div className="toc-ruler-tag" style={{ left: rulerEnds.b[0], top: rulerEnds.b[1] }}>
-                  {metres(distance(ruler.a, ruler.b))} at {degrees(bearing(ruler.a, ruler.b))}
-                  <small>
-                    from {spaced(gridOf(clampTo(geometry, ruler.a)))} to {spaced(gridOf(clampTo(geometry, ruler.b)))}
-                  </small>
+              {/* The strings that are up: a push pin at every turn, and a tag at the end with what it measures. */}
+              {strings.map((s) => {
+                const legs = stringLegs(s.points)
+                const isOpen = s.id === openString
+                const end = at(s.points[s.points.length - 1]!)
+                const total = `${metres(stringLength(s.points))}${legs.length === 1 ? ` at ${degrees(legs[0]!.bearing)}` : ''}`
+                return (
+                  <div key={s.id} className={stringsOpen ? undefined : 'toc-string-fixed'}>
+                    {s.points.map((p, i) => (
+                      <span key={i} className="toc-pin string-pin" style={at(p)} title="Measuring string" onPointerDown={(e) => e.stopPropagation()} onClick={() => setOpenString(isOpen ? undefined : s.id)} />
+                    ))}
+                    {isOpen && legs.length > 1 && legs.map((leg, i) => (
+                      <span key={i} className="toc-leg" style={at(middle(leg.from, leg.to))}>
+                        {metres(leg.distance)}
+                      </span>
+                    ))}
+                    {isOpen ? (
+                      <div className="toc-ruler-tag open" style={end} onPointerDown={(e) => e.stopPropagation()}>
+                        {total}
+                        {legs.length > 1 ? (
+                          <small>
+                            {legs.map((leg, i) => (
+                              <span key={i}>
+                                Leg {i + 1}: {metres(leg.distance)} at {degrees(leg.bearing)}
+                              </span>
+                            ))}
+                          </small>
+                        ) : (
+                          <small>
+                            from {spaced(gridOf(s.points[0]!))} to {spaced(gridOf(s.points[1]!))}
+                          </small>
+                        )}
+                        <button type="button" className="link" onClick={() => void pullString(s.id)}>
+                          Pull the pins
+                        </button>
+                      </div>
+                    ) : (
+                      <button type="button" className="toc-ruler-tag" style={end} onPointerDown={(e) => e.stopPropagation()} onClick={() => setOpenString(s.id)}>
+                        {total}
+                      </button>
+                    )}
+                  </div>
+                )
+              })}
+              {/* The string in hand. */}
+              {held && (
+                <div className="toc-string-fixed">
+                  {inHand.map((p, i) => (
+                    <span key={i} className="toc-pin string-pin" style={at(p)} />
+                  ))}
+                  {heldLegs.slice(0, liveLeg ? -1 : undefined).map((leg, i) => (
+                    <span key={i} className="toc-leg" style={at(middle(leg.from, leg.to))}>
+                      {metres(leg.distance)}
+                    </span>
+                  ))}
+                  {liveLeg && liveLeg.distance > 0 && (
+                    <div className="toc-ruler-tag" style={at(liveLeg.to)}>
+                      {metres(liveLeg.distance)} at {degrees(liveLeg.bearing)}
+                      <small>
+                        {heldLegs.length > 1 && <span>{metres(stringLength(held))} along the string, {inHand.length} pins</span>}
+                        <span>
+                          from {spaced(gridOf(clampTo(geometry, liveLeg.from)))} to {spaced(gridOf(clampTo(geometry, liveLeg.to)))}
+                        </span>
+                      </small>
+                    </div>
+                  )}
                 </div>
               )}
               {draftAt && <span className="toc-pin ghost" style={{ left: draftAt[0], top: draftAt[1] }} />}

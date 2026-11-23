@@ -2,8 +2,9 @@ import type { AiModelId } from './ai'
 import type { Autonomy } from './autonomy'
 import type { NewIntelReport, NewMissionItem } from './briefing'
 import type { Mission, ResultRow } from './mission'
+import { ideasView } from './ideas'
 import prompts from './prompts.json'
-import { applyChange, ChangeRefused, find, nameOf, STRENGTHS, WORLD, type Change, type FieldValue, type WorldData, type WorldState } from './world'
+import { APP_ENTITY_KINDS, applyChange, ChangeRefused, find, nameOf, STRENGTHS, WORLD, type Change, type FieldValue, type WorldData, type WorldState } from './world'
 
 // AI jobs: what the model is asked, what it may answer, and how an answer becomes changes to the campaign.
 //
@@ -108,6 +109,32 @@ export interface AiRequest {
   tools?: AiTool[]
 }
 
+// The API's limits on structured outputs, counted across the answer schema and every strict tool of one request: at
+// most 16 fields that may hold more than one type (anyOf, or a type list such as a field that may be null) and at most
+// 24 optional fields (left out of `required`). Past either, the request is refused before the model runs.
+export const SCHEMA_LIMITS = { unions: 16, optional: 24 } as const
+
+export function schemaComplexity(request: Pick<AiRequest, 'schema' | 'tools'>): { unions: number; optional: number } {
+  let unions = 0
+  let optional = 0
+  const walk = (node: unknown): void => {
+    if (Array.isArray(node)) return node.forEach(walk)
+    if (node === null || typeof node !== 'object') return
+    const o = node as Record<string, unknown>
+    if (o.properties !== null && typeof o.properties === 'object') {
+      const required = new Set(Array.isArray(o.required) ? o.required : [])
+      for (const [key, value] of Object.entries(o.properties as Record<string, Record<string, unknown>>)) {
+        if (Array.isArray(value.anyOf) || Array.isArray(value.type)) unions++
+        if (!required.has(key)) optional++
+      }
+    }
+    for (const value of Object.values(o)) walk(value)
+  }
+  walk(request.schema)
+  for (const tool of request.tools ?? []) walk(tool.schema)
+  return { unions, optional }
+}
+
 export interface AiTool {
   name: string
   description: string
@@ -155,6 +182,8 @@ export const storyView = (story: GmStory | undefined): { theCampaignSoFar?: Reco
 const nullable = (schema: Record<string, unknown>) => ({ anyOf: [schema, { type: 'null' }] })
 const ENTITY = WORLD.entity.fields
 const choices = (key: string) => ENTITY.find((f) => f.key === key)!.choices as readonly string[]
+// The kinds of entity the AI may propose: not the ones the app makes itself (wreck sites).
+export const AI_ENTITY_KINDS: readonly string[] = choices('kind').filter((k) => !APP_ENTITY_KINDS.includes(k))
 const BELIEF_STATUSES = ['confirmed', 'reported', 'estimated', 'assumed'] as const
 
 // One proposed change. Every field is always present; the ones an action does not use are null. A flat shape
@@ -206,7 +235,7 @@ export const EVALUATION_SCHEMA = {
           action: { type: 'string', enum: ['update_entity', 'add_entity', 'add_belief'] },
           entityId: nullable({ type: 'integer', description: 'An id from the world entities given. Required for update_entity; optional subject for add_belief.' }),
           name: nullable({ type: 'string', description: 'add_entity: a short name.' }),
-          kind: nullable({ type: 'string', enum: [...choices('kind')] }),
+          kind: nullable({ type: 'string', enum: [...AI_ENTITY_KINDS] }),
           areaId: nullable({ type: 'integer', description: 'An id from the areas given. add_entity: the area it lies in. update_entity: the area it moves to.' }),
           grid: nullable({ type: 'string', description: '8-digit grid. add_entity: where it is. update_entity: where it moves to. add_belief: the place the belief is about, when it is about one.' }),
           description: nullable({ type: 'string' }),
@@ -235,6 +264,8 @@ export interface EvaluationInput {
   state: WorldState
   // The game master's rules from the campaign's author.
   rules?: string[]
+  // The author's ideas for this role (ideas.json): inspiration, never rules.
+  ideas?: string[]
   // The game master's record of the campaign so far.
   story?: GmStory
 }
@@ -261,12 +292,15 @@ export function evaluateResultsRequest(input: EvaluationInput): AiRequest {
   const view = {
     campaign: input.campaign,
     rulesFromTheCampaignAuthor: input.rules ?? [],
+    ...ideasView(input.ideas),
     ...storyView(input.story),
     mission: {
       title: mission.title,
       map: mission.map,
       whatTheUserWanted: mission.guidance,
       debriefNotesFromTheUser: mission.notes,
+      // The team's answers to the debrief's questions: its own account, which may be wrong.
+      ...((mission.debriefAnswers ?? []).length > 0 ? { theTeamsDebrief: mission.debriefAnswers!.map(({ section, question, answer }) => ({ section, question, answer })) } : {}),
       ...(mission.ron ? { theTeamRemainsInTheField: true, dayOfTheMission: mission.day ?? 1 } : {}),
       ...((input.enablerReports ?? []).length > 0 ? { reportsFromEnablers: input.enablerReports } : {}),
       // The players' own people as the debrief left them: who came back in what state.
@@ -345,6 +379,7 @@ export function checkProposal(
     if (proposed.grid && entity && entity.values.map === '') change.values.map = map
     if (!entity) problem = 'It names a world entity that does not exist.'
     else if (entity.values.side === 'blufor') problem = 'It would change something of your own side, which only you do, in the debrief.'
+    else if (entity.values.kind === 'wreck') problem = 'It would change a wreck site. Wrecks stay as they are; the app keeps them.'
     else if (entity.values.status === 'destroyed' && proposed.status && proposed.status !== 'destroyed') problem = 'It would bring back something that was destroyed.'
     else if (Object.keys(change.values).length === 0) problem = 'It changes nothing.'
     else if (hours !== undefined && proposed.strength && typeof entity.values.strength === 'string' && entity.values.strength !== '') {
@@ -360,6 +395,7 @@ export function checkProposal(
       table: 'entity',
       values: defined({ name: proposed.name, kind: proposed.kind, side: 'opfor', theater, area: proposed.areaId, map, grid: proposed.grid, status: proposed.status ?? 'active', strength: proposed.strength, number: proposed.number, description: proposed.description, instructionId: proposed.resultId && resultIds.includes(proposed.resultId) ? proposed.resultId : null })
     }
+    if (proposed.kind && APP_ENTITY_KINDS.includes(proposed.kind)) problem = 'Wreck sites are kept by the app from the results, never proposed.'
   } else if (proposed.action === 'add_belief') {
     change = {
       op: 'create',

@@ -23,14 +23,17 @@ export interface FieldDef {
   key: string
   label: string
   // text: one line. long: free text. choice: one of `choices`. number: zero or more, or empty. ref: another
-  // record. grid: an 8-digit grid. map: one of the campaign's maps. maps: several of them.
-  type: 'text' | 'long' | 'choice' | 'number' | 'ref' | 'grid' | 'map' | 'maps'
+  // record. grid: an 8-digit grid. map: one of the campaign's maps. maps: several of them. list: several short
+  // words (a wreck site's remains). time: a game time, "1968-03-01T06:00".
+  type: 'text' | 'long' | 'choice' | 'number' | 'ref' | 'grid' | 'map' | 'maps' | 'list' | 'time'
   choices?: readonly string[]
   ref?: WorldTable
   required?: boolean
   help?: string
   // Shown as a column in lists.
   list?: boolean
+  // Only for entities of these kinds: left empty, and off the form, for any other.
+  kinds?: readonly string[]
 }
 
 export interface TableDef {
@@ -40,6 +43,15 @@ export interface TableDef {
 }
 
 const NAME: FieldDef = { key: 'name', label: 'Name', type: 'text', required: true, list: true }
+
+// A wreck site's fields are only for entities of kind wreck. How it was destroyed decides its craters (aftermath.ts).
+const WRECK = ['wreck'] as const
+export const HOWS = ['demolition', 'airStrike', 'artillery', 'smallArms', 'fire', 'unknown'] as const
+
+// Entity kinds the app makes itself and the AI may never propose.
+export const APP_ENTITY_KINDS: readonly string[] = WRECK
+const GAME_TIME = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/
+export const MAX_LIST = 200
 
 export const WORLD: Record<WorldTable, TableDef> = {
   theater: {
@@ -73,7 +85,7 @@ export const WORLD: Record<WorldTable, TableDef> = {
         key: 'kind',
         label: 'Kind',
         type: 'choice',
-        choices: ['force', 'camp', 'cache', 'base', 'installation', 'route', 'village', 'character', 'other'],
+        choices: ['force', 'camp', 'cache', 'base', 'installation', 'route', 'village', 'character', 'wreck', 'other'],
         required: true,
         list: true
       },
@@ -88,7 +100,17 @@ export const WORLD: Record<WorldTable, TableDef> = {
       { key: 'faction', label: 'Faction', type: 'text', help: 'For an enemy force or site: whose it is, such as nva or vc. Leave empty if it does not matter.' },
       { key: 'tier', label: 'Tier', type: 'text', help: 'The grade of troops, where the faction has grades, such as localForce or mainForce.' },
       { key: 'instructionId', label: 'RW_2 ID', type: 'text', help: 'The instruction ID it used the last time it was put into a mission.' },
-      { key: 'description', label: 'Description', type: 'long' }
+      { key: 'description', label: 'Description', type: 'long' },
+      // A wreck site (docs/AFTERMATH_AND_DEBRIEF.md): what is left where something was destroyed. The app writes them
+      // from a day's results and builds their objects from the wreck table (aftermath.ts).
+      { key: 'destroyedAt', label: 'Destroyed at', type: 'time', kinds: WRECK, help: 'The game time it was destroyed, such as 1968-03-01T06:00. The wreckage ages from it: smouldering the first day, cold the second, old after that.' },
+      { key: 'how', label: 'How', type: 'choice', choices: HOWS, kinds: WRECK, help: 'A strike leaves craters by everything; demolition only where something blew up.' },
+      { key: 'layout', label: 'Layout', type: 'choice', choices: ['site', 'roadside'], kinds: WRECK, help: 'site: scattered over the place. roadside: beside the road or at the bank where each was lost.' },
+      { key: 'composition', label: 'Composition', type: 'text', kinds: WRECK, help: 'The composition that stood there, when it is known. Its vehicles and buildings are what is left.' },
+      { key: 'destroyedObjects', label: 'Objects destroyed', type: 'list', kinds: WRECK, help: 'Only part of the composition was destroyed: the numbers of its objects that were. Empty: all of it.' },
+      { key: 'remains', label: 'Remains', type: 'list', kinds: WRECK, help: 'What is there, one word from the wreck table each: fuelTruck, cargoTruck, hut, cache... Used when there is no composition.' },
+      { key: 'radius', label: 'Radius (m)', type: 'number', kinds: WRECK, help: 'How far the wreckage spreads.' },
+      { key: 'from', label: 'Remains of', type: 'ref', ref: 'entity', kinds: WRECK, help: 'The world entity it was.' }
     ]
   },
   team: {
@@ -232,7 +254,7 @@ function cleanField(field: FieldDef, raw: unknown, state: WorldState, maps: stri
   const empty = raw === undefined || raw === null || raw === '' || (Array.isArray(raw) && raw.length === 0)
   if (empty) {
     if (field.required) return { problem: `${field.label} is needed.` }
-    return { value: field.type === 'maps' ? [] : field.type === 'number' || field.type === 'ref' ? null : '' }
+    return { value: field.type === 'maps' || field.type === 'list' ? [] : field.type === 'number' || field.type === 'ref' ? null : '' }
   }
   switch (field.type) {
     case 'text':
@@ -258,6 +280,15 @@ function cleanField(field: FieldDef, raw: unknown, state: WorldState, maps: stri
       const map = typeof raw === 'string' ? maps.find((m) => sameMap(m, raw)) : undefined
       return map ? { value: map } : { problem: `${field.label} must be one of this campaign's maps.` }
     }
+    case 'list': {
+      const items = Array.isArray(raw) ? raw : typeof raw === 'string' ? raw.split(',') : undefined
+      if (!items || !items.every((i) => typeof i === 'string' || typeof i === 'number')) return { problem: `${field.label} must be a list of words.` }
+      const words = items.map((i) => String(i).trim()).filter((i) => i !== '')
+      if (words.length > MAX_LIST || words.some((w) => w.length > 60)) return { problem: `${field.label} can hold up to ${MAX_LIST} words of up to 60 characters.` }
+      return { value: words }
+    }
+    case 'time':
+      return typeof raw === 'string' && GAME_TIME.test(raw.trim()) ? { value: raw.trim() } : { problem: `${field.label} must be a game time, such as 1968-03-01T06:00.` }
     case 'maps': {
       if (!Array.isArray(raw)) return { problem: `${field.label} must be a list of maps.` }
       const chosen = maps.filter((m) => raw.some((r) => typeof r === 'string' && sameMap(r, m)))
@@ -282,6 +313,8 @@ export function cleanValues(
     if ('problem' in cleaned) return cleaned
     values[field.key] = cleaned.value
   }
+  // Fields only for some kinds of entity are left empty on any other.
+  for (const field of WORLD[table].fields) if (field.kinds && !field.kinds.includes(String(values.kind))) values[field.key] = field.type === 'list' ? [] : field.type === 'number' || field.type === 'ref' ? null : ''
   const unknown = Object.keys(input).find((key) => !WORLD[table].fields.some((f) => f.key === key))
   if (unknown) return { problem: `'${unknown}' is not a field of a ${WORLD[table].label.toLowerCase()}.` }
 

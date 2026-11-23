@@ -41,7 +41,7 @@ describe('the author’s guidance on the RW_2 systems', () => {
 
   it('takes the profile’s own settings over the overall ones', () => {
     expect(authorSettings('staticDefense', 'sog')).toEqual({ spawnMode: 'timer', spawnDelay: 0 })
-    expect(authorSettings('staticDefense', 'seal')).toEqual({ spawnMode: 'detected' })
+    expect(authorSettings('staticDefense', 'seal')).toEqual({ spawnMode: 'detected', safetyRadius: 200 })
     expect(authorSettings('convoy', 'seal')).toEqual({ spawnMode: 'timer', spawnDelay: 0 })
     expect(authorSettings('tracker', 'sog')).toEqual({})
   })
@@ -74,7 +74,8 @@ describe('what each AI job is given', () => {
     expect(systems.map((s) => s.system)).toEqual(expect.arrayContaining(['convoy', 'staticDefense', 'tracker']))
     // Never-in-SOG and hand-placed systems are left out.
     for (const id of ['camp', 'hvt', 'destroyComms', 'stabo', 'homeBase']) expect(systems.map((s) => s.system), id).not.toContain(id)
-    expect(systems.find((s) => s.system === 'staticDefense')).toMatchObject({ aiCanPlaceItInAMission: false })
+    expect(systems.find((s) => s.system === 'staticDefense')).toMatchObject({ aiCanPlaceItInAMission: true })
+    expect(systems.find((s) => s.system === 'stabo')).toBeUndefined()
     const advance = JSON.parse(advanceWorldRequest(world(), { assessment: 'a', intents: [] }).user.replace(/^[^{]*/, ''))
     expect(advance.rw2Systems).toEqual(systems)
     const setup = setupCampaignRequest({ campaign: world().campaign, map: { worldName: 'rtbf_oscar_eight', label: 'Oscar Eight', metresAcross: 20480 }, assets, state: emptyWorld(), places: [], profileId: 'seal' })

@@ -12,6 +12,8 @@ import { systemFor } from '../../shared/rw2/registry'
 const FACTION_LABELS: Record<string, string> = { any: 'Either enemy', civilian: 'Civilian', '80s': '1980s (not used)' }
 const factionLabel = (faction: string): string => FACTION_LABELS[faction] ?? assetsFor(faction)?.label ?? faction
 const systemLabel = (id: string): string => systemFor('instruction', id)?.label ?? id
+const MOD_LABELS: Record<string, string> = { unsung: 'Unsung' }
+const modLabel = (mod: string): string => MOD_LABELS[mod] ?? mod
 const kindOf = (c: Composition): string => (c.id.split('/')[1] ?? '').replace(/_/g, ' ')
 
 // What a composition may be: the systems its card names, and always a Generic Composition.
@@ -133,6 +135,14 @@ function Card({ composition, inUse, why }: { composition: Composition; inUse: bo
                       .join(', ')}
                   </div>
                 ))}
+              </td>
+            </tr>
+          )}
+          {(composition.requires ?? []).length > 0 && (
+            <tr>
+              <th>Needs these mods</th>
+              <td>
+                {composition.requires!.map(modLabel).join(', ')}. Without them the game leaves those objects out and spawns the rest.
               </td>
             </tr>
           )}
@@ -268,7 +278,12 @@ export function Compositions({ campaign }: { campaign: CampaignSummary }) {
             {shown.map((c) => (
               <tr key={c.id} className={selected === c.id ? 'selected' : undefined} onClick={() => setSelected(c.id)}>
                 <td>
-                  {c.name} {c.state !== 'intact' && <span className="tag warn">{c.state}</span>} {!inUse(c) && <span className="tag">not in this campaign</span>}
+                  {c.name} {c.state !== 'intact' && <span className="tag warn">{c.state}</span>} {!inUse(c) && <span className="tag">not in this campaign</span>}{' '}
+                  {(c.requires ?? []).map((m) => (
+                    <span key={m} className="tag">
+                      {modLabel(m)}
+                    </span>
+                  ))}
                 </td>
                 <td>{factionLabel(c.faction)}</td>
                 <td>{kindOf(c)}</td>

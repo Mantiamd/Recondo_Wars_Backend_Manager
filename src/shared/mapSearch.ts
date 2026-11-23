@@ -112,6 +112,148 @@ export function nearest(features: MapFeature[], p: Point, { kinds, maxDistance =
   return found.sort((a, b) => a.distance - b.distance).slice(0, limit)
 }
 
+// --- Off the road ---------------------------------------------------------------------------------------------
+
+// A site set back from a road or trail (trucks hidden under the trees beside it).
+export interface OffRoadSpot {
+  // The centre of the 8-digit grid square chosen, and its grid.
+  pos: Point
+  grid: string
+  // The road or trail it is set back from, and how far its centre lies from the nearest one.
+  roadKind: string
+  fromRoad: number
+  // How far it was moved from the point asked for; 0 when that point was already right.
+  moved: number
+}
+
+export interface OffRoadOptions {
+  // How far off the point may be moved, in metres. A point further than this from any road is left alone.
+  maxMove?: number
+  // How close to the distance asked for is close enough, in metres.
+  tolerance?: number
+  // Whether the site may stand at a point (not in water, not on a building). Any point when not given.
+  clear?: (q: Point) => boolean
+}
+
+// The centre of the 10 m grid square a point lies in.
+const squareCentre = ([x, y]: Point): Point => [Math.floor(x / 10) * 10 + 5, Math.floor(y / 10) * 10 + 5]
+
+// The point `metres` off the road or trail segment nearest p, on the side p lies, measured from the centre of an
+// 8-digit grid square because that is all a mission can say. The spot is measured again against every road and
+// trail, so at a bend or junction it is not left closer to another one: the other side is tried, then neither.
+// A point that already lies at about that distance is kept as it is, so a site given again stays put. A spot that
+// is not `clear` (water, a building) is never chosen.
+export function offRoadSpot(lines: MapFeature[], p: Point, metres: number, { maxMove = 500, tolerance = 5, clear = () => true }: OffRoadOptions = {}): OffRoadSpot | undefined {
+  const roads = lines.filter((f) => pointsOf(f).length > 1)
+  const fromNearest = (q: Point): { distance: number; kind: string } => {
+    let best = { distance: Infinity, kind: '' }
+    for (const f of roads) {
+      const d = snapToLine(pointsOf(f), q)!.distance
+      if (d < best.distance) best = { distance: d, kind: f.kind ?? '' }
+    }
+    return best
+  }
+  const good = (q: Point) => Math.abs(fromNearest(q).distance - metres) <= tolerance && clear(q)
+  const spot = (q: Point, moved: number): OffRoadSpot => {
+    const near = fromNearest(q)
+    return { pos: q, grid: gridOf(q), roadKind: near.kind, fromRoad: Math.round(near.distance), moved: Math.round(moved) }
+  }
+  const start = squareCentre(p)
+  if (good(start)) return spot(start, 0)
+  // The stretches of road or trail near p, nearest first. At a junction or a tight bend both sides of the nearest
+  // may lie too close to another road, or in water, so the next ones along are tried too.
+  const segments: { a: Point; b: Point; at: Point; distance: number }[] = []
+  for (const f of roads) {
+    const points = pointsOf(f)
+    for (let i = 1; i < points.length; i++) {
+      const [a, b] = [points[i - 1]!, points[i]!]
+      if (distance(a, b) === 0) continue
+      const snap = snapToLine([a, b], p)!
+      if (snap.distance <= maxMove) segments.push({ a, b, at: snap.point, distance: snap.distance })
+    }
+  }
+  segments.sort((x, y) => x.distance - y.distance)
+  for (const { a, b, at } of segments.slice(0, 30)) {
+    const length = distance(a, b)
+    // The unit normal to the segment, turned to the side p lies on (either side when p is on the road).
+    let normal: Point = [-(b[1] - a[1]) / length, (b[0] - a[0]) / length]
+    if ((p[0] - at[0]) * normal[0] + (p[1] - at[1]) * normal[1] < 0) normal = [-normal[0], -normal[1]]
+    for (const side of [1, -1]) {
+      const target: Point = [at[0] + side * normal[0] * metres, at[1] + side * normal[1] * metres]
+      // Of the grid squares around the target, the one whose distance from the roads is nearest to the one asked for.
+      const centre = squareCentre(target)
+      const squares: Point[] = []
+      for (const dx of [-10, 0, 10]) for (const dy of [-10, 0, 10]) squares.push([centre[0] + dx, centre[1] + dy])
+      const chosen = squares
+        .map((q) => ({ q, off: Math.abs(fromNearest(q).distance - metres) }))
+        .filter((x) => x.off <= tolerance && clear(x.q))
+        .sort((x, y) => x.off - y.off || distance(x.q, target) - distance(y.q, target))[0]
+      if (chosen) return spot(chosen.q, distance(start, chosen.q))
+    }
+  }
+  return undefined
+}
+
+// --- Clear ground -----------------------------------------------------------------------------------------------
+
+// Where a site may stand, and how far it was moved to get there.
+export interface ClearSpot {
+  pos: Point
+  grid: string
+  moved: number
+}
+
+// The nearest 8-digit grid square centre to p where `clear` holds, searching outwards ring by ring up to maxMove
+// metres. p's own square is kept when it is clear, so a site given again stays put.
+export function nearestClearSpot(p: Point, clear: (q: Point) => boolean, { maxMove = 300 } = {}): ClearSpot | undefined {
+  const start = squareCentre(p)
+  if (clear(start)) return { pos: start, grid: gridOf(start), moved: 0 }
+  for (let ring = 1; ring * 10 <= maxMove; ring++) {
+    const squares: Point[] = []
+    for (let dx = -ring; dx <= ring; dx++)
+      for (let dy = -ring; dy <= ring; dy++) if (Math.max(Math.abs(dx), Math.abs(dy)) === ring) squares.push([start[0] + dx * 10, start[1] + dy * 10])
+    // Within a ring, the squares nearest p first.
+    const found = squares
+      .filter((q) => distance(q, start) <= maxMove)
+      .sort((a, b) => distance(a, p) - distance(b, p))
+      .find(clear)
+    if (found) return { pos: found, grid: gridOf(found), moved: Math.round(distance(start, found)) }
+  }
+  return undefined
+}
+
+// How a site of this radius stands clear of roads, trails and water: its edge at least `gap` metres from the edge
+// of each (a road's width, a waterway's average width). Lines are only those near enough to matter; pass the
+// features within reach of the search. `water` false leaves waterways out, for a site built to stand at the water.
+export function siteClearOf(roads: MapFeature[], water: MapFeature[], radius: number, gap: number): (q: Point) => boolean {
+  const width = (f: MapFeature, key: string) => (typeof f.data[key] === 'number' && Number.isFinite(f.data[key]) ? (f.data[key] as number) : 0)
+  return (q) =>
+    roads.every((f) => (distanceTo(f, q) ?? Infinity) >= width(f, 'width') / 2 + radius + gap) &&
+    water.every((f) => (distanceTo(f, q) ?? Infinity) >= width(f, 'avgWidth') / 2 + radius + gap)
+}
+
+// A field from the Map Index, as RW_2's Civilian Activity takes it: centre, size and direction.
+export interface FieldRow {
+  pos: Point
+  size: [number, number]
+  dir: number
+}
+
+// The fields within a distance of a point, nearest first.
+export function fieldsNear(fields: MapFeature[], p: Point, within: number, limit = 8): FieldRow[] {
+  return fields
+    .flatMap((f) => {
+      const pos = positionOf(f)
+      const size = f.data.size
+      if (!pos || !isPoint(size) || distance(pos, p) > within) return []
+      const dir = typeof f.data.dir === 'number' && Number.isFinite(f.data.dir) ? f.data.dir : 0
+      return [{ pos, size: [size[0]!, size[1]!] as [number, number], dir, d: distance(pos, p) }]
+    })
+    .sort((a, b) => a.d - b.d)
+    .slice(0, limit)
+    .map(({ pos, size, dir }) => ({ pos, size, dir }))
+}
+
 export interface FlatSite {
   pos: Point
   grid: string

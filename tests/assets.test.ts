@@ -164,3 +164,28 @@ describe('campaign asset storage', () => {
     expect(store.assets('RW_MISSING_AAA')).toBeUndefined()
   })
 })
+
+describe('AA guns in two calibres', () => {
+  it('SEAL takes a heavy gun 10% of the time, SOG 50%; one empty list falls back to the other', async () => {
+    const { aaGunsOf, heavyPercent, pickAaGun } = await import('../src/shared/staticDefense')
+    expect([heavyPercent('seal'), heavyPercent('sog')]).toEqual([10, 50])
+    const guns = aaGunsOf(startingCampaignAssets('nva'), 'nva')
+    expect(guns.light).toContain('uns_ZPU2_NVA')
+    expect(guns.heavy).toEqual(['uns_S60_NVA', 'uns_Type74_NVA', 'uns_ZU23_NVA'])
+    const roll = (...r: number[]) => () => r.shift() ?? 0
+    expect(pickAaGun(guns, 'seal', roll(0.09, 0))).toBe('uns_S60_NVA')
+    expect(pickAaGun(guns, 'seal', roll(0.11, 0))).toBe('uns_ZPU2_NVA')
+    expect(pickAaGun(guns, 'sog', roll(0.49, 0.99))).toBe('uns_ZU23_NVA')
+    expect(pickAaGun({ light: guns.light, heavy: [] }, 'sog', roll(0, 0))).toBe('uns_ZPU2_NVA')
+    expect(pickAaGun({ light: [], heavy: [] }, 'sog')).toBeUndefined()
+  })
+
+  it('a campaign stored before the heavy list existed takes the faction file’s; one emptied on purpose stays empty', () => {
+    const stored = startingCampaignAssets('nva_vc').map((f) => ({ ...f, roles: Object.fromEntries(Object.entries(f.roles).filter(([r]) => r !== 'heavyAaGuns')) }))
+    const loaded = cleanCampaignAssets(stored, 'nva_vc')
+    expect('assets' in loaded && loaded.assets.map((f) => f.roles.heavyAaGuns)).toEqual([assetsFor('vc')!.roles.heavyAaGuns, assetsFor('nva')!.roles.heavyAaGuns])
+    const emptied = startingCampaignAssets('vc')
+    emptied[0]!.roles.heavyAaGuns = []
+    expect(cleanCampaignAssets(emptied, 'vc')).toEqual({ assets: emptied })
+  })
+})

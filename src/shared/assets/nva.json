@@ -2,7 +2,7 @@
   "faction": "nva",
   "label": "NVA",
   "status": "confirmed",
-  "notes": "Supplied by the user on 2026-11-20. Two variants, NVA '65 and NVA '68, chosen once per campaign; the '68 classnames are the '65 ones with 65 replaced by 68. The squad leader the user named comes first in the riflemen list, followed by the list as given. The NVA use no water systems, mortars, HVT or POW. Scouts, gun crew, drivers, trucks, armed vehicles and AA guns are the mod's defaults, which the user kept. The officer is stored but no system the NVA use takes one yet. With no variant chosen the faction fields NVA '65.",
+  "notes": "Supplied by the user on 2026-11-20. Two variants, NVA '65 and NVA '68, chosen once per campaign; the '68 classnames are the '65 ones with 65 replaced by 68. The squad leader the user named comes first in the riflemen list, followed by the list as given. The NVA use no water systems, mortars, HVT or POW. Scouts, gun crew, drivers, trucks, armed vehicles and AA guns are the mod's defaults, which the user kept. The officer is stored but no system the NVA use takes one yet. With no variant chosen the faction fields NVA '65. AA guns in two calibres, supplied by the user on 2026-11-22: light (staticGuns) and heavy (heavyAaGuns); the uns_ classnames need the Unsung mod.",
   "unusedSystems": [
     "boatRoute",
     "waterwayAmbush",
@@ -126,9 +126,15 @@
     ],
     "mortars": [],
     "staticGuns": [
+      "uns_ZPU2_NVA",
       "vn_o_nva_static_dshkm_high_02",
       "vn_o_nva_static_zgu1_01",
       "vn_o_nva_static_zpu4"
+    ],
+    "heavyAaGuns": [
+      "uns_S60_NVA",
+      "uns_Type74_NVA",
+      "uns_ZU23_NVA"
     ],
     "trucks": [
       "vn_o_wheeled_z157_01",

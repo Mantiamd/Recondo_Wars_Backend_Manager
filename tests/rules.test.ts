@@ -16,7 +16,7 @@ import { draftableFor, draftMissionRequest, draftToMission, type DraftReply } fr
 import { checkSetup, readSetup, resolveAreaName, type SetupReply } from '../src/shared/aiSetup'
 import { startingCampaignAssets } from '../src/shared/assets/campaign'
 import { checkMission, emptyMission, newInstruction, type Mission } from '../src/shared/mission'
-import { forbiddenSystems, isObjective, playersDetectedIn, tooCloseToOtherTeams, RULE_ROLES, RULES, ruleIssues, rulesFor, ruleTexts } from '../src/shared/rules'
+import { forbiddenSystems, isObjective, placesOf, playersDetectedIn, tooCloseToOtherTeams, RULE_ROLES, RULES, ruleIssues, rulesFor, ruleTexts } from '../src/shared/rules'
 import { readExport } from '../src/shared/rw2/exportDocument'
 import { systemFor } from '../src/shared/rw2/registry'
 import { defaultTheater, emptyWorld, emptyWorldData } from '../src/shared/world'
@@ -51,7 +51,9 @@ describe('the author’s rules', () => {
     expect(forbiddenSystems('sog', { playersDetected: false })).toContain('tracker')
     expect(forbiddenSystems('sog', { playersDetected: true })).not.toContain('tracker')
     expect(forbiddenSystems('sog', { playersDetected: true })).toContain('boobyTrapArea')
-    expect(forbiddenSystems('seal', { playersDetected: true })).toEqual(expect.arrayContaining(['photograph', 'soilSample', 'tracker', 'wiretap', 'destroyComms']))
+    expect(forbiddenSystems('seal', { playersDetected: true })).toEqual(expect.arrayContaining(['soilSample', 'tracker', 'wiretap', 'destroyComms']))
+    // Photograph was allowed for SEAL by the author on 2026-11-22.
+    expect(forbiddenSystems('seal')).not.toContain('photograph')
     expect(forbiddenSystems('seal')).not.toContain('boobyTrapArea')
   })
 
@@ -325,5 +327,42 @@ describe('setting up a campaign’s world', () => {
       expect(calls[0]!.request.user).toContain('Tap the line on the valley trail.')
       expect(missions.view(id)!.mission.instructions).toMatchObject([{ type: 'wiretap', grid: '11020811' }])
     })
+  })
+})
+
+describe('static defense: each gun counts and is measured', () => {
+  const sd = (sites: string[]) => ({ type: 'staticDefense', id: 'AA', label: 'AA', grid: '', extra: { sites: `[${sites.map((g) => `["${g}", 0]`).join(', ')}]` } })
+  const cache = { type: 'destroy', id: 'Cache', label: 'Cache', grid: '11000800' }
+
+  it('reads one grid per site', () => {
+    expect(placesOf(sd(['11100800', '11120800']))).toEqual(['11100800', '11120800'])
+    expect(placesOf(cache)).toEqual(['11000800'])
+  })
+
+  it('more than 12 guns is flagged, 12 is not', () => {
+    const twelve = Array.from({ length: 12 }, (_, n) => `11${String(10 + n).padStart(2, '0')}0800`)
+    expect(ruleIssues([cache, sd(twelve)], 'sog').filter((i) => /more than 12/.test(i.message))).toEqual([])
+    expect(ruleIssues([cache, sd([...twelve, '11250800'])], 'sog').map((i) => i.message)).toContainEqual(expect.stringMatching(/^The mission has 13 of Static Defense, more than 12/))
+  })
+
+  it('a gun beyond 2 km of the objectives is flagged by its site', () => {
+    const issues = ruleIssues([cache, sd(['11150800', '13500800'])], 'seal').map((i) => i.message)
+    expect(issues).toEqual([expect.stringMatching(/^AA, site 2: it is 2500 m from the nearest objective/)])
+  })
+})
+
+describe('static defense that appears on detection', () => {
+  const cache = { type: 'destroy', id: 'Cache', label: 'Cache', grid: '11000800' }
+  const guns = (spawnMode: string | undefined, sites: string[]) => ({ type: 'staticDefense', id: 'AA', label: 'AA', grid: '', overrides: spawnMode ? { spawnMode } : {}, extra: { sites: `[${sites.map((g) => `["${g}", 0]`).join(', ')}]` } })
+  const near = (issues: { message: string }[]) => issues.map((i) => i.message).filter((m) => /300 metres/.test(m))
+
+  it('a detected-mode gun closer than 300 m to an objective is flagged; one 300 m or more away is not', () => {
+    expect(near(ruleIssues([cache, guns('detected', ['11200800', '11350800'])], 'seal'))).toEqual([expect.stringMatching(/^AA, site 1: it is only 200 m from an objective/)])
+  })
+
+  it('a gun that does not wait for detection keeps the plain 100 m rule', () => {
+    expect(near(ruleIssues([cache, guns('timer', ['11200800'])], 'sog'))).toEqual([])
+    // The mod's own default spawn mode is trigger, so a gun with none set is not measured by this rule either.
+    expect(near(ruleIssues([cache, guns(undefined, ['11200800'])], 'seal'))).toEqual([])
   })
 })

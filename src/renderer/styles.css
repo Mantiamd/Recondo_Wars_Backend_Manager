@@ -1333,15 +1333,44 @@ textarea.mono {
   stroke-linejoin: round;
   opacity: 0.93;
 }
-.toc-ruler line {
-  stroke: #111;
-  stroke-width: 2;
-  stroke-dasharray: 7 5;
+/* A string run from push pin to push pin: red twine, a lighter thread over it for the twist, a shadow on the map. */
+.toc-string {
+  filter: drop-shadow(1px 2px 1.5px rgba(0, 0, 0, 0.55));
 }
-.toc-ruler circle {
-  fill: #fff;
-  stroke: #111;
-  stroke-width: 2;
+.toc-string polyline,
+.toc-string path {
+  fill: none;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.toc-string .twine {
+  stroke: #8e1d14;
+  stroke-width: 2.4;
+}
+.toc-string .twist {
+  stroke: rgba(255, 214, 196, 0.6);
+  stroke-width: 1;
+  stroke-dasharray: 2 4;
+}
+/* The pins a string runs between: steel heads, so they are not taken for a note's pin. */
+.toc-pin.string-pin {
+  margin: -6px 0 0 -6px;
+  background: radial-gradient(circle at 35% 30%, #f1f6ff 0 12%, #6d8fc4 38%, #2a4a82 78%, #162c52);
+  cursor: pointer;
+}
+.toc-string-fixed .string-pin,
+.toc-string-fixed .toc-ruler-tag {
+  pointer-events: none;
+}
+.toc-leg {
+  position: absolute;
+  padding: 0 4px;
+  background: rgba(253, 246, 216, 0.92);
+  color: #1d1d1d;
+  font: 700 11px/1.4 var(--font-data);
+  white-space: nowrap;
+  transform: translate(-50%, -50%);
+  pointer-events: none;
 }
 .toc-ruler-tag {
   position: absolute;
@@ -1359,6 +1388,23 @@ textarea.mono {
   display: block;
   font-weight: 400;
   font-size: 11px;
+}
+.toc-ruler-tag small span {
+  display: block;
+}
+button.toc-ruler-tag,
+.toc-ruler-tag.open {
+  border-radius: 0;
+  text-align: left;
+  pointer-events: auto;
+}
+.toc-ruler-tag.open {
+  z-index: 7;
+}
+.toc-ruler-tag button.link {
+  margin-top: 3px;
+  color: #7a1b12;
+  font: 700 11px/1.3 var(--font-body);
 }
 .toc-sheen {
   position: absolute;
@@ -1625,4 +1671,49 @@ textarea.mono {
   fill: var(--muted);
   font-size: 10px;
   font-family: var(--font-data);
+}
+
+/* A mission's area of operations on the Operations Map: the box of 1 km squares the order gives, drawn under the notes. */
+.toc-area {
+  position: absolute;
+  border: 2px dashed rgba(150, 110, 0, 0.85);
+  background: rgba(255, 220, 90, 0.10);
+  pointer-events: none;
+}
+.toc-area.old {
+  opacity: 0.4;
+}
+
+/* The team's debrief on After Action: questions grouped in sections, every one optional. */
+.debrief-form details {
+  border-top: 1px solid var(--line);
+  padding: 6px 0;
+}
+.debrief-form summary {
+  cursor: pointer;
+  font-weight: 600;
+}
+.debrief-question {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin: 10px 0 0 12px;
+}
+.debrief-ask {
+  color: var(--text);
+}
+.debrief-question textarea {
+  width: 100%;
+}
+.debrief-rows table input,
+.debrief-rows table select {
+  width: 100%;
+  min-width: 70px;
+}
+.debrief-rows > button {
+  align-self: flex-start;
+  margin-top: 4px;
+}
+input.short {
+  width: 70px;
 }

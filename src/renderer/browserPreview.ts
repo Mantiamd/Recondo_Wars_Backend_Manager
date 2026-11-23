@@ -15,7 +15,7 @@ import { cleanNewCampaign, deleteConfirmed, makeCampaignId, type CampaignSummary
 import { error } from '../shared/rw2/issues'
 import { getGuidance } from '../shared/guidance'
 import { mapLabel } from '../shared/maps'
-import { operationsOf, type PinnedNote, type Stroke } from '../shared/tocMap'
+import { operationsOf, type MapString, type PinnedNote, type Stroke } from '../shared/tocMap'
 import { tocMapApi } from '../shared/tocMapService'
 
 // When the renderer is opened in a plain browser (the dev server URL) there is no Electron preload, so
@@ -155,6 +155,7 @@ export function installBrowserPreview(): void {
   // The operations map, in memory: the same rules, with the preview's own world, briefing and mission behind it.
   const pins = new Map<string, PinnedNote[]>()
   const strokes = new Map<string, Stroke[]>()
+  const strings = new Map<string, MapString[]>()
   let nextMapId = 1
   const tocMap = tocMapApi({
     sources: (id) => {
@@ -173,7 +174,10 @@ export function installBrowserPreview(): void {
     strokes: (id) => [...(strokes.get(id) ?? [])],
     addStrokes: (id, added, createdAt) => void strokes.set(id, [...(strokes.get(id) ?? []), ...added.map((s) => ({ ...s, id: nextMapId++, createdAt }))]),
     removeStrokes: (id, ids) => void strokes.set(id, (strokes.get(id) ?? []).filter((s) => !ids.includes(s.id))),
-    wipe: (id, map, sheet) => void strokes.set(id, (strokes.get(id) ?? []).filter((s) => !(s.map.toLowerCase() === map.toLowerCase() && s.sheet === sheet)))
+    wipe: (id, map, sheet) => void strokes.set(id, (strokes.get(id) ?? []).filter((s) => !(s.map.toLowerCase() === map.toLowerCase() && s.sheet === sheet))),
+    strings: (id) => [...(strings.get(id) ?? [])],
+    addString: (id, added, createdAt) => void strings.set(id, [...(strings.get(id) ?? []), { ...added, id: nextMapId++, createdAt }]),
+    removeString: (id, stringId) => void strings.set(id, (strings.get(id) ?? []).filter((s) => s.id !== stringId))
   })
 
   const api: RwbmApi = {

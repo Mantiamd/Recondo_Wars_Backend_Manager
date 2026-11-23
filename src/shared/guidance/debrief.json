@@ -1,0 +1,123 @@
+{
+  "about": "The team's debrief on return (docs/AFTERMATH_AND_DEBRIEF.md section 6): the questions every team is asked, in order. Each profile adds its own under `debrief` in guidance/<profile>.json. Every question is optional. kind: text (free words), choice (one of `choices`, with a note), counts (numbers, one per `counts`), sightings (SALUTE rows, each with a grid), places (what, grid and a note, a row each), destroyed (what, how many, grid, how). sightings and places rows become spot reports on the S-2 Shop; destroyed rows become wreck sites and a spot report. gameMasterOnly answers go to the game master's evaluation only, not the unit journal. prefill names what the app fills in from the game's results (only what the team itself would know): broughtBack, enemyKilled, destroyedTasks.",
+  "common": [
+    {
+      "id": "insertion",
+      "section": "Insertion",
+      "question": "How did you go in, and where? Was the landing zone or insertion point quiet, watched or hot?",
+      "kind": "choice",
+      "choices": ["quiet", "watched", "hot"],
+      "placeholder": "Method and grid, e.g. inserted by UH-1 at first light, LZ at 0452 1873"
+    },
+    {
+      "id": "route",
+      "section": "Movement",
+      "question": "Which way did you move? Terrain, vegetation, water crossings, obstacles.",
+      "kind": "text",
+      "placeholder": "You can also draw the route on the Operations Map."
+    },
+    {
+      "id": "enemySeen",
+      "section": "The enemy",
+      "question": "Enemy seen (SALUTE): size, activity, location, unit or uniform, time, equipment.",
+      "kind": "sightings"
+    },
+    {
+      "id": "trails",
+      "section": "The enemy",
+      "question": "Trails, roads and waterways: width, surface, signs of use, direction of travel, commo wire, rest stops.",
+      "kind": "places",
+      "placeholder": "e.g. Trail 2 m wide, fresh sandal prints heading south, commo wire along the east side"
+    },
+    {
+      "id": "installations",
+      "section": "The enemy",
+      "question": "Installations found: bunkers, camps, caches, gun positions. Size, occupied or empty.",
+      "kind": "places",
+      "placeholder": "e.g. Six bunkers with overhead cover, recently used, empty"
+    },
+    {
+      "id": "destroyed",
+      "section": "Results",
+      "question": "What did you destroy?",
+      "kind": "destroyed",
+      "prefill": "destroyedTasks"
+    },
+    {
+      "id": "broughtBack",
+      "section": "Results",
+      "question": "What did you bring back? Prisoners, documents, weapons, equipment.",
+      "kind": "text",
+      "prefill": "broughtBack"
+    },
+    {
+      "id": "enemyCasualties",
+      "section": "Results",
+      "question": "Enemy casualties.",
+      "kind": "counts",
+      "counts": [
+        { "id": "confirmed", "label": "Confirmed killed (body count)" },
+        { "id": "probable", "label": "Probably killed" }
+      ],
+      "prefill": "enemyKilled"
+    },
+    {
+      "id": "losses",
+      "section": "Our losses",
+      "question": "Equipment lost or left behind, especially radios, codes and weapons. (People are recorded under casualties above.)",
+      "kind": "text"
+    },
+    {
+      "id": "detection",
+      "section": "Contact",
+      "question": "Were you detected? When and how did you know? Trackers, dogs, signal shots?",
+      "kind": "choice",
+      "choices": ["not detected", "possibly", "detected"],
+      "gameMasterOnly": true
+    },
+    {
+      "id": "contact",
+      "section": "Contact",
+      "question": "How did contact start, how strong was the enemy's reaction, and how fast did it come?",
+      "kind": "text",
+      "gameMasterOnly": true
+    },
+    {
+      "id": "civilians",
+      "section": "Civilians",
+      "question": "Who did you meet, how did they act, and could they have reported you?",
+      "kind": "text"
+    },
+    {
+      "id": "extraction",
+      "section": "Extraction",
+      "question": "How and where did you come out? Cold or hot, any aircraft hit?",
+      "kind": "choice",
+      "choices": ["cold", "hot"]
+    },
+    {
+      "id": "support",
+      "section": "Support and weather",
+      "question": "Air or artillery used, and how well it worked; radio contact and relay.",
+      "kind": "text"
+    },
+    {
+      "id": "weather",
+      "section": "Support and weather",
+      "question": "Weather and light: moon, rain, visibility, and what difference they made.",
+      "kind": "text"
+    },
+    {
+      "id": "assessment",
+      "section": "Assessment",
+      "question": "Did you do what you were sent to do? In the team leader's own words.",
+      "kind": "text"
+    },
+    {
+      "id": "recommendations",
+      "section": "Assessment",
+      "question": "Recommendations and lessons. Is the area worth going back to?",
+      "kind": "text"
+    }
+  ]
+}

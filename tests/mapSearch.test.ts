@@ -6,7 +6,7 @@ import { seedBundledMaps } from '../src/main/mapLibrary'
 import { MapTools } from '../src/main/mapTools'
 import { MapStore } from '../src/main/storage/mapStore'
 import { cleanPlace } from '../src/shared/mapLibrary'
-import { bearing, findRoute, flatSitesNear, gridOf, nearest, summarizeArea, summarizeSquares, type Terrain } from '../src/shared/mapSearch'
+import { bearing, distance, distanceTo, findRoute, flatSitesNear, gridOf, nearest, nearestClearSpot, offRoadSpot, positionOf, siteClearOf, summarizeArea, summarizeSquares, type Terrain } from '../src/shared/mapSearch'
 import type { MapFeature } from '../src/shared/rw2/mapIndex'
 
 // A small network:   n0 --trail-- n1 --road-- n2      n3 --trail-- n4 (not connected to the rest)
@@ -58,6 +58,57 @@ describe('flat sites', () => {
 
   it('can ask for room for something bigger', () => {
     expect(flatSitesNear(sites, [0, 0], { minRadius: 25 }).map((s) => s.pos)).toEqual([[300, 0]])
+  })
+})
+
+describe('off the road', () => {
+  it('sets a site 40 m off the nearest stretch, on the side the point asked for lies', () => {
+    const north = offRoadSpot(lines, [1500, 3], 40)!
+    expect(north.pos[1]).toBeGreaterThan(0)
+    expect(Math.abs(north.fromRoad - 40)).toBeLessThanOrEqual(5)
+    expect(north.roadKind).toBe('ROAD')
+    expect(north.grid).toBe(gridOf(north.pos))
+    const south = offRoadSpot(lines, [1500, -100], 40)!
+    expect(south.pos[1]).toBeLessThan(0)
+    expect(Math.abs(south.fromRoad - 40)).toBeLessThanOrEqual(5)
+  })
+
+  it('leaves a point that is already about that far off where it is', () => {
+    expect(offRoadSpot(lines, [1504, 44], 40)).toMatchObject({ pos: [1505, 45], moved: 0 })
+  })
+
+  it('at a junction, never ends up closer than that to another road or trail', () => {
+    const spot = offRoadSpot(lines, [1003, -3], 40)!
+    for (const l of lines) expect(nearest([l], spot.pos)[0]!.distance).toBeGreaterThanOrEqual(35)
+  })
+
+  it('never chooses a spot that is not clear (water, a building)', () => {
+    // A canal along the north side of the road: the north is never chosen, so the site goes south.
+    const spot = offRoadSpot(lines, [1500, 3], 40, { clear: ([, y]) => y < 0 })!
+    expect(spot.pos[1]).toBeLessThan(0)
+    expect(offRoadSpot(lines, [1500, 3], 40, { clear: () => false })).toBeUndefined()
+  })
+
+  it('moves nothing that lies far from any road or trail', () => {
+    expect(offRoadSpot(lines, [5500, 2000], 40)).toBeUndefined()
+  })
+
+  it('keeps any site’s edge a gap from the edge of every road and waterway, moving it to the nearest spot that does', () => {
+    const water: MapFeature[] = [{ kind: 'river', data: { avgWidth: 20, points: [[0, 300], [3000, 300]] } }]
+    const roads = lines.map((l) => ({ ...l, data: { ...l.data, width: 4 } }))
+    const clear = siteClearOf(roads, water, 15, 5)
+    // On the road: 2 m half width + 15 m radius + 5 m gap is 22 m.
+    expect(clear([1500, 0])).toBe(false)
+    expect(clear([1500, 25])).toBe(true)
+    // 10 m half width of the river + 20 m.
+    expect(clear([1500, 275])).toBe(false)
+    const spot = nearestClearSpot([1500, 3], clear)!
+    expect(clear(spot.pos)).toBe(true)
+    expect(spot.moved).toBeLessThanOrEqual(30)
+    expect(nearestClearSpot([1505, 105], clear)).toEqual({ pos: [1505, 105], grid: gridOf([1505, 105]), moved: 0 })
+    expect(nearestClearSpot([1500, 3], () => false)).toBeUndefined()
+    // A site built for the water's edge is measured against the roads only.
+    expect(siteClearOf(roads, [], 15, 5)([1500, 290])).toBe(true)
   })
 })
 
@@ -191,6 +242,62 @@ describe('the official maps', () => {
     // The delta's paths are in more than a hundred separate pieces, so there is no way through on foot.
     expect(tools.route('rtbf_tien_giang', from, to, 'foot')).toBeUndefined()
     expect(tools.route('rtbf_tien_giang', from, [from[0] + 300, from[1] + 200], 'foot')).toBeDefined()
+  })
+
+  it('trucks can be set 40 m off a road or trail, clear of water and buildings, near most stretches of both maps', () => {
+    for (const worldName of ['rtbf_oscar_eight', 'rtbf_tien_giang']) {
+      const terrain = tools.terrain(worldName)!
+      const roads = tools.layers(worldName)!.roads
+      let tried = 0
+      let placed = 0
+      for (let i = 0; i < roads.length; i += Math.max(1, Math.floor(roads.length / 40))) {
+        const on = roads[i]!.points[Math.floor(roads[i]!.points.length / 2)]!
+        tried++
+        const spot = tools.offRoad(worldName, on, 40, 20, 5)
+        if (!spot) continue
+        placed++
+        expect(Math.abs(spot.fromRoad - 40)).toBeLessThanOrEqual(5)
+        expect(distance(spot.pos, on)).toBeLessThanOrEqual(540)
+        for (const w of terrain.lists['water.lines'] ?? []) expect(distanceTo(w, spot.pos)!).toBeGreaterThanOrEqual(Number(w.data.avgWidth) / 2 + 25)
+        for (const r of terrain.lists['roads.lines'] ?? []) expect(distanceTo(r, spot.pos)!).toBeGreaterThanOrEqual(Number(r.data.width) / 2 + 25)
+      }
+      // The delta's paths mostly run on dikes between canals, so not every stretch there has dry ground beside it.
+      expect(placed / tried).toBeGreaterThan(worldName === 'rtbf_oscar_eight' ? 0.95 : 0.5)
+    }
+  })
+
+  it('moves any site off the roads, trails and water to the nearest spot with a 5 m gap, on both maps', () => {
+    for (const worldName of ['rtbf_oscar_eight', 'rtbf_tien_giang']) {
+      const terrain = tools.terrain(worldName)!
+      const roads = tools.layers(worldName)!.roads
+      let tried = 0
+      let placed = 0
+      for (let i = 0; i < roads.length; i += Math.max(1, Math.floor(roads.length / 40))) {
+        const on = roads[i]!.points[Math.floor(roads[i]!.points.length / 2)]!
+        tried++
+        const spot = tools.clearSpot(worldName, on, 15, 5)
+        if (!spot) continue
+        placed++
+        expect(spot.moved).toBeLessThanOrEqual(300)
+        for (const w of terrain.lists['water.lines'] ?? []) expect(distanceTo(w, spot.pos)!).toBeGreaterThanOrEqual(Number(w.data.avgWidth) / 2 + 20)
+        for (const r of terrain.lists['roads.lines'] ?? []) expect(distanceTo(r, spot.pos)!).toBeGreaterThanOrEqual(Number(r.data.width) / 2 + 20)
+      }
+      expect(placed / tried).toBeGreaterThan(0.9)
+    }
+  })
+
+  it('never sets a site on a building', () => {
+    const terrain = tools.terrain('rtbf_tien_giang')!
+    const buildings = (terrain.lists['buildings.buildings'] ?? []).flatMap((f) => {
+      const at = positionOf(f)
+      return at ? [at] : []
+    })
+    const villages = tools.layers('rtbf_tien_giang')!.villages
+    for (const v of villages.slice(0, 15)) {
+      const spot = tools.clearSpot('rtbf_tien_giang', v.pos, 20, 5)
+      if (!spot) continue
+      for (const b of buildings) expect(distance(b, spot.pos)).toBeGreaterThanOrEqual(23)
+    }
   })
 
   it('the square-by-square summary of each map is small enough to hand to the AI', () => {

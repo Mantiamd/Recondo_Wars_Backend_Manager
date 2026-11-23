@@ -132,11 +132,21 @@
     },
     {
       "id": "staticGuns",
-      "label": "Heavy machine guns and anti-aircraft guns",
+      "label": "Light anti-aircraft guns",
       "kind": "weapon",
-      "description": "Crewed static weapons.",
+      "description": "Low-calibre crewed AA guns and heavy machine guns on AA mounts. Static Defense sites get one of these most of the time; this list is also the mod's own fallback for a site with no gun named.",
       "settings": [
         "staticDefense.gunClassnames"
+      ]
+    },
+    {
+      "id": "heavyAaGuns",
+      "label": "Heavy anti-aircraft guns",
+      "kind": "weapon",
+      "description": "High-calibre crewed AA guns. The app gives a Static Defense site one of these some of the time (missionCatalog.json staticDefenseGuns says how often in each kind of campaign). It fills no setting of its own: the app names the gun on each site.",
+      "settings": [],
+      "systems": [
+        "staticDefense"
       ]
     },
     {

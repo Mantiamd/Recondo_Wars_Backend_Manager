@@ -1,0 +1,351 @@
+import { countOf, thingOfClass, WRECKS, UNKNOWN } from './aftermath'
+import type { AfterActionReport } from './afterAction'
+import { compositionById } from './compositions'
+import common from './guidance/debrief.json'
+import { getGuidance } from './guidance'
+import catalog from './missionCatalog.json'
+import { distance, type Point } from './mapSearch'
+import type { Mission, MissionInstruction } from './mission'
+import type { ProfileId } from './profiles'
+import { normalizeGrid } from './rw2/contract'
+import type { ExportDocument } from './rw2/exportDocument'
+import { systemFor } from './rw2/registry'
+import { HOWS, theaterOfMap, type WorldRecord, type WorldState } from './world'
+
+// The team's debrief on return (docs/AFTERMATH_AND_DEBRIEF.md section 6): a short structured interview, the kind a
+// recon team or SEAL platoon gave the S-2, followed by free notes. The questions are data (guidance/debrief.json and
+// `debrief` in each profile's guidance). Every answer is the team's own account: what the unit believes, which may
+// be wrong. Only the list of what was destroyed also changes the truth, because it is how the user records what
+// happened in the game. Nothing here may show the players anything of the enemy's side: the pre-fill is made only
+// from the tasks the team was given and what the after action report holds.
+
+export type QuestionKind = 'text' | 'choice' | 'counts' | 'sightings' | 'places' | 'destroyed'
+
+export interface DebriefQuestion {
+  id: string
+  section: string
+  question: string
+  kind: QuestionKind
+  choices?: string[]
+  counts?: { id: string; label: string }[]
+  placeholder?: string
+  // Told to the game master's evaluation only, not written into the unit journal.
+  gameMasterOnly?: boolean
+  // What the app fills in from the game's results: broughtBack, enemyKilled, destroyedTasks.
+  prefill?: 'broughtBack' | 'enemyKilled' | 'destroyedTasks'
+}
+
+// A row of a repeatable answer. sightings: size, activity, grid, unit, time, equipment. places: what, grid, note.
+// destroyed: what (a wreck table key), count, grid, how, note.
+export type DebriefRow = Record<string, string | number>
+
+export interface DebriefAnswer {
+  text?: string
+  choice?: string
+  counts?: Record<string, number>
+  rows?: DebriefRow[]
+}
+
+export type DebriefAnswers = Record<string, DebriefAnswer>
+
+// One answered question as it is kept on the closed mission and given to the AI: the question and the answer in
+// plain words.
+export interface AnsweredQuestion {
+  id: string
+  section: string
+  question: string
+  answer: string
+  gameMasterOnly?: boolean
+}
+
+export const ROW_FIELDS: Record<'sightings' | 'places' | 'destroyed', { key: string; label: string; number?: boolean }[]> = {
+  sightings: [
+    { key: 'size', label: 'Size' },
+    { key: 'activity', label: 'Activity' },
+    { key: 'grid', label: 'Location (grid)' },
+    { key: 'unit', label: 'Unit or uniform' },
+    { key: 'time', label: 'Time' },
+    { key: 'equipment', label: 'Equipment' }
+  ],
+  places: [
+    { key: 'what', label: 'What' },
+    { key: 'grid', label: 'Grid' },
+    { key: 'note', label: 'Notes' }
+  ],
+  destroyed: [
+    { key: 'what', label: 'What' },
+    { key: 'count', label: 'How many', number: true },
+    { key: 'grid', label: 'Grid' },
+    { key: 'how', label: 'How' },
+    { key: 'note', label: 'Notes' }
+  ]
+}
+
+// The things a team can say it destroyed: the wreck table's, in its words, and "something else".
+export const DESTROYED_THINGS: { id: string; label: string }[] = [...Object.entries(WRECKS.things).map(([id, t]) => ({ id, label: t.label })), { id: UNKNOWN, label: 'something else' }]
+export const HOW_WORDS: Record<string, string> = { demolition: 'demolition charges', airStrike: 'air strike', artillery: 'artillery', smallArms: 'small arms', fire: 'fire', unknown: 'not sure' }
+
+// The questions a team of this profile is asked, in order: the common ones with the profile's own after the last
+// common question of the same section.
+export function questionsFor(profileId?: ProfileId): DebriefQuestion[] {
+  const all = [...(common.common as DebriefQuestion[])]
+  const extra = profileId ? ((getGuidance(profileId) as { debrief?: DebriefQuestion[] }).debrief ?? []) : []
+  for (const q of extra) {
+    const last = all.map((x) => x.section).lastIndexOf(q.section)
+    all.splice(last >= 0 ? last + 1 : all.length, 0, q)
+  }
+  return all
+}
+
+// --- Cleaning -----------------------------------------------------------------------------------------------------
+
+const MAX_TEXT = 2000
+const MAX_ROWS = 30
+const MAX_FIELD = 300
+
+// What the window sent, cleaned to the questions asked: anything else is dropped, text trimmed and capped, numbers
+// whole and not negative, rows capped. Empty answers are left out.
+export function cleanAnswers(raw: unknown, questions: DebriefQuestion[]): DebriefAnswers {
+  const out: DebriefAnswers = {}
+  if (typeof raw !== 'object' || raw === null) return out
+  const input = raw as Record<string, unknown>
+  for (const q of questions) {
+    const a = input[q.id] as Record<string, unknown> | undefined
+    if (typeof a !== 'object' || a === null) continue
+    const answer: DebriefAnswer = {}
+    if (typeof a.text === 'string' && a.text.trim() !== '') answer.text = a.text.trim().slice(0, MAX_TEXT)
+    if (q.kind === 'choice' && typeof a.choice === 'string' && q.choices?.includes(a.choice)) answer.choice = a.choice
+    if (q.kind === 'counts' && typeof a.counts === 'object' && a.counts !== null) {
+      const counts: Record<string, number> = {}
+      for (const c of q.counts ?? []) {
+        const n = (a.counts as Record<string, unknown>)[c.id]
+        if (typeof n === 'number' && Number.isFinite(n) && n > 0) counts[c.id] = Math.min(9999, Math.floor(n))
+      }
+      if (Object.keys(counts).length > 0) answer.counts = counts
+    }
+    if ((q.kind === 'sightings' || q.kind === 'places' || q.kind === 'destroyed') && Array.isArray(a.rows)) {
+      const fields = ROW_FIELDS[q.kind]
+      const rows = (a.rows as unknown[]).slice(0, MAX_ROWS).flatMap((r) => {
+        if (typeof r !== 'object' || r === null) return []
+        const row: DebriefRow = {}
+        for (const f of fields) {
+          const v = (r as Record<string, unknown>)[f.key]
+          if (f.number) {
+            if (typeof v === 'number' && Number.isFinite(v) && v > 0) row[f.key] = Math.min(99, Math.floor(v))
+          } else if (typeof v === 'string' && v.trim() !== '') row[f.key] = v.trim().slice(0, MAX_FIELD)
+        }
+        if (row.grid !== undefined) row.grid = normalizeGrid(String(row.grid)) ?? String(row.grid)
+        if (q.kind === 'destroyed') {
+          if (!DESTROYED_THINGS.some((t) => t.id === row.what)) return []
+          if (row.how !== undefined && !(HOWS as readonly string[]).includes(String(row.how))) delete row.how
+          row.count = typeof row.count === 'number' ? row.count : 1
+        }
+        return Object.keys(row).some((k) => k !== 'count') ? [row] : []
+      })
+      if (rows.length > 0) answer.rows = rows
+    }
+    if (Object.keys(answer).length > 0) out[q.id] = answer
+  }
+  return out
+}
+
+// --- In plain words -----------------------------------------------------------------------------------------------
+
+const gridText = (grid: unknown) => (typeof grid === 'string' && /^\d{8}$/.test(grid) ? `${grid.slice(0, 4)} ${grid.slice(4)}` : String(grid ?? ''))
+
+function rowText(kind: QuestionKind, row: DebriefRow): string {
+  if (kind === 'sightings') {
+    const parts = [row.size, row.activity, row.unit && `unit or uniform: ${row.unit}`, row.equipment && `equipment: ${row.equipment}`].filter(Boolean)
+    return `${parts.join(', ')}${row.grid ? ` at ${gridText(row.grid)}` : ''}${row.time ? ` (${row.time})` : ''}`
+  }
+  if (kind === 'destroyed') {
+    const n = Number(row.count ?? 1)
+    const label = row.what === UNKNOWN ? (n === 1 ? 'something' : `${n} other things`) : countOf(String(row.what), n)
+    return `${label}${row.grid ? ` at ${gridText(row.grid)}` : ''}${row.how ? ` by ${HOW_WORDS[String(row.how)] ?? row.how}` : ''}${row.note ? `: ${row.note}` : ''}`
+  }
+  return `${row.what ?? ''}${row.grid ? ` at ${gridText(row.grid)}` : ''}${row.note ? `: ${row.note}` : ''}`.trim()
+}
+
+// The answers as question and answer in plain words, in the order asked, for keeping and for the AI.
+export function answeredQuestions(questions: DebriefQuestion[], answers: DebriefAnswers): AnsweredQuestion[] {
+  return questions.flatMap((q) => {
+    const a = answers[q.id]
+    if (!a) return []
+    const parts: string[] = []
+    if (a.choice) parts.push(a.choice[0]!.toUpperCase() + a.choice.slice(1) + '.')
+    if (a.counts) parts.push((q.counts ?? []).filter((c) => a.counts![c.id]).map((c) => `${c.label}: ${a.counts![c.id]}`).join('; ') + '.')
+    if (a.rows) parts.push(...a.rows.map((r) => `${rowText(q.kind, r)}.`))
+    if (a.text) parts.push(a.text)
+    return parts.length > 0 ? [{ id: q.id, section: q.section, question: q.question, answer: parts.join(' '), ...(q.gameMasterOnly ? { gameMasterOnly: true } : {}) }] : []
+  })
+}
+
+// --- The pre-fill -------------------------------------------------------------------------------------------------
+
+const PLAYER_TASKS: Record<string, string> = catalog.playerTasks
+
+// What the form starts from: the targets the team was sent to destroy and the game confirmed destroyed, what it
+// turned in and the enemy it killed. Only the team's own tasks and the after action report's counts: never anything
+// else from the results.
+export function debriefPrefill(questions: DebriefQuestion[], mission: Mission, doc: ExportDocument | undefined, report: AfterActionReport | undefined): DebriefAnswers {
+  const out: DebriefAnswers = {}
+  for (const q of questions) {
+    if (q.prefill === 'enemyKilled' && report && report.enemyKilled > 0) out[q.id] = { counts: { [q.counts?.[0]?.id ?? 'confirmed']: report.enemyKilled } }
+    if (q.prefill === 'broughtBack' && report && report.broughtBack.length > 0) out[q.id] = { text: report.broughtBack.join(' ') }
+    if (q.prefill === 'destroyedTasks' && doc) {
+      const rows = mission.instructions.flatMap((ins): DebriefRow[] => {
+        if (ins.scenery || !PLAYER_TASKS[ins.type] || doc.results.get(ins.id)?.get('status') !== 'destroyed') return []
+        const grid = normalizeGrid(ins.grid)
+        // Written as a person would type it.
+        return grid ? [{ what: targetThing(ins), count: 1, grid: `${grid.slice(0, 4)} ${grid.slice(4)}`, how: 'demolition', note: ins.label }] : []
+      })
+      if (rows.length > 0) out[q.id] = { rows }
+    }
+  }
+  return out
+}
+
+// The thing the team was sent against: the objective's target.
+function targetThing(ins: MissionInstruction): string {
+  const target = ins.overrides.targetClass ?? systemFor('instruction', ins.type)?.settings.find((s) => s.key === 'targetClass')?.default
+  return (typeof target === 'string' && thingOfClass(target)) || UNKNOWN
+}
+
+// --- Into the world -----------------------------------------------------------------------------------------------
+
+export interface DebriefContext {
+  state: WorldState
+  // The game time of the mission's last day: wreckage ages from it.
+  time: string
+  cycle: number
+}
+
+// What the team reported seeing: one spot report (a BLUFOR belief with a grid) for each sighting, place and thing
+// destroyed. The team's own account, so 'reported'.
+export function debriefBeliefs(questions: DebriefQuestion[], answers: DebriefAnswers, mission: Mission, { cycle }: Pick<DebriefContext, 'cycle'>): Record<string, unknown>[] {
+  const out: Record<string, unknown>[] = []
+  for (const q of questions) {
+    if (q.kind !== 'sightings' && q.kind !== 'places' && q.kind !== 'destroyed') continue
+    for (const row of answers[q.id]?.rows ?? []) {
+      const grid = normalizeGrid(String(row.grid ?? ''))
+      const head = q.kind === 'destroyed' ? 'The team destroyed' : q.kind === 'sightings' ? 'Enemy seen' : q.section === 'Insertion' ? 'Landing zone' : q.question.split(/[:.]/)[0]!
+      out.push({
+        side: 'blufor',
+        belief: `${head}: ${rowText(q.kind, row)}`.slice(0, 4000),
+        status: 'reported',
+        source: `Team debrief, cycle ${cycle}`,
+        ...(grid ? { grid, map: mission.map } : {})
+      })
+    }
+  }
+  return out
+}
+
+const pointOf = (grid: string): Point | undefined => {
+  const g = normalizeGrid(grid)
+  return g ? [Number(g.slice(0, 4)) * 10 + 5, Number(g.slice(4)) * 10 + 5] : undefined
+}
+const words = (value: unknown): string[] => (Array.isArray(value) ? value.filter((v): v is string => typeof v === 'string') : [])
+
+// Within this many metres a reported grid counts as the same place: a site's own grid, or a wreck already kept.
+const SAME_PLACE = 100
+
+export interface DebriefWrecks {
+  create: Record<string, unknown>[]
+  update: { id: number; values: Record<string, unknown> }[]
+}
+
+// What the team says it destroyed, as wreck sites. A thing at one of the mission's sites whose objective was not
+// destroyed is part of that site: the composition's objects of that kind are marked destroyed (the site stands, the
+// rest of it as it was). A thing where a wreck site is already kept from the results only says how it was destroyed,
+// and adds any the results did not count. Anything else is a wreck site of its own at the grid given.
+export function debriefWrecks(answers: DebriefAnswers, questions: DebriefQuestion[], mission: Mission, { state, time, cycle }: DebriefContext): DebriefWrecks {
+  const out: DebriefWrecks = { create: [], update: [] }
+  const theater = theaterOfMap(state, mission.map) ?? (state.theater.length === 1 ? state.theater[0] : undefined)
+  if (!theater) return out
+  const ids = new Set(mission.instructions.map((i) => i.id))
+  // The wreck sites this mission has already: from its results, or made earlier in this debrief.
+  const kept = state.entity.filter((e) => e.values.kind === 'wreck' && ids.has(String(e.values.instructionId)))
+  const updated = new Map<number, Record<string, unknown>>()
+  const update = (w: WorldRecord, values: Record<string, unknown>) => updated.set(w.id, { ...(updated.get(w.id) ?? {}), ...values })
+  const rows = questions.filter((q) => q.kind === 'destroyed').flatMap((q) => answers[q.id]?.rows ?? [])
+
+  for (const row of rows) {
+    const at = pointOf(String(row.grid ?? ''))
+    if (!at) continue
+    const what = String(row.what)
+    const how = (HOWS as readonly string[]).includes(String(row.how)) ? String(row.how) : 'unknown'
+    let left = Math.max(1, Number(row.count ?? 1))
+    const near = (grid: unknown) => {
+      const p = pointOf(String(grid ?? ''))
+      return p !== undefined && distance(p, at) <= SAME_PLACE
+    }
+
+    // A wreck site kept from the results here: the debrief says how, and adds what the results did not count.
+    // (Not the wreck of part of a site that stands: more destroyed there marks more of the site.)
+    const there = kept.find((w) => near(w.values.grid) && words(w.values.destroyedObjects).length === 0 && (w.values.composition || words(w.values.remains).includes(what) || words(w.values.remains).length === 0))
+    if (there) {
+      const values: Record<string, unknown> = how !== 'unknown' ? { how } : {}
+      const remains = words(updated.get(there.id)?.remains ?? there.values.remains)
+      if (!there.values.composition) {
+        const have = remains.filter((r) => r === what).length
+        if (left > have) values.remains = [...remains, ...Array.from({ length: left - have }, () => what)]
+      }
+      if (Object.keys(values).length > 0) update(there, values)
+      continue
+    }
+
+    // Part of one of the mission's sites that still stands.
+    const site = mission.instructions.find((i) => !i.scenery && i.composition && near(i.grid))
+    const composition = site ? compositionById(site.composition) : undefined
+    if (site && composition) {
+      const taken = new Set(kept.concat().filter((w) => w.values.composition === composition.id && w.values.instructionId === site.id).flatMap((w) => words(w.values.destroyedObjects)))
+      for (const c of out.create) if (c.instructionId === site.id) for (const n of words(c.destroyedObjects)) taken.add(n)
+      const indexes = composition.objects.flatMap(([cls], i) => (thingOfClass(cls) === what && !taken.has(String(i)) ? [String(i)] : [])).slice(0, left)
+      if (indexes.length > 0) {
+        out.create.push({
+          ...base(mission, theater.id, site, time, cycle, `${countOf(what, indexes.length)} destroyed at ${site.label || 'the site'}`),
+          grid: normalizeGrid(site.grid),
+          how,
+          layout: 'site',
+          composition: composition.id,
+          destroyedObjects: indexes,
+          remains: [],
+          radius: composition.radius,
+          from: site.entity !== null && state.entity.some((e) => e.id === site.entity) ? site.entity : null
+        })
+        left -= indexes.length
+      }
+    }
+    if (left <= 0) continue
+
+    // A wreck site of its own.
+    out.create.push({
+      ...base(mission, theater.id, undefined, time, cycle, `${countOf(what, left)} destroyed by the team`),
+      grid: normalizeGrid(String(row.grid)),
+      how,
+      layout: 'site',
+      composition: '',
+      destroyedObjects: [],
+      remains: Array.from({ length: left }, () => what),
+      radius: Math.max(10, Math.min(30, (WRECKS.things[what]?.size ?? WRECKS.unknown.size) * (left + 1)))
+    })
+  }
+  out.update = [...updated].map(([id, values]) => ({ id, values }))
+  return out
+}
+
+function base(mission: Mission, theater: number, site: MissionInstruction | undefined, time: string, cycle: number, what: string) {
+  return {
+    name: `Wreckage: ${what}`.slice(0, 120),
+    kind: 'wreck',
+    side: 'opfor',
+    theater,
+    map: mission.map,
+    status: 'destroyed',
+    faction: site?.faction ?? '',
+    instructionId: site?.id ?? '',
+    destroyedAt: time,
+    description: `Reported destroyed in the team's debrief (cycle ${cycle}): ${what}.`
+  }
+}

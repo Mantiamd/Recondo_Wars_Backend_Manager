@@ -15,7 +15,7 @@ import { DEFAULT_AI_SETTINGS } from '../src/shared/ai'
 import { writeOpordRequest } from '../src/shared/aiBrief'
 import { draftMissionRequest } from '../src/shared/aiDraft'
 import { AI_JOBS, evaluateResultsRequest, JOB_LABELS, storyView, type AiJob, type GmStory } from '../src/shared/aiJobs'
-import { checkCharacters, cleanStoryEdit, opforStoryOf, gmStoryOf, journalOf, journalText, playerStoryOf, readBackstory, readDigest, readJournal, recordOf, writeJournalRequest, type StoryEntry } from '../src/shared/aiStory'
+import { checkCharacters, cleanStoryEdit, opforStoryOf, gmStoryOf, journalOf, journalText, playerStoryOf, readBackstory, readDigest, readJournal, recordOf, writeDigestRequest, writeJournalRequest, type StoryEntry } from '../src/shared/aiStory'
 import { advanceWorldRequest, findOpportunitiesRequest, opforTurnRequest } from '../src/shared/aiWorld'
 import { startingCampaignAssets } from '../src/shared/assets/campaign'
 import { prepareMission, prepareReport } from '../src/shared/briefing'
@@ -356,5 +356,22 @@ describe('writing the campaign’s story', () => {
     const request = writeJournalRequest({ campaign: { name: 'Game Warden', gameTime: campaigns.get(id)!.gameTime }, profile: getProfile('seal'), guidance: getGuidance('seal'), operation, state: world.state(id)!, reports: briefing.reports, items: briefing.missions })
     for (const secret of SECRETS) expect(request.user, secret).not.toContain(secret)
     expect(request.job).toBe('writeJournal')
+  })
+
+  it('gives the team’s debrief answers to the digest whole, and to the journal less those for the game master alone', () => {
+    fill()
+    play()
+    const operation = missions.lastOperation(id)!
+    const last = operation.days.at(-1)!
+    last.debriefAnswers = [
+      { id: 'route', section: 'Movement', question: 'Which way?', answer: 'Along the canal.' },
+      { id: 'detection', section: 'Contact', question: 'Were you detected?', answer: 'Detected. Dogs on the far bank.', gameMasterOnly: true }
+    ]
+    const briefing = new BriefingStore(campaigns).get(id)
+    const journal = writeJournalRequest({ campaign: { name: 'Game Warden', gameTime: campaigns.get(id)!.gameTime }, profile: getProfile('seal'), guidance: getGuidance('seal'), operation, state: world.state(id)!, reports: briefing.reports, items: briefing.missions })
+    expect(journal.user).toContain('Along the canal.')
+    expect(journal.user).not.toContain('Dogs on the far bank')
+    const digest = writeDigestRequest({ campaign: { name: 'Game Warden', gameTime: campaigns.get(id)!.gameTime, blufor: 'SEAL Teams', enemy: 'VC' }, operation, state: world.state(id)!, evaluations: [], changes: [] })
+    expect(digest.user).toContain('Dogs on the far bank')
   })
 })

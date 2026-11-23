@@ -37,6 +37,9 @@ import {
 import { checkExport, readExport, type ExportDocument } from '../shared/rw2/exportDocument'
 import { readImport, writeImport } from '../shared/rw2/importDocument'
 import { hasErrors, type Issue } from '../shared/rw2/issues'
+import { isWreckScenery, wreckScenery, wreckSitesFrom } from '../shared/wreckSites'
+import { answeredQuestions, cleanAnswers, debriefBeliefs, debriefPrefill, debriefWrecks, DESTROYED_THINGS, HOW_WORDS, questionsFor, type DebriefAnswers } from '../shared/debrief'
+import { MapTools } from './mapTools'
 import type { CampaignStore } from './storage/campaignStore'
 import type { MapStore } from './storage/mapStore'
 import type { WorldStore } from './storage/worldStore'
@@ -82,6 +85,37 @@ export class MissionService {
     private readonly maps: MapStore,
     private readonly io: MissionIo
   ) {}
+
+  private mapTools?: MapTools
+  private get tools(): MapTools {
+    return (this.mapTools ??= new MapTools(this.maps))
+  }
+
+  // What a day destroyed, kept as wreck sites (docs/AFTERMATH_AND_DEBRIEF.md) by the app through the change service.
+  // A wreck site that cannot be written is left out; it never stops the day from ending. Returns how many were kept.
+  private keepWrecks(campaignId: string, mission: Mission, time: string, now: Date): number {
+    const state = this.world.state(campaignId, now)
+    const doc = this.campaigns.withDb(campaignId, (db) => this.exportOf(db, mission.cycle))
+    if (!state || !doc) return 0
+    let kept = 0
+    for (const site of wreckSitesFrom(mission, doc, { state, time })) {
+      const applied = this.world.apply(campaignId, { op: 'create', table: 'entity', values: site.values }, { actor: 'app', reason: `What the results for cycle ${mission.cycle} show was destroyed.` }, now)
+      if (applied.ok) kept++
+    }
+    return kept
+  }
+
+  // The scenery of the mission's own wreck sites at the time the day starts: laid out again each day, so the
+  // wreckage ages from smouldering to cold.
+  private withWreckScenery(campaignId: string, mission: Mission, time: string): Mission {
+    const state = this.world.state(campaignId)
+    if (!state) return mission
+    const ids = new Set(mission.instructions.filter((i) => !i.scenery).map((i) => i.id))
+    const wrecks = state.entity.filter((e) => e.values.kind === 'wreck' && ids.has(String(e.values.instructionId)))
+    const kept = { ...mission, instructions: mission.instructions.filter((i) => !isWreckScenery(i, state)) }
+    const scenery = wreckScenery(wrecks, kept, time, (losses, how, stage, seed) => this.tools.roadside(mission.map, losses, how, stage, seed))
+    return { ...kept, instructions: [...kept.instructions, ...scenery] }
+  }
 
   private setting(db: DatabaseSync, key: string): string | undefined {
     return (db.prepare('SELECT value FROM setting WHERE key = ?').get(key) as { value: string } | undefined)?.value
@@ -315,8 +349,35 @@ export class MissionService {
       results: rows,
       resultsPastedAt: pastedAt,
       pastes,
-      afterAction: this.afterAction(db)
+      afterAction: this.afterAction(db),
+      ...(mission.status === 'issued' || mission.status === 'results' ? { debrief: this.debriefForm(db, campaign, mission) } : {})
     }
+  }
+
+  // The debrief's questions for this campaign's profile, and what the form starts from: only the team's own tasks
+  // and the after action report's counts, so it is safe in Player mode.
+  private debriefForm(db: DatabaseSync, campaign: CampaignSummary, mission: Mission): NonNullable<MissionView['debrief']> {
+    const questions = questionsFor(campaign.profileId)
+    return {
+      questions,
+      prefill: debriefPrefill(questions, mission, this.exportOf(db, mission.cycle), this.operationReport(db, mission)),
+      things: DESTROYED_THINGS,
+      hows: Object.entries(HOW_WORDS).map(([id, label]) => ({ id, label }))
+    }
+  }
+
+  // What the team reported in its debrief, into the world: a spot report for everything it saw or destroyed, and
+  // wreck sites for what it destroyed. The user records it, so the actor is the human. A change that cannot be made
+  // is left out; it never stops the mission closing.
+  private keepDebrief(campaignId: string, mission: Mission, answers: DebriefAnswers, profileId: CampaignSummary['profileId'], time: string, now: Date): void {
+    const questions = questionsFor(profileId)
+    const reason = `The team's debrief, cycle ${mission.cycle}.`
+    for (const values of debriefBeliefs(questions, answers, mission, { cycle: mission.cycle })) this.world.apply(campaignId, { op: 'create', table: 'knowledge', values }, { actor: 'human', reason }, now)
+    const state = this.world.state(campaignId, now)
+    if (!state) return
+    const wrecks = debriefWrecks(answers, questions, mission, { state, time, cycle: mission.cycle })
+    for (const { id, values } of wrecks.update) this.world.apply(campaignId, { op: 'update', table: 'entity', id, values }, { actor: 'human', reason }, now)
+    for (const values of wrecks.create) this.world.apply(campaignId, { op: 'create', table: 'entity', values }, { actor: 'human', reason }, now)
   }
 
   // The last mission the working team finished (back at base), every day of it in order, with what the game
@@ -398,7 +459,8 @@ export class MissionService {
       if (current.status !== 'draft') return 'This mission has been issued. Take it back to a draft before changing it.'
       const mission = cleanMission(input, current.cycle)
       if (!mission) return 'The mission could not be read.'
-      this.store(db, mission, now)
+      // The munitions left in place come only from the last day's export; an edit to the draft never changes them.
+      this.store(db, current.emplaced ? { ...mission, emplaced: current.emplaced } : mission, now)
     })
   }
 
@@ -576,6 +638,10 @@ export class MissionService {
       const applied = this.world.apply(campaignId, { op: 'update', table: 'entity', id, values }, { actor: 'human', reason }, now)
       if (!applied.ok) return fail(`The debrief stopped at a world entity: ${applied.message}`)
     }
+    this.keepWrecks(campaignId, mission, this.timeOf(campaign, mission), now)
+    const answers = cleanAnswers(debrief.answers, questionsFor(campaign.profileId))
+    this.keepDebrief(campaignId, mission, answers, campaign.profileId, this.timeOf(campaign, mission), now)
+    const answered = answeredQuestions(questionsFor(campaign.profileId), answers)
 
     // The tasking the mission was built to is complete only when the game confirmed every task done. Otherwise it is
     // closed as unfinished, so the briefing officer has room to issue a follow-up for what is left.
@@ -595,7 +661,7 @@ export class MissionService {
     // The mission ends on its own clock; the campaign's clock is the furthest any team has reached.
     const gameTime = laterOf(campaign.gameTime, advanceGameTime(this.timeOf(campaign, mission), debrief.hours))
     const result = this.step(campaignId, (db, _campaign, current) => {
-      this.store(db, { ...current, status: 'closed', notes: debrief.notes, closedAt: now.toISOString(), ...(outcome.complete ? {} : { unfinished: outcome.unfinished }) }, now)
+      this.store(db, { ...current, status: 'closed', notes: debrief.notes, closedAt: now.toISOString(), ...(answered.length > 0 ? { debriefAnswers: answered } : {}), ...(outcome.complete ? {} : { unfinished: outcome.unfinished }) }, now)
       db.prepare('UPDATE campaign SET game_time = ?').run(gameTime)
     })
     if (result.ok) {
@@ -631,13 +697,14 @@ export class MissionService {
       const applied = this.world.apply(campaignId, { op: 'update', table: 'person', id: person.id, values: { status: person.status } }, { actor: 'human', reason }, now)
       if (!applied.ok) return fail(`The report stopped at a person: ${applied.message}`)
     }
+    this.keepWrecks(campaignId, mission, this.timeOf(campaign, mission), now)
 
     const morning = advanceGameTime(this.timeOf(campaign, mission), report.hours)
     const gameTime = laterOf(campaign.gameTime, morning)
     const result = this.step(campaignId, (db, _campaign, current) => {
       // The next day takes the next cycle number free: another team's mission may hold the one after this.
       const free = Number((db.prepare('SELECT MAX(cycle) AS n FROM mission').get() as { n: number }).n) + 1
-      const next = nextDay(current, this.exportOf(db, current.cycle), free, { hours: report.hours, time: morning })
+      const next = this.withWreckScenery(campaignId, nextDay(current, this.exportOf(db, current.cycle), free, { hours: report.hours, time: morning }), morning)
       this.store(db, { ...current, status: 'closed', ron: true, closedAt: now.toISOString() }, now)
       this.store(db, next, now)
       db.prepare('UPDATE campaign SET game_time = ?').run(gameTime)

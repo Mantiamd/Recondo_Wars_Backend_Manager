@@ -14,6 +14,7 @@ import { WorldStore } from '../src/main/storage/worldStore'
 import { DEFAULT_AI_SETTINGS } from '../src/shared/ai'
 import { draftMissionRequest, DRAFTABLE, draftToMission, gridToPoint, MAP_TOOLS, readDraft, runMapTool, type DraftReply, type MapLookups } from '../src/shared/aiDraft'
 import { startingCampaignAssets } from '../src/shared/assets/campaign'
+import { compositionById } from '../src/shared/compositions'
 import { checkMission, emptyMission } from '../src/shared/mission'
 import { systemFor } from '../src/shared/rw2/registry'
 import { emptyWorld } from '../src/shared/world'
@@ -21,15 +22,16 @@ import { emptyWorld } from '../src/shared/world'
 const assets = startingCampaignAssets('nva_vc')
 
 describe('what the AI may draft', () => {
-  it('is a list of real systems that work from a grid alone', () => {
+  it('is a list of real systems placed at a grid, or at a list of sites', () => {
     expect(DRAFTABLE.length).toBeGreaterThan(20)
     for (const entry of DRAFTABLE) {
       const system = systemFor('instruction', entry.id)!
-      expect(system.fields, entry.id).toContain('grid')
+      expect(system.fields.includes('grid') || system.fields.includes('sites'), entry.id).toBe(true)
       expect(entry.placement.length, entry.id).toBeGreaterThan(10)
     }
-    // Systems that need Eden objects, a sites list, stages or prisoners are left to the user.
-    for (const id of ['staticDefense', 'logisticsRoute', 'pow', 'aiCrew', 'stabo', 'homeBase']) expect(DRAFTABLE.map((s) => s.id)).not.toContain(id)
+    // Systems that need Eden objects are left to the user.
+    expect(DRAFTABLE.find((s) => s.id === 'staticDefense')).toMatchObject({ answers: ['sites'] })
+    for (const id of ['aiCrew', 'stabo', 'homeBase']) expect(DRAFTABLE.map((s) => s.id)).not.toContain(id)
     expect(DRAFTABLE.find((s) => s.id === 'mobileMortar')).toMatchObject({ takesTarget: true, usesTroops: true })
     expect(DRAFTABLE.find((s) => s.id === 'ambientSound')).toMatchObject({ usesTroops: false })
   })
@@ -50,8 +52,9 @@ describe('what the AI may draft', () => {
     expect(request.system).toContain('never how hard anything is to fight')
     expect(request.tools!.map((t) => t.name)).toEqual(['map_overview', 'look_at', 'flat_ground', 'route'])
     for (const tool of MAP_TOOLS) expect(tool.schema).toMatchObject({ type: 'object', additionalProperties: false })
-    const schema = request.schema as { properties: { instructions: { items: { properties: { faction: { anyOf: { enum?: string[] }[] } } } } } }
-    expect(schema.properties.instructions.items.properties.faction.anyOf[0]!.enum).toEqual(['nva', 'vc'])
+    const schema = request.schema as { properties: { instructions: { items: { properties: { faction: { enum: string[] } } } } } }
+    // Empty for a system with no troops: no field may be null (the API's limit on union fields).
+    expect(schema.properties.instructions.items.properties.faction.enum).toEqual(['', 'nva', 'vc'])
   })
 })
 
@@ -112,7 +115,7 @@ describe('turning a draft into a mission', () => {
       reply([
         { system: 'mobileMortar', targetGrid: '1200 0900' },
         { system: 'camp', targetGrid: '1200 0900', entityId: 99, tier: 'elite' },
-        { system: 'staticDefense', name: 'Guns' },
+        { system: 'stabo', name: 'Prisoners' },
         { system: 'teleporter', name: 'Magic' }
       ]),
       current,
@@ -123,7 +126,82 @@ describe('turning a draft into a mission', () => {
       ['mobileMortar', '12000900', null, ''],
       ['camp', undefined, null, '']
     ])
-    expect(dropped).toEqual(["Guns: the AI may not draft 'staticDefense'.", "Magic: the AI may not draft 'teleporter'."])
+    expect(dropped).toEqual(["Prisoners: the AI may not draft 'stabo'.", "Magic: the AI may not draft 'teleporter'."])
+  })
+
+  it('Static Defense: one site per gun, each gun named by the app, all checked as one instruction', () => {
+    const rolls = [0.05, 0, 0.95, 0.99, 0.5, 0.4]
+    const random = () => rolls.shift() ?? 0
+    const { mission, dropped } = draftToMission(
+      reply([{ system: 'destroy', name: 'Cache', grid: '11000900', faction: null }, { system: 'staticDefense', name: 'AA', grid: '11100900', sites: ['1110 0900', '11120905', 'nowhere'], faction: 'nva', composition: 'nva/guns/aa_gun_position' }]),
+      current,
+      assets,
+      state,
+      'seal',
+      undefined,
+      { random }
+    )
+    const aa = mission.instructions[1]!
+    expect(aa).toMatchObject({ type: 'staticDefense', grid: '', faction: 'nva' })
+    // The two guns are 20 m apart, so a pair: one roll for both. SEAL takes a heavy gun one time in ten; 0.05 is
+    // under 10%, so both are heavy, each its own gun from that list.
+    expect(aa.extra.sites).toBe('[["11100900", 0, "uns_S60_NVA"], ["11120905", 0, "uns_ZU23_NVA"]]')
+    expect(aa.overrides).toMatchObject({ spawnMode: 'detected' })
+    expect(dropped).toEqual(['AA: 1 gun site(s) had no proper grid and were left out.', 'AA: Static Defense takes no composition from the library, so the mod’s own is used.'])
+    expect(checkMission(mission, { campaign: { id: 'c', maps: ['rtbf_oscar_eight'] }, assets, profileId: 'seal' }).filter((i) => i.level === 'error')).toEqual([])
+  })
+
+  it('sets a truck composition off the road where the map allows, and says so where it does not', () => {
+    const asked: [number, number][] = []
+    const radii: number[] = []
+    const cleared: [number, number][] = []
+    const clearedRadii: number[] = []
+    const clearSpot = (pos: [number, number], radius: number, gap: number) => {
+      cleared.push(pos)
+      clearedRadii.push(radius)
+      expect(gap).toBe(5)
+      // The far trucks found no spot 40 m off a road, so they are only kept clear of it.
+      if (pos[0] > 12000) return { pos: [13025, 9005] as [number, number], grid: '13020900', moved: 20 }
+      return { pos: [11025, 9005] as [number, number], grid: '11020900', moved: 20 }
+    }
+    const offRoad = (pos: [number, number], metres: number, radius: number, gap: number) => {
+      asked.push(pos)
+      radii.push(radius)
+      expect(gap).toBe(5)
+      if (pos[0] < 12000) return { pos: [11045, 9005] as [number, number], grid: '11040900', roadKind: 'TRAIL', fromRoad: metres, moved: 40 }
+      if (pos[0] < 14000) return undefined
+      return { pos: [15005, 9005] as [number, number], grid: '15000900', roadKind: 'ROAD', fromRoad: metres, moved: 300 }
+    }
+    const { mission, dropped } = draftToMission(
+      reply([
+        { system: 'destroy', name: 'Trucks', grid: '11000900', faction: 'nva', composition: 'nva/vehicles/logistics_trucks' },
+        { system: 'destroy', name: 'Far trucks', grid: '13000900', faction: 'nva', composition: 'nva/vehicles/air_raid_pulloff' },
+        { system: 'destroy', name: 'Moved trucks', grid: '14700900', faction: 'nva', composition: 'nva/vehicles/refuel_point' },
+        { system: 'destroy', name: 'Cache', grid: '11000900', faction: 'nva', composition: 'nva/cache/heavy_weapons_cache' },
+        { system: 'destroy', name: 'Plain', grid: '11000900', faction: 'nva' },
+        { system: 'soilSample', name: 'Sample', grid: '11000900', faction: null },
+        { system: 'wiretap', name: 'Line', grid: '11000900', faction: 'nva' },
+        { system: 'footPatrol', name: 'Patrol', grid: '11000900' }
+      ]),
+      current,
+      assets,
+      state,
+      undefined,
+      undefined,
+      { offRoad, clearSpot }
+    )
+    expect(mission.instructions.map((i) => i.grid)).toEqual(['11040900', '13020900', '15000900', '11020900', '11020900', '11020900', '11000900', '11000900'])
+    // The truck compositions are set off the road; any other composition, and an objective on the mod's own site,
+    // is kept clear of roads and water by its radius (the mod's site by its clearRadius, or 10 m when it has none).
+    // A wiretap belongs beside a road and a patrol is no objective: neither is moved.
+    expect(asked).toEqual([[11005, 9005], [13005, 9005], [14705, 9005]])
+    expect(cleared).toEqual([[13005, 9005], [11005, 9005], [11005, 9005], [11005, 9005]])
+    expect(clearedRadii).toEqual([compositionById('nva/vehicles/air_raid_pulloff')!.radius, compositionById('nva/cache/heavy_weapons_cache')!.radius, 15, 10])
+    expect(radii).toEqual(['nva/vehicles/logistics_trucks', 'nva/vehicles/air_raid_pulloff', 'nva/vehicles/refuel_point'].map((id) => compositionById(id)!.radius))
+    expect(dropped).toEqual([
+      'Far trucks: moved 20 m from 13000900 to 13020900, to stand clear of roads, trails and water (no spot 40 m off a road or trail).',
+      'Moved trucks: moved 300 m from 14700900 to 15000900, 40 m off the nearest road or trail.'
+    ])
   })
 
   it('reads only an answer of the shape asked for', () => {
@@ -171,6 +249,20 @@ describe('drafting on a real map', () => {
     const river = JSON.parse(runMapTool(lookups, 'route', { fromGrid: '20400510', toGrid: '11000010', mode: 'boat' })) as { lengthMetres: number; gridsAlongIt: string[] }
     expect(river.lengthMetres).toBeGreaterThan(13000)
     expect(river.gridsAlongIt.length).toBeLessThanOrEqual(14)
+  })
+
+  it('names road and trail types in plain words, never the bare HIDE the model took for a place', () => {
+    const area = { roadMetres: { HIDE: 400, TRAIL: 100 }, waterMetres: 0, widestWater: 0, buildings: 0, homes: 0, villages: [], fields: 0, flatSites: {} }
+    const fake: MapLookups = {
+      ...lookups,
+      probe: (pos) => ({ pos, grid: '03480698', square: '0306', area, flatSites: [], road: { name: 'HIDE', pos, grid: '03480698', distance: 12, bearing: 90 } }),
+      route: () => ({ distance: 900, straightLine: 800, points: [[3480, 6980], [3500, 7000]], start: { grid: '03480698' }, end: { grid: '03500700' }, byKind: { HIDE: 700, TRACK: 200 } }) as unknown as ReturnType<MapLookups['route']>
+    }
+    const look = runMapTool(fake, 'look_at', { grid: '03480698' })
+    const way = runMapTool(fake, 'route', { fromGrid: '03480698', toGrid: '03500700', mode: 'foot' })
+    for (const text of [look, way]) expect(text).not.toMatch(/HIDE/)
+    expect(JSON.parse(look)).toMatchObject({ road: { name: 'unmarked trail (on the ground, not drawn on the map)' }, area: { roadMetres: { trail: 100 } } })
+    expect(JSON.parse(way).metresByKind).toEqual({ 'unmarked trail (on the ground, not drawn on the map)': 700, track: 200 })
   })
 
   it('tells the model what was wrong with a bad call instead of failing', () => {

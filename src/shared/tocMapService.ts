@@ -3,11 +3,14 @@ import { isCampaignId } from './campaign'
 import {
   cleanNewNote,
   cleanNoteChange,
+  cleanString,
   cleanStrokes,
   LIMITS,
   STANDING_SHEET,
   tocNotes,
   tocSheets,
+  type MapString,
+  type NewMapString,
   type NewStroke,
   type PinnedNote,
   type PinnedNoteChange,
@@ -16,6 +19,7 @@ import {
   type TocMapResult,
   type TocMapView,
   type TocSources,
+  type TocStringResult,
   type TocStrokeResult
 } from './tocMap'
 
@@ -39,9 +43,12 @@ export interface TocMapRepo {
   addStrokes(campaignId: string, strokes: NewStroke[], createdAt: string): void
   removeStrokes(campaignId: string, ids: number[]): void
   wipe(campaignId: string, map: string, sheet: string): void
+  strings(campaignId: string): MapString[]
+  addString(campaignId: string, string: NewMapString, createdAt: string): void
+  removeString(campaignId: string, id: number): void
 }
 
-export type TocMapApi = Pick<RwbmApi, 'tocMap' | 'pinMapNote' | 'changeMapNote' | 'removeMapNote' | 'drawOnMap' | 'eraseFromMap' | 'wipeMapSheet'>
+export type TocMapApi = Pick<RwbmApi, 'tocMap' | 'pinMapNote' | 'changeMapNote' | 'removeMapNote' | 'drawOnMap' | 'eraseFromMap' | 'wipeMapSheet' | 'stringOnMap' | 'pullMapString'>
 
 const fail = (message: string): { ok: false; message: string } => ({ ok: false, message })
 const NOT_FOUND = 'That campaign was not found.'
@@ -51,7 +58,7 @@ export function tocMapApi(repo: TocMapRepo): TocMapApi {
     const sources = repo.sources(id)
     if (!sources) return undefined
     const { notes, unplaced } = tocNotes({ ...sources, pins: repo.pins(id) })
-    return { maps: repo.maps(id), notes, strokes: repo.strokes(id), ...tocSheets(sources), unplaced }
+    return { maps: repo.maps(id), notes, strokes: repo.strokes(id), strings: repo.strings(id), ...tocSheets(sources), unplaced }
   }
   // Runs a step on an existing campaign and answers with the map as it then stands; storage errors become a message.
   const withView = async (id: unknown, step: (id: string) => string | void): Promise<TocMapResult> => {
@@ -71,6 +78,16 @@ export function tocMapApi(repo: TocMapRepo): TocMapApi {
       if (!sources) return fail(NOT_FOUND)
       const problem = step(id)
       return problem ? fail(problem) : { ok: true, strokes: repo.strokes(id) }
+    } catch (e) {
+      return fail(`Could not read or save the map: ${(e as Error).message}`)
+    }
+  }
+  const withStrings = async (id: unknown, step: (id: string) => string | void): Promise<TocStringResult> => {
+    if (!isCampaignId(id)) return fail(NOT_FOUND)
+    try {
+      if (!repo.sources(id)) return fail(NOT_FOUND)
+      const problem = step(id)
+      return problem ? fail(problem) : { ok: true, strings: repo.strings(id) }
     } catch (e) {
       return fail(`Could not read or save the map: ${(e as Error).message}`)
     }
@@ -138,6 +155,20 @@ export function tocMapApi(repo: TocMapRepo): TocMapApi {
         if (typeof map !== 'string' || typeof sheet !== 'string') return 'Nothing to wipe.'
         // A wipe takes any sheet by name, so the lines of a mission whose sheet is gone can still be cleared.
         repo.wipe(campaignId, map, sheet === '' ? STANDING_SHEET : sheet)
+      }),
+
+    stringOnMap: (id, string) =>
+      withStrings(id, (campaignId) => {
+        const checked = cleanString(string, repo.maps(campaignId))
+        if ('problem' in checked) return checked.problem
+        if (repo.strings(campaignId).length >= LIMITS.strings) return 'The map is full of string. Pull some out first.'
+        repo.addString(campaignId, checked.value, new Date().toISOString())
+      }),
+
+    pullMapString: (id, stringId) =>
+      withStrings(id, (campaignId) => {
+        if (!Number.isInteger(stringId)) return 'Nothing to pull out.'
+        repo.removeString(campaignId, stringId as number)
       })
   }
 }

@@ -12,9 +12,9 @@ Radio and Smarter AA are left out: the app never uses them.
 
 ## Contents
 
-1. [Placed by the AI today](#1-placed-by-the-ai-today) (24)
-2. [Other objectives](#2-other-objectives) (3) — built by hand for now
-3. [Other enemy and world systems](#3-other-enemy-and-world-systems) (6) — built by hand for now
+1. [Placed by the AI today](#1-placed-by-the-ai-today) (25)
+2. [Other objectives](#2-other-objectives) (3) — the AI may draft these since 2026-11-22
+3. [Other enemy and world systems](#3-other-enemy-and-world-systems) (5) — the AI may draft these since 2026-11-22
 4. [Core, QOL and ambience](#4-core-qol-and-ambience) (15) — mostly not AI decisions
 
 ## 1. Placed by the AI today
@@ -666,7 +666,7 @@ Radio and Smarter AA are left out: the app never uses them.
 - 
 
 **SEAL Teams only**
-- 
+- Good at a bait: a cache or logistics stash placed as a Generic Composition on the approach to the real objective, with a Booby Trap Area on the paths into it and the Near Ambush covering it. (Added 2026-11-22 from the author's note in conversation.)
 
 **Hard rules** (ones the app should check and refuse or warn about, e.g. "never in SOG", "only after the team is detected", "within 500 m of an objective")
 - never in SOG
@@ -708,7 +708,7 @@ Radio and Smarter AA are left out: the app never uses them.
 - 
 
 **Hard rules** (ones the app should check and refuse or warn about, e.g. "never in SOG", "only after the team is detected", "within 500 m of an objective")
-- never in SEAL. Use parameter Trigger
+- ~~never in SEAL.~~ Allowed in SEAL since 2026-11-22. Use parameter Trigger
 
 ---
 
@@ -945,11 +945,53 @@ Radio and Smarter AA are left out: the app never uses them.
 
 ---
 
+### Static Defense — `staticDefense`
+
+*Category: Systems · Module: `RW_Core_StaticDefense` · AI may draft it now: **yes** (since 2026-11-22: the planner gives one grid per gun and the app writes the `sites` list)*
+
+**What the mod says it does**
+
+> Spawns crewed static weapons at the listed grids. Crews never leave their guns and are not frozen by dynamic simulation so AA can engage aircraft at range. Reports in the export each gun's state (pending, manned, silenced, destroyed or skipped) and the crews' detections, losses and kills. Static defenses can also be created from rw_import.txt with staticDefense instructions.
+
+**What it stands for in the world** (the real thing it represents)
+- Anti-aircraft guns. That is the point of the system: low-level AA that defends the area against American aircraft.
+
+**When to use it**
+- Use nearly every mission. 1-2 guns every grid square within 2 km of objectives. No more than 12 guns in one rw_import.txt.
+
+**When not to use it**
+- 
+
+**Game master notes** (placement, numbers, what to pair it with, mistakes to avoid)
+- Pair with another within 200m of each other. Use often.
+- Which gun: the app picks it, never the AI. Each pair of guns (two within 200 m of each other) is light or heavy by the odds below, one roll for the pair, then each gun is one at random from that list (the faction's Light / Heavy anti-aircraft guns on Enemy Assets). VC and NVA use the same lists and odds.
+  - Light: uns_ZPU2_NVA, vn_o_nva_static_dshkm_high_02, vn_o_nva_static_zgu1_01, vn_o_nva_static_zpu4
+  - Heavy: uns_S60_NVA, uns_Type74_NVA, uns_ZU23_NVA
+
+**What the enemy commander knows about it** (as a capability of its own forces: what it is for, when it would order it, what it costs)
+- Used to deter american airpower. 
+
+**MACV-SOG only**
+- Change parameter Spawn mode to timer with no delay
+- Light gun 50% of the time, heavy gun 50%.
+
+**SEAL Teams only**
+- Change parameter. Spawn Mode to Detected.
+- Safety radius 200 m (the mod's default, kept on purpose): a gun with any BLUFOR unit within 200 m when the guns appear is not spawned for the rest of the mission. RW_2 counts aircraft overhead too.
+- Light gun 90% of the time, heavy gun 10%.
+
+**Hard rules** (ones the app should check and refuse or warn about, e.g. "never in SOG", "only after the team is detected", "within 500 m of an objective")
+- use anywhere between 100m - 2km of objectives.
+- no more than 12 guns in a mission.
+- guns set to appear on detection (Spawn Mode Detected): at least 300m from every objective, so none appears out of thin air in front of the players.
+
+---
+
 ## 2. Other objectives
 
 ### Boat Route — `boatRoute`
 
-*Category: Objectives · Module: `RW_Core_BoatRoute` · AI may draft it now: no*
+*Category: Objectives · Module: `RW_Core_BoatRoute` · AI may draft it now: **yes** (since 2026-11-22)*
 
 **What the mod says it does**
 
@@ -982,7 +1024,7 @@ Radio and Smarter AA are left out: the app never uses them.
 
 ### POO Site — `poo`
 
-*Category: Objectives · Module: `RW_Core_POOSite` · AI may draft it now: no*
+*Category: Objectives · Module: `RW_Core_POOSite` · AI may draft it now: **yes** (since 2026-11-22)*
 
 **What the mod says it does**
 
@@ -1016,7 +1058,7 @@ Radio and Smarter AA are left out: the app never uses them.
 
 ### POW — `pow`
 
-*Category: Objectives · Module: `RW_Core_POW` · AI may draft it now: no · **Player objective***
+*Category: Objectives · Module: `RW_Core_POW` · AI may draft it now: **yes** (since 2026-11-22)**Player objective***
 
 **What the mod says it does**
 
@@ -1124,7 +1166,7 @@ Radio and Smarter AA are left out: the app never uses them.
 
 ### Kit Carson — `kitCarson`
 
-*Category: Systems · Module: `RW_Core_KitCarson` · AI may draft it now: no*
+*Category: Systems · Module: `RW_Core_KitCarson` · AI may draft it now: **yes** (since 2026-11-22)*
 
 **What the mod says it does**
 
@@ -1158,7 +1200,7 @@ Radio and Smarter AA are left out: the app never uses them.
 
 ### Logistics Route — `logisticsRoute`
 
-*Category: Systems · Module: `RW_Core_LogisticsRoute` · AI may draft it now: no*
+*Category: Systems · Module: `RW_Core_LogisticsRoute` · AI may draft it now: **yes** (since 2026-11-22)*
 
 **What the mod says it does**
 
@@ -1190,39 +1232,6 @@ Radio and Smarter AA are left out: the app never uses them.
 
 ---
 
-### Static Defense — `staticDefense`
-
-*Category: Systems · Module: `RW_Core_StaticDefense` · AI may draft it now: no*
-
-**What the mod says it does**
-
-> Spawns crewed static weapons at the listed grids. Crews never leave their guns and are not frozen by dynamic simulation so AA can engage aircraft at range. Reports in the export each gun's state (pending, manned, silenced, destroyed or skipped) and the crews' detections, losses and kills. Static defenses can also be created from rw_import.txt with staticDefense instructions.
-
-**What it stands for in the world** (the real thing it represents)
-- Primarily used a low level anti-aircraft assets. 
-
-**When to use it**
-- Use nearly every mission. 1-2 every grid square within 3 km of objectives. 
-
-**When not to use it**
-- 
-
-**Game master notes** (placement, numbers, what to pair it with, mistakes to avoid)
-- Pair with another within 200m of each other. Use often. 
-
-**What the enemy commander knows about it** (as a capability of its own forces: what it is for, when it would order it, what it costs)
-- Used to deter american airpower. 
-
-**MACV-SOG only**
-- Change parameter Spawn mode to timer with no delay
-
-**SEAL Teams only**
-- Change parameter. Spawn Mode to Detected. 
-
-**Hard rules** (ones the app should check and refuse or warn about, e.g. "never in SOG", "only after the team is detected", "within 500 m of an objective")
-- use anywhere between 100m - 3km of objectives. 
-
----
 
 ### Covert Disguise — `covertDisguise`
 
@@ -1521,7 +1530,7 @@ Radio and Smarter AA are left out: the app never uses them.
 
 ### Waterway Ambience — `waterwayAmbience`
 
-*Category: Ambience · Module: `RW_Core_WaterwayAmbience` · AI may draft it now: no*
+*Category: Ambience · Module: `RW_Core_WaterwayAmbience` · AI may draft it now: **yes** (since 2026-11-22)*
 
 **What the mod says it does**
 

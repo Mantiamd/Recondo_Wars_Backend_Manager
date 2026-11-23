@@ -1,3 +1,4 @@
+import type { AnsweredQuestion, DebriefAnswers } from './debrief'
 import catalog from './missionCatalog.json'
 import { assetsFor, isExcluded, roleFor } from './assets'
 import { campaignClassnames, type CampaignAssets } from './assets/campaign'
@@ -7,6 +8,7 @@ import { error, warning, type Issue } from './rw2/issues'
 import { systemFor, type RegistrySetting, type RegistrySystem, type SettingValue } from './rw2/registry'
 import type { ProfileId } from './profiles'
 import { ruleIssues, type RuleHistory } from './rules'
+import { fieldProblems } from './answers'
 import type { ExportDocument } from './rw2/exportDocument'
 import { parseSqf, writeSqf, type SqfValue } from './sqf/codec'
 import { find, nameOf, type WorldState } from './world'
@@ -70,6 +72,9 @@ export interface Mission {
   debug?: boolean
   // Debrief notes.
   notes: string
+  // The team's answers to the debrief's questions (debrief.ts), as question and answer in plain words. Set when the
+  // mission closes. The team's own account.
+  debriefAnswers?: AnsweredQuestion[]
   // Set when the cycle closed with the team's tasks not all done: what is left, for the briefing officer's
   // follow-up.
   unfinished?: string[]
@@ -93,6 +98,10 @@ export interface Mission {
   party?: number[]
   // The weather for five days from day 1, given to the team in the order. Each day is played in its day's weather.
   forecast?: ForecastDay[]
+  // The mines and claymores the team left in place at the end of the day before, as RW_2's Emplaced Munitions
+  // export gave them (SQF array text of rows, passed through untouched). Set by nextDay, sent back to the game in
+  // the emplacedMunitions settings section. The app never reads or edits the rows (docs/EMPLACED_MUNITIONS.md).
+  emplaced?: string
   issuedAt?: string
   resultsAt?: string
   closedAt?: string
@@ -160,6 +169,34 @@ export function withWeather(mission: Mission, clock?: string): Mission {
 
 const CARRIED: string[] = catalog.carriedState
 
+// Emplaced Munitions (docs/EMPLACED_MUNITIONS.md): the player-placed mines and claymores RW_2 reports under the
+// fixed result ID and takes back in the settings section, both as a list under `munitions`.
+export const EMPLACED_RESULT_ID = 'emplaced'
+export const EMPLACED_SECTION = 'emplacedMunitions'
+export const EMPLACED_KEY = 'munitions'
+const MAX_EMPLACED_TEXT = 200_000
+
+// The munitions a day's export left in place, as SQF array text, or undefined when there are none.
+export function emplacedFrom(doc: ExportDocument | undefined): string | undefined {
+  const rows = doc?.results.get(EMPLACED_RESULT_ID)?.get(EMPLACED_KEY)
+  if (!Array.isArray(rows) || rows.length === 0) return undefined
+  const text = writeSqf(rows)
+  return text.length <= MAX_EMPLACED_TEXT ? text : undefined
+}
+
+export const emplacedCount = (mission: Mission): number => {
+  if (!mission.emplaced) return 0
+  try {
+    const rows = parseSqf(mission.emplaced)
+    return Array.isArray(rows) ? rows.length : 0
+  } catch {
+    return 0
+  }
+}
+
+// Whether the RW_2 this app was built against takes the section (the registry is generated from the mod).
+const takesEmplaced = (): boolean => systemFor('section', EMPLACED_SECTION) !== undefined
+
 // The next day of a mission whose team remains in the field: the same mission under the next cycle, every
 // instruction sent again under its own ID with what was done kept done, in the next day's weather, at the date and
 // time the mission's own clock has reached. A group the day's results show wiped out is not sent again. The order and the tasking stand.
@@ -180,8 +217,11 @@ export function nextDay(mission: Mission, doc: ExportDocument | undefined, cycle
     }
     return [{ ...ins, overrides }]
   })
-  const { issuedAt: _i, resultsAt: _r, closedAt: _c, ron: _ron, unfinished: _u, nightWorked: _n, ...rest } = mission
-  return withWeather({ ...rest, cycle, status: 'draft', day: dayOf(mission) + 1, firstCycle: firstCycleOf(mission), notes: '', instructions, ...(night ? { time: night.time, nightHours: night.hours } : {}) }, night?.time)
+  // The munitions still in place come from this day's export alone: what went off or was lifted is not in it, and a
+  // day that recorded none ends the record.
+  const emplaced = emplacedFrom(doc)
+  const { issuedAt: _i, resultsAt: _r, closedAt: _c, ron: _ron, unfinished: _u, nightWorked: _n, emplaced: _e, ...rest } = mission
+  return withWeather({ ...rest, cycle, status: 'draft', day: dayOf(mission) + 1, firstCycle: firstCycleOf(mission), notes: '', instructions, ...(emplaced ? { emplaced } : {}), ...(night ? { time: night.time, nightHours: night.hours } : {}) }, night?.time)
 }
 
 // What the user says when the team remains overnight: who was lost that day, and how long until play resumes.
@@ -268,6 +308,22 @@ export function nextId(type: string, mission: Mission): string {
     const id = `${type}_${mission.cycle}_${n}`
     if (!mission.instructions.some((i) => i.id === id)) return id
   }
+}
+
+// Systems whose grid is not a place in the mission: Land Animals follow the players across the whole map, and the
+// grid is only where the mod files them.
+const NOT_A_PLACE = ['landAnimals']
+
+// The 1 km squares the mission's instructions fall in, as one box (south-west corner and the corner past the
+// north-east square). It tells the players roughly where they are going without saying where anything is: the
+// order is given it, and the Operations Map draws it.
+export function operatingArea(mission: Mission): { southWest: string; northEast: string } | undefined {
+  const grids = mission.instructions.filter((i) => !NOT_A_PLACE.includes(i.type)).flatMap((i) => normalizeGrid(i.grid) ?? [])
+  if (grids.length === 0) return undefined
+  const east = grids.map((g) => Number(g.slice(0, 2)))
+  const north = grids.map((g) => Number(g.slice(4, 6)))
+  const square = (e: number, n: number) => `${String(e).padStart(2, '0')}${String(n).padStart(2, '0')}`
+  return { southWest: square(Math.min(...east), Math.min(...north)), northEast: square(Math.max(...east) + 1, Math.max(...north) + 1) }
 }
 
 export function newInstruction(type: string, mission: Mission, assets: CampaignAssets, faction = '', tier = ''): MissionInstruction | undefined {
@@ -369,6 +425,8 @@ export function checkMission(mission: Mission, ctx: MissionContext): Issue[] {
       }
     }
 
+    for (const problem of fieldProblems(ins)) issues.push(error(`${label}: ${problem}.`))
+
     if (ins.faction !== '') {
       const mine = ctx.assets.find((f) => f.faction === ins.faction)
       const name = assetsFor(ins.faction)?.label ?? ins.faction
@@ -385,6 +443,9 @@ export function checkMission(mission: Mission, ctx: MissionContext): Issue[] {
     if (!(WRITABLE_SECTIONS as readonly string[]).includes(section) || !system || isExcluded(section)) issues.push(error(`The app does not write the '${section}' settings section.`))
     else checkOverrides(system, overrides, system.label, issues)
   }
+
+  const left = emplacedCount(mission)
+  if (left > 0 && !takesEmplaced()) issues.push(warning(`The team left ${left} mine${left === 1 ? '' : 's'} or claymore${left === 1 ? '' : 's'} in place, but this RW_2 has no Emplaced Munitions system, so they are not sent to the game.`))
   return issues
 }
 
@@ -404,8 +465,18 @@ export function buildImport(campaignId: string, mission: Mission): ImportDocumen
       for (const [key, value] of Object.entries(ins.overrides)) params.set(key, toSqf(value))
       return { type: ins.type, id: ins.id, params }
     }),
-    settings: new Map(Object.entries(mission.sections).map(([section, overrides]) => [section, new Map(Object.entries(overrides).map(([k, v]) => [k, toSqf(v)]))]))
+    settings: new Map([
+      ...Object.entries(mission.sections).map(([section, overrides]): [string, Map<string, SqfValue>] => [section, new Map(Object.entries(overrides).map(([k, v]) => [k, toSqf(v)]))]),
+      ...(mission.emplaced && takesEmplaced() ? [emplacedSection(mission, mission.emplaced)] : [])
+    ])
   }
+}
+
+function emplacedSection(mission: Mission, text: string): [string, Map<string, SqfValue>] {
+  const pairs = new Map<string, SqfValue>()
+  if (mission.debug) pairs.set('debug', true)
+  pairs.set(EMPLACED_KEY, parseSqf(text))
+  return [EMPLACED_SECTION, pairs]
 }
 
 // checkMission plus the checks on the document itself, as the mod would make them.
@@ -542,6 +613,9 @@ export interface Debrief {
   entities: { id: number; status?: string; strength?: string; number?: number | null }[]
   // Game hours until the next mission.
   hours: number
+  // The answers to the debrief's questions (debrief.ts), as the form holds them. Cleaned against the campaign's own
+  // questions when the mission closes.
+  answers?: DebriefAnswers
 }
 
 export const DEFAULT_HOURS = 24
@@ -555,7 +629,8 @@ export function cleanDebrief(value: unknown): Debrief | undefined {
   if (!Array.isArray(v.people) || !Array.isArray(v.entities)) return undefined
   const idOk = (x: unknown): x is { id: number } => typeof x === 'object' && x !== null && Number.isInteger((x as { id: unknown }).id)
   if (!v.people.every(idOk) || !v.entities.every(idOk)) return undefined
-  return { notes: v.notes.trim(), hours: v.hours, people: v.people as Debrief['people'], entities: v.entities as Debrief['entities'] }
+  const answers = typeof v.answers === 'object' && v.answers !== null && !Array.isArray(v.answers) ? (v.answers as DebriefAnswers) : undefined
+  return { notes: v.notes.trim(), hours: v.hours, people: v.people as Debrief['people'], entities: v.entities as Debrief['entities'], ...(answers ? { answers } : {}) }
 }
 
 // --- Results -----------------------------------------------------------------------------------------------------

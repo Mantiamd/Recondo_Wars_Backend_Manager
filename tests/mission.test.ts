@@ -561,8 +561,16 @@ describe('the manual loop', () => {
       expect(night).toMatchObject({ ok: true, campaign: { cycle: 1, gameTime: advanceGameTime(before, 24) }, time: advanceGameTime(before, 24), mission: { cycle: 2, status: 'draft', day: 2, firstCycle: 1, title: service.view(id)!.mission.title } })
       const next = service.view(id)!.mission
       // Same IDs, so the game knows them again; the cache is sent as destroyed, the line as it was, the patrol not at all.
-      expect(next.instructions.map((i) => [i.id, i.overrides.status])).toEqual([['destroy_1_1', 'destroyed'], ['wiretap_1_1', 'spawned']])
-      expect(next.instructions[1]!.overrides.tapped).toBe(false)
+      const sent = next.instructions.filter((i) => !i.scenery)
+      expect(sent.map((i) => [i.id, i.overrides.status])).toEqual([['destroy_1_1', 'destroyed'], ['wiretap_1_1', 'spawned']])
+      expect(sent[1]!.overrides.tapped).toBe(false)
+      // The cache is kept as a wreck site, and day 2 shows its wreckage where it stood, still smouldering.
+      const wreck = world.state(id)!.entity.find((e) => e.values.kind === 'wreck')!
+      expect(wreck.values).toMatchObject({ grid: '04600880', layout: 'site', status: 'destroyed', side: 'opfor', instructionId: 'destroy_1_1', destroyedAt: before, how: 'demolition' })
+      const scenery = next.instructions.filter((i) => i.scenery)
+      expect(scenery).toHaveLength(1)
+      expect(scenery[0]).toMatchObject({ type: 'generic', entity: wreck.id, grid: '04600880', faction: '' })
+      expect(scenery[0]!.extra.composition).toContain('vn_ground_embers_01')
       // The game is started at the date and time the team's own clock has reached.
       const morning = advanceGameTime(before, 24)
       expect(next.sections.weather).toEqual({ defaultWeather: 'lightrain', defaultDate: morning.slice(0, 10), defaultTime: morning.slice(11) })
@@ -595,6 +603,41 @@ describe('the manual loop', () => {
       // The next mission starts afresh.
       expect(service.view(id)!.mission).toMatchObject({ cycle: 3, status: 'draft', instructions: [] })
       expect(service.view(id)!.mission.day).toBeUndefined()
+    })
+
+    it('the team’s debrief: the form comes with the mission in play, and its answers become spot reports, wreck sites and the record', () => {
+      dayOne()
+      service.acceptExport(id, exportText(1, [cache('destroy_1_1', 'destroyed', '[1,1]'), tap('spawned', false), patrol(2)].join(',')), at(3))
+      const form = service.view(id)!.debrief!
+      expect(form.questions.map((q) => q.id)).toEqual(expect.arrayContaining(['enemySeen', 'destroyed', 'detection']))
+      // It starts from the cache the team was sent to destroy, and the patrol it never knew of is not in it.
+      expect(form.prefill.destroyed).toEqual({ rows: [{ what: 'cache', count: 1, grid: '0460 0880', how: 'demolition', note: 'Canal cache' }] })
+      expect(JSON.stringify(form.prefill)).not.toContain('footPatrol')
+      const answers = {
+        ...form.prefill,
+        destroyed: { rows: [{ ...form.prefill.destroyed!.rows![0]!, how: 'airStrike' }, { what: 'boat', count: 2, grid: '0480 0900', how: 'smallArms' }] },
+        enemySeen: { rows: [{ size: 'Squad', activity: 'poling sampans north', grid: '0475 0895' }] },
+        detection: { choice: 'detected', text: 'Dogs on the far bank.' },
+        made: { text: 'not a question' }
+      }
+      expect(service.close(id, { notes: 'Home.', hours: 24, people: [], entities: [], answers }, at(4))).toMatchObject({ ok: true })
+      const state = world.state(id)!
+      const wrecks = state.entity.filter((e) => e.values.kind === 'wreck')
+      // The cache's wreck site from the results now says how; the boats are a wreck site of their own.
+      expect(wrecks.map((w) => [w.values.grid, w.values.how, w.values.remains])).toEqual([
+        ['04600880', 'airStrike', ['cache']],
+        ['04800900', 'smallArms', ['boat', 'boat']]
+      ])
+      expect(state.knowledge.map((k) => [k.values.side, k.values.grid, k.values.belief])).toEqual([
+        ['blufor', '04750895', 'Enemy seen: Squad, poling sampans north at 0475 0895'],
+        ['blufor', '04600880', 'The team destroyed: 1 ammunition or cache at 0460 0880 by air strike: Canal cache'],
+        ['blufor', '04800900', 'The team destroyed: 2 boats or sampans at 0480 0900 by small arms']
+      ])
+      // The answers are kept with the mission, the game master's alone marked.
+      const closed = service.operations(id).at(-1)!.mission
+      expect(closed.debriefAnswers?.find((a) => a.id === 'detection')).toMatchObject({ answer: 'Detected. Dogs on the far bank.', gameMasterOnly: true })
+      expect(closed.debriefAnswers?.some((a) => a.id === 'made')).toBe(false)
+      expect(service.view(id)!.debrief).toBeUndefined()
     })
 
     it('coming home with work left over the days leaves the lead unfinished', () => {

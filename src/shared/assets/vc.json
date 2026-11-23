@@ -2,7 +2,7 @@
   "faction": "vc",
   "label": "Viet Cong",
   "status": "confirmed",
-  "notes": "Supplied by the user on 2026-11-20. Main Force uses the Regional Force classnames for now. With no tier chosen the faction fields its Local Force, including boat crews. The officer is the HVT when the target is an officer; a cadre HVT is drawn from the tier's riflemen. Mortars, guns, boats, packs and porters are the mod's defaults, which the user did not change; the AA guns are crewed by the NVA gunner. A classname may repeat in a list: the mod picks at random, so repeats make that class more common.",
+  "notes": "Supplied by the user on 2026-11-20. Main Force uses the Regional Force classnames for now. With no tier chosen the faction fields its Local Force, including boat crews. The officer is the HVT when the target is an officer; a cadre HVT is drawn from the tier's riflemen. Mortars, guns, boats, packs and porters are the mod's defaults, which the user did not change; the AA guns are crewed by the NVA gunner. A classname may repeat in a list: the mod picks at random, so repeats make that class more common. AA guns in two calibres, supplied by the user on 2026-11-22: light (staticGuns) and heavy (heavyAaGuns); the uns_ classnames need the Unsung mod.",
   "unusedSystems": [
     "convoy",
     "mountedQrf",
@@ -184,9 +184,15 @@
       "vn_o_nva_static_mortar_type53"
     ],
     "staticGuns": [
+      "uns_ZPU2_NVA",
       "vn_o_nva_static_dshkm_high_02",
       "vn_o_nva_static_zgu1_01",
       "vn_o_nva_static_zpu4"
+    ],
+    "heavyAaGuns": [
+      "uns_S60_NVA",
+      "uns_Type74_NVA",
+      "uns_ZU23_NVA"
     ],
     "trucks": [],
     "armedVehicles": [],

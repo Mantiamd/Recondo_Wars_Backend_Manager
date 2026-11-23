@@ -115,12 +115,13 @@
       "avoid": "When the enemy knows of no American team in the area.",
       "notes": "In thick vegetation.",
       "enemyKnows": "Lay an ambush when you are confident an American team will come through a particular place.",
-      "sog": "Never in a MACV-SOG campaign."
+      "sog": "Never in a MACV-SOG campaign.",
+      "seal": "Good at a bait: a cache or logistics stash placed as a Generic Composition on the approach to the real objective, with a Booby Trap Area on the paths into it and the Near Ambush covering it, for a team that comes to look."
     },
     "photograph": {
       "standsFor": "An American team photographing enemy assets.",
       "enemyKnows": "The Americans send teams to watch and photograph your sites. You know only that your assets are there, not when they are being watched.",
-      "seal": "Never in a SEAL Teams campaign.",
+      "seal": "Allowed, but not the usual SEAL mission, which is direct action. Use it now and then, where documenting something is worth a patrol: a boat landing or loading point, a site before a raid on it, what a strike left behind.",
       "settings": { "overall": { "spawnMode": "trigger" } }
     },
     "reinforcements": {
@@ -204,11 +205,12 @@
       "enemyKnows": "Your main way of moving supplies through your area."
     },
     "staticDefense": {
-      "standsFor": "Mainly light anti-aircraft guns.",
-      "use": "In nearly every mission: one or two in every 1 km square within 3 km of the objectives.",
-      "notes": "Place them in pairs within 200 m of each other, 100 m to 3 km from the objectives. Use them often.",
+      "standsFor": "Anti-aircraft guns. That is the point of the system: crewed light AA guns that defend the area against American aircraft.",
+      "use": "In nearly every mission: one or two guns in every 1 km square within 2 km of the objectives, and no more than 12 guns in a mission.",
+      "notes": "Place them in pairs within 200 m of each other, 100 m to 2 km from the objectives. Use them often. All the guns of a mission go in one Static Defense instruction, one site per gun. The two guns of a pair are always the same calibre; the app chooses them.",
       "enemyKnows": "Your anti-aircraft guns deter American air power.",
-      "settings": { "sog": { "spawnMode": "timer", "spawnDelay": 0 }, "seal": { "spawnMode": "detected" } }
+      "seal": "The guns appear only once the team is detected, so place each at least 300 m from every objective; none may appear out of thin air in front of the players.",
+      "settings": { "sog": { "spawnMode": "timer", "spawnDelay": 0 }, "seal": { "spawnMode": "detected", "safetyRadius": 200 } }
     },
     "covertDisguise": { "manualOnly": true },
     "aiCrew": { "manualOnly": true },
@@ -232,6 +234,7 @@
       "notes": "An alternative to destroying an objective. When the team completes it, the enemy's morale drops.",
       "enemyKnows": "Sabotaged ammunition found in your supplies lowers your soldiers' morale."
     },
+    "emplacedMunitions": { "manualOnly": true },
     "ignoreAircraft": { "manualOnly": true },
     "playerOptions": { "manualOnly": true },
     "playerPersistence": { "manualOnly": true },

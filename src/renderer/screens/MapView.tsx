@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState, type MouseEvent } from 'react'
 import { PLACE_KINDS, ROUTE_MODES, type MapLayers, type MapProbe, type MapSummary, type Nearby, type PlaceKind, type RouteMode, type RouteResult } from '../../shared/mapLibrary'
 import type { Point } from '../../shared/mapSearch'
+import { terrainPlaces } from '../../shared/terrainNames'
 import { mapSheet } from '../mapImages'
 
 // The map sheet as drawn, with the imported map data available as layers the user can switch on over it. The data
@@ -12,7 +13,7 @@ const LAYERS = [
   { id: 'roads', label: 'Roads and trails' },
   { id: 'water', label: 'Waterways' },
   { id: 'buildings', label: 'Buildings' },
-  { id: 'villages', label: 'Villages' },
+  { id: 'villages', label: 'Villages and named places' },
   { id: 'fields', label: 'Fields' },
   { id: 'flatSites', label: 'Flat sites' },
   { id: 'places', label: 'My places' }
@@ -30,6 +31,7 @@ export function MapView({ map, onChange }: { map: MapSummary; onChange: (map: Ma
   const sheet = mapSheet(map.worldName)
   const frame = sheet?.frame ?? FULL_FRAME
   const size = map.worldSize
+  const named = useMemo(() => terrainPlaces(map.worldName), [map.worldName])
   const surface = useRef<HTMLDivElement>(null)
 
   const [layers, setLayers] = useState<MapLayers>()
@@ -165,6 +167,17 @@ export function MapView({ map, onChange }: { map: MapSummary; onChange: (map: Ma
                   )}
                 </g>
               ))}
+            {shown.villages &&
+              named.map((p) => (
+                <g key={p.name} className="map-village map-named">
+                  <circle cx={p.pos[0]} cy={size - p.pos[1]} r={px * 5} vectorEffect="non-scaling-stroke" />
+                  {!sheet && (
+                    <text x={p.pos[0] + px * 7} y={size - p.pos[1] + px * 4} fontSize={px * 11}>
+                      {p.name}
+                    </text>
+                  )}
+                </g>
+              ))}
             {route?.ok && <path className="map-route" d={line(route.route.points)} vectorEffect="non-scaling-stroke" />}
             {shown.places && map.places.map((p) => <g key={p.id}>{marker(p.pos, p.name, 'map-place')}</g>)}
             {from && marker(from, 'Start', 'map-end')}
@@ -251,6 +264,33 @@ export function MapView({ map, onChange }: { map: MapSummary; onChange: (map: Ma
             </p>
           )}
         </div>
+      )}
+
+      {named.length > 0 && (
+        <details>
+          <summary>Named by the terrain ({named.length})</summary>
+          <p className="muted">These names come with the terrain itself. They are given to the AI with these notes on the ground, and cannot be removed.</p>
+          <table>
+            <thead>
+              <tr>
+                <th>Place</th>
+                <th>Kind</th>
+                <th>Grid</th>
+                <th>The ground</th>
+              </tr>
+            </thead>
+            <tbody>
+              {named.map((p) => (
+                <tr key={p.name}>
+                  <td>{p.name}</td>
+                  <td>{p.kind}</td>
+                  <td>{grid(p.grid)}</td>
+                  <td>{p.notes}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </details>
       )}
 
       {map.places.length > 0 && (

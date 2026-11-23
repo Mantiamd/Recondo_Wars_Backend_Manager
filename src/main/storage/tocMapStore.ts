@@ -1,10 +1,10 @@
 import type { DatabaseSync } from 'node:sqlite'
 import type { Point } from '../../shared/mapSearch'
-import type { NewStroke, Paper, Pen, PinnedNote, PinnedNoteChange, Stroke } from '../../shared/tocMap'
+import type { MapString, NewMapString, NewStroke, Paper, Pen, PinnedNote, PinnedNoteChange, Stroke } from '../../shared/tocMap'
 import type { CampaignStore } from './campaignStore'
 
 // Keeps what people put on the Tactical Operations Map in the campaign file (schema version 9): the notes they
-// pinned and the grease pencil lines. Checks happen before this, in src/shared/tocMap.ts; this class only reads
+// pinned and the grease pencil lines, and the measuring strings (version 12). Checks happen before this, in src/shared/tocMap.ts; this class only reads
 // and writes rows. Callers must confirm the campaign exists first (opening a missing campaign file would create it).
 
 interface NoteRow {
@@ -111,5 +111,19 @@ export class TocMapStore {
 
   wipe(campaignId: string, map: string, sheet: string): void {
     this.campaigns.withDb(campaignId, (db) => db.prepare('DELETE FROM map_stroke WHERE map = ? COLLATE NOCASE AND sheet = ?').run(map, sheet))
+  }
+
+  strings(campaignId: string): MapString[] {
+    return this.campaigns.withDb(campaignId, (db) =>
+      (db.prepare('SELECT * FROM map_string ORDER BY id').all() as unknown as { id: number; map: string; points: string; created_at: string }[]).map((r) => ({ id: r.id, map: r.map, points: JSON.parse(r.points) as Point[], createdAt: r.created_at }))
+    )
+  }
+
+  addString(campaignId: string, string: NewMapString, createdAt: string): void {
+    this.campaigns.withDb(campaignId, (db) => db.prepare('INSERT INTO map_string (map, points, created_at) VALUES (?, ?, ?)').run(string.map, JSON.stringify(string.points), createdAt))
+  }
+
+  removeString(campaignId: string, id: number): void {
+    this.campaigns.withDb(campaignId, (db) => db.prepare('DELETE FROM map_string WHERE id = ?').run(id))
   }
 }

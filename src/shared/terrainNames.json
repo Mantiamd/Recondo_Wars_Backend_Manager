@@ -1,0 +1,27 @@
+{
+  "note": "Places the terrain itself names, beyond the villages RW_2's Map Index already lists. Name, position (Arma metres) and kind are copied from each terrain's own config (class Names in rtbf_tien_giang.pbo / rtbf_oscar_eight.pbo, read once by hand); `across` is the larger of its two radii, doubled. `notes` describe the ground only: what it looks like and how one moves there. Never put the scenario here: no enemy, no stance of a village, nothing protected or safe. These are given to the AI jobs that get named places, including the order writer, so they must be fit for the players to read.",
+  "maps": {
+    "rtbf_tien_giang": [
+      { "name": "SONG CUU LONG", "kind": "waterway", "pos": [3305, 264], "across": 3170, "notes": "The wide river along the southern edge of the terrain. Large boats can use it; anything on it is seen from both banks." },
+      { "name": "FIREBASE AN LONG DONG", "kind": "base", "pos": [4889, 294], "across": 1350, "notes": "The firebase on the southern shore, in an open stretch beside the river." },
+      { "name": "OLD FRENCH FORT", "kind": "landmark", "pos": [2553, 638], "across": 630, "notes": "Ruins of an old fort above the water on the southern shore. Reached by boat or on foot." },
+      { "name": "THE HOOK", "kind": "landmark", "pos": [1759, 499], "across": 570, "notes": "A hook-shaped peninsula reaching into the river: a narrow neck, a curved shore and an enclosed channel on the inside. Boats are cramped around the point and inside the curve; on foot it is reached over the neck. The banks give cover for watching the water." },
+      { "name": "TEMPLE ISLAND", "kind": "landmark", "pos": [5716, 450], "across": 500, "notes": "A small island with a temple, in the river within sight of the firebase. Reached only by small boat." },
+      { "name": "HERSHEY PARK SOUTH", "kind": "landmark", "pos": [1151, 1186], "across": 2280, "notes": "Long, thin, straight orchard islands with parallel canals between them. Long views along the banks, little room to move sideways. Small boats in the canals; on foot along the spine of an island; larger boats only on the wider water beside it." },
+      { "name": "HERSHEY PARK NORTH", "kind": "landmark", "pos": [1214, 1921], "across": 1590, "notes": "Long, thin, straight orchard islands with parallel canals between them, like Hershey Park South. Small boats in the canals; on foot along the spine of an island." },
+      { "name": "CHIQUITA SOUTH", "kind": "landmark", "pos": [6224, 1196], "across": 1800, "notes": "A long, narrow orchard island cut off from the cultivated islands beside it by straight canals. Small boats in the canals; on foot along the island." },
+      { "name": "TRE TRAU SWAMP", "kind": "waterway", "pos": [9463, 436], "across": 1120, "notes": "Flooded swamp vegetation in the south-east. Slow going by small boat or on foot, and radios work poorly in it." },
+      { "name": "CHIQUITA WEST", "kind": "landmark", "pos": [267, 4973], "across": 950, "notes": "A thin, straight orchard island among canals on the western edge. Small boats in the canals; on foot along the island." },
+      { "name": "COCONUT GROVE", "kind": "landmark", "pos": [2241, 4129], "across": 1730, "notes": "Thin, straight coconut orchard islands with parallel canals between them. Long views along the banks, little room to move sideways." },
+      { "name": "FIELD OF DREAMS", "kind": "landmark", "pos": [3700, 3626], "across": 1360, "notes": "Open farmland of corn fields. The crop gives cover only in its season; otherwise the ground is open. Mostly on foot." },
+      { "name": "PALM LANES", "kind": "landmark", "pos": [5142, 4003], "across": 2490, "notes": "A row of narrow, straight palm orchard islands with canals between them. Long views along the banks, little room to move sideways." },
+      { "name": "DUONG HAM XAHN", "kind": "landmark", "pos": [6654, 4542], "across": 700, "notes": "Also called the Green Tunnel. At the northern edge of the farmland, where it meets the jungle." },
+      { "name": "CHIQUITA EAST", "kind": "landmark", "pos": [9717, 2975], "across": 1580, "notes": "A thin orchard island in a complex of canals on the eastern edge." },
+      { "name": "FIVE POINTS", "kind": "landmark", "pos": [3399, 9493], "across": 570, "notes": "Where five of the larger waterways meet, in heavy jungle with no one living near. A crossroads for anything moving by water in the north." }
+    ],
+    "rtbf_oscar_eight": [
+      { "name": "LAUNCH SITE", "kind": "base", "pos": [18025, 20337], "across": 2120, "notes": "The launch site in the north-east." },
+      { "name": "BANGHIANG RIVER", "kind": "waterway", "pos": [18436, 5561], "across": 3850, "notes": "The river along the valley floor in the south." }
+    ]
+  }
+}

@@ -1,9 +1,18 @@
+import { roadsideWrecks, WRECKS, type How, type Loss, type RoadsideWreck, type WreckStage } from '../shared/aftermath'
 import { ROUTE_MODES, type MapLayers, type MapProbe, type Nearby, type RouteMode } from '../shared/mapLibrary'
 import {
+  distanceTo,
   findRoute,
+  fieldsNear,
   flatSitesNear,
+  type FieldRow,
   gridOf,
   nearest,
+  offRoadSpot,
+  nearestClearSpot,
+  siteClearOf,
+  type ClearSpot,
+  type OffRoadSpot,
   pointsOf,
   positionOf,
   summarizeArea,
@@ -62,6 +71,63 @@ export class MapTools {
       fields: list('fields.fields').flatMap((f) => (Array.isArray(f.data.corners) ? [round(pointsOf({ data: { points: f.data.corners } }))] : [])),
       flatSites: flatSitesNear(list('flatAreas.sites'), [0, 0], { within: Infinity, limit: Infinity }).map((s) => ({ pos: s.pos, radius: s.radius }))
     }
+  }
+
+  // The fields near a point (Civilian Activity's field workers use them).
+  fields(worldName: string, pos: Point, within: number): FieldRow[] {
+    const terrain = this.terrain(worldName)
+    return terrain ? fieldsNear(terrain.lists['fields.fields'] ?? [], pos, within) : []
+  }
+
+  // The roads, waterways and buildings near enough to a point to matter for placing a site there.
+  private around(terrain: Terrain, pos: Point, reach: number) {
+    // Measured to the edge, not the centre line, so a wide river whose bank is near is not left out.
+    const halfWidth = (f: MapFeature) => Math.max(num(f.data.width), num(f.data.avgWidth)) / 2
+    const near = (name: string) => (terrain.lists[name] ?? []).filter((f) => (distanceTo(f, pos) ?? Infinity) - halfWidth(f) <= reach)
+    const buildings = near('buildings.buildings').flatMap((f) => {
+      const at = positionOf(f)
+      return at ? [at] : []
+    })
+    return { roads: near('roads.lines'), water: near('water.lines'), buildings }
+  }
+
+  // A spot this many metres off the nearest road or trail (any kind), for trucks pulled off under the trees. The
+  // site's edge stays `gap` metres from every road and waterway, and no building stands within its cleared ground
+  // (the mod clears trees and bushes, never buildings).
+  offRoad(worldName: string, pos: Point, metres: number, radius: number, gap: number): OffRoadSpot | undefined {
+    const terrain = this.terrain(worldName)
+    if (!terrain) return undefined
+    const { roads, water, buildings } = this.around(terrain, pos, 500 + metres + radius + 200)
+    const apart = siteClearOf(roads, water, radius, gap)
+    const clear = (q: Point) => apart(q) && buildings.every((b) => Math.hypot(b[0] - q[0], b[1] - q[1]) >= radius + 3)
+    return offRoadSpot(roads, pos, metres, { clear })
+  }
+
+  // The nearest spot to a point where a site of this radius has its edge `gap` metres from every road, trail and
+  // waterway, and no building in its cleared ground (the mod never clears buildings).
+  clearSpot(worldName: string, pos: Point, radius: number, gap: number): ClearSpot | undefined {
+    const terrain = this.terrain(worldName)
+    if (!terrain) return undefined
+    const maxMove = 300
+    const { roads, water, buildings } = this.around(terrain, pos, maxMove + radius + gap + 200)
+    const apart = siteClearOf(roads, water, radius, gap)
+    return nearestClearSpot(pos, (q) => apart(q) && buildings.every((b) => Math.hypot(b[0] - q[0], b[1] - q[1]) >= radius + 3), { maxMove })
+  }
+
+  // Wrecks lost on a road or route, set beside the road where each was lost (aftermath.ts), clear of water and of
+  // buildings; boats at the bank. Without the terrain each is left where it was lost.
+  roadside(worldName: string, losses: Loss[], how: How, stage: WreckStage, seed: string): RoadsideWreck[] {
+    const terrain = this.terrain(worldName)
+    if (!terrain || losses.length === 0) return roadsideWrecks({ seed, losses, roads: [], how, stage })
+    const reach = WRECKS.roadside.maxMove + 100
+    const xs = losses.map((l) => l.at[0])
+    const ys = losses.map((l) => l.at[1])
+    const centre: Point = [(Math.min(...xs) + Math.max(...xs)) / 2, (Math.min(...ys) + Math.max(...ys)) / 2]
+    const spread = Math.hypot(Math.max(...xs) - Math.min(...xs), Math.max(...ys) - Math.min(...ys)) / 2
+    const { roads, water, buildings } = this.around(terrain, centre, reach + spread)
+    const dry = siteClearOf([], water, 0, 2)
+    const clear = (q: Point) => dry(q) && buildings.every((b) => Math.hypot(b[0] - q[0], b[1] - q[1]) >= 8)
+    return roadsideWrecks({ seed, losses, roads, water, how, stage, clear })
   }
 
   // What the map data says about one point.

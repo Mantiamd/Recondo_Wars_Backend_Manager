@@ -213,7 +213,7 @@ export function CampaignWizard({
                 What {getAggressor(aggressorId).label} field in this {what}: the classnames missions are built from and the RW_2 systems the enemy uses.
                 The lists start from the app&apos;s faction files. You can change them here or later on the Enemy {single ? 'assets' : 'Assets'} screen.
               </p>
-              <AssetEditor assets={assets} onChange={setAssets} />
+              <AssetEditor assets={assets} profileId={profileId} onChange={setAssets} />
             </>
           )}
 

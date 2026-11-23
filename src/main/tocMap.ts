@@ -37,7 +37,10 @@ export function tocMapRepo(campaigns: CampaignStore, maps: Pick<MapStore, 'get'>
     strokes: (id) => store.strokes(id),
     addStrokes: (id, strokes, at) => store.addStrokes(id, strokes, at),
     removeStrokes: (id, ids) => store.removeStrokes(id, ids),
-    wipe: (id, map, sheet) => store.wipe(id, map, sheet)
+    wipe: (id, map, sheet) => store.wipe(id, map, sheet),
+    strings: (id) => store.strings(id),
+    addString: (id, string, at) => store.addString(id, string, at),
+    removeString: (id, stringId) => store.removeString(id, stringId)
   }
 }
 
@@ -51,4 +54,6 @@ export function registerTocMapIpc(campaigns: CampaignStore, maps: MapStore, miss
   ipcMain.handle('tocmap:draw', (_e, id, strokes) => api.drawOnMap(id, strokes))
   ipcMain.handle('tocmap:erase', (_e, id, ids) => api.eraseFromMap(id, ids))
   ipcMain.handle('tocmap:wipe', (_e, id, map, sheet) => api.wipeMapSheet(id, map, sheet))
+  ipcMain.handle('tocmap:string', (_e, id, string) => api.stringOnMap(id, string))
+  ipcMain.handle('tocmap:pullString', (_e, id, stringId) => api.pullMapString(id, stringId))
 }

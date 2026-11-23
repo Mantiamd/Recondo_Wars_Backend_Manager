@@ -1,5 +1,5 @@
 {
-  "note": "The RW_2 systems the AI may put into a drafted mission, each with where it must be placed. Only systems that work from a grid alone are listed: ones that need Eden objects, a sites list, stages or prisoners are built by hand for now. The description of each system comes from the registry.",
+  "note": "The RW_2 systems the AI may put into a drafted mission, each with where it must be placed. Only systems the app can build from what the planner answers are listed. 'answers' names what the planner gives for a system beyond its grid (a target grid, gun sites, a start and end, waypoints, stages, prisoners, an informant); the app turns each into the mod's own fields. Systems that need Eden objects are built by hand. The description of each system comes from the registry.",
   "systems": [
     {
       "id": "footPatrol",
@@ -39,7 +39,12 @@
     },
     {
       "id": "convoy",
-      "placement": "On a road or track. The convoy starts there and drives the road network."
+      "placement": "grid is where the convoy is set off when the players come near: on a road or track. startGrid is where it starts (a grid on a road, or \"edge\" for the map edge road nearest grid; empty starts at grid); endGrid is where it goes (a grid, or \"edge\"; empty means a map edge far from the start); waypoints are grids on the road it must pass, in order. Check the way with route in vehicle mode.",
+      "answers": [
+        "startGrid",
+        "endGrid",
+        "waypoints"
+      ]
     },
     {
       "id": "mobileMortar",
@@ -52,6 +57,13 @@
     {
       "id": "destroyComms",
       "placement": "Flat ground, ideally high. An objective: a radio site to destroy."
+    },
+    {
+      "id": "staticDefense",
+      "placement": "Anti-aircraft guns. Give no grid of its own: list every gun's grid in sites, one grid per gun, in pairs within 200 m of each other, each 100 m to 2 km from the objectives and in the open enough to fire at aircraft. Put all the mission's guns in one Static Defense instruction.",
+      "answers": [
+        "sites"
+      ]
     },
     {
       "id": "photograph",
@@ -83,11 +95,64 @@
     },
     {
       "id": "civilianActivity",
-      "placement": "The centre of a village. Brings the village to life with civilians."
+      "placement": "The centre of a village. Brings the village to life with civilians. The app gives it the fields around the village from the map; fishermen find the shore themselves."
     },
     {
       "id": "civilianTraffic",
-      "placement": "On a road or track. Civilian vehicles and bicycles travel from there."
+      "placement": "On a road or track. Without startGrid and endGrid, single vehicles and bicycles drive about inside the area around grid. With either, each vehicle drives a route instead: startGrid (a grid on a road, or \"edge\"; empty starts at grid) to endGrid (a grid, or \"edge\"), passing the waypoints in order; loop true drives back to the start. Check the way with route in vehicle mode.",
+      "answers": [
+        "startGrid",
+        "endGrid",
+        "waypoints",
+        "loop"
+      ]
+    },
+    {
+      "id": "poo",
+      "placement": "A point of origin: an enemy mortar that shells targetGrid once the players come near, and an objective they can destroy. Flat, hidden ground 1 to 3 km from targetGrid, in range of it. targetGrid is what it shells: where the players are likely to be, such as their landing zone or a trail they will walk.",
+      "answers": [
+        "targetGrid"
+      ]
+    },
+    {
+      "id": "boatRoute",
+      "placement": "Armed enemy boats moving along a waterway. grid is where the boats are set off when the players come near: on or beside the water. waypoints are grids on the water in travel order, taken from route in boat mode; haltAt names the waypoints (counting from 1) where the boats pause. startGrid is where they start (a grid on the water, or \"edge\"; empty starts on the water nearest grid) and endGrid where they end (a grid, \"edge\", or empty for the last waypoint).",
+      "answers": [
+        "startGrid",
+        "endGrid",
+        "waypoints",
+        "haltAt"
+      ]
+    },
+    {
+      "id": "waterwayAmbience",
+      "placement": "Civilian boats going about their business on a waterway. grid is where the route starts and the boats are set off when the players come near: on the water. waypoints are grids on the water in travel order, from route in boat mode (at least two); haltAt names the waypoints (counting from 1) where boats pause; loop true brings them back to the start, which needs open water from the last waypoint back to grid.",
+      "answers": [
+        "waypoints",
+        "haltAt",
+        "loop"
+      ]
+    },
+    {
+      "id": "logisticsRoute",
+      "placement": "A supply line that runs through the area at night: loads come in at one map edge, change hands along the way and go out at another. grid is only where its results are filed: put it on the route. stages are the legs and stops in order. A leg is boat, truck or carry (porters on foot), with from and to (a grid or \"edge\") and waypoints along the way. A stop is stash (a grid where the load waits; composition may name a stash composition from compositionLibrary) or drop (a grid where a load is handed over, and waitSeconds the truck waits). Rules: start with a boat or truck leg from \"edge\" and end with a boat or truck leg to \"edge\"; never two stops in a row; a boat leg starts and ends only at the edge or a stash; at least one drop. Put a drop within 100 m of a camp or a Destroy target to make it a delivery to that site. Check each leg with route.",
+      "answers": [
+        "stages"
+      ]
+    },
+    {
+      "id": "pow",
+      "placement": "A prisoner camp: an objective, the prisoners to be recovered. Flat ground, hidden, away from trails. prisoners are who is held there, at least one: each a classname from the list given, and a name when the campaign knows who they are.",
+      "answers": [
+        "prisoners"
+      ]
+    },
+    {
+      "id": "kitCarson",
+      "placement": "An informant the players can talk to: in or at the edge of a village, never within 300 m of an objective. informant is his name and what he can tell: each line is a question the players ask and his reply. A line can point the players at one of this mission's own objectives (tipAbout: that instruction's name), can need an earlier line first (requires: its id), and can ask for a payment from the list given.",
+      "answers": [
+        "informant"
+      ]
     },
     {
       "id": "ambientSound",
@@ -104,7 +169,7 @@
     "label": "Generic Composition",
     "builtAs": "generic",
     "what": "A composition from the library placed on the map with no defenders of its own and no task attached: a place, not an objective. You decide what it is by what you put around it. Any composition in the library may be used.",
-    "placement": "Flat ground with a clear radius of at least the composition’s own. What is left of a destroyed or abandoned site goes where that site was. A civilian place goes in or at the edge of a village, with Civilian Activity on that village so that people are about. Give it enemy patrols or a camp nearby only when the enemy would be there.",
+    "placement": "Flat ground with a clear radius of at least the composition’s own. Wreckage goes where the wreck lies (give its entityId and no composition); an abandoned site goes where that site was. A civilian place goes in or at the edge of a village, with Civilian Activity on that village so that people are about. Give it enemy patrols or a camp nearby only when the enemy would be there.",
     "settings": {
       "sentryChance": 0,
       "patrolChance": 0,
@@ -113,6 +178,48 @@
       "traps": false,
       "intelChance": 0
     }
+  },
+  "ownSitesNote": "An objective with no composition from the library is built on the mod's own site, which is kept off roads, trails, waterways and buildings like a composition (the gap is siteGapMetres in compositions/catalog.json). Its radius is its clearRadius setting, or ownSiteRadius when it has none. The systems in onRoutes are left where they are: they belong on a road or a waterway (a convoy, a boat route, a wiretap, whose poles the mod lays along the nearest road).",
+  "ownSiteRadius": 10,
+  "onRoutes": [
+    "boatRoute",
+    "convoy",
+    "wiretap"
+  ],
+  "staticDefenseGunsNote": "Which gun each Static Defense site gets. The app names a gun on every site the planner places: heavy (the faction's heavyAaGuns) with heavyPercent chance for the campaign's profile, otherwise light (staticGuns), then one at random from that list. The planner never chooses the gun. When one list is empty the other is used.",
+  "staticDefenseGuns": {
+    "heavyPercent": {
+      "sog": 50,
+      "seal": 10
+    },
+    "direction": 0
+  },
+  "powPrisonersNote": "Who the planner may put in a POW camp, per profile: infantry classnames. The planner chooses from this list and may name them. The author kept these two (from RW_2's example) on 2026-11-22; add more here.",
+  "powPrisoners": {
+    "seal": [
+      "vn_b_men_aircrew_01",
+      "vn_b_men_sog_24"
+    ],
+    "sog": [
+      "vn_b_men_aircrew_01",
+      "vn_b_men_sog_24"
+    ]
+  },
+  "kitCarsonNote": "The Kit Carson informant: the classnames he may be spawned as (one at random) and the payments he takes, each [classname, the word he uses for it]. An empty payments list makes every line free. Set by the author on 2026-11-22: vn_c_men_01, and the two halves of the Seiko watch (RTBF SOG mod), which are RW_2's own defaults for him.",
+  "kitCarson": {
+    "informants": [
+      "vn_c_men_01"
+    ],
+    "payments": [
+      [
+        "rtbf_sog_watch_1_bottom",
+        "Seiko Watch bottom"
+      ],
+      [
+        "rtbf_sog_watch_1_top",
+        "Seiko Watch top"
+      ]
+    ]
   },
   "recentMissionsRememberedNote": "Mission variety memory: how many of the unit's last finished missions the mission planner and the briefing officer's staff are shown, so the next one is not the same again.",
   "recentMissionsRemembered": 5,

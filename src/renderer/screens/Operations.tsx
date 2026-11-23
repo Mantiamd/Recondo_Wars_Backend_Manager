@@ -18,6 +18,7 @@ import {
   type MissionInstruction
 } from '../../shared/mission'
 import { INSTRUCTION_SYSTEMS, systemFor, type RegistrySetting, type SettingValue } from '../../shared/rw2/registry'
+import { forbiddenSystems } from '../../shared/rules'
 import { nameOf, STRENGTHS, WORLD, type WorldState } from '../../shared/world'
 import type { CampaignProfile } from '../../shared/profiles'
 import { campaignChanged } from '../Guide'
@@ -282,7 +283,11 @@ export function Operations({ campaign, profile, onCampaign }: { campaign: Campai
   const [assets, setAssets] = useState<CampaignAssets>([])
   const [world, setWorld] = useState<WorldState>()
   const [selected, setSelected] = useState<string>()
-  const [addType, setAddType] = useState(INSTRUCTION_SYSTEMS[0]?.id ?? '')
+  // The systems this profile's rules forbid are not offered (those waiting on a detection still are; the
+  // mission check warns about them).
+  const forbidden = forbiddenSystems(profile.id, { playersDetected: true })
+  const addable = INSTRUCTION_SYSTEMS.filter((s) => !forbidden.includes(s.id))
+  const [addType, setAddType] = useState(addable[0]?.id ?? '')
   const [message, setMessage] = useState<{ ok: boolean; text: string }>()
   const [paste, setPaste] = useState('')
   const [reason, setReason] = useState('')
@@ -534,7 +539,7 @@ export function Operations({ campaign, profile, onCampaign }: { campaign: Campai
           {view.mission.status === 'draft' && (
             <span className="button-row">
               <select value={addType} onChange={(e) => setAddType(e.target.value)}>
-                {INSTRUCTION_SYSTEMS.map((s) => (
+                {addable.map((s) => (
                   <option key={s.id} value={s.id}>
                     {s.label} ({s.category})
                   </option>

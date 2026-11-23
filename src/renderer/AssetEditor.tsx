@@ -1,6 +1,8 @@
 import { useEffect, useState } from 'react'
 import { ASSET_ROLES, assetsFor, type AssetRole, type FactionAssets } from '../shared/assets'
 import { FACTION_SYSTEMS, roleNeeded, startingAssets, type CampaignAssets, type CampaignFactionAssets } from '../shared/assets/campaign'
+import { getProfile, type ProfileId } from '../shared/profiles'
+import { forbiddenSystems } from '../shared/rules'
 
 // Edits a campaign's enemy assets: which variant of a faction it fights, which RW_2 systems that faction uses, and
 // the classnames for each role. Used as a step of the Campaign Creation Wizard and as the Enemy Assets screen.
@@ -51,9 +53,17 @@ function RoleBox({ role, names, onChange, note }: { role: AssetRole; names: stri
   )
 }
 
-function FactionEditor({ source, assets, onChange }: { source: FactionAssets; assets: CampaignFactionAssets; onChange: (assets: CampaignFactionAssets) => void }) {
+// The systems the author's rules (rules.json) forbid in a campaign of this profile. They are not offered here at all:
+// no mission of this kind uses them, whatever the faction. A system that only waits for the team to be detected is
+// still offered.
+const ruledOut = (profileId: ProfileId): string[] => forbiddenSystems(profileId, { playersDetected: true })
+
+function FactionEditor({ source, assets, profileId, onChange }: { source: FactionAssets; assets: CampaignFactionAssets; profileId: ProfileId; onChange: (assets: CampaignFactionAssets) => void }) {
   const tierRoleIds = new Set(source.tierChoice === 'mission' ? source.tiers.flatMap((t) => Object.keys(t.roles)) : [])
-  const needed = ASSET_ROLES.filter((role) => roleNeeded(role, assets.unusedSystems))
+  const forbidden = ruledOut(profileId)
+  const systems = FACTION_SYSTEMS.filter((s) => !forbidden.includes(s.id))
+  const hidden = FACTION_SYSTEMS.filter((s) => forbidden.includes(s.id))
+  const needed = ASSET_ROLES.filter((role) => roleNeeded(role, [...assets.unusedSystems, ...forbidden]))
   const notNeeded = ASSET_ROLES.filter((role) => !needed.includes(role))
   const variant = source.tiers.find((t) => t.id === assets.variant)
 
@@ -89,12 +99,17 @@ function FactionEditor({ source, assets, onChange }: { source: FactionAssets; as
 
       <fieldset className="asset-systems">
         <legend>RW_2 systems {source.label} use</legend>
-        {FACTION_SYSTEMS.map((system) => (
+        {systems.map((system) => (
           <label key={system.id} title={system.description}>
             <input type="checkbox" checked={!assets.unusedSystems.includes(system.id)} onChange={(e) => toggleSystem(system.id, e.target.checked)} /> {system.label}
           </label>
         ))}
         <p className="muted">A system switched off here is never used for {source.label} in this campaign.</p>
+        {hidden.length > 0 && (
+          <p className="muted">
+            Not used in a {getProfile(profileId).label} campaign, by the Rules of Play: {hidden.map((s) => s.label).join(', ')}.
+          </p>
+        )}
       </fieldset>
 
       {source.tierChoice === 'mission' &&
@@ -143,7 +158,7 @@ function FactionEditor({ source, assets, onChange }: { source: FactionAssets; as
   )
 }
 
-export function AssetEditor({ assets, onChange }: { assets: CampaignAssets; onChange: (assets: CampaignAssets) => void }) {
+export function AssetEditor({ assets, profileId, onChange }: { assets: CampaignAssets; profileId: ProfileId; onChange: (assets: CampaignAssets) => void }) {
   const bad = badClassnames(assets)
   return (
     <div className="asset-editor">
@@ -155,6 +170,7 @@ export function AssetEditor({ assets, onChange }: { assets: CampaignAssets; onCh
             key={faction.faction}
             source={source}
             assets={faction}
+            profileId={profileId}
             onChange={(changed) => onChange(assets.map((f) => (f.faction === changed.faction ? changed : f)))}
           />
         )

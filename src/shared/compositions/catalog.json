@@ -1,5 +1,7 @@
 {
-  "note": "The composition library's catalogue: one card per file under library/, keyed by the file's path without .json. The folder is faction/kind/name. A card says what the composition is and when to use it; the object list itself is the file. 'faction' is nva, vc, any (either enemy), civilian or 80s (never used: kept for a later setting). 'profiles', when given, are the only campaign profiles it may appear in. 'fits' lists the RW_2 systems it may be the site of; any composition may also be placed as a Generic Composition (no defenders, not a task), so 'fits' may be empty. 'state' is intact, or destroyed / abandoned for what is left where something was, with 'follows' saying what it comes after and 'replaces' naming the intact compositions it is the remains of. 'targets' are the objects the team may be sent to destroy or photograph, the major asset first and the ammunition box last as the fallback; each must be an object in the file. 'settings' are mod settings the composition needs, per system. 'source' is the file it came from in the author's own folder.",
+  "note": "The composition library's catalogue: one card per file under library/, keyed by the file's path without .json. The folder is faction/kind/name. A card says what the composition is and when to use it; the object list itself is the file. 'faction' is nva, vc, any (either enemy), civilian or 80s (never used: kept for a later setting). 'profiles', when given, are the only campaign profiles it may appear in. 'fits' lists the RW_2 systems it may be the site of; any composition may also be placed as a Generic Composition (no defenders, not a task), so 'fits' may be empty. 'state' is intact, or destroyed / abandoned for what is left where something was, with 'follows' saying what it comes after and 'replaces' naming the intact compositions it is the remains of. 'targets' are the objects the team may be sent to destroy or photograph, the major asset first and the ammunition box last as the fallback; each must be an object in the file. 'requires' names other mods its objects come from (unsung): without the mod those objects are left out and the rest still spawns. 'settings' are mod settings the composition needs, per system. 'offRoad' is how many metres off the nearest road or trail the app sets it when the AI drafts it (trucks pulled off under the trees). 'source' is the file it came from in the author's own folder.",
+  "siteGapNote": "No composition stands on a road, a trail or a waterway: when the AI drafts one, the app keeps the edge of its radius at least siteGapMetres from the edge of each, moving it to the nearest spot where that holds.",
+  "siteGapMetres": 5,
   "compositions": {
     "eighties/comms/comms_tower_01": {
       "name": "Fenced signal tower",
@@ -105,7 +107,8 @@
       "description": "Two burnt truck wrecks between firing trenches, on burned ground under scorched trees.",
       "follows": "The air raid pull-off, after the trucks hiding in it were destroyed.",
       "replaces": [
-        "nva/vehicles/air_raid_pulloff"
+        "nva/vehicles/air_raid_pulloff",
+        "nva/vehicles/logistics_trucks_pulloff"
       ],
       "targets": [
         "vn_wheeled_z157_01_wreck"
@@ -113,6 +116,7 @@
       "tags": [
         "vehicles"
       ],
+      "offRoad": 40,
       "source": "NVA/BDA/destroyed_air_raid_pulloff.txt"
     },
     "nva/aftermath/destroyed_logistics_trucks": {
@@ -133,6 +137,7 @@
       "tags": [
         "vehicles"
       ],
+      "offRoad": 40,
       "source": "NVA/BDA/destroyed_logistic_trucks.txt"
     },
     "nva/comms/roadside_telegraph_station": {
@@ -392,6 +397,7 @@
         "vehicles",
         "fuel"
       ],
+      "offRoad": 40,
       "source": "NVA/destroyable_objectives/air_raid_pulloff_destroyable.txt"
     },
     "nva/cache/ammo_supply_point": {
@@ -486,6 +492,7 @@
         "hasAmmo",
         "vehicles"
       ],
+      "offRoad": 40,
       "source": "NVA/destroyable_objectives/nva_logistics_trucks.txt"
     },
     "nva/vehicles/refuel_point": {
@@ -507,6 +514,7 @@
         "vehicles",
         "fuel"
       ],
+      "offRoad": 40,
       "source": "NVA/destroyable_objectives/refuel_point_destroyable.txt"
     },
     "nva/vehicles/waystation_service_point": {
@@ -903,6 +911,7 @@
         "vehicles",
         "fire"
       ],
+      "offRoad": 40,
       "source": "destroyed compositions/destroyed_logisticstrucks.txt"
     },
     "nva/aftermath/destroyed_trucks_and_huts_01": {
@@ -1026,6 +1035,297 @@
         "fire"
       ],
       "source": "destroyed compositions/destroyed_building1.txt"
+    },
+    "vc/cache/cache_06": {
+      "name": "Cache dump among rubber trees",
+      "faction": "vc",
+      "fits": [
+        "destroy",
+        "generic"
+      ],
+      "state": "intact",
+      "description": "An ammunition box beside a covered VC cache dump, hidden in elephant grass among rubber trees.",
+      "targets": [
+        "vn_o_ammobox_full_06"
+      ],
+      "requires": [
+        "unsung"
+      ],
+      "tags": [
+        "hasAmmo"
+      ],
+      "source": "comps/cache_a.txt"
+    },
+    "vc/cache/cache_07": {
+      "name": "Cache dump in grass",
+      "faction": "vc",
+      "fits": [
+        "destroy",
+        "generic"
+      ],
+      "state": "intact",
+      "description": "An ammunition box beside a covered VC cache dump in a ring of elephant grass, by a single tree.",
+      "targets": [
+        "vn_o_ammobox_full_06"
+      ],
+      "requires": [
+        "unsung"
+      ],
+      "tags": [
+        "hasAmmo"
+      ],
+      "source": "comps/cache_b.txt"
+    },
+    "vc/cache/cache_08": {
+      "name": "Cache under a VC shelter",
+      "faction": "vc",
+      "fits": [
+        "destroy",
+        "generic"
+      ],
+      "state": "intact",
+      "description": "An ammunition box under a small VC shelter in elephant grass. Very small.",
+      "targets": [
+        "vn_o_ammobox_full_06"
+      ],
+      "requires": [
+        "unsung"
+      ],
+      "tags": [
+        "hasAmmo"
+      ],
+      "source": "comps/cache_c.txt"
+    },
+    "vc/cache/cache_09": {
+      "name": "Cache under a village shelter",
+      "faction": "vc",
+      "fits": [
+        "destroy",
+        "generic"
+      ],
+      "state": "intact",
+      "description": "An ammunition box under a small village shelter in elephant grass. Very small.",
+      "targets": [
+        "vn_o_ammobox_full_06"
+      ],
+      "requires": [
+        "unsung"
+      ],
+      "tags": [
+        "hasAmmo"
+      ],
+      "source": "comps/cache_d.txt"
+    },
+    "vc/aftermath/destroyed_cache_01": {
+      "name": "Destroyed cache",
+      "faction": "vc",
+      "fits": [
+        "photograph"
+      ],
+      "state": "destroyed",
+      "description": "A burnt-out hut ruin on scorched ground under a burned tree, with the trees around it left standing.",
+      "follows": "A VC cache after it was blown up.",
+      "replaces": [
+        "vc/cache/cache_01",
+        "vc/cache/cache_02",
+        "vc/cache/cache_03",
+        "vc/cache/cache_04",
+        "vc/cache/cache_05",
+        "vc/cache/cache_briarbush_01",
+        "vc/cache/cache_briarbush_02",
+        "vc/cache/cache_06",
+        "vc/cache/cache_07",
+        "vc/cache/cache_08",
+        "vc/cache/cache_09"
+      ],
+      "targets": [
+        "Land_vn_hut_mont_01_ruin"
+      ],
+      "tags": [],
+      "source": "comps/destroyed_cache1.txt"
+    },
+    "nva/aftermath/destroyed_supply_point_01": {
+      "name": "Destroyed supply point, one ruin",
+      "faction": "nva",
+      "fits": [
+        "photograph"
+      ],
+      "state": "destroyed",
+      "description": "A large crater beside one ruined hut, in a wide ring of burned ground and scorched trees reaching thirty metres out.",
+      "follows": "An ammunition supply point or weapons cache after it went up: the stores exploded and burned the ground around.",
+      "replaces": [
+        "nva/cache/ammo_supply_point",
+        "nva/cache/heavy_weapons_cache"
+      ],
+      "targets": [
+        "Land_vn_hut_mont_01_ruin"
+      ],
+      "tags": [
+        "crater"
+      ],
+      "source": "comps/destroyed_ammo_supply_heavyweapons1.txt"
+    },
+    "nva/aftermath/destroyed_supply_point_02": {
+      "name": "Destroyed supply point, two ruins",
+      "faction": "nva",
+      "fits": [
+        "photograph"
+      ],
+      "state": "destroyed",
+      "description": "A large crater between two ruined huts, in a wide ring of burned ground and scorched trees reaching thirty metres out.",
+      "follows": "An ammunition supply point or weapons cache after it went up: the stores exploded and burned the ground around.",
+      "replaces": [
+        "nva/cache/ammo_supply_point",
+        "nva/cache/heavy_weapons_cache"
+      ],
+      "targets": [
+        "Land_vn_hut_mont_02_ruin",
+        "Land_vn_hut_mont_01_ruin"
+      ],
+      "tags": [
+        "crater"
+      ],
+      "source": "comps/destroyed_ammo_supply_heavyweapons2.txt"
+    },
+    "nva/aftermath/destroyed_bivouac_01": {
+      "name": "Burnt bivouac, five ruins",
+      "faction": "nva",
+      "fits": [
+        "photograph"
+      ],
+      "state": "destroyed",
+      "description": "The ruins of five huts spread over forty metres of burned ground, among smouldering and scorched trees.",
+      "follows": "An NVA bivouac after it was destroyed and burned.",
+      "replaces": [
+        "nva/bivouac/bivouac_small_10_tents",
+        "nva/bivouac/bivouac_01",
+        "nva/bivouac/bivouac_02",
+        "nva/bivouac/bivouac_03",
+        "nva/bivouac/bivouac_04",
+        "nva/bivouac/bivouac_06",
+        "nva/bivouac/bivouac_07",
+        "nva/bivouac/bivouac_08",
+        "nva/bivouac/bivouac_09",
+        "nva/bivouac/bivouac_10",
+        "nva/bivouac/bivouac_11",
+        "nva/bivouac/bivouac_12"
+      ],
+      "targets": [
+        "Land_vn_hut_mont_02_ruin",
+        "Land_vn_hut02_ruins"
+      ],
+      "tags": [],
+      "source": "comps/destroyed_bivouac_huts1.txt"
+    },
+    "nva/aftermath/destroyed_bivouac_02": {
+      "name": "Burnt bivouac, five ruins round a burned tree",
+      "faction": "nva",
+      "fits": [
+        "photograph"
+      ],
+      "state": "destroyed",
+      "description": "The ruins of five huts in a ring round a burned tree at the centre, on scorched ground among smouldering trees.",
+      "follows": "An NVA bivouac after it was destroyed and burned.",
+      "replaces": [
+        "nva/bivouac/bivouac_small_10_tents",
+        "nva/bivouac/bivouac_01",
+        "nva/bivouac/bivouac_02",
+        "nva/bivouac/bivouac_03",
+        "nva/bivouac/bivouac_04",
+        "nva/bivouac/bivouac_06",
+        "nva/bivouac/bivouac_07",
+        "nva/bivouac/bivouac_08",
+        "nva/bivouac/bivouac_09",
+        "nva/bivouac/bivouac_10",
+        "nva/bivouac/bivouac_11",
+        "nva/bivouac/bivouac_12"
+      ],
+      "targets": [
+        "Land_vn_hut_mont_02_ruin"
+      ],
+      "tags": [],
+      "source": "comps/destroyed_bivouac_huts2.txt"
+    },
+    "any/cache/logistics_stash": {
+      "name": "Logistics stash",
+      "faction": "any",
+      "fits": [
+        "destroy",
+        "generic"
+      ],
+      "state": "intact",
+      "description": "A shelter over a large table and a chair, with a field radio, a map on a tripod, a wooden cart and an ammunition box, under palms beside a foot path. Very small: a waypoint where loads are logged and handed on.",
+      "targets": [
+        "vn_o_ammobox_06"
+      ],
+      "tags": [
+        "hasAmmo",
+        "radios",
+        "documents",
+        "supplies"
+      ],
+      "source": "comps2/logistics_stash_cache.txt"
+    },
+    "nva/vehicles/logistics_trucks_pulloff": {
+      "name": "Logistics trucks pull-off",
+      "faction": "nva",
+      "fits": [
+        "destroy",
+        "generic"
+      ],
+      "state": "intact",
+      "description": "Two fuel trucks and an ammunition truck pulled off under rubber trees and screening reeds, between two firing trenches, with a shelter, fuel drums, jerrycans, a map on a tripod and an ammunition box.",
+      "targets": [
+        "vn_o_wheeled_z157_fuel",
+        "vn_o_wheeled_z157_ammo",
+        "vn_o_ammobox_06"
+      ],
+      "tags": [
+        "hasAmmo",
+        "vehicles",
+        "fuel"
+      ],
+      "offRoad": 40,
+      "source": "comps2/nva_logistics_trucks_pulloff1.txt"
+    },
+    "vc/boats/boat_launch_01": {
+      "name": "Boat launch with pier",
+      "faction": "vc",
+      "fits": [
+        "destroy",
+        "generic"
+      ],
+      "state": "intact",
+      "description": "Boats pulled up off a waterway and hidden in elephant grass: a small boathouse pier section, three rowboats and an old boat, two shelters, logs to sit on, a cooking pot, a candle and an ammunition box. Place it beside a waterway; the app keeps it off the water.",
+      "targets": [
+        "vn_o_ammobox_06"
+      ],
+      "tags": [
+        "hasAmmo",
+        "waterside"
+      ],
+      "source": "comps2/vc_boat_launch1.txt"
+    },
+    "vc/boats/boat_launch_02": {
+      "name": "Boat launch with supplies",
+      "faction": "vc",
+      "fits": [
+        "destroy",
+        "generic"
+      ],
+      "state": "intact",
+      "description": "Two boats pulled up off a waterway and hidden among reeds and palms, beside two shelters, sacks of rice, a Type 56 recoilless rifle and an ammunition box. Place it beside a waterway; the app keeps it off the water.",
+      "targets": [
+        "vn_o_nva_static_type56rr",
+        "vn_o_ammobox_06"
+      ],
+      "tags": [
+        "hasAmmo",
+        "waterside",
+        "supplies",
+        "staticWeapons"
+      ],
+      "source": "comps2/vc_boat_launch2.txt"
     }
   }
 }

@@ -2,10 +2,10 @@ import type { AfterActionReport } from './afterAction'
 import { grade, isActive, isStale, statusLabel, type IntelReport, type MissionItem } from './briefing'
 import type { CampaignSummary } from './campaign'
 import { choiceLabel, type BriefingGuidance } from './guidance'
-import { gridOf, type Point } from './mapSearch'
+import { bearing, distance, gridOf, type Point } from './mapSearch'
 import { mapLabel } from './maps'
 import catalog from './missionCatalog.json'
-import { dayOf, firstCycleOf, formatGameTime, type Mission } from './mission'
+import { dayOf, firstCycleOf, formatGameTime, operatingArea, type Mission } from './mission'
 import type { CampaignProfile } from './profiles'
 import { normalizeGrid } from './rw2/contract'
 import { BELIEF_STATUS_LABELS, find, nameOf, type WorldState } from './world'
@@ -69,6 +69,8 @@ export interface TocNote {
   screen?: string
   // For a note a person pinned: the stored note, so it can be changed or taken down.
   pin?: PinnedNote
+  // A box the note stands for, in map metres (south-west and north-east corners): a mission's area of operations.
+  area?: { sw: Point; ne: Point }
 }
 
 // A note a person pinned. `by` says whether it was a player or the game master (in Dev mode); a game master's note
@@ -109,6 +111,15 @@ export interface Stroke {
 }
 export type NewStroke = Pick<Stroke, 'map' | 'sheet' | 'pen' | 'points'>
 
+// A string run from push pin to push pin to measure a distance or a route, in map metres. `points` are the pins.
+export interface MapString {
+  id: number
+  map: string
+  points: Point[]
+  createdAt: string
+}
+export type NewMapString = Pick<MapString, 'map' | 'points'>
+
 export interface TocSheet {
   id: string
   label: string
@@ -127,6 +138,7 @@ export interface TocMapView {
   maps: TocMapInfo[]
   notes: TocNote[]
   strokes: Stroke[]
+  strings: MapString[]
   sheets: TocSheet[]
   // The sheet a new line goes on unless the user picks another: the working team's mission, or the standing one.
   workingSheet: string
@@ -136,8 +148,9 @@ export interface TocMapView {
 
 export type TocMapResult = ({ ok: true } & TocMapView) | { ok: false; message: string }
 export type TocStrokeResult = { ok: true; strokes: Stroke[] } | { ok: false; message: string }
+export type TocStringResult = { ok: true; strings: MapString[] } | { ok: false; message: string }
 
-export const LIMITS = { title: 60, body: 2000, author: 40, strokePoints: 1500, strokesAtOnce: 200, strokes: 4000, notes: 500 } as const
+export const LIMITS = { title: 60, body: 2000, author: 40, strokePoints: 1500, strokesAtOnce: 200, strokes: 4000, notes: 500, stringPins: 30, strings: 200 } as const
 
 // --- The notes the app pins ----------------------------------------------------------------------------------------
 
@@ -225,6 +238,35 @@ export function tocNotes(input: TocSources): { notes: TocNote[]; unplaced: numbe
     const team = teamName(mission.team)
     const party = (mission.party ?? []).map(person).filter(Boolean)
     const title = mission.brief?.title || mission.title || `Mission, cycle ${firstCycleOf(mission)}`
+    // The area of operations the order gives: the box of 1 km squares the mission is in. A mission whose task is
+    // not at one grid (an ambush, a recon of an area) has nothing else on the map.
+    const ao = operatingArea(mission)
+    const aoMap = ao ? mapOf(mission.map) : undefined
+    if (ao && aoMap) {
+      const corner = (sq: string): Point => [Number(sq.slice(0, 2)) * 1000, Number(sq.slice(2)) * 1000]
+      const sw = corner(ao.southWest)
+      const ne = corner(ao.northEast)
+      const pos: Point = [(sw[0] + ne[0]) / 2, (sw[1] + ne[1]) / 2]
+      const grid = gridOf(pos)
+      const type = mission.missionType ? choiceLabel(guidance.missionTypes, mission.missionType) : ''
+      notes.push({
+        key: `ao:${firstCycleOf(mission)}`,
+        source: 'task',
+        map: aoMap,
+        grid,
+        pos,
+        area: { sw, ne },
+        paper: 'yellow',
+        title: `AO: ${title}`,
+        old: over,
+        who: team ? `${team}${party.length > 0 ? `: ${party.join(', ')}` : ''}` : 'Team not yet named',
+        what: type ? `Area of operations, ${type.toLowerCase()}` : 'Area of operations',
+        when: mission.time ? formatGameTime(mission.time) : over ? `Cycle ${firstCycleOf(mission)}` : 'Not yet gone out',
+        where: `Squares ${ao.southWest} to ${String(Number(ao.northEast.slice(0, 2)) - 1).padStart(2, '0')}${String(Number(ao.northEast.slice(2)) - 1).padStart(2, '0')}, ${mapLabel(aoMap)}`,
+        facts: [{ label: 'Order', value: title }],
+        screen: over ? 'after' : 'blufor'
+      })
+    } else if (ao) unplaced++
     for (const instruction of mission.instructions) {
       const task = PLAYER_TASKS[instruction.type]
       if (!task || instruction.scenery) continue
@@ -477,6 +519,27 @@ export function cleanStrokes(value: unknown, maps: TocMapInfo[], sheets: TocShee
   }
   return { value: strokes }
 }
+
+export function cleanString(value: unknown, maps: TocMapInfo[]): Checked<NewMapString> {
+  if (typeof value !== 'object' || value === null) return { problem: 'No string was given.' }
+  const input = value as Record<string, unknown>
+  const map = mapIn(maps, input.map)
+  if (!map) return { problem: 'The string must be on one of the campaign maps.' }
+  if (!Array.isArray(input.points) || input.points.length < 2) return { problem: 'A string needs a pin at each end.' }
+  if (input.points.length > LIMITS.stringPins) return { problem: `A string takes ${LIMITS.stringPins} pins at most.` }
+  if (!input.points.every((p) => isPoint(p, map.worldSize))) return { problem: 'Every pin must be inside the map.' }
+  return { value: { map: map.worldName, points: (input.points as Point[]).map(([x, y]) => [Math.round(x), Math.round(y)]) } }
+}
+
+// A string measured leg by leg: each leg's length in metres and its bearing, pin to pin.
+export interface StringLeg {
+  from: Point
+  to: Point
+  distance: number
+  bearing: number
+}
+export const stringLegs = (points: Point[]): StringLeg[] => points.slice(1).map((to, i) => ({ from: points[i]!, to, distance: distance(points[i]!, to), bearing: bearing(points[i]!, to) }))
+export const stringLength = (points: Point[]): number => stringLegs(points).reduce((sum, leg) => sum + leg.distance, 0)
 
 // --- Drawing helpers shared by the screen and the tests ------------------------------------------------------------
 

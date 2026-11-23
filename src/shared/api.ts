@@ -1,3 +1,4 @@
+import type { DebriefAnswers, DebriefQuestion } from './debrief'
 import type { AccessMode, AccessResult, CampaignAccess, TransferResult } from './access'
 import type { AfterActionReport } from './afterAction'
 import type { AiView } from './aiJobs'
@@ -13,7 +14,7 @@ import type { MapImportResult, MapLayers, MapProbe, MapResult, MapSummary, NewMa
 import type { Point } from './mapSearch'
 import type { ResultSummary } from './rw2/exportDocument'
 import type { Issue } from './rw2/issues'
-import type { NewPinnedNote, NewStroke, PinnedNoteChange, TocMapResult, TocMapView, TocStrokeResult } from './tocMap'
+import type { NewMapString, NewPinnedNote, NewStroke, PinnedNoteChange, TocMapResult, TocMapView, TocStringResult, TocStrokeResult } from './tocMap'
 
 export type CampaignResult = { ok: true; campaign: CampaignSummary } | { ok: false; message: string }
 export type DeleteResult = { ok: true } | { ok: false; message: string }
@@ -83,6 +84,9 @@ export interface MissionView {
   // days. It is not given while the team is still in the field. It holds only what the team itself would know,
   // so it is safe to show in Player mode.
   afterAction?: { cycle: number; days: number; report: AfterActionReport; team?: string; party: { name: string; status: string }[] }
+  // While a mission is in play: the debrief's questions for this campaign, what the form starts from (the team's own
+  // tasks and counts only), and the words for what can be destroyed and how.
+  debrief?: { questions: DebriefQuestion[]; prefill: DebriefAnswers; things: { id: string; label: string }[]; hows: { id: string; label: string }[] }
 }
 
 // `canceled` is set when the user closed a file or folder picker without choosing: nothing happened, nothing to say.
@@ -200,6 +204,9 @@ export interface RwbmApi {
   drawOnMap: (campaignId: string, strokes: NewStroke[]) => Promise<TocStrokeResult>
   eraseFromMap: (campaignId: string, strokeIds: number[]) => Promise<TocStrokeResult>
   wipeMapSheet: (campaignId: string, map: string, sheet: string) => Promise<TocStrokeResult>
+  // A string run from push pin to push pin to measure with; kept in the campaign file. Returns the strings.
+  stringOnMap: (campaignId: string, string: NewMapString) => Promise<TocStringResult>
+  pullMapString: (campaignId: string, stringId: number) => Promise<TocStringResult>
   checkExport: (text: string, expect?: ExportExpectationInput) => Promise<ExportCheckResult>
   // Opens a file picker and validates an rw_import.txt. Only reads the file.
   inspectImportFile: () => Promise<ImportInspectResult>

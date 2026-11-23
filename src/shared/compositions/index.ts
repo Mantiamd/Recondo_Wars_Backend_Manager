@@ -33,9 +33,13 @@ export interface CompositionCard {
   replaces?: string[]
   // Objects the team may be sent to destroy or photograph: the major asset first, the fallback last.
   targets?: string[]
+  // Other mods its objects come from ("unsung"). Without the mod the mod drops those objects and spawns the rest.
+  requires?: string[]
   // Mod settings the composition needs, per system (a helicopter wreck needs a helicopter's crash type).
   settings?: Record<string, Record<string, SettingValue>>
   tags: string[]
+  // Metres off the nearest road or trail the app sets it when drafting (trucks hidden under the trees beside a road).
+  offRoad?: number
   // The file it came from in the author's own folder.
   source: string
 }
@@ -50,6 +54,10 @@ export interface Composition extends CompositionCard {
 
 const FILES = import.meta.glob<CompositionObject[]>('./library/**/*.json', { eager: true, import: 'default' })
 const CARDS = catalog.compositions as Record<string, CompositionCard>
+
+// No composition stands on a road, a trail or a waterway: the edge of its radius is kept at least this many metres
+// from the edge of each when the AI drafts it.
+export const SITE_GAP: number = catalog.siteGapMetres
 
 // The ids of the files in the library and of the cards in the catalogue. A test fails while the two differ.
 export const COMPOSITION_FILES: string[] = Object.keys(FILES).map((path) => path.replace(/^\.\/library\//, '').replace(/\.json$/, ''))
@@ -96,7 +104,8 @@ export const cardView = (c: Composition, systems: string[]) => {
     forSystems,
     ...(c.faction === 'any' ? {} : { faction: c.faction }),
     ...(c.state === 'intact' ? {} : { state: c.state, follows: c.follows ?? '', ...(c.replaces ? { replaces: c.replaces } : {}) }),
-    ...(forSystems.some(takesTarget) && (c.targets ?? []).length > 0 ? { targets: c.targets } : {})
+    ...(forSystems.some(takesTarget) && (c.targets ?? []).length > 0 ? { targets: c.targets } : {}),
+    ...(c.offRoad ? { placement: `Beside a road or trail: give a grid on or next to one. The app sets it ${c.offRoad} m off the nearest stretch of road or trail, on the side your grid lies.` } : {})
   }
 }
 

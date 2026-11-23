@@ -13,6 +13,8 @@ import { getProfile, type CampaignProfile } from '../../shared/profiles'
 import { buildWorld, closeCycle, prepareMission, remainOvernight, type RunResult } from '../../shared/runThrough'
 import { nameOf, theaterOfMap, WORLD } from '../../shared/world'
 import { campaignChanged } from '../Guide'
+import { DebriefForm } from '../DebriefForm'
+import type { DebriefAnswers } from '../../shared/debrief'
 import { useWorld, WorldRecords } from '../WorldRecords'
 import { BriefBody, CopyButton } from './Brief'
 import { Busy } from '../Hourglass'
@@ -725,7 +727,16 @@ export function AfterAction({ campaign, onCampaign, onGo }: Props) {
   const [hours, setHours] = useState(DEFAULT_HOURS)
   const [night, setNight] = useState(RON_HOURS)
   const [reason, setReason] = useState('')
+  // The debrief's answers, started from what the game confirmed of the team's own tasks once the results are in.
+  const [answers, setAnswers] = useState<DebriefAnswers>({})
+  const [prefilled, setPrefilled] = useState<string>()
   const { busy, note, setNote, run } = useRun()
+  const prefillKey = mission ? `${mission.mission.cycle}@${mission.resultsPastedAt ?? ''}` : undefined
+  useEffect(() => {
+    if (!mission?.debrief || prefillKey === prefilled) return
+    setAnswers((now) => ({ ...mission.debrief!.prefill, ...now }))
+    setPrefilled(prefillKey)
+  }, [prefillKey])
   if (!mission || !world) return <div className="panel">Loading…</div>
 
   const m = mission.mission
@@ -749,13 +760,14 @@ export function AfterAction({ campaign, onCampaign, onGo }: Props) {
     if (result?.ok) {
       setChanged([])
       setNotes('')
+      setAnswers({})
     }
     const next = await window.rwbm.world(campaign.id)
     if (next) setWorld(next)
     await reload()
   }
   const ron = async () => after(await run((say) => remainOvernight(window.rwbm, campaign.id, { people: changed, hours: night }, say)))
-  const close = async () => after(await run((say) => closeCycle(window.rwbm, campaign.id, { notes, people: changed, entities: [], hours }, say)))
+  const close = async () => after(await run((say) => closeCycle(window.rwbm, campaign.id, { notes, people: changed, entities: [], hours, answers }, say)))
 
   if (!inPlay) {
     return (
@@ -855,8 +867,20 @@ export function AfterAction({ campaign, onCampaign, onGo }: Props) {
         {casualties}
       </section>
 
+      {mission.debrief && (
+        <section className="panel">
+          <h1>3. Debrief</h1>
+          <p className="muted">
+            Fill this in when the team comes home; if it remains overnight, leave it for the last day. Every question is optional. What you saw becomes spot
+            reports on the S-2 Shop, and what you destroyed is remembered: its wreckage is there when anyone passes that way again. The game master reads all of
+            it with the results.{mission.results.length > 0 ? ' What the game confirmed of your own tasks is filled in already; change it if it is wrong.' : ''}
+          </p>
+          <DebriefForm form={mission.debrief} value={answers} onChange={setAnswers} />
+        </section>
+      )}
+
       <section className="panel">
-        <h1>3. How the day ends</h1>
+        <h1>{mission.debrief ? '4' : '3'}. How the day ends</h1>
         <Working line={busy} />
         <Message note={note} />
         <div className="columns">
@@ -885,7 +909,7 @@ export function AfterAction({ campaign, onCampaign, onGo }: Props) {
               mission{day > 1 ? `, all ${day} days` : ''}, and the cycle closes.
             </p>
             <label className="field">
-              <span>What happened, in your own words</span>
+              <span>Anything else, in your own words</span>
               <textarea
                 rows={4}
                 value={notes}

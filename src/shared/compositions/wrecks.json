@@ -1,0 +1,199 @@
+{
+  "about": "What is left of a thing once it is destroyed (docs/AFTERMATH_AND_DEBRIEF.md). Each thing is a kind of vehicle, gun or structure: the live classnames that are it, the wrecks or ruins it leaves, and how much it burns. Read by aftermath.ts. A test fails when a vehicle, gun or structure the enemy fields or a composition holds has no thing here. Wreck classnames are the author's (SOG PF); several are stand-ins that look close enough.",
+  "stages": [
+    {
+      "id": "fresh",
+      "untilHours": 24,
+      "ground": ["vn_ground_burned_01"],
+      "embers": ["vn_ground_embers_01"],
+      "trees": ["land_vn_embers_t_ficus_medium_01", "land_vn_embers_t_ficus_medium_02", "land_vn_embers_t_ficus_big_01", "land_vn_embers_t_ficus_big_03", "land_vn_embers_t_cocosnucifera_02", "land_vn_embers_t_cocosnucifera_03"],
+      "treeShare": 1,
+      "burnShare": 1,
+      "grass": []
+    },
+    {
+      "id": "cold",
+      "untilHours": 48,
+      "ground": ["vn_ground_burned_01"],
+      "embers": [],
+      "trees": ["land_vn_burned_t_ficus_big_02", "land_vn_burned_t_ficus_big_03", "land_vn_burned_t_ficus_big_04", "land_vn_burned_t_ficus_medium_01"],
+      "treeShare": 1,
+      "burnShare": 1,
+      "grass": []
+    },
+    {
+      "id": "old",
+      "ground": ["vn_ground_burned_01"],
+      "embers": [],
+      "trees": ["land_vn_burned_t_ficus_big_02", "land_vn_burned_t_ficus_big_04"],
+      "treeShare": 0.6,
+      "burnShare": 0.5,
+      "grass": ["Land_vn_elephant_grass_01"]
+    }
+  ],
+  "craters": {
+    "strike": ["CraterLong", "Land_vn_crater_02_02"],
+    "demolition": ["Land_vn_crater_02_02"],
+    "decal": ["Land_vn_crater_decal_02"]
+  },
+  "roadside": {
+    "metres": 12,
+    "minFromEdge": 5,
+    "maxMove": 300
+  },
+  "things": {
+    "fuelTruck": {
+      "label": "fuel truck",
+      "live": ["vn_o_wheeled_z157_fuel"],
+      "wreck": ["vn_wheeled_m54_fuel_wreck"],
+      "size": 9,
+      "burn": 3,
+      "trees": 3
+    },
+    "ammoTruck": {
+      "label": "ammunition truck",
+      "plural": "ammunition trucks",
+      "live": ["vn_o_wheeled_z157_ammo"],
+      "wreck": ["vn_wheeled_z157_01_wreck"],
+      "size": 9,
+      "burn": 2,
+      "crater": true,
+      "trees": 2
+    },
+    "repairTruck": {
+      "label": "repair truck",
+      "live": ["vn_o_wheeled_z157_repair"],
+      "wreck": ["vn_wheeled_m54_repair_wreck"],
+      "size": 9,
+      "burn": 1,
+      "trees": 1
+    },
+    "gunTruck": {
+      "label": "armed truck",
+      "live": ["vn_o_wheeled_z157_mg_01", "vn_o_wheeled_z157_mg_02"],
+      "wreck": ["vn_wheeled_m54_mg_01_wreck", "vn_wheeled_m54_mg_02_wreck"],
+      "size": 9,
+      "burn": 1,
+      "trees": 1
+    },
+    "cargoTruck": {
+      "label": "truck",
+      "live": ["vn_o_wheeled_z157_01", "vn_o_wheeled_z157_02"],
+      "wreck": ["vn_wheeled_z157_01_wreck", "vn_wheeled_m54_01_wreck"],
+      "size": 9,
+      "burn": 1,
+      "trees": 1
+    },
+    "lightVehicle": {
+      "label": "light vehicle",
+      "live": [],
+      "wreck": ["vn_wheeled_lr2a_01_wreck", "vn_wheeled_lr2a_mg_wreck"],
+      "size": 6,
+      "burn": 1
+    },
+    "apc": {
+      "label": "armoured car or APC",
+      "plural": "armoured cars or APCs",
+      "live": ["vn_o_wheeled_btr40_mg_02", "vn_o_wheeled_btr40_mg_04"],
+      "wreck": ["vn_armor_btr50pk_01_wreck", "vn_armor_btr50pk_02_wreck", "vn_armor_btr50pk_03_wreck"],
+      "size": 9,
+      "burn": 1,
+      "trees": 1
+    },
+    "tank": {
+      "label": "tank",
+      "live": ["vn_o_armor_t54b_01"],
+      "wreck": ["vn_armor_ot54_wreck"],
+      "size": 10,
+      "burn": 1,
+      "trees": 1
+    },
+    "boat": {
+      "label": "boat or sampan",
+      "plural": "boats or sampans",
+      "live": ["vn_o_boat_01_00", "vn_o_boat_01_01", "vn_o_boat_01_04", "vn_o_boat_01_mg_01", "vn_o_boat_01_mg_02", "vn_o_boat_01_mg_03", "vn_o_boat_01_mg_04", "vn_o_boat_02_01", "vn_o_boat_02_03", "vn_o_boat_02_mg_03", "vn_o_boat_07_01", "vn_o_boat_07_02"],
+      "wreck": ["land_vn_boat_07_wreck", "land_vn_boat_08_wreck"],
+      "size": 8,
+      "onWater": true
+    },
+    "bicycle": {
+      "label": "bicycle",
+      "live": [],
+      "wreck": ["Land_vn_bicycle_01_wreck"],
+      "size": 3
+    },
+    "gun": {
+      "label": "gun or mortar",
+      "plural": "guns or mortars",
+      "live": ["vn_o_nva_static_mortar_type53", "vn_o_nva_static_dshkm_high_01", "vn_o_nva_static_dshkm_high_02", "vn_o_nva_static_zgu1_01", "vn_o_nva_static_zpu4", "vn_o_nva_static_d44_01", "vn_o_nva_static_rpd_high", "vn_o_nva_static_type56rr", "uns_ZPU2_NVA", "uns_S60_NVA", "uns_Type74_NVA", "uns_ZU23_NVA"],
+      "wreck": [],
+      "size": 5,
+      "burn": 1,
+      "crater": true
+    },
+    "hut": {
+      "label": "hut or house",
+      "plural": "huts or houses",
+      "live": ["Land_vn_hut_mont_01", "Land_vn_hut_mont_02", "Land_vn_hut_mont_03", "Land_vn_hut_mont_04", "Land_vn_hut_02", "Land_vn_hut_03", "Land_vn_hut_05", "Land_vn_hut_06", "Land_vn_hut_07", "Land_vn_hut_08", "Land_vn_hootch_01", "Land_vn_slum_house01_f", "Land_vn_slum_house02_f", "Land_vn_slum_house03_f"],
+      "ruinOf": {
+        "Land_vn_hut_mont_01": "Land_vn_hut_mont_01_ruin",
+        "Land_vn_hut_mont_02": "Land_vn_hut_mont_02_ruin",
+        "Land_vn_hut_02": "Land_vn_hut02_ruins",
+        "Land_vn_hut_03": "Land_vn_hut_03_ruin",
+        "Land_vn_hootch_01": "Land_vn_hootch_01_ruin"
+      },
+      "wreck": ["Land_vn_hut_mont_01_ruin", "Land_vn_hut_mont_02_ruin", "Land_vn_hut02_ruins"],
+      "size": 10,
+      "burn": 1,
+      "trees": 1
+    },
+    "structure": {
+      "label": "boathouse, shed, tower or platform",
+      "plural": "boathouses, sheds, towers or platforms",
+      "live": ["Land_vn_nav_boathouse_pierl", "Land_vn_woodenshelter_01_f", "Land_vn_shed_07_f", "Land_vn_marketshelter_f", "Land_vn_o_tower_02", "Land_vn_o_platform_04", "Land_vn_o_platform_06"],
+      "ruinOf": {
+        "Land_vn_nav_boathouse_pierl": "Land_vn_nav_boathouse_ruins",
+        "Land_vn_woodenshelter_01_f": "Land_vn_woodenshelter_01_ruins_f"
+      },
+      "wreck": ["Land_vn_woodenshelter_01_ruins_f"],
+      "size": 8,
+      "burn": 1,
+      "trees": 1
+    },
+    "shelter": {
+      "label": "shelter",
+      "live": ["Land_vn_o_shelter_01", "Land_vn_o_shelter_02", "Land_vn_o_shelter_03", "Land_vn_o_shelter_04", "Land_vn_o_shelter_05", "Land_vn_o_shelter_06", "LAND_uns_vcshelter6", "LAND_uns_villshelter2"],
+      "wreck": ["Land_vn_woodenshelter_01_ruins_f", "Land_vn_hut_mont_01_ruin", "Land_vn_hut_mont_02_ruin"],
+      "ruinShare": 0.3,
+      "size": 6,
+      "burn": 1
+    },
+    "bunker": {
+      "label": "bunker",
+      "live": ["Land_vn_o_bunker_01", "Land_vn_o_bunker_02", "Land_vn_o_bunker_03", "Land_vn_o_bunker_04"],
+      "wreck": [],
+      "size": 6,
+      "crater": true
+    },
+    "cache": {
+      "label": "ammunition or cache",
+      "plural": "ammunition dumps or caches",
+      "live": ["vn_o_ammobox_full_06", "vn_o_ammobox_06", "vn_o_ammobox_full_10", "LAND_uns_vccache1", "LAND_uns_vccache1e", "Box_East_Ammo_F"],
+      "wreck": [],
+      "size": 4,
+      "merge": 6,
+      "burn": 2,
+      "crater": true,
+      "trees": 2
+    }
+  },
+  "unknown": {
+    "label": "something",
+    "plural": "other things",
+    "live": [],
+    "wreck": [],
+    "size": 5,
+    "burn": 1,
+    "crater": true
+  }
+}

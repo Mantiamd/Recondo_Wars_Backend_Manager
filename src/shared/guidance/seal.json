@@ -114,5 +114,86 @@
     "boat-support",
     "seawolf",
     "toc-radio"
+  ],
+  "debrief": [
+    {
+      "id": "insertionCraft",
+      "section": "Insertion",
+      "question": "Insertion craft and water: boat or helicopter, insertion point, tide state, depth, mud.",
+      "kind": "text"
+    },
+    {
+      "id": "waterTraffic",
+      "section": "The enemy",
+      "question": "Waterway traffic: sampans and junks seen, how many, which way, what cargo, at what hour.",
+      "kind": "text"
+    },
+    {
+      "id": "boats",
+      "section": "Results",
+      "question": "Sampans searched or captured, and what they carried. (Boats destroyed go under what you destroyed.)",
+      "kind": "text"
+    },
+    {
+      "id": "structures",
+      "section": "Results",
+      "question": "Hootches and bunkers searched; rice or supply caches found, and how much. (Anything destroyed goes under what you destroyed.)",
+      "kind": "text"
+    },
+    {
+      "id": "detainees",
+      "section": "Results",
+      "question": "Detainees taken, questioned on the spot, what they said; any names of local cadre.",
+      "kind": "text"
+    },
+    {
+      "id": "boobyTraps",
+      "section": "The enemy",
+      "question": "Booby traps found, tripped or disarmed: where and what kind.",
+      "kind": "places"
+    },
+    {
+      "id": "village",
+      "section": "Civilians",
+      "question": "The mood of the hamlet, warnings given, and how the scout or informant did.",
+      "kind": "text"
+    },
+    {
+      "id": "summaryCard",
+      "section": "Assessment",
+      "question": "Summary card.",
+      "kind": "counts",
+      "counts": [
+        {
+          "id": "kia",
+          "label": "Killed (body count)"
+        },
+        {
+          "id": "probable",
+          "label": "Killed (probable)"
+        },
+        {
+          "id": "captured",
+          "label": "Captured"
+        },
+        {
+          "id": "weapons",
+          "label": "Weapons"
+        },
+        {
+          "id": "documents",
+          "label": "Documents"
+        },
+        {
+          "id": "structures",
+          "label": "Structures destroyed"
+        },
+        {
+          "id": "boats",
+          "label": "Boats destroyed"
+        }
+      ],
+      "prefill": "enemyKilled"
+    }
   ]
 }

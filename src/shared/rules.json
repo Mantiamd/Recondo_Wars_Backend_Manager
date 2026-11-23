@@ -1,5 +1,5 @@
 {
-  "note": "The campaign author's rules for the three AI roles. Each rule has a scope (overall, or one BLUFOR profile: sog or seal) and a role (gameMaster, bluforToc, opforCommander). The text is given to the AI word for word, so write it as an instruction. A rule may also carry an 'enforce' block, which the app checks itself: forbidSystems (instruction types that must not appear in a mission), near (systems that must lie within withinMetres of an objective and no closer than minMetres to one), cover (every objective must have one of these systems within a distance), maxCount (at most this many of these systems in a mission), alone (a mission holding one of these has no other objective), onlyAfterDetected (systems allowed only once a player team has been detected in an earlier mission) or apart (the least distance between one team's objectives or tasking and where another team is working). The author's guidance on each RW_2 system (what it stands for, when to use it, its settings) is in guidance/systems.json. Rules are data: add, change or remove them here, never in code.",
+  "note": "The campaign author's rules for the three AI roles. Each rule has a scope (overall, or one BLUFOR profile: sog or seal) and a role (gameMaster, bluforToc, opforCommander). The text is given to the AI word for word, so write it as an instruction. A rule may also carry an 'enforce' block, which the app checks itself: forbidSystems (instruction types that must not appear in a mission), near (systems that must lie within withinMetres of an objective and no closer than minMetres to one; each site of a system placed at several is measured; with when, only instructions whose settings are those, such as Static Defense in spawnMode detected), cover (every objective must have one of these systems within a distance), maxCount (at most this many of these systems in a mission, counting each site of a system placed at several, such as each Static Defense gun), alone (a mission holding one of these has no other objective), onlyAfterDetected (systems allowed only once a player team has been detected in an earlier mission) or apart (the least distance between one team's objectives or tasking and where another team is working). The author's guidance on each RW_2 system (what it stands for, when to use it, its settings) is in guidance/systems.json. Rules are data: add, change or remove them here, never in code.",
   "rules": [
     {
       "id": "patrols-near-objectives",
@@ -53,10 +53,9 @@
       "id": "seal-not-used",
       "scope": "seal",
       "role": "gameMaster",
-      "text": "Do not use any of these in a SEAL Teams campaign: Photograph, Soil Sample, Tracker or Wiretap.",
+      "text": "Do not use any of these in a SEAL Teams campaign: Soil Sample, Tracker or Wiretap.",
       "enforce": {
         "forbidSystems": [
-          "photograph",
           "soilSample",
           "tracker",
           "wiretap"
@@ -140,14 +139,45 @@
       "id": "static-defense-placement",
       "scope": "overall",
       "role": "gameMaster",
-      "text": "Place static defenses between 100 metres and 3 kilometres from the mission's objectives.",
+      "text": "Static defenses are anti-aircraft guns. Place each gun between 100 metres and 2 kilometres from the mission's objectives.",
       "enforce": {
         "near": {
           "systems": [
             "staticDefense"
           ],
           "minMetres": 100,
-          "withinMetres": 3000
+          "withinMetres": 2000
+        }
+      }
+    },
+    {
+      "id": "static-defense-detected-apart",
+      "scope": "overall",
+      "role": "gameMaster",
+      "text": "Static defense guns that appear only once the team is detected (as they do in a SEAL Teams campaign) must each be at least 300 metres from every objective, so that none appears out of thin air in front of the players.",
+      "enforce": {
+        "near": {
+          "systems": [
+            "staticDefense"
+          ],
+          "minMetres": 300,
+          "when": {
+            "spawnMode": "detected"
+          }
+        }
+      }
+    },
+    {
+      "id": "static-defense-limit",
+      "scope": "overall",
+      "role": "gameMaster",
+      "text": "Put no more than 12 anti-aircraft guns (Static Defense sites) in one mission.",
+      "enforce": {
+        "maxCount": {
+          "systems": [
+            "staticDefense"
+          ],
+          "max": 12
         }
       }
     },
@@ -230,6 +260,24 @@
       "scope": "overall",
       "role": "gameMaster",
       "text": "Do not build the same mission twice running. Look at the recent missions you are given and make this one differ from them: in the kind of objective where the choice is yours, in the ground, and in how the enemy is laid out around it."
+    },
+    {
+      "id": "systems-are-tools",
+      "scope": "overall",
+      "role": "gameMaster",
+      "text": "The RW_2 systems and the compositions are tools, not fixed mission templates. Build the mission the situation calls for by combining them: put a composition under any system it fits, or place it as a Generic Composition and give it meaning with the systems you set around it (patrols, sentries, a camp, trackers, booby traps, a reinforcements zone, a convoy that arrives at it). A composition placed as a Generic Composition is scenery and never the task: if the team is to do something there, give that task its own objective system. Keep to every other rule while you do this."
+    },
+    {
+      "id": "trucks-off-road",
+      "scope": "overall",
+      "role": "gameMaster",
+      "text": "Trucks parked or pulled off the road hide under the trees beside it. Give a composition with trucks (its card has a placement line) a grid on or next to a road or trail; the app sets it 40 metres off the nearest stretch, on the side your grid lies."
+    },
+    {
+      "id": "sites-off-roads-and-water",
+      "scope": "overall",
+      "role": "gameMaster",
+      "text": "No composition and no objective stands on a road, a trail, a waterway or a building. Give each one a grid beside them, not on them; the app moves it to the nearest spot where the edge of its site is at least 5 metres from every road, trail and waterway and no building stands inside it. A composition with trucks is placed differently, as its card says: give it a grid on or next to a road or trail and it is set 40 metres off it. Boats pulled off a waterway to hide go beside the water, kept off it like everything else. Convoys, boat routes and wiretaps belong on their road, waterway or line and are not moved."
     },
     {
       "id": "tasking-variety",

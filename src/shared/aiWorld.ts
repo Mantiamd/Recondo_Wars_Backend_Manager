@@ -6,6 +6,7 @@ import { CREDIBILITY, RELIABILITY, type MissionItem, type IntelReport, type NewI
 import type { BriefingGuidance } from './guidance'
 import type { BrieferRole, ProfileId } from './profiles'
 import prompts from './prompts.json'
+import { ideasView } from './ideas'
 import type { RuleRole } from './rules'
 import { enemyKnowledge, gmSystemsView } from './systemGuidance'
 import type { PastMission } from './variety'
@@ -34,6 +35,8 @@ export interface WorldInput {
   profileId?: ProfileId
   // The author's rules, by the role that must follow them.
   rules?: Partial<Record<RuleRole, string[]>>
+  // The author's ideas (ideas.json), by role: inspiration, never rules. The enemy commander gets only its own.
+  ideas?: Partial<Record<RuleRole, string[]>>
   // Set when this turn is one team's night in the field: where that was. For the game master only; the enemy
   // commander is never told where a team is.
   night?: { day: number; around: string[] }
@@ -123,6 +126,7 @@ export function opforTurnRequest(input: WorldInput): AiRequest {
     youCommand: input.campaign.enemy,
     ...(input.campaign.theater ? { yourTheater: input.campaign.theater } : {}),
     rulesFromTheCampaignAuthor: input.rules?.opforCommander ?? [],
+    ...ideasView(input.ideas?.opforCommander),
     dateAndTime: input.campaign.gameTime,
     hoursSinceYouLastTookStock: input.hours,
     yourForces: factionsOf(input.assets),
@@ -155,6 +159,7 @@ export function advanceWorldRequest(input: WorldInput, opfor: OpforReply): AiReq
   const view = {
     campaign: input.campaign,
     rulesFromTheCampaignAuthor: input.rules?.gameMaster ?? [],
+    ...ideasView(input.ideas?.gameMaster),
     ...storyView(input.story),
     hoursPassing: input.hours,
     ...(input.night ? { theNightAfter: { dayOfTheTeamsMission: input.night.day, theTeamWasWorkingAround: input.night.around } } : {}),
@@ -253,6 +258,7 @@ export function findOpportunitiesRequest(input: OpportunitiesInput): AiRequest {
     intelSources: guidance.intelSources,
     missionTypes: guidance.missionTypes,
     rulesFromTheCampaignAuthor: [...guidance.guidance, ...(input.rules?.bluforToc ?? [])],
+    ...ideasView(input.ideas?.bluforToc),
     roomForNew: { [briefer.itemPlural]: input.room },
     ...storyView(input.story),
     ...(input.team ? { forTheTeam: input.team } : {}),

@@ -153,8 +153,13 @@ interface Spec {
 const SHARED_CALL = /(\[[^;]*?\])\s*call\s+RW_fnc_(\w+Settings)\b/g
 const NOT_A_GROUP = new Set(['readSettings', 'getSettings'])
 
+// The import keys a parser reads: through getOrDefault, or through a local helper that takes the import key and
+// the Eden variable, as Civilian Activity reads its fields and fishing spots (["fields", "Fields"] call _fnc_entries).
 function fieldsRead(code: string): string[] {
-  return [...code.matchAll(/getOrDefault\s*\[\s*"(\w+)"/g)].map((m) => m[1]!)
+  return [
+    ...[...code.matchAll(/getOrDefault\s*\[\s*"(\w+)"/g)].map((m) => m[1]!),
+    ...[...code.matchAll(/\[\s*"(\w+)"\s*,\s*"\w+"\s*\]\s*call\s+_fnc_entries\b/g)].map((m) => m[1]!)
+  ]
 }
 
 function readSpec(source: ModSource, fn: string, args: Raw[] = [], seen: string[] = []): Spec {

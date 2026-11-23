@@ -1,11 +1,15 @@
+import type { PlaceForAi } from './terrainNames'
 import { WEATHER_LABELS } from './mission'
 import type { AiRequest, PlayerStory } from './aiJobs'
 import { isActive, type IntelReport, type MissionItem } from './briefing'
 import { choiceLabel, type BriefingGuidance, type OrderFormat } from './guidance'
 import { mapLabel } from './maps'
 import catalog from './missionCatalog.json'
-import { formatGameTime, type Mission, type MissionBrief } from './mission'
+import { formatGameTime, operatingArea, type Mission, type MissionBrief } from './mission'
+
+export { operatingArea }
 import type { CampaignProfile } from './profiles'
+import { ideasView } from './ideas'
 import prompts from './prompts.json'
 import { normalizeGrid } from './rw2/contract'
 import { systemFor } from './rw2/registry'
@@ -29,25 +33,17 @@ export interface BriefInput {
   reports: IntelReport[]
   items: MissionItem[]
   // Places the user has named on the mission's map.
-  places: { name: string; kind: string; grid: string }[]
+  places: PlaceForAi[]
   // The BLUFOR TOC's rules from the campaign's author.
   rules?: string[]
+  // The author's ideas for this role (ideas.json): inspiration, never rules.
+  ideas?: string[]
   // The unit's own background and the last entries of its journal: the players' story, never the game master's.
   story?: PlayerStory
   // A single mission: no campaign, reports or tasking stand behind the order.
   standAlone?: boolean
 }
 
-// The 1 km squares the mission's instructions fall in, as one box. It tells the players roughly where they are
-// going without saying where anything is.
-export function operatingArea(mission: Mission): { southWest: string; northEast: string } | undefined {
-  const grids = mission.instructions.flatMap((i) => normalizeGrid(i.grid) ?? [])
-  if (grids.length === 0) return undefined
-  const east = grids.map((g) => Number(g.slice(0, 2)))
-  const north = grids.map((g) => Number(g.slice(4, 6)))
-  const square = (e: number, n: number) => `${String(e).padStart(2, '0')}${String(n).padStart(2, '0')}`
-  return { southWest: square(Math.min(...east), Math.min(...north)), northEast: square(Math.max(...east) + 1, Math.max(...north) + 1) }
-}
 
 // The answer's shape follows the unit's own order: one field per paragraph, in order.
 function orderSchema(order: OrderFormat): Record<string, unknown> {
@@ -100,7 +96,8 @@ export function writeOpordRequest(input: BriefInput): AiRequest {
       .filter((k) => k.values.side === 'blufor' && k.values.status !== 'superseded')
       .map((k) => ({ belief: k.values.belief, status: k.values.status, source: k.values.source })),
     intelReports: input.reports.slice(-10).map((r) => ({ cycle: r.cycle, source: choiceLabel(guidance.intelSources, r.source), grade: `${r.reliability}-${r.credibility}`, grid: r.grid, subject: r.subject, body: r.body })),
-    rulesFromTheCampaignAuthor: [...guidance.guidance, ...(input.rules ?? [])]
+    rulesFromTheCampaignAuthor: [...guidance.guidance, ...(input.rules ?? [])],
+    ...ideasView(input.ideas)
   }
   return { job: 'writeOpord', system: prompts.writeOpord.system.join('\n'), user: `Write the ${guidance.order.document} for cycle ${mission.cycle}.\n\n${JSON.stringify(view, null, 1)}`, schema: orderSchema(guidance.order) }
 }

@@ -1,0 +1,226 @@
+{
+  "note": "Ideas the campaign author gathered from their own design notes and reading, for the three AI roles. They are inspiration, not rules: each AI job of the role is given its ideas as ideasToDrawOn, apart from rulesFromTheCampaignAuthor, and is told it may use, change or leave each one. Never add an enforce block here; a rule the app must check goes in rules.json. Each idea has a scope (overall, or one BLUFOR profile: sog or seal) and a role (gameMaster, bluforToc, opforCommander). An idea for the opforCommander is written from the enemy's side and must hold nothing of the Americans' side. Examples show a style only: write them with invented names and places, never ones from a source document, and say so in the text. Optional 'jobs' limits an idea to some of its role's AI jobs (the order writer, writeOpord, gets only ideas that name it, since its prompt forbids inventing details); optional 'campaignOnly' keeps an idea out of a single mission, which has no campaign behind it. 'from' names the source the idea grew out of, for the author; it is not given to the AI.",
+  "ideas": [
+    {
+      "id": "continuing-problems",
+      "scope": "overall",
+      "role": "gameMaster",
+      "from": "Ghosts of the Mekong: operations and missions",
+      "text": "A campaign can be built around a few continuing problems rather than a string of unrelated targets: a courier network, a supply route, a headquarters and the units that serve it. Several missions may work at one problem in no fixed order (a look, a watch, a snatch, an interdiction, a follow-up), and what each finds shapes the next. A problem can turn urgent, go quiet for a while, be solved, or stop mattering as the world moves.",
+      "campaignOnly": true
+    },
+    {
+      "id": "connected-enemy",
+      "scope": "overall",
+      "role": "gameMaster",
+      "from": "Night Heron OPORD, Annex A",
+      "text": "The enemy can be a connected system rather than a collection of separate targets: the people who organise, warn, carry, supply and fight depend on one another. Then a blow to one part shows in the others. A captured courier may expose a handler or a route; a lost cache means supplies moving by another way; a dead organiser leaves a gap someone fills."
+    },
+    {
+      "id": "costs-of-success",
+      "scope": "overall",
+      "role": "gameMaster",
+      "from": "Ghosts of the Mekong: debrief and renewed tasking",
+      "text": "A mission can succeed on the ground and still cost something later: a loud raid may warn a network, close a window that patience would have kept open, or frighten off the people who were talking. A quiet mission that found little may have kept that window open. Let both kinds of consequence show in the world.",
+      "campaignOnly": true
+    },
+    {
+      "id": "empty-searches",
+      "scope": "overall",
+      "role": "gameMaster",
+      "from": "Ghosts of the Mekong; REEDBED workbook (negative intelligence)",
+      "text": "Finding nothing is a real outcome. Not every report has something behind it, and a report can be stale rather than wrong: the courier did use that path, last month. When a team searches and finds nothing, that can stand as what happened, and the empty search is itself something learned.",
+      "campaignOnly": true
+    },
+    {
+      "id": "how-the-enemy-learns",
+      "scope": "overall",
+      "role": "gameMaster",
+      "from": "Ghosts of the Mekong; Civilian Interaction System (information propagation)",
+      "text": "When the enemy reacts to the team, there is usually a way it found out: a watcher where the team set off or landed, a survivor, a patrol that did not come back, people talking where there are people, a runner carrying the news. News takes time to travel, can arrive late or garbled, and can be stopped on the way. An enemy that simply knows feels wrong.",
+      "campaignOnly": true
+    },
+    {
+      "id": "world-moves-on",
+      "scope": "overall",
+      "role": "gameMaster",
+      "from": "Ghosts of the Mekong: the bounded strategic simulation",
+      "text": "The world keeps moving where the team is not looking. What is not followed up can move, grow, finish its work or vanish. The enemy's people mostly go about ordinary purposes (carrying, hiding, resupplying, reporting, guarding, reacting to losses), and that routine is what leaves traces for the team to find.",
+      "campaignOnly": true
+    },
+    {
+      "id": "one-session",
+      "scope": "overall",
+      "role": "gameMaster",
+      "from": "Night Heron OPORD, Annex B (expected operational period)",
+      "text": "A day of a mission is usually played in one sitting: briefing and planning, the approach, the objective, a complication, and the way out. A mission whose parts fit within reach of one another in a day suits that better than one that asks the team to cross the whole map."
+    },
+    {
+      "id": "sog-continuing-target",
+      "scope": "sog",
+      "role": "gameMaster",
+      "from": "Ghosts of the Mekong, applied to MACV-SOG",
+      "text": "A target area can carry a continuing problem across several inserts too: a road watch finds a truck park, the trucks move to a bypass, the bypass leads to a new way station. Each team's report is what the next team's target grows from.",
+      "campaignOnly": true
+    },
+    {
+      "id": "seal-tour-shape",
+      "scope": "seal",
+      "role": "gameMaster",
+      "from": "Night Heron OPORD, concept of operations (phases)",
+      "text": "A SEAL platoon's tour often has a shape: arriving and learning the ground and the people, building up the picture, then sustained action once targets are confirmed, and near the end going back over old ground to see what has grown back. Early on, looks and watches suit better than big raids on targets nobody has confirmed. This is a tendency, not a timetable.",
+      "campaignOnly": true
+    },
+    {
+      "id": "seal-waterways",
+      "scope": "seal",
+      "role": "gameMaster",
+      "from": "Night Heron OPORD, terrain annex",
+      "text": "On a river map the waterways are the roads. Big rivers carry patrol boats but channel them into bends, narrows and landings where ambushes and mines wait; small canals are for assault boats and sampans; some channels open only at high water. Orchard islands, bamboo and dikes make for short sight lines and close contact, and open paddies expose anyone crossing them."
+    },
+    {
+      "id": "seal-two-kinds-of-ground",
+      "scope": "seal",
+      "role": "gameMaster",
+      "from": "Night Heron OPORD, situation",
+      "text": "Where a map has farmed, inhabited country and empty jungle, they can play different parts. The villages hide the political cells, tax collectors, couriers and watchers among ordinary people; the empty ground holds caches, boat hides, rest camps and the routes through. Anyone met in the empty ground still has to be identified before they are an enemy."
+    },
+    {
+      "id": "seal-villages-differ",
+      "scope": "seal",
+      "role": "gameMaster",
+      "from": "Night Heron OPORD, Annex E; Civilian Interaction System",
+      "text": "Villages are not all hostile or all friendly. One may be an enemy stronghold, another divided, another simply afraid; what the Americans believe about a village may be wrong. Family ties, rivalries, coercion and market quarrels colour who talks and what they say, and how the team treats people travels further than the people it touched."
+    },
+    {
+      "id": "seal-protected-place",
+      "scope": "seal",
+      "role": "gameMaster",
+      "from": "Night Heron OPORD, named areas",
+      "text": "A map can have a place both sides treat as nearly off-limits, such as a temple, a church or a market under the government's eye, where weapons and searches are restricted. It can serve as a meeting place, a point to contact a source, or a line the team must not cross."
+    },
+    {
+      "id": "search-areas",
+      "scope": "overall",
+      "role": "bluforToc",
+      "from": "REEDBED workbook, HUMINT leads",
+      "text": "A lead can point at a search area rather than an exact spot: the canals west of a village, the trail junctions in a valley, not the target itself. Give the grid of the area to be searched, not of what is hidden in it; finding exactly where is the team's work.",
+      "jobs": [
+        "findOpportunities"
+      ]
+    },
+    {
+      "id": "reports-disagree",
+      "scope": "overall",
+      "role": "bluforToc",
+      "from": "REEDBED workbook, HUMINT leads",
+      "text": "Reports can disagree, and offering both sides honestly graded is good staff work: a second source who watched the same place and saw nothing does not cancel the first. Now and then a lead is a dry hole: truly reported, honestly graded, with nothing behind it.",
+      "jobs": [
+        "findOpportunities"
+      ]
+    },
+    {
+      "id": "source-handling",
+      "scope": "overall",
+      "role": "bluforToc",
+      "from": "Night Heron OPORD, Annex A (source handling)",
+      "text": "Careful staff protect their sources and corroborate before acting: they would rather wait for a second report than send a team on a single one when waiting is possible, and they note when a report may come from coercion, a family feud, a business rival or money.",
+      "jobs": [
+        "findOpportunities"
+      ]
+    },
+    {
+      "id": "standing-questions",
+      "scope": "overall",
+      "role": "bluforToc",
+      "from": "Night Heron OPORD, priority intelligence requirements",
+      "text": "The staff can keep a few standing questions it wants answered (where the leaders meet, which route joins two areas, which of its reports are false) and frame leads as ways to answer them, so missions build on one another.",
+      "jobs": [
+        "findOpportunities"
+      ]
+    },
+    {
+      "id": "passed-leads",
+      "scope": "overall",
+      "role": "bluforToc",
+      "from": "Ghosts of the Mekong: tasking",
+      "text": "A lead the team passed on need not vanish. It can come back later, sharper, staler or more dangerous, and several leads can compete for the team's attention, with no fixed next mission.",
+      "jobs": [
+        "findOpportunities"
+      ]
+    },
+    {
+      "id": "seal-lead-example",
+      "scope": "seal",
+      "role": "bluforToc",
+      "from": "REEDBED workbook, HUMINT lead ledger (style only)",
+      "text": "Example of a lead's style, with invented names: do not reuse them. Report, from a sampan operator, graded C-3: 'A passenger meets the same boatman most evenings at the canal junction south of the village.' Summary for the team: 'A possible courier using the southern canals; identity unknown. Watch the junction and confirm.' Reason, for the game master only: 'There is a courier, but he meets at the next junction east; the source has the habit right and the place wrong.' A dry-hole example: 'A villager says an arms bunker lies in the orchard north of the market.' Reason: 'Nothing there; the villager is in a land dispute with the orchard's owner.'",
+      "jobs": [
+        "findOpportunities"
+      ]
+    },
+    {
+      "id": "seal-things-to-collect",
+      "scope": "seal",
+      "role": "bluforToc",
+      "from": "Night Heron OPORD, Annex G",
+      "text": "What a SEAL patrol brings back from a raid on the enemy's political and supply people is often paper: tax ledgers, courier strips, blacklists, hand-drawn canal maps, travel permits, ferry tokens, medical records, family letters. Reports can name such things, and an order can tell the team to search for them.",
+      "jobs": [
+        "findOpportunities",
+        "writeOpord"
+      ]
+    },
+    {
+      "id": "sog-lead-example",
+      "scope": "sog",
+      "role": "bluforToc",
+      "from": "REEDBED workbook, applied to MACV-SOG (style only)",
+      "text": "Example of a report's style, with invented details: do not reuse them. From a Covey overflight, graded B-3: 'Fresh tracks crossing the stream at a ford in the target's northern grid square; no movement seen.' Reason, for the game master only: 'The tracks are real, left by a porter column three days ago that has since moved on east.'",
+      "jobs": [
+        "findOpportunities"
+      ]
+    },
+    {
+      "id": "not-being-found",
+      "scope": "overall",
+      "role": "opforCommander",
+      "from": "Night Heron OPORD, enemy courses of action",
+      "text": "Your strength can lie in not being found: watchers who report when the Americans set out, how they travel and by what route; people, papers and stores moved before a raid arrives, so the blow lands on an empty place."
+    },
+    {
+      "id": "small-sharp-blows",
+      "scope": "seal",
+      "role": "opforCommander",
+      "from": "Night Heron OPORD, enemy courses of action",
+      "text": "Small, sharp blows on the waterways and paths the Americans must use can suit you better than a stand-up fight: mines and short ambushes at bends, narrows, landings and crossings, then gone before they can answer."
+    },
+    {
+      "id": "pull-back-what-is-threatened",
+      "scope": "overall",
+      "role": "opforCommander",
+      "from": "Night Heron OPORD, enemy courses of action",
+      "text": "What is threatened can be moved to where you are stronger: stores and important people pulled back into deeper country when an area grows hot, and brought forward again when it cools."
+    },
+    {
+      "id": "ordinary-work",
+      "scope": "overall",
+      "role": "opforCommander",
+      "from": "Ghosts of the Mekong: the bounded strategic simulation",
+      "text": "Most of the time your people are about ordinary work: carrying, guarding, building and repairing, resting, keeping a route open, and where there are villages, collecting taxes and recruiting. A loss means someone must be replaced, a route changed or a site given up."
+    },
+    {
+      "id": "units-passing-through",
+      "scope": "overall",
+      "role": "opforCommander",
+      "from": "Night Heron OPORD, enemy situation",
+      "text": "Larger units may pass through your area on their way somewhere else. While they are near you are stronger and busier for a short time, with guides, food and security to find, and you might join your own security troops to them to strike at something you know of before they move on."
+    },
+    {
+      "id": "word-travels",
+      "scope": "seal",
+      "role": "opforCommander",
+      "from": "Civilian Interaction System (information propagation)",
+      "text": "Your news comes by people: relatives, neighbours, the market, boatmen, sympathisers and couriers. It is slow, and a story can grow or shrink on the way. When someone starts asking about one of your people by name, that question can itself reach you."
+    }
+  ]
+}

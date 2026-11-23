@@ -45,6 +45,7 @@ function cell(field: FieldDef, value: FieldValue | undefined, view: WorldView, t
   }
   if (field.type === 'map') return mapLabel(String(value))
   if (field.type === 'maps') return (value as string[]).map(mapLabel).join(', ')
+  if (field.type === 'list') return (value as string[]).join(', ')
   if (field.type === 'grid') return `${String(value).slice(0, 4)} ${String(value).slice(4)}`
   const shown = String(value)
   return shown.length > 70 ? `${shown.slice(0, 67)}...` : shown
@@ -123,6 +124,13 @@ function FieldInput({
         </span>
       )
     }
+    case 'list': {
+      // Typed as words with commas between; kept as the text typed until saved, so a comma can be typed.
+      const shown = Array.isArray(value) ? value.join(', ') : String(value ?? '')
+      return <input value={shown} onChange={(e) => onChange(e.target.value)} placeholder={text?.placeholder ?? (field.key === 'destroyedObjects' ? '4, 7' : 'cargoTruck, cargoTruck, hut')} />
+    }
+    case 'time':
+      return <input value={String(value ?? '')} onChange={(e) => onChange(e.target.value)} placeholder={text?.placeholder ?? '1968-03-01T06:00'} />
     default:
       return <input value={String(value ?? '')} onChange={(e) => onChange(e.target.value)} placeholder={text?.placeholder ?? (field.type === 'grid' ? '0452 1873' : undefined)} />
   }
@@ -249,7 +257,7 @@ export function WorldRecords({
           <h2>{selected === 'new' ? `New ${(words.item ?? def.label).toLowerCase()}` : nameOf(table, current!.values)}</h2>
           {formHead}
           <div className="record-fields">
-            {fields.map((f) => (
+            {fields.filter((f) => !f.kinds || f.kinds.includes(String(draft.kind ?? ''))).map((f) => (
               <label key={f.key} className={f.type === 'long' || f.type === 'maps' ? 'field wide' : 'field'}>
                 <span>
                   {fieldText[f.key]?.label ?? f.label}

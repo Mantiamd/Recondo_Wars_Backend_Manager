@@ -202,7 +202,15 @@ const MIGRATIONS: string[] = [
      UNIQUE (kind, view, cycle)
    )`,
   // 11: what the file is: a campaign, or a single mission (shared/single.ts).
-  `ALTER TABLE campaign ADD COLUMN kind TEXT NOT NULL DEFAULT 'campaign'`
+  `ALTER TABLE campaign ADD COLUMN kind TEXT NOT NULL DEFAULT 'campaign'`,
+  // 12: the strings run from push pin to push pin on the Tactical Operations Map to measure with, each kept
+  // whole as a JSON list of its pins in map metres.
+  `CREATE TABLE map_string (
+     id INTEGER PRIMARY KEY AUTOINCREMENT,
+     map TEXT NOT NULL,
+     points TEXT NOT NULL,
+     created_at TEXT NOT NULL
+   )`
 ]
 
 function writeAssets(db: DatabaseSync, assets: CampaignAssets, stamp: string): void {

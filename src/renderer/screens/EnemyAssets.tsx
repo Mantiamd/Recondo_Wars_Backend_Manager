@@ -39,6 +39,7 @@ export function EnemyAssets({ campaign }: { campaign: CampaignSummary }) {
       </p>
       <AssetEditor
         assets={assets}
+        profileId={campaign.profileId}
         onChange={(next) => {
           setAssets(next)
           setMessage(undefined)

@@ -2032,6 +2032,8 @@
       "importNotes": "Import instruction handler for type \"civilianActivity\". Requires \"id\" and an 8-digit \"grid\" (the village centre). \"fields\" is an optional list of Field Index rows (pos, size, dir) or rectangle marker names, and \"fishingSpots\" an optional list of grids or marker names. Empty fishing spots still fish when shore is found within 500 m. Every other setting is optional.",
       "fields": [
         "dir",
+        "fields",
+        "fishingSpots",
         "grid",
         "id"
       ],
@@ -11323,6 +11325,30 @@
       ]
     },
     {
+      "id": "emplacedMunitions",
+      "kind": "section",
+      "label": "Emplaced Munitions",
+      "category": "Core",
+      "module": "RW_Core_EmplacedMunitions",
+      "description": "Place one per mission. Mines and claymores that players placed through ACE are still in place and armed next session. Each claymore is linked again to the clacker of the player who placed it once that player is back with a matching detonator. A claymore whose owner is not there stays armed and unlinked and any player with a matching detonator can link it with the Connect emplaced explosive self-action. Timers and RW booby traps are not kept. If rw_import.txt has an emplacedMunitions settings section it replaces the Eden values. The munitions are reported under the ID emplaced.",
+      "importNotes": "Server-side init for the Emplaced Munitions module. One per mission. Settings come from the import file's emplacedMunitions section when it exists, otherwise from Eden.  Deviation: this is a settings-only system, built like Player Persistence. It does not take an instruction and it does not spawn. The explosives players placed are campaign state, so the import sends the last export back in that section and the export writes them under the fixed ID \"emplaced\". Every row is treated as a team that remained overnight: what the export records is put back by the next import. Debug writes the RPT and draws each munition as a debug map marker.  Only explosives placed by players through ACE are recorded. Booby traps (RW_bt) and anything else RW places are left out, and so are timers. ACE raises no event that says an explosive is on a timer, so a timer is recognised by the startTimer server event ACE sends when a client places one. A timer placed by the host machine itself is not seen, and if it is still waiting at #rwexport it is recorded and comes back unlinked.  A claymore's owner is the player whose ACE clacker list holds it. The owner is kept on the record, so it stays theirs after they leave, respawn or miss a session. The client init asks the server to link the owner's munitions once their unit exists, and gives everyone an ACE action to connect an unlinked one nearby.",
+      "fields": [
+        "munitions",
+        "pos",
+        "vectorDirUp"
+      ],
+      "settings": [
+        {
+          "key": "debug",
+          "eden": "Debug",
+          "type": "bool",
+          "default": false,
+          "label": "Debug",
+          "help": "Log restores links and the export count to the server RPT and draw each munition as a debug map marker. Admins show the markers with the rwdebug chat command or the ACE menu."
+        }
+      ]
+    },
+    {
       "id": "ignoreAircraft",
       "kind": "section",
       "label": "Ignore Aircraft",
@@ -12376,6 +12402,7 @@
   ],
   "fixedResultIds": [
     "eldestSon",
+    "emplaced",
     "players",
     "psychWarfare",
     "radio",

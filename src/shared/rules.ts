@@ -1,8 +1,9 @@
 import type { ProfileId } from './profiles'
 import type { ExportDocument } from './rw2/exportDocument'
 import { normalizeGrid } from './rw2/contract'
+import { parseSqf } from './sqf/codec'
 import { warning, type Issue } from './rw2/issues'
-import { systemFor } from './rw2/registry'
+import { systemFor, type SettingValue } from './rw2/registry'
 import data from './rules.json'
 
 // The campaign author's rules for the AI. Three roles, each a different seat at the table:
@@ -33,8 +34,10 @@ export interface Rule {
     // Instruction types that must not appear in a mission.
     forbidSystems?: string[]
     // These systems must lie within this distance of an objective, and no closer than minMetres to any, when the
-    // mission has an objective. An objective is never measured against itself.
-    near?: { systems: string[]; withinMetres?: number; minMetres?: number }
+    // mission has an objective. An objective is never measured against itself. With `when`, only instructions whose
+    // settings are these (as set on the instruction, or the mod's default) are measured: Static Defense guns that
+    // appear on detection, for one.
+    near?: { systems: string[]; withinMetres?: number; minMetres?: number; when?: Record<string, SettingValue> }
     // At most this many of these systems in one mission, all together.
     maxCount?: { systems: string[]; max: number }
     // A mission holding one of these must have no other objective.
@@ -107,8 +110,35 @@ function pointOf(grid: string): [number, number] | undefined {
   return g ? [Number(g.slice(0, 4)) * 10 + 5, Number(g.slice(4)) * 10 + 5] : undefined
 }
 
+type RuledInstruction = { type: string; id: string; label: string; grid: string; scenery?: boolean; extra?: Record<string, string>; overrides?: Record<string, SettingValue> }
+
+// Whether an instruction's settings are these: as set on the instruction, or else the mod's default. Text is matched
+// in any case, as the mod reads it.
+function settingsAre(i: RuledInstruction, when: Record<string, SettingValue>): boolean {
+  const system = systemFor('instruction', i.type)
+  return Object.entries(when).every(([key, wanted]) => {
+    const value = i.overrides?.[key] ?? system?.settings.find((s) => s.key === key)?.default
+    return typeof value === 'string' && typeof wanted === 'string' ? value.toLowerCase() === wanted.toLowerCase() : value === wanted
+  })
+}
+
+// The grids an instruction puts something at. Most systems sit at one grid; Static Defense has no grid of its own
+// and carries a `sites` list instead, one [grid, direction, classname?] per gun.
+export function placesOf(i: RuledInstruction): string[] {
+  const sites = i.extra?.sites
+  if (sites?.trim()) {
+    try {
+      const list = parseSqf(sites)
+      if (Array.isArray(list)) return list.map((s) => (Array.isArray(s) ? String(s[0] ?? '') : String(s)))
+    } catch {
+      return []
+    }
+  }
+  return i.grid ? [i.grid] : []
+}
+
 // Which of the author's rules a mission breaks, in plain words.
-export function ruleIssues(instructions: { type: string; id: string; label: string; grid: string; scenery?: boolean }[], profileId: ProfileId, history?: RuleHistory): Issue[] {
+export function ruleIssues(instructions: RuledInstruction[], profileId: ProfileId, history?: RuleHistory): Issue[] {
   const issues: Issue[] = []
   const name = (i: { id: string; label: string }) => i.label || i.id
   const objectives = instructions.filter((i) => isObjective(taskType(i)))
@@ -149,8 +179,8 @@ export function ruleIssues(instructions: { type: string; id: string; label: stri
     }
     const count = rule.enforce?.maxCount
     if (count) {
-      const held = instructions.filter((i) => count.systems.includes(i.type))
-      if (held.length > count.max) issues.push(warning(`The mission has ${held.length} of ${count.systems.map((s) => systemFor('instruction', s)?.label ?? s).join(' or ')}, more than ${count.max}. Rule: "${rule.text}"`))
+      const held = instructions.filter((i) => count.systems.includes(i.type)).reduce((n, i) => n + (i.extra?.sites?.trim() ? placesOf(i).length : 1), 0)
+      if (held > count.max) issues.push(warning(`The mission has ${held} of ${count.systems.map((s) => systemFor('instruction', s)?.label ?? s).join(' or ')}, more than ${count.max}. Rule: "${rule.text}"`))
     }
     for (const lone of rule.enforce?.alone ?? []) {
       for (const i of instructions.filter((x) => x.type === lone)) {
@@ -160,14 +190,19 @@ export function ruleIssues(instructions: { type: string; id: string; label: stri
     }
     const near = rule.enforce?.near
     if (near) {
-      for (const i of instructions.filter((x) => near.systems.includes(x.type))) {
-        const at = pointOf(i.grid)
+      for (const i of instructions.filter((x) => near.systems.includes(x.type) && (!near.when || settingsAre(x, near.when)))) {
         const from = objectives.filter((o) => o !== i).map((o) => pointOf(o.grid)).filter((p) => p !== undefined)
         // With no other objective in the mission there is nothing to measure from, so the rule cannot be judged.
-        if (!at || from.length === 0) continue
-        const nearest = Math.round(Math.min(...from.map((o) => Math.hypot(o[0] - at[0], o[1] - at[1]))))
-        if (near.withinMetres !== undefined && nearest > near.withinMetres) issues.push(warning(`${name(i)}: it is ${nearest} m from the nearest objective. Rule: "${rule.text}"`))
-        if (near.minMetres !== undefined && nearest < near.minMetres) issues.push(warning(`${name(i)}: it is only ${nearest} m from an objective. Rule: "${rule.text}"`))
+        if (from.length === 0) continue
+        const places = placesOf(i)
+        places.forEach((grid, n) => {
+          const at = pointOf(grid)
+          if (!at) return
+          const what = places.length > 1 ? `${name(i)}, site ${n + 1}` : name(i)
+          const nearest = Math.round(Math.min(...from.map((o) => Math.hypot(o[0] - at[0], o[1] - at[1]))))
+          if (near.withinMetres !== undefined && nearest > near.withinMetres) issues.push(warning(`${what}: it is ${nearest} m from the nearest objective. Rule: "${rule.text}"`))
+          if (near.minMetres !== undefined && nearest < near.minMetres) issues.push(warning(`${what}: it is only ${nearest} m from an objective. Rule: "${rule.text}"`))
+        })
       }
     }
   }

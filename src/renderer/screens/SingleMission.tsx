@@ -144,6 +144,19 @@ function MissionTab({ campaign, profile, onCampaign, onTab }: { campaign: Campai
             </>
           ) : null}
         </p>
+        {/* Wanted whenever the Eden mission is set up, before or after the file is sent, so it is always here. */}
+        <p>
+          Campaign ID: <code>{campaign.id}</code>{' '}
+          <button
+            className="secondary"
+            onClick={async () => {
+              await navigator.clipboard.writeText(campaign.id)
+              setNote({ ok: true, text: 'Campaign ID copied. Paste it into the Campaign ID field of the mission’s RW Core module in Eden.' })
+            }}
+          >
+            Copy
+          </button>
+        </p>
         {inPlay ? (
           <p>
             The mission has been sent to the game. Load it in Arma and play it.{' '}

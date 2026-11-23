@@ -110,5 +110,51 @@
     "covey-relay",
     "relay-site",
     "launch-site"
+  ],
+  "debrief": [
+    {
+      "id": "lzReport",
+      "section": "Insertion",
+      "question": "Landing zone report: is the LZ usable again? Size, obstacles, approaches, LZ watchers.",
+      "kind": "places",
+      "placeholder": "e.g. Room for one ship, tall grass, watched from the ridge to the north"
+    },
+    {
+      "id": "trailWatchers",
+      "section": "The enemy",
+      "question": "Trail watcher system: signal shots, gongs, watchers on high ground. Where?",
+      "kind": "places"
+    },
+    {
+      "id": "roadWatch",
+      "section": "The enemy",
+      "question": "Road watch: trucks or porters per hour, direction, loaded or empty, lights at night.",
+      "kind": "text"
+    },
+    {
+      "id": "wire",
+      "section": "The enemy",
+      "question": "Telephone lines found, traced or tapped: where they ran and which way.",
+      "kind": "places"
+    },
+    {
+      "id": "pursuit",
+      "section": "Contact",
+      "question": "Were you followed? How many, for how long, and did they break off?",
+      "kind": "text",
+      "gameMasterOnly": true
+    },
+    {
+      "id": "enemyUnits",
+      "section": "The enemy",
+      "question": "Enemy units: regulars or local forces, uniforms, unit markings, new weapons.",
+      "kind": "text"
+    },
+    {
+      "id": "air",
+      "section": "Support and weather",
+      "question": "Was the forward air controller or radio relay there when you needed it?",
+      "kind": "text"
+    }
   ]
 }
