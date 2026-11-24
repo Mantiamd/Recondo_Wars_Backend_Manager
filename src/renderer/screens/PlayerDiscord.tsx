@@ -11,6 +11,7 @@ export function PlayerDiscord({ campaign, view, onView }: { campaign: CampaignSu
   const [hooks, setHooks] = useState<Record<number, string>>({})
   const [message, setMessage] = useState<{ ok: boolean; text: string }>()
   const [busy, setBusy] = useState(false)
+  const [app, setApp] = useState({ appId: view.discord.commands?.appId ?? '', publicKey: '', botToken: '' })
   const { discord } = view
 
   const run = async (call: () => Promise<DiscordResult>, after?: () => void) => {
@@ -99,6 +100,60 @@ export function PlayerDiscord({ campaign, view, onView }: { campaign: CampaignSu
         <input type="checkbox" checked={discord.receipts} disabled={busy} onChange={(e) => void run(() => window.rwbm.setAnnounce(campaign.id, { receipts: e.target.checked }))} /> A
         receipt when a team&apos;s spot report reaches the inbox{view.inbox ? '' : ' (once the inbox is set up)'}
       </label>
+
+      <h3>Slash commands</h3>
+      <p className="muted">
+        /board (the board&apos;s address), /status (how many of the team&apos;s reports wait for this app, and when the boards were last published) and /spotrep
+        (where to send a spot report). The inbox answers them, so they work while this PC is off; only the one who asks sees the answer.
+      </p>
+      <details>
+        <summary>Setting them up, once (about ten minutes)</summary>
+        <ol>
+          <li>Set up the inbox above and save a webhook for each team first.</li>
+          <li>
+            Open <strong>discord.com/developers/applications</strong> → New Application. Name it (for example TOC).
+          </li>
+          <li>
+            On <strong>General Information</strong>, copy the Application ID and the Public Key below.
+          </li>
+          <li>
+            On <strong>Bot</strong>, press Reset Token and copy the token below. It is used only to add the commands to your server and is kept encrypted on this
+            PC.
+          </li>
+          <li>Open the install link that appears below in your browser and add the application to your server.</li>
+          <li>Press Set up slash commands, then paste the address it gives you into Interactions Endpoint URL on General Information, and save.</li>
+        </ol>
+      </details>
+      <div className="field-row">
+        <label className="field">
+          Application ID
+          <input value={app.appId} onChange={(e) => setApp({ ...app, appId: e.target.value })} />
+        </label>
+        <label className="field">
+          Public Key
+          <input value={app.publicKey} placeholder={discord.commands ? 'saved; paste again to change' : ''} onChange={(e) => setApp({ ...app, publicKey: e.target.value })} />
+        </label>
+        <label className="field">
+          Bot token {discord.hasBotToken ? '(saved)' : ''}
+          <input type="password" autoComplete="off" value={app.botToken} onChange={(e) => setApp({ ...app, botToken: e.target.value })} />
+        </label>
+      </div>
+      {/^\d{15,25}$/.test(app.appId.trim()) && (
+        <p>
+          Install link (open it in your browser): <code style={{ userSelect: 'all' }}>{`https://discord.com/oauth2/authorize?client_id=${app.appId.trim()}&scope=applications.commands`}</code>
+        </p>
+      )}
+      <div className="button-row">
+        <button disabled={busy || !view.inbox} onClick={() => void run(() => window.rwbm.setupCommands(campaign.id, app), () => setApp({ ...app, publicKey: '', botToken: '' }))}>
+          Set up slash commands
+        </button>
+      </div>
+      {!view.inbox && <p className="muted">Set up the inbox first: it answers the commands.</p>}
+      {discord.commands?.endpoint && (
+        <p>
+          Interactions Endpoint URL: <code style={{ userSelect: 'all' }}>{discord.commands.endpoint}</code>
+        </p>
+      )}
 
       {message && <p className={message.ok ? 'ok' : 'issues error'}>{message.ok ? '✓' : '✗'} {message.text}</p>}
       {discord.lastAnnounce && (

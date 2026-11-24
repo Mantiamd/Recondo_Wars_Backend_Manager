@@ -127,9 +127,19 @@ export async function ackInbox(inbox: InboxSettings, keys: string[], fetchImpl: 
 // before receipts existed answers 404, and must be set up again.
 export type ReceiptConfig = Record<string, { team: string; hook: string }>
 
-export async function configureInbox(inbox: InboxSettings, receipts: ReceiptConfig, fetchImpl: InboxFetch = fetch as unknown as InboxFetch): Promise<{ ok: true } | { ok: false; message: string }> {
+// What else the inbox holds for the slash commands: each sign-in's team, each channel's team, the boards' address, when
+// they were last published, and the Discord application's public key.
+export interface InboxExtra {
+  lookups?: Record<string, string>
+  channels?: Record<string, string>
+  site?: string
+  publishedAt?: string
+  discordKey?: string
+}
+
+export async function configureInbox(inbox: InboxSettings, receipts: ReceiptConfig, fetchImpl: InboxFetch = fetch as unknown as InboxFetch, extra: InboxExtra = {}): Promise<{ ok: true } | { ok: false; message: string }> {
   try {
-    const response = await fetchImpl(`${inbox.url}/config`, { method: 'POST', headers: { Authorization: `Bearer ${inbox.key}`, 'Content-Type': 'application/json' }, body: JSON.stringify({ receipts }) })
+    const response = await fetchImpl(`${inbox.url}/config`, { method: 'POST', headers: { Authorization: `Bearer ${inbox.key}`, 'Content-Type': 'application/json' }, body: JSON.stringify({ receipts, ...extra }) })
     if (response.status === 200) return { ok: true }
     if (response.status === 404) return { ok: false, message: 'The inbox is older than receipts. Press Set up the inbox again to update it.' }
     if (response.status === 401) return { ok: false, message: 'The inbox did not accept the app’s key. Set the inbox up again.' }

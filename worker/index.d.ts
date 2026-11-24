@@ -1,8 +1,8 @@
 // Types for the inbox Worker (index.js), for the tests that run it.
 export interface InboxKv {
-  put(key: string, value: string, options?: { expirationTtl?: number }): Promise<void>
+  put(key: string, value: string, options?: { expirationTtl?: number; metadata?: Record<string, string> }): Promise<void>
   get(key: string): Promise<string | null>
-  list(options: { prefix?: string; limit?: number }): Promise<{ keys: { name: string }[]; list_complete: boolean }>
+  list(options: { prefix?: string; limit?: number; cursor?: string }): Promise<{ keys: { name: string; metadata?: Record<string, string> }[]; list_complete: boolean; cursor?: string }>
   delete(key: string): Promise<void>
 }
 

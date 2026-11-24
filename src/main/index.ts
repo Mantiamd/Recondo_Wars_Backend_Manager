@@ -11,6 +11,7 @@ import workerSource from '../../worker/index.js?raw'
 import { registerTocMapIpc } from './tocMap'
 import { CampaignStore } from './storage/campaignStore'
 import { MapStore } from './storage/mapStore'
+import { SCHEDULED_FLAG, TaskScheduler } from './schedule'
 
 function createWindow(): void {
   const win = new BrowserWindow({
@@ -33,7 +34,43 @@ function createWindow(): void {
   else void win.loadFile(join(__dirname, '../renderer/index.html'))
 }
 
-app.whenReady().then(() => {
+// One copy of the app at a time, so two never write the same campaign file at once. A second start brings the
+// window forward. The scheduled run (--scheduled, proposal section 10.2) works with no window and exits; if the Game
+// Master opens the app while it runs, that run opens the window and carries on as the app.
+let headless = process.argv.includes(SCHEDULED_FLAG)
+let startWindowed: (() => void) | undefined
+let windowed = false
+
+if (!app.requestSingleInstanceLock()) app.quit()
+else {
+  app.on('second-instance', (_event, argv) => {
+    // The hourly task starting while the app is already open, or already running: it has nothing to do.
+    if (argv.includes(SCHEDULED_FLAG)) return
+    if (headless) {
+      headless = false
+      startWindowed?.()
+      return
+    }
+    const win = BrowserWindow.getAllWindows()[0]
+    if (win) {
+      if (win.isMinimized()) win.restore()
+      win.focus()
+    }
+  })
+  // A scheduled run stops after five minutes whatever happens, so it can never hold the lock and block the app.
+  if (headless)
+    setTimeout(() => {
+      if (headless) app.exit(0)
+    }, 5 * 60_000)
+  app
+    .whenReady()
+    .then(start)
+    .catch(() => {
+      if (headless) app.exit(1)
+    })
+}
+
+async function start(): Promise<void> {
   const dataDir = app.getPath('userData')
   const campaigns = new CampaignStore(join(dataDir, 'campaigns'))
   const maps = new MapStore(join(dataDir, 'maps'))
@@ -60,16 +97,27 @@ app.whenReady().then(() => {
     tokenStore: new KeyStore(join(dataDir, 'github', 'token.bin'), sealed),
     cfTokenStore: new KeyStore(join(dataDir, 'cloudflare', 'token.bin'), sealed),
     workerSource,
+    discordBotStore: new KeyStore(join(dataDir, 'discord', 'bot.bin'), sealed),
+    // The scheduled task starts this same program: the exe when packaged, electron.exe with the app's folder in dev.
+    scheduler: new TaskScheduler({ exe: process.execPath, args: app.isPackaged ? [] : [app.getAppPath()] }),
     reports: { take: (id, change, summary, reason, now) => ai.takePlayerReport(id, change, summary, reason, now) }
   })
-  // Automatic Publish of the team boards and collecting the inbox, once a minute while the app is open. Only here:
-  // the e2e runner never starts it, so a test run cannot publish a real campaign.
-  setInterval(() => void players.autoTick().catch(() => undefined), 60_000)
-  createWindow()
-  app.on('activate', () => {
-    if (BrowserWindow.getAllWindows().length === 0) createWindow()
-  })
-})
+  startWindowed = () => {
+    if (windowed) return
+    windowed = true
+    // Automatic Publish of the team boards and collecting the inbox, once a minute while the app is open. Only here:
+    // the e2e runner never starts it, so a test run cannot publish a real campaign.
+    setInterval(() => void players.autoTick().catch(() => undefined), 60_000)
+    createWindow()
+    app.on('activate', () => {
+      if (BrowserWindow.getAllWindows().length === 0) createWindow()
+    })
+  }
+  if (!headless) return startWindowed()
+  // The scheduled run: collect and publish, then exit (the five-minute stop above covers a hung connection).
+  await players.scheduledRun().catch(() => undefined)
+  if (headless) app.quit()
+}
 
 app.on('window-all-closed', () => {
   if (process.platform !== 'darwin') app.quit()

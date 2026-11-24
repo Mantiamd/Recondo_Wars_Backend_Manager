@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import type { TeamBoard } from '../shared/board'
 import type { SignInKeys } from '../shared/boardCrypto'
 import { cleanSpot, SPOT_FIELDS, type SpotKey } from '../shared/spotReport'
@@ -33,6 +33,10 @@ export function SpotReportForm({ board, keys }: { board: TeamBoard; keys: SignIn
   const [message, setMessage] = useState<{ ok: boolean; text: string }>()
   const [busy, setBusy] = useState(false)
   const [sent, setSent] = useState<Sent[]>(sentList)
+  // /spotrep in Discord links to the board with #spot: bring the form into view once the board is open.
+  useEffect(() => {
+    if (location.hash === '#spot') document.getElementById('spot')?.scrollIntoView()
+  }, [])
   if (!board.inbox) return null
 
   const send = async () => {
@@ -59,7 +63,7 @@ export function SpotReportForm({ board, keys }: { board: TeamBoard; keys: SignIn
   }
 
   return (
-    <section className="panel">
+    <section className="panel" id="spot">
       <h2>Send a spot report</h2>
       <p className="muted">SALUTE. Leave out any part you do not know. Give a grid under Location and it is pinned on the Operations Map.</p>
       {SPOT_FIELDS.map(({ key, letter, label, hint }) => (

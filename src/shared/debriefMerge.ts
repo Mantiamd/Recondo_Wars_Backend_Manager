@@ -10,6 +10,8 @@ export interface PlayerDebrief {
   person: number
   name: string
   at: string
+  // When the player's page sent it, by its own clock: of two from the same player, the later one counts.
+  sentAt?: string
   answers: DebriefAnswers
 }
 

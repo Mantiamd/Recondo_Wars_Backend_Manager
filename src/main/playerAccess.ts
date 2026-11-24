@@ -10,10 +10,10 @@ import { cleanAnswers, questionsFor } from '../shared/debrief'
 import { mergeDebriefs, type PlayerDebrief } from '../shared/debriefMerge'
 import { DEFAULT_ITERATIONS, deriveKeys, newCode, newSalt, sealSite, toBase64, verifySubmission, type PlayerKeys, type SitePlayer } from '../shared/boardCrypto'
 import { isCampaignId } from '../shared/campaign'
-import type { BoardsStatus, CloudflareStatus, CollectResult, DiscordResult, DiscordView, GitHubStatus, LastCollect, LastNotice, LastPublish, PlayerAccessPerson, PlayerAccessResult, PlayerAccessView, PlayerDebriefsView, PreviewSiteResult, PublishResult } from '../shared/playerAccess'
+import type { BoardsStatus, CloudflareStatus, CollectResult, DiscordResult, DiscordView, GitHubStatus, LastCollect, LastNotice, LastPublish, PlayerAccessPerson, PlayerAccessResult, PlayerAccessView, PlayerDebriefsView, PreviewSiteResult, PublishResult, ScheduleStatus } from '../shared/playerAccess'
 import { cleanSpot, spotText } from '../shared/spotReport'
 import { ackInbox, CloudflareWorkers, configureInbox, readInbox, type CfFetch, type InboxFetch, type InboxSettings, type ReceiptConfig } from './cloudflare'
-import { cleanWebhook, postWebhook, webhookHint, type DiscordFetch } from './discord'
+import { cleanWebhook, installUrl, isAppId, isBotToken, isPublicKey, postWebhook, registerCommands, webhookHint, webhookPlace, type DiscordFetch } from './discord'
 import { nameOf, type Change } from '../shared/world'
 import type { AccessService } from './access'
 import type { KeyStore } from './ai/keyStore'
@@ -22,6 +22,7 @@ import { cleanRepo, GitHubPages, siteUrl, type Fetch, type SiteFile } from './gi
 import type { MissionService } from './missionService'
 import type { CampaignStore } from './storage/campaignStore'
 import type { MapStore } from './storage/mapStore'
+import type { TaskScheduler } from './schedule'
 import { TocMapStore } from './storage/tocMapStore'
 import { WorldStore } from './storage/worldStore'
 
@@ -43,6 +44,7 @@ import { WorldStore } from './storage/worldStore'
 //   players:discord      each team's Discord webhook, the kinds of headline switched off, and whether receipts are on
 //   players:announced    per team, the keys of what its channel has been told about (announce.ts)
 //   players:lastAnnounce when the app last posted headlines, and how that went
+//   players:publishedAt  when a Publish last reached GitHub, for the inbox's /status
 //   players:debriefs     per mission (its first cycle), each player's debrief answers sent from the board
 //   players:receiptsSent a fingerprint of where receipts go, as last given to the inbox; players:lastReceipts how it went
 // A code is shown once, when it is issued, and cannot be read back. Issuing again replaces it; revoking removes it,
@@ -70,6 +72,7 @@ const SEEN = 'players:seen'
 const COLLECTED = 'players:lastCollect'
 // How often the inbox is collected while the app is open, and how many message ids are remembered against replays.
 const DEBRIEFS = 'players:debriefs'
+const PUBLISHED_AT = 'players:publishedAt'
 const DISCORD = 'players:discord'
 const ANNOUNCED = 'players:announced'
 const LAST_ANNOUNCE = 'players:lastAnnounce'
@@ -78,8 +81,12 @@ const LAST_RECEIPTS = 'players:lastReceipts'
 
 interface DiscordSettings {
   webhooks: Record<string, string>
+  // Per team, the channel and server its webhook posts to, read from Discord when the webhook is saved.
+  places: Record<string, { channel: string; guild: string }>
   off: AnnounceKind[]
   receipts: boolean
+  // The Discord application whose slash commands the inbox answers.
+  app?: { id: string; publicKey: string }
 }
 
 export const COLLECT_MINUTES = 5
@@ -123,6 +130,10 @@ export interface PlayerAccessOptions {
   cfFetch?: CfFetch
   inboxFetch?: InboxFetch
   discordFetch?: DiscordFetch
+  // The Discord bot token's encrypted store: used only to register the slash commands.
+  discordBotStore?: KeyStore
+  // The Windows scheduled task (src/main/schedule.ts). Left out by the e2e runner and the tests.
+  scheduler?: Pick<TaskScheduler, 'isOn' | 'set' | 'commandLine'>
   // Turns a player's report into a proposal and applies it, or holds it (AiService.takePlayerReport).
   reports?: { take(campaignId: string, change: Change, summary: string, reason: string, now: Date): { outcome: 'applied' | 'held' | 'setAside'; message?: string } | undefined }
 }
@@ -400,6 +411,7 @@ export class PlayerAccessService {
         // The version counts only a Publish that reached GitHub.
         if (ok) {
           put(db, VERSION, String(version))
+          put(db, PUBLISHED_AT, now.toISOString())
           if (print) put(db, PRINT, print)
         }
         put(db, LAST, JSON.stringify({ at: now.toISOString(), ok, message, repo, ...(ok ? { version } : {}), ...(asGm ? {} : { automatic: true }) }))
@@ -411,6 +423,8 @@ export class PlayerAccessService {
     const announced = await this.announce(id, sealed.boards, view.url, now)
     const message = `Published version ${version}: ${sealed.site.boards} ${sealed.site.boards === 1 ? 'board' : 'boards'} for ${sealed.site.players} ${sealed.site.players === 1 ? 'player' : 'players'}, ${result.uploaded} of ${result.files} files sent. Players see it within about ${CACHE_MINUTES} minutes, as GitHub keeps each file that long.${announced ? ` ${announced}` : ''}`
     record(true, message)
+    // The inbox answers /status with when the boards were last published.
+    await this.sendReceipts(id, now)
     return { ok: true, message, view: this.view(id)! }
   }
 
@@ -509,7 +523,7 @@ export class PlayerAccessService {
         seen.add(signed.id)
         const person = people.find((p) => p.id === code.person)
         if (signed.kind === 'debrief') {
-          if (person && this.takeDebrief(id, signed.payload, person, now) === undefined) {
+          if (person && this.takeDebrief(id, signed.payload, person, signed.sentAt, now) === undefined) {
             counts.taken++
             debriefs++
           } else counts.dropped++
@@ -607,7 +621,7 @@ export class PlayerAccessService {
   // A player's debrief answers (proposal section 7), for the mission their own board has open for debrief, cleaned to
   // the questions their board shows. A player who sends again replaces their earlier answers. They wait on After
   // Action, where whoever fills in the debrief takes what the players agree on and chooses where they differ.
-  private takeDebrief(id: string, payload: unknown, person: PlayerAccessPerson, now: Date): string | undefined {
+  private takeDebrief(id: string, payload: unknown, person: PlayerAccessPerson, sentAt: string, now: Date): string | undefined {
     const sources = boardSources(this.campaigns, this.maps, this.missions, id)
     if (!sources || person.team === undefined || typeof payload !== 'object' || payload === null) return 'unreadable'
     const input = payload as { mission?: unknown; answers?: unknown }
@@ -618,7 +632,10 @@ export class PlayerAccessService {
     this.campaigns.withDb(id, (db) => {
       const all = JSON.parse(get(db, DEBRIEFS) ?? '{}') as Record<string, PlayerDebrief[]>
       const key = String(open.mission)
-      all[key] = [...(all[key] ?? []).filter((d) => d.person !== person.id), { person: person.id, name: person.name, at: now.toISOString(), answers }]
+      const before = (all[key] ?? []).find((d) => d.person === person.id)
+      // Reports reach the app in no set order: an older set of answers never replaces a newer one.
+      if (before?.sentAt && before.sentAt > sentAt) return
+      all[key] = [...(all[key] ?? []).filter((d) => d.person !== person.id), { person: person.id, name: person.name, at: now.toISOString(), sentAt, answers }]
       put(db, DEBRIEFS, JSON.stringify(all))
     })
     return undefined
@@ -640,7 +657,13 @@ export class PlayerAccessService {
   private discordOf(db: DatabaseSync): DiscordSettings {
     const text = get(db, DISCORD)
     const stored = text ? (JSON.parse(text) as Partial<DiscordSettings>) : {}
-    return { webhooks: stored.webhooks ?? {}, off: (stored.off ?? []).filter((k) => ANNOUNCE_KINDS.includes(k)), receipts: stored.receipts !== false }
+    return {
+      webhooks: stored.webhooks ?? {},
+      places: stored.places ?? {},
+      off: (stored.off ?? []).filter((k) => ANNOUNCE_KINDS.includes(k)),
+      receipts: stored.receipts !== false,
+      ...(stored.app ? { app: stored.app } : {})
+    }
   }
 
   private discordView(db: DatabaseSync, teams: { id: number; name: string }[]): DiscordView {
@@ -658,6 +681,8 @@ export class PlayerAccessService {
       }),
       off: settings.off,
       receipts: settings.receipts,
+      hasBotToken: this.options.discordBotStore?.has() ?? false,
+      ...(settings.app ? { commands: { appId: settings.app.id, install: installUrl(settings.app.id), ...(get(db, INBOX) ? { endpoint: `${(JSON.parse(get(db, INBOX)!) as InboxSettings).url}/interactions` } : {}) } } : {}),
       ...(lastAnnounce ? { lastAnnounce } : {}),
       ...(lastReceipts ? { lastReceipts } : {})
     }
@@ -685,10 +710,13 @@ export class PlayerAccessService {
     if (!known) return { ok: false, message: 'That team is not active.' }
     const clean = url === null ? null : cleanWebhook(url)
     if (clean === undefined) return { ok: false, message: 'That is not a Discord webhook address. It starts with https://discord.com/api/webhooks/.' }
+    const place = clean === null ? undefined : await webhookPlace(clean, this.options.discordFetch)
     this.campaigns.withDb(id, (db) => {
       const settings = this.discordOf(db)
+      delete settings.places[String(known.id)]
       if (clean === null) delete settings.webhooks[String(known.id)]
       else settings.webhooks[String(known.id)] = clean
+      if (place) settings.places[String(known.id)] = place
       put(db, DISCORD, JSON.stringify(settings))
     })
     if (clean !== null) this.baseline(id, known.id)
@@ -722,6 +750,54 @@ export class PlayerAccessService {
     })
     await this.sendReceipts(id)
     return { ok: true, message: 'Saved.', view: this.view(id)! }
+  }
+
+  // Slash commands: keeps the Discord application's id and public key, registers /board, /status and /spotrep on every
+  // server a team's webhook posts to (with the bot token, kept encrypted on this PC like the other tokens), and gives
+  // the inbox the public key it checks Discord's requests with. The Game Master then pastes the inbox's interactions
+  // address into the application's Interactions Endpoint URL; Discord tries it before it accepts it.
+  async setupCommands(campaignId: unknown, given: unknown): Promise<DiscordResult> {
+    const view = this.view(campaignId)
+    if (!view) return { ok: false, message: 'That campaign was not found.' }
+    const id = campaignId as string
+    if (!this.isGm(id)) return { ok: false, message: 'Discord is set up in Dev mode.' }
+    const input = (typeof given === 'object' && given !== null ? given : {}) as { appId?: unknown; publicKey?: unknown; botToken?: unknown }
+    const appId = typeof input.appId === 'string' ? input.appId.trim() : ''
+    const publicKey = typeof input.publicKey === 'string' ? input.publicKey.trim().toLowerCase() : ''
+    if (!isAppId(appId)) return { ok: false, message: 'The Application ID is a long number, on the application’s General Information page.' }
+    if (!isPublicKey(publicKey)) return { ok: false, message: 'The Public Key is 64 letters and digits, on the same page as the Application ID.' }
+    const inbox = this.inboxOf(id)
+    if (!inbox) return { ok: false, message: 'Set up the inbox first: it is what answers the commands.' }
+    const store = this.options.discordBotStore
+    if (typeof input.botToken === 'string' && input.botToken.trim() !== '') {
+      if (!isBotToken(input.botToken.trim())) return { ok: false, message: 'That does not look like a bot token. Copy it from the application’s Bot page (Reset Token).' }
+      store?.save(input.botToken.trim())
+    }
+    const bot = store?.load()
+    if (!bot) return { ok: false, message: 'Paste the bot token: it is needed to add the commands to your server.' }
+    // Webhooks saved before their place was read are read now.
+    const settings = this.campaigns.withDb(id, (db) => this.discordOf(db))
+    for (const [team, hook] of Object.entries(settings.webhooks)) {
+      if (settings.places[team]) continue
+      const place = await webhookPlace(hook, this.options.discordFetch)
+      if (place) settings.places[team] = place
+    }
+    const guilds = [...new Set(Object.values(settings.places).map((p) => p.guild))]
+    if (guilds.length === 0) return { ok: false, message: 'Save a team’s webhook first: the commands go on the server its channel is in.' }
+    for (const guild of guilds) {
+      const registered = await registerCommands(appId, guild, bot, this.options.discordFetch)
+      if (!registered.ok) return registered
+    }
+    this.campaigns.withDb(id, (db) => put(db, DISCORD, JSON.stringify({ ...settings, app: { id: appId, publicKey } })))
+    await this.sendReceipts(id)
+    const receipts = this.campaigns.withDb(id, (db) => get(db, LAST_RECEIPTS))
+    const told = receipts ? (JSON.parse(receipts) as LastNotice) : undefined
+    if (told && !told.ok) return { ok: false, message: `The commands are on your server, but the inbox was not told the key: ${told.message}` }
+    return {
+      ok: true,
+      message: `/board, /status and /spotrep are on your server. Last step: in the Developer Portal, General Information, paste ${inbox.url}/interactions as the Interactions Endpoint URL and save.`,
+      view: this.view(id)!
+    }
   }
 
   // After a Publish: one message to each team's channel listing what is new on its board. What has been told is
@@ -765,21 +841,29 @@ export class PlayerAccessService {
     const inbox = this.inboxOf(id)
     const view = this.view(id)
     if (!inbox || !view) return
-    const { settings, codes, sent } = this.campaigns.withDb(id, (db) => ({ settings: this.discordOf(db), codes: this.codes(db), sent: get(db, RECEIPTS_SENT) }))
+    const { settings, codes, sent, publishedAt } = this.campaigns.withDb(id, (db) => ({ settings: this.discordOf(db), codes: this.codes(db), sent: get(db, RECEIPTS_SENT), publishedAt: get(db, PUBLISHED_AT) }))
     const receipts: ReceiptConfig = {}
-    if (settings.receipts) {
-      for (const c of codes) {
-        const person = view.people.find((p) => p.id === c.person)
-        const hook = person?.team === undefined ? undefined : settings.webhooks[String(person.team)]
-        if (person?.teamName && hook) receipts[c.keys.lookup] = { team: person.teamName, hook }
-      }
+    const lookups: Record<string, string> = {}
+    for (const c of codes) {
+      const person = view.people.find((p) => p.id === c.person)
+      if (!person?.teamName || person.team === undefined) continue
+      lookups[c.keys.lookup] = person.teamName
+      const hook = settings.webhooks[String(person.team)]
+      if (settings.receipts && hook) receipts[c.keys.lookup] = { team: person.teamName, hook }
     }
+    const channels: Record<string, string> = {}
+    for (const team of view.discord.teams) {
+      const place = settings.places[String(team.id)]
+      if (place && settings.webhooks[String(team.id)]) channels[place.channel] = team.name
+    }
+    const extra = { lookups, channels, ...(view.url ? { site: view.url } : {}), ...(publishedAt ? { publishedAt } : {}), ...(settings.app ? { discordKey: settings.app.publicKey } : {}) }
+    const sorted = (o: Record<string, unknown>) => Object.entries(o).sort(([a], [b]) => a.localeCompare(b))
     const print = createHash('sha256')
       .update(inbox.url)
-      .update(JSON.stringify(Object.entries(receipts).sort(([a], [b]) => a.localeCompare(b))))
+      .update(JSON.stringify([sorted(receipts), sorted(lookups), sorted(channels), extra.site ?? '', extra.publishedAt ?? '', extra.discordKey ?? '']))
       .digest('hex')
     if (print === sent) return
-    const result = await configureInbox(inbox, receipts, this.options.inboxFetch)
+    const result = await configureInbox(inbox, receipts, this.options.inboxFetch, extra)
     const teams = new Set(Object.values(receipts).map((r) => r.team)).size
     const message = result.ok ? (teams === 0 ? 'The inbox posts no receipts.' : `The inbox posts receipts for ${teams} ${teams === 1 ? 'team' : 'teams'}.`) : result.message
     this.campaigns.withDb(id, (db) => {
@@ -802,6 +886,31 @@ export class PlayerAccessService {
   // limit of about ten Pages builds an hour. A gh-pages branch that is no longer this campaign's turns automatic
   // Publish off rather than being written over.
   async autoTick(now = new Date()): Promise<string[]> {
+    return this.round(now, false)
+  }
+
+  // The scheduled run with the app closed (proposal section 10.2, `--scheduled` in src/main/index.ts): the inbox told
+  // and collected, then a Publish wherever what players would see differs from the last Publish. It does not wait for
+  // the changes to settle, since nothing is changing while the app is closed. It never runs an AI job: a player's
+  // spot report is taken in as a proposal, which needs no model.
+  async scheduledRun(now = new Date()): Promise<string[]> {
+    return this.round(now, true)
+  }
+
+  async schedule(): Promise<ScheduleStatus> {
+    const scheduler = this.options.scheduler
+    return scheduler ? { available: true, on: await scheduler.isOn(), command: scheduler.commandLine() } : { available: false, on: false }
+  }
+
+  async setSchedule(campaignId: unknown, on: unknown): Promise<{ ok: true; message: string; schedule: ScheduleStatus } | { ok: false; message: string }> {
+    if (!isCampaignId(campaignId) || !this.isGm(campaignId)) return { ok: false, message: 'The scheduled run is set in Dev mode.' }
+    const scheduler = this.options.scheduler
+    if (!scheduler) return { ok: false, message: 'Not available here.' }
+    const result = await scheduler.set(on === true)
+    return result.ok ? { ok: true, message: result.message, schedule: await this.schedule() } : result
+  }
+
+  private async round(now: Date, once: boolean): Promise<string[]> {
     if (this.ticking) return []
     this.ticking = true
     const published: string[] = []
@@ -812,7 +921,7 @@ export class PlayerAccessService {
         // The inbox is told where receipts go whenever that changes (a code issued or revoked, a webhook changed).
         if (this.inboxOf(id)) await this.sendReceipts(id, now)
         // The inbox is collected every few minutes, whether or not automatic Publish is on.
-        if (this.inboxOf(id) && now.getTime() - (this.collected.get(id) ?? 0) >= COLLECT_MINUTES * 60_000) {
+        if (this.inboxOf(id) && (once || now.getTime() - (this.collected.get(id) ?? 0) >= COLLECT_MINUTES * 60_000)) {
           this.collected.set(id, now.getTime())
           await this.collect(id, false, now)
         }
@@ -823,7 +932,7 @@ export class PlayerAccessService {
           this.seen.delete(id)
           continue
         }
-        if (this.seen.get(id) !== print) {
+        if (!once && this.seen.get(id) !== print) {
           this.seen.set(id, print)
           continue
         }
@@ -865,5 +974,8 @@ export function registerPlayerAccessIpc(campaigns: CampaignStore, maps: MapStore
   ipcMain.handle('players:testWebhook', (_e, id, team) => service.testWebhook(id, team))
   ipcMain.handle('players:setAnnounce', (_e, id, choice) => service.setAnnounce(id, choice))
   ipcMain.handle('players:debriefs', (_e, id, mission) => service.playerDebriefs(id, mission))
+  ipcMain.handle('players:setupCommands', (_e, id, given) => service.setupCommands(id, given))
+  ipcMain.handle('players:schedule', () => service.schedule())
+  ipcMain.handle('players:setSchedule', (_e, id, on) => service.setSchedule(id, on))
   return service
 }

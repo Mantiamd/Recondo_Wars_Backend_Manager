@@ -50,6 +50,10 @@ export interface DiscordView {
   receipts: boolean
   lastAnnounce?: LastNotice
   lastReceipts?: LastNotice
+  // Slash commands (/board, /status, /spotrep): the Discord application they belong to, the address to paste into
+  // its Interactions Endpoint URL, and the link that adds it to a server.
+  commands?: { appId: string; endpoint?: string; install: string }
+  hasBotToken: boolean
 }
 
 export interface PlayerAccessView {
@@ -110,4 +114,12 @@ export type DiscordResult = { ok: true; message: string; view: PlayerAccessView 
 export interface PlayerDebriefsView {
   players: PlayerDebrief[]
   merge: DebriefMerge
+}
+
+// The Windows scheduled task that collects and publishes while the app is closed (proposal section 10.2).
+export interface ScheduleStatus {
+  available: boolean
+  on: boolean
+  // The command line it runs, to show the Game Master.
+  command?: string
 }

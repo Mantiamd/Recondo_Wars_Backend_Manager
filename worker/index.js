@@ -4,7 +4,11 @@
 //                 receipt ("Spot report received from Team 2") to the team's Discord channel, if the app gave it one.
 //   GET  /inbox   hands the waiting reports to the app, which shows the inbox key.
 //   POST /ack     deletes the reports the app has taken.
-//   POST /config  the app's list of where receipts go: per sign-in lookup, the team's name and Discord webhook.
+//   POST /config  what the app tells it: where receipts go (per sign-in lookup, the team's name and Discord webhook),
+//                 which team each sign-in and each Discord channel belongs to, the boards' address and when they were
+//                 last published, and the Discord application's public key.
+//   POST /interactions  Discord's slash commands (/board, /status, /spotrep), answered from what the Worker holds;
+//                 each request is checked against the application's public key, as Discord requires.
 // A receipt names the kind and the team, never what the report says. The Worker cannot check a signature, so a
 // receipt says only that something arrived; the app still checks every one before taking it in.
 // It never reads or checks a report: the app checks each one's signature, because only the app knows the codes.
@@ -25,16 +29,73 @@ const KINDS = { spot: 'Spot report', map: 'Map update', debrief: 'Debrief' }
 const RECEIPT_GAP = 20000
 const lastReceipt = new Map()
 
+const readConfig = async (env) => {
+  try {
+    return JSON.parse((await env.INBOX.get(CONFIG)) || '{}') || {}
+  } catch {
+    return {}
+  }
+}
+
+const hexBytes = (hex) => (typeof hex === 'string' && /^([0-9a-f]{2})+$/i.test(hex) ? new Uint8Array(hex.match(/../g).map((h) => parseInt(h, 16))) : undefined)
+
+// Discord signs each interaction with the application's key (Ed25519 over the timestamp and the raw body).
+async function signedByDiscord(publicKey, signature, timestamp, body) {
+  const key = hexBytes(publicKey)
+  const sig = hexBytes(signature)
+  if (!key || !sig || typeof timestamp !== 'string' || timestamp === '') return false
+  const data = new TextEncoder().encode(timestamp + body)
+  for (const algorithm of [{ name: 'Ed25519' }, { name: 'NODE-ED25519', namedCurve: 'NODE-ED25519' }]) {
+    try {
+      const imported = await crypto.subtle.importKey('raw', key, algorithm, false, ['verify'])
+      return await crypto.subtle.verify(algorithm.name, imported, sig, data)
+    } catch {
+      // This runtime names the algorithm the other way: try it.
+    }
+  }
+  return false
+}
+
+// How many reports from a team's sign-ins wait in the inbox. One list of the queue, read from each report's metadata.
+async function waitingFor(env, config, team) {
+  const lookups = config.lookups || {}
+  let count = 0
+  let cursor
+  for (let page = 0; page < 5; page++) {
+    const listed = await env.INBOX.list({ prefix: 'msg:', limit: 1000, ...(cursor ? { cursor } : {}) })
+    for (const k of listed.keys) if (k.metadata && lookups[k.metadata.lookup] === team) count++
+    if (listed.list_complete) break
+    cursor = listed.cursor
+  }
+  return count
+}
+
+// The answer to a slash command. Only the asker sees it (flags 64). A channel that is no team's gets the boards'
+// address only, never another team's count.
+async function answer(env, config, interaction) {
+  const name = interaction && interaction.data ? interaction.data.name : ''
+  const channel = interaction.channel_id || (interaction.channel && interaction.channel.id)
+  const team = (config.channels || {})[channel]
+  const site = typeof config.site === 'string' ? config.site : ''
+  let content
+  if (!site) content = 'The Game Master has not published the team boards yet.'
+  else if (name === 'board') content = `${team ? `${team}'s board` : 'The team boards'}: ${site} (sign in with your own code).`
+  else if (name === 'spotrep') content = `Send a spot report: ${site}#spot (sign in with your code; the form is under the board).`
+  else if (name === 'status') {
+    if (!team) content = `Ask in your team's channel. The team boards: ${site}`
+    else {
+      const waiting = await waitingFor(env, config, team)
+      const at = Date.parse(config.publishedAt || '')
+      const published = Number.isFinite(at) ? ` The boards were last published <t:${Math.floor(at / 1000)}:R>.` : ''
+      content = `${team}: ${waiting === 0 ? 'nothing' : waiting === 1 ? '1 report' : `${waiting} reports`} waiting for the Game Master's app to take in.${published}`
+    }
+  } else content = 'That command is not one of ours.'
+  return { type: 4, data: { content, flags: 64, allowed_mentions: { parse: [] } } }
+}
+
 // The receipt for a stored report, or nothing when the app gave no channel for that sign-in.
 async function receipt(env, message, now, post) {
-  const text = await env.INBOX.get(CONFIG)
-  if (!text) return
-  let config
-  try {
-    config = JSON.parse(text)
-  } catch {
-    return
-  }
+  const config = await readConfig(env)
   const to = config && config.receipts && typeof message.lookup === 'string' ? config.receipts[message.lookup] : undefined
   if (!to || typeof to.hook !== 'string' || !WEBHOOK.test(to.hook)) return
   if (now - (lastReceipt.get(message.lookup) || 0) < RECEIPT_GAP) return
@@ -78,7 +139,8 @@ export default {
         return json({ ok: false, message: 'That is not a report.' }, 400, cors)
       }
       const key = `msg:${String(Date.now()).padStart(15, '0')}:${crypto.randomUUID()}`
-      await env.INBOX.put(key, text, { expirationTtl: KEEP_SECONDS })
+      const lookup = typeof m.lookup === 'string' ? m.lookup.slice(0, 100) : ''
+      await env.INBOX.put(key, text, { expirationTtl: KEEP_SECONDS, metadata: { lookup } })
       const sent = receipt(env, m, Date.now(), post)
       if (ctx && typeof ctx.waitUntil === 'function') ctx.waitUntil(sent)
       else await sent
@@ -130,8 +192,38 @@ export default {
       for (const [lookup, to] of Object.entries(given).slice(0, 500)) {
         if (to && typeof to.hook === 'string' && WEBHOOK.test(to.hook) && typeof to.team === 'string') receipts[lookup] = { team: to.team.slice(0, 80), hook: to.hook }
       }
-      await env.INBOX.put(CONFIG, JSON.stringify({ receipts }))
+      const names = (map, keyOk) => {
+        const out = {}
+        const given = map && typeof map === 'object' ? map : {}
+        for (const [k, v] of Object.entries(given).slice(0, 500)) if (keyOk(k) && typeof v === 'string') out[k] = v.slice(0, 80)
+        return out
+      }
+      const config = {
+        receipts,
+        lookups: names(body.lookups, (k) => k.length <= 100),
+        channels: names(body.channels, (k) => /^\d{5,25}$/.test(k)),
+        ...(typeof body.site === 'string' && /^https:\/\//.test(body.site) ? { site: body.site.slice(0, 300) } : {}),
+        ...(typeof body.publishedAt === 'string' ? { publishedAt: body.publishedAt.slice(0, 40) } : {}),
+        ...(typeof body.discordKey === 'string' && /^[0-9a-f]{64}$/i.test(body.discordKey) ? { discordKey: body.discordKey } : {})
+      }
+      await env.INBOX.put(CONFIG, JSON.stringify(config))
       return json({ ok: true, receipts: Object.keys(receipts).length }, 200, {})
+    }
+
+    if (url.pathname === '/interactions' && request.method === 'POST') {
+      const body = await request.text()
+      const config = await readConfig(env)
+      const ok = config.discordKey && (await signedByDiscord(config.discordKey, request.headers.get('X-Signature-Ed25519'), request.headers.get('X-Signature-Timestamp'), body))
+      if (!ok) return new Response('invalid request signature', { status: 401 })
+      let interaction
+      try {
+        interaction = JSON.parse(body)
+      } catch {
+        return new Response('bad request', { status: 400 })
+      }
+      if (interaction.type === 1) return json({ type: 1 }, 200, {})
+      if (interaction.type === 2) return json(await answer(env, config, interaction), 200, {})
+      return new Response('bad request', { status: 400 })
     }
 
     if (url.pathname === '/' && request.method === 'GET') return json({ ok: true }, 200, cors)

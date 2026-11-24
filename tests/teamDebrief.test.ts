@@ -153,8 +153,9 @@ describe('a debrief sent from the team board', () => {
     }
     return { cycle: mission.cycle, keys, questions }
   }
+  let sent = 0
   const send = async (keys: SignInKeys, payload: unknown) => {
-    const signed = await signSubmission(keys, { kind: 'debrief', boardVersion: 1, sentAt: '2026-11-24T10:00:00Z', payload })
+    const signed = await signSubmission(keys, { kind: 'debrief', boardVersion: 1, sentAt: new Date(Date.UTC(2026, 10, 24, 10, sent++)).toISOString(), payload })
     await worker.fetch(new Request('https://x.workers.dev/submit', { method: 'POST', body: JSON.stringify(signed) }), { INBOX: kv, INBOX_KEY: 'unused' })
   }
 
@@ -175,12 +176,13 @@ describe('a debrief sent from the team board', () => {
     expect(await service.collect(id)).toMatchObject({ ok: true, taken: 3, dropped: 2, message: '3 debriefs for After Action, 2 dropped (unsigned, repeated or not readable).' })
 
     const view = service.playerDebriefs(id, cycle)!
-    expect(view.players.map((p) => [p.name, Object.keys(p.answers).sort()])).toEqual([
+    expect(view.players.map((p) => [p.name, Object.keys(p.answers).sort()]).sort(([a], [b]) => String(a).localeCompare(String(b)))).toEqual([
       ['PO2 Miller', [choice.id, text.id].sort()],
       ['PO3 Jones', [choice.id]]
     ])
-    expect(view.players[0]!.answers[text.id]).toEqual({ text: 'Second go' })
-    if (gmOnly) expect(view.players[0]!.answers[gmOnly.id]).toBeUndefined()
+    const miller = view.players.find((p) => p.name === 'PO2 Miller')!
+    expect(miller.answers[text.id]).toEqual({ text: 'Second go' })
+    if (gmOnly) expect(miller.answers[gmOnly.id]).toBeUndefined()
     expect(view.merge.agreed[text.id]).toEqual({ text: 'Second go' })
     expect(view.merge.differ.map((d) => d.question)).toEqual([choice.id])
     expect(service.playerDebriefs(id, cycle + 1)).toMatchObject({ players: [] })

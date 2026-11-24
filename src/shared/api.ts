@@ -14,7 +14,7 @@ import type { MapImportResult, MapLayers, MapProbe, MapResult, MapSummary, NewMa
 import type { Point } from './mapSearch'
 import type { ResultSummary } from './rw2/exportDocument'
 import type { Issue } from './rw2/issues'
-import type { BoardsStatus, CloudflareStatus, CloudflareTokenResult, CollectResult, DiscordResult, GitHubStatus, GitHubTokenResult, PlayerAccessResult, PlayerAccessView, PlayerDebriefsView, PreviewSiteResult, PublishResult } from './playerAccess'
+import type { BoardsStatus, CloudflareStatus, CloudflareTokenResult, CollectResult, DiscordResult, GitHubStatus, GitHubTokenResult, PlayerAccessResult, PlayerAccessView, PlayerDebriefsView, PreviewSiteResult, PublishResult, ScheduleStatus } from './playerAccess'
 import type { NewMapString, NewPinnedNote, NewStroke, PinnedNoteChange, TocMapResult, TocMapView, TocStringResult, TocStrokeResult } from './tocMap'
 
 export type CampaignResult = { ok: true; campaign: CampaignSummary } | { ok: false; message: string }
@@ -251,4 +251,9 @@ export interface RwbmApi {
   setAnnounce: (campaignId: string, choice: { off?: string[]; receipts?: boolean }) => Promise<DiscordResult>
   // The debrief answers players sent from their boards for a mission (its first cycle). Either mode.
   playerDebriefs: (campaignId: string, mission: number) => Promise<PlayerDebriefsView | undefined>
+  // Slash commands on the team's Discord server. Dev mode only.
+  setupCommands: (campaignId: string, given: { appId: string; publicKey: string; botToken: string }) => Promise<DiscordResult>
+  // The scheduled run while the app is closed: whether it is on, and turning it on or off (Dev mode).
+  schedule: () => Promise<ScheduleStatus>
+  setSchedule: (campaignId: string, on: boolean) => Promise<{ ok: true; message: string; schedule: ScheduleStatus } | { ok: false; message: string }>
 }

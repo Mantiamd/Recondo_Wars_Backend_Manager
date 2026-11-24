@@ -4,7 +4,7 @@
 
 const WEBHOOK = /^https:\/\/(?:(?:ptb|canary)\.)?discord(?:app)?\.com\/api\/webhooks\/(\d{5,25})\/([A-Za-z0-9_-]{20,200})\/?$/
 
-export type DiscordFetch = (url: string, init: { method: string; headers: Record<string, string>; body: string }) => Promise<{ status: number; json(): Promise<unknown> }>
+export type DiscordFetch = (url: string, init: { method: string; headers: Record<string, string>; body?: string }) => Promise<{ status: number; json(): Promise<unknown> }>
 
 // A webhook address in the one form the app keeps, or undefined when it is not a Discord webhook.
 export function cleanWebhook(value: unknown): string | undefined {
@@ -33,6 +33,50 @@ export async function postWebhook(url: string, content: string, fetchImpl: Disco
       return { ok: false, message: `Discord answered ${response.status}.` }
     }
     return { ok: false, message: 'Discord asked to wait. Try again in a minute.' }
+  } catch (error) {
+    return { ok: false, message: `Could not reach Discord: ${error instanceof Error ? error.message : String(error)}` }
+  }
+}
+
+// The channel and server a webhook posts to. Discord gives these to anyone holding the webhook's address.
+export async function webhookPlace(url: string, fetchImpl: DiscordFetch = fetch as unknown as DiscordFetch): Promise<{ channel: string; guild: string } | undefined> {
+  const clean = cleanWebhook(url)
+  if (!clean) return undefined
+  try {
+    const response = await fetchImpl(clean, { method: 'GET', headers: {} })
+    if (response.status !== 200) return undefined
+    const data = (await response.json()) as { channel_id?: unknown; guild_id?: unknown }
+    return typeof data.channel_id === 'string' && typeof data.guild_id === 'string' ? { channel: data.channel_id, guild: data.guild_id } : undefined
+  } catch {
+    return undefined
+  }
+}
+
+// The slash commands the inbox answers (worker/index.js). Registered per server, where they appear at once.
+export const SLASH_COMMANDS = [
+  { name: 'board', description: "The address of your team's board", type: 1 },
+  { name: 'status', description: "Reports waiting for the Game Master's app, and when the boards were last published", type: 1 },
+  { name: 'spotrep', description: 'Where to send a spot report', type: 1 }
+]
+
+export const isAppId = (value: unknown): value is string => typeof value === 'string' && /^\d{15,25}$/.test(value)
+export const isPublicKey = (value: unknown): value is string => typeof value === 'string' && /^[0-9a-f]{64}$/i.test(value)
+export const isBotToken = (value: unknown): value is string => typeof value === 'string' && /^[A-Za-z0-9._-]{50,100}$/.test(value)
+
+// The link that adds the application's commands to a server; the Game Master opens it once.
+export const installUrl = (appId: string): string => `https://discord.com/oauth2/authorize?client_id=${appId}&scope=applications.commands`
+
+export async function registerCommands(appId: string, guild: string, botToken: string, fetchImpl: DiscordFetch = fetch as unknown as DiscordFetch): Promise<{ ok: true } | { ok: false; message: string }> {
+  try {
+    const response = await fetchImpl(`https://discord.com/api/v10/applications/${appId}/guilds/${guild}/commands`, {
+      method: 'PUT',
+      headers: { Authorization: `Bot ${botToken}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify(SLASH_COMMANDS)
+    })
+    if (response.status >= 200 && response.status < 300) return { ok: true }
+    if (response.status === 401) return { ok: false, message: 'Discord did not accept the bot token. Reset it in the Developer Portal (Bot → Reset Token) and paste the new one.' }
+    if (response.status === 403) return { ok: false, message: 'The application is not on that server yet. Open the install link, add it to the server, then try again.' }
+    return { ok: false, message: `Discord answered ${response.status}.` }
   } catch (error) {
     return { ok: false, message: `Could not reach Discord: ${error instanceof Error ? error.message : String(error)}` }
   }

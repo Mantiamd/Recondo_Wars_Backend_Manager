@@ -99,6 +99,9 @@ export function makeApi(invoke: Invoke): RwbmApi {
     setWebhook: (campaignId, team, url) => invoke('players:setWebhook', campaignId, team, url),
     testWebhook: (campaignId, team) => invoke('players:testWebhook', campaignId, team),
     setAnnounce: (campaignId, choice) => invoke('players:setAnnounce', campaignId, choice),
-    playerDebriefs: (campaignId, mission) => invoke('players:debriefs', campaignId, mission)
+    playerDebriefs: (campaignId, mission) => invoke('players:debriefs', campaignId, mission),
+    setupCommands: (campaignId, given) => invoke('players:setupCommands', campaignId, given),
+    schedule: () => invoke('players:schedule'),
+    setSchedule: (campaignId, on) => invoke('players:setSchedule', campaignId, on === true)
   }
 }

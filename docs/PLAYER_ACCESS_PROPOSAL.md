@@ -143,6 +143,7 @@ The aim: after the one-time setup, the Game Master's only upkeep is to open the 
 - The app can register a Windows scheduled task that runs it with no window (as `npm run e2e` already runs it) every hour or at chosen times: collect the inbox, apply what applies on its own, Publish, then exit. The PC must be on; the campaign file stays where it is.
 - It never runs an AI job. Planning, orders and evaluations still start from the Game Master or the player flow, so no AI money is spent while nobody is watching.
 - Off by default. Turned on and off in Settings → Player Access; the app removes the task when turned off or uninstalled.
+- Built (step 8): `src/main/schedule.ts` (`TaskScheduler`) makes an hourly task `Recondo Wars Backend Manager\Team boards` with `schtasks` for the signed-in user only (no `/RU`, no password), running the app with `--scheduled` (the exe when packaged, `electron.exe` and the app's folder in dev). `src/main/index.ts` then opens no window, runs `PlayerAccessService.scheduledRun` (the inbox told and collected, and a Publish wherever what players see differs from the last Publish, at most every six minutes, without waiting for changes to settle) and quits, with a five-minute hard stop. The app now holds a single-instance lock: a second start brings the window forward, and opening the app while a scheduled run works turns that run into the app. The e2e runner never registers the scheduler. The panel **While the app is closed** on Player Access turns it on and off. Removing it on uninstall waits for the installer (distribution proposal).
 
 ### 10.3 Always on: the Cloudflare Worker (free plan)
 
@@ -152,6 +153,7 @@ A small Worker on Cloudflare's **free plan** (about 100,000 requests a day; no c
 2. **Receipts in Discord.** Posts "Spot report received from Team 2" to the team's channel through its webhook, so players know it arrived even while the Game Master's PC is off. The kind and team only, never the content.
    - Built (step 5): the app gives the Worker, through `POST /config` with the inbox key, each code's lookup with its team's name and webhook, and sends it again whenever that changes (a code issued or revoked, a webhook changed; checked every minute). The Worker cannot check a signature, and the lookups are public in `keys.json`, so a receipt only says something arrived: the app still checks each report. It posts at most one receipt per sign-in every 20 seconds. An inbox set up before step 5 answers 404 to `/config`, and the app asks for Set up the inbox again.
 3. **Slash commands in Discord.** `/board` (the site's link), `/status` (how many of the team's reports are waiting to be taken in, and when the board was last published), `/spotrep` (a link that opens the board's spot report form). They answer from what the Worker itself holds; none of them reads or changes the campaign.
+   - Built (step 8): `POST /interactions` on the Worker checks each request's Ed25519 signature against the Discord application's public key (401 otherwise, as Discord requires) and answers PING. Answers are private to the one who asks. The team is known by the channel: the app reads each webhook's channel and server from Discord when it is saved, and gives the Worker, through `/config`, each channel's team, each sign-in's team (reports are stored with the sign-in as metadata, so `/status` counts the team's own), the site's address, the last Publish time and the public key; kept in KV, so setting the inbox up again does not lose it. A channel that is no team's gets the site's address only. The app registers the commands per server (`PUT /applications/{id}/guilds/{guild}/commands`, which appear at once) with a bot token kept encrypted on the PC (`discord/bot.bin`). The Game Master makes the application, adds it to the server with the install link, presses **Set up slash commands**, then pastes `<inbox>/interactions` into the application's Interactions Endpoint URL.
 
 What the Worker never has: the campaign file, any player code, any board key, the AI key, or anything of the enemy. If it is lost or deleted, nothing is lost but messages not yet collected.
 
@@ -204,7 +206,7 @@ Setting it up: the app deploys the Worker itself through Cloudflare's API with a
 5. Announcements, and the Worker's receipts in Discord. (Built.)
 6. Map pins, lines and strings from players. (Built.)
 7. Debrief answers from several players, taken on their own when they agree. (Built.)
-8. Slash commands; the scheduled task (§10.2).
+8. Slash commands; the scheduled task (§10.2). (Built.)
 
 ## 15. Decisions so far
 
@@ -221,6 +223,7 @@ Setting it up: the app deploys the Worker itself through Cloudflare's API with a
 - Step 2 built: codes of 12 letters and digits, one salt per campaign, keys kept instead of codes, the Player Access screen and its try-out. (2026-11-24)
 - Step 3 split in two: manual Publish first; automatic Publish only after the first real Publish works. The token is limited to Contents; Pages is switched on by hand. (2026-11-24)
 - First real Publish worked; GitHub switched Pages on by itself when the `gh-pages` branch appeared. Step 3 finished with automatic Publish, on by default once a Publish has worked. (2026-11-24)
+- Step 8 built: slash commands answered by the Worker, the team known by its channel; an hourly Windows task for the signed-in user that collects and publishes with no window; a single-instance lock. (2026-11-24)
 - Step 7 built: each player sends their own debrief from the board; agreed answers fill the After Action form, differing ones are shown side by side to choose; free text from everyone is kept with names. (2026-11-24)
 - Step 6 built: players pin notes, draw lines and run strings from the board; they go straight onto the Operations Map (not held), and players can add but not take down. (2026-11-24)
 - Step 5 built: one Discord webhook per team, kept in the campaign; headlines name the kind and the 1 km square only, posted after each Publish; the Worker posts receipts. (2026-11-24)
