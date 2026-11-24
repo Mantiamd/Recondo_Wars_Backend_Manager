@@ -1,0 +1,337 @@
+# User Guide
+
+This guide takes a Game Master from nothing to a running campaign: installing the app, connecting the AI, playing a first mission, and, if your group wants it, putting each team's board on the web.
+
+Only the Game Master installs the app. Players need Arma 3 with RW_2 and its mods, and a browser if you use Player Access.
+
+**Contents**
+
+1. [Before you start](#1-before-you-start)
+2. [Install and start the app](#2-install-and-start-the-app)
+3. [Connect the AI](#3-connect-the-ai)
+4. [Try a Single Mission first](#4-try-a-single-mission-first)
+5. [Create a campaign](#5-create-a-campaign)
+6. [Set up the campaign](#6-set-up-the-campaign)
+7. [Your first mission](#7-your-first-mission)
+8. [After the mission](#8-after-the-mission)
+9. [Player mode, Dev mode and passwords](#9-player-mode-dev-mode-and-passwords)
+10. [The roster](#10-the-roster)
+11. [Player Access: team boards on the web (optional)](#11-player-access-team-boards-on-the-web-optional)
+12. [Backing up and handing over a campaign](#12-backing-up-and-handing-over-a-campaign)
+13. [FAQ](#13-faq)
+
+---
+
+## 1. Before you start
+
+You will need:
+
+| What | Why |
+|---|---|
+| A Windows 10 or 11 PC | The app runs on Windows only. |
+| **Arma 3** with **RW_2** and the mods it requires: **CBA**, **ACE**, the **S.O.G. Prairie Fire CDLC** (paid, on Steam), **Unsung** and the **QTVN** factions | RW_2 builds and plays the missions. Everyone who plays needs the same mods. |
+| The terrains you want to play on: Oscar Eight, Tien Giang, U Minh Forest or November Seven | The app already knows these four maps. Others can be added (see the [FAQ](#can-i-use-a-map-that-isnt-listed)). |
+| An **Anthropic account** with an API key, from console.anthropic.com | The AI runs the campaign. It is pay as you go on your own account. You can use the app without it, but then you build every mission by hand. |
+| **Node.js 22 or newer**, from nodejs.org | Needed to run the app until there is an installer. |
+
+> **An installer is coming.** For now the app runs from its source code, as described below. When the installer is released, this step becomes "download and run Setup.exe".
+
+---
+
+## 2. Install and start the app
+
+1. **Install Node.js.** Download the LTS version from nodejs.org and run the installer with its default options.
+2. **Get the app.** Clone this repository with Git, or download it as a ZIP from GitHub (**Code → Download ZIP**) and unzip it somewhere easy to find, for example your Desktop.
+3. **Start it.** Double-click **`Start RWBM.bat`** in the app's folder.
+   - The first time, it installs what the app needs. This takes a few minutes and needs an internet connection.
+   - After that it starts in a few seconds.
+4. The app opens on the **main menu**, with your saved campaigns, single missions and the Roster.
+
+Keep the black console window open while you use the app. Closing it closes the app.
+
+Your campaigns are kept in `%APPDATA%\recondo-wars-backend-manager`, not in the app's folder, so you can update or move the app without losing them.
+
+---
+
+## 3. Connect the AI
+
+1. Open a campaign or single mission (or create one first, sections 4 and 5), then open **Settings** under System in the sidebar.
+2. Under **AI connection**, paste your Anthropic API key (it starts `sk-ant-`) into **Paste key** and press **Save key**.
+3. Press **Test connection**. You should see a ✓. The test is not billed.
+4. Under **AI use**, tick **Use AI in campaigns**.
+5. Choose a **Model**:
+   - **Claude Opus 5.5** is the default and a good balance.
+   - **Claude Fable 5.2** is the most capable and costs more.
+   - **Sonnet** and **Haiku** cost less, and place things and write orders less well.
+6. Choose an **Effort**. Higher means the model thinks harder and costs more.
+
+The key is stored only on this PC, encrypted with your Windows account. It is never put into a campaign file, a log or `rw_import.txt`, so sharing a campaign never shares your key. You set it once and every campaign uses it.
+
+---
+
+## 4. Try a Single Mission first
+
+A Single Mission is one mission and its order on one map, with no campaign behind it. It is the quickest and cheapest way to see the whole chain work: app → Arma → app.
+
+1. On the main menu, press **Single Mission**.
+2. Work through the wizard:
+   - **Name**: what to call it.
+   - **BLUFOR profile**: **MACV-SOG** or **SEAL Teams**.
+   - **Aggressor profile**: **VC** or **NVA**.
+   - **Enemy assets**: what the enemy has. The defaults are fine to start with.
+   - **Map**: pick one of the official maps.
+   - **Mission**: the type of mission, any notes for the planner, the team and who goes, and the date and time.
+   - **Review**: check it and finish.
+3. Press **Generate the mission**. The AI plans the mission and writes the order. This takes a few minutes.
+4. Read the order, then save `rw_import.txt` into your Arma mission folder (see [Point the app at your Arma mission](#point-the-app-at-your-arma-mission)).
+5. Play it in Arma.
+
+The enemy's placements are hidden behind the **Enemy placements** button, which asks before it shows them. Leave it alone if you want to play the mission blind.
+
+---
+
+## 5. Create a campaign
+
+1. On the main menu, press **New campaign**.
+2. Work through the **Campaign Creation Wizard**:
+   - **Name**: the campaign's name.
+   - **BLUFOR profile**: **MACV-SOG** (the Ops Officer issues taskings and you get an S-3 Operation Order) or **SEAL Teams** (the NILO offers leads and you get a Patrol Leader's Order).
+   - **Aggressor profile**: **VC** or **NVA**.
+   - **Enemy assets**: the units, vehicles and RW_2 systems this enemy uses. You can change them later under Game Master → Enemy Assets.
+   - **Area of operations**: the map or maps the campaign is fought on. Each map you add becomes part of a theater.
+   - **Review**: check and create.
+3. The campaign opens on its **Dashboard**.
+
+The Dashboard lists every step of the campaign in order: what is done, what is next, and the button that does it. The **Next** bar at the top of every screen shows the same next step. When you're not sure what to do, look there.
+
+---
+
+## 6. Set up the campaign
+
+Everything in this section is on **Campaign → Campaign Setup**.
+
+### Add your team
+
+Press **Add person** to add your team and its people by hand, or **Bring in from the roster** if you have set up the [Roster](#10-the-roster). The order names them, and the debrief records who came back. You can change this at any time under Team Room → Task Organization.
+
+### Build the campaign world
+
+Press **Build the campaign world**. The game master AI reads the map, names areas and lays out what the enemy has in them. This takes a few minutes. You are not shown what it placed: finding out is the campaign.
+
+### Point the app at your Arma mission
+
+RW_2 checks that `rw_import.txt` was made for this campaign, using a **Campaign ID**.
+
+1. Campaign Setup shows this campaign's **Campaign ID**. Copy it.
+2. In Arma's Eden editor, open your RW_2 mission, open its **RW Core** module and paste the ID into its **Campaign ID** field. Save the mission.
+3. Back in the app, press **Choose folder…** and choose the mission folder (the one that holds `mission.sqm`).
+
+The app then checks the ID and writes `rw_import.txt` straight into that folder. This step is optional. If someone else hosts the mission, skip it and save the file anywhere to send to them.
+
+---
+
+## 7. Your first mission
+
+1. Open **Team Room → S-3 Shop**.
+2. Choose the **team going out** and **who goes**.
+3. Press **Report to the Ops Officer for the next mission** (or **NILO** for SEAL Teams). Behind the scenes, time moves on, intel reports come in, a tasking or lead is issued, the mission is planned and the order is written. This takes a few minutes.
+4. **Read the order.** It is written for your team from what your side knows.
+5. Check the tasking or lead under the briefing officer's screen (for example **Ops Officer Taskings**) and press **Accept** (SOG) or **Select lead** (SEAL).
+6. **Send it to the game:**
+   - With a mission folder chosen: press **Write rw_import.txt**.
+   - Without one: press **Save rw_import.txt as…**, save it, and put it into the mission folder under the name `rw_import.txt` (or send it to whoever hosts).
+7. Load the mission in Arma and play.
+
+While you play, the **S-2 Shop** holds the intel your side has, and the **Operations Map** shows every grid you have been given. Pin notes and draw on it as you plan.
+
+---
+
+## 8. After the mission
+
+1. When the session is over, an admin types **`#rwexport`** in Arma's chat. A window opens with the results.
+2. Copy all of that text.
+3. In the app, open **Campaign → After Action**, paste it into the box and press **Save results**.
+4. Then choose one:
+   - **The team remains overnight (RON)**: set the hours until the next day starts and press **Remain overnight**. The enemy acts overnight on what it learned, and the next day of the same mission is made ready. Go back to the S-3 Shop and send the next day to the game as before.
+   - **The team returns to base**: fill in the team's **debrief** (some answers are already filled in from the results), then press **Close cycle N**. You get the **after action report**, and the unit journal is written.
+5. When you're ready, go back to the S-3 Shop for the next mission.
+
+---
+
+## 9. Player mode, Dev mode and passwords
+
+The campaign has two modes, chosen at the top of the window:
+
+- **Player mode** shows only what a soldier of the unit would see: Campaign and Team Room. Play in this mode if you're playing the missions yourself.
+- **Dev mode** also unlocks the **Game Master** screens: the true enemy picture, the Mission Builder with every placement, Approvals, the AI's logs and costs, Rules of Play and Player Access.
+
+Switching up to Dev mode asks you to confirm, because it shows the enemy's side.
+
+**Passwords** are optional. In Dev mode, under **Settings → Campaign passwords**, you can set:
+- a **Dev mode password**, so only the Game Master can see the enemy's side, and
+- a **Player password**, so only your group can open the campaign at all.
+
+The Dev mode password also opens Player mode. Passwords travel with the campaign file. They lock the screens and do not encrypt the file.
+
+### Useful Game Master screens
+
+| Screen | What it's for |
+|---|---|
+| **Approvals** | What the AI proposed and what became of it. Under **Who decides what**, choose which kinds of decision apply on their own and which wait for you. |
+| **Mission Builder** | The mission in full. Change or add placements by hand and check it before it goes to the game. |
+| **Aggressor** | The true enemy picture, by area. |
+| **Rules of Play** | Your rules for the three AI roles. |
+| **AI Decision History** | Every call to the model, what it cost, and the spending limit per cycle. |
+| **Duty Log** | Every change to the world, who made it and why. Correct mistakes here. |
+
+---
+
+## 10. The roster
+
+The **Roster** (main menu) is one list of your group's teams and members, shared by every campaign and single mission on this PC.
+
+1. On the main menu, open **Roster**. Add your teams and their members. You can give each team a **patch** image.
+2. In a campaign, on Campaign Setup or Task Organization, press **Link to the roster** to connect the campaign's teams to it, or **Bring in from the roster** to add members.
+
+After that, a change to a name or team in the roster reaches every linked campaign. Rank, status and who went on which mission stay with each campaign.
+
+The roster's **Discord** section can pair members with their Discord accounts, which lets you send Player Access codes by direct message (section 11).
+
+---
+
+## 11. Player Access: team boards on the web (optional)
+
+Player Access puts each team's board on a free website: orders, intel reports, the Operations Map and the journal, readable on a phone. Each player signs in with their own code. Each board is encrypted, so a code opens only its own team's board, and nothing of the enemy is ever on it.
+
+Open **Game Master → Player Access** in Dev mode. At the top, choose a level:
+
+| Level | What players get | Accounts you need | About |
+|---|---|---|---|
+| **Basic** | Each team's board on the web, opened with a code | GitHub | 10 min |
+| **Standard** | Plus spot reports, map notes and lines, and debriefs sent from the board | GitHub and Cloudflare (free) | 20 min |
+| **Full** | Plus Discord headlines, receipts and the `/board`, `/status`, `/spotrep` commands | GitHub, Cloudflare and a Discord server you manage | 35 min |
+
+The wizard shows numbered steps and ticks each one only once the app has checked it works. The steps are below.
+
+### Basic
+
+**Step 1. The team boards site (GitHub)**
+
+1. Make a free account at github.com if you have none.
+2. Make a new **public** repository for this campaign. The app suggests a name and a link that fills it in. Tick **Add a README file** (GitHub cannot publish to an empty repository) and press **Create repository**.
+3. Make a token: GitHub → your picture → **Settings → Developer settings → Personal access tokens → Fine-grained tokens → Generate new token**. Give it a name and an expiry (up to a year), choose **Only select repositories** with your new repository, and under Repository permissions set **Contents** to **Read and write**. Nothing else. Generate it and copy it.
+4. In the app, paste the token, enter the repository as `your-name/repository-name`, and press **Check**.
+5. Press **Publish**.
+6. Once, after the first Publish: in the repository on GitHub, go to **Settings → Pages → Build and deployment → Deploy from a branch**, choose branch **gh-pages**, folder **/ (root)**, and Save. The site is up about a minute later at the address the app shows.
+
+**Step 2. Invite your players**
+
+Under **Codes**, issue each player a code, or press **Send invites** to send codes by Discord direct message (this needs the roster's Discord section set up). **A code is shown only once.** The app does not keep it, so pass it on straight away. If a code is lost, issue a new one. **Revoke** takes a code away.
+
+**Step 3. See it work**
+
+Open the site on your own phone and sign in with a code. You should see that team's board.
+
+From now on the app **publishes on its own** a few minutes after anything players would see changes, while it is open. You can also press **Publish boards** on the Dashboard. GitHub Pages can take up to **10 minutes** to show a change.
+
+### Standard
+
+**Step 4. The inbox (Cloudflare)**
+
+1. Make a free account at cloudflare.com (no card needed). Open **Workers & Pages**. If it asks you to choose a workers.dev name, choose one.
+2. Profile (top right) → **API Tokens → Create Token** → template **Edit Cloudflare Workers** → your account, all zones → **Continue → Create Token**. Copy it.
+3. In the app, under **Inbox for spot reports**, paste the token, press **Save token**, then **Set up the inbox**.
+4. Publish. Boards now show a **Send a spot report** form and map tools.
+
+**Step 5. Send a report from your phone**
+
+Send one spot report from a board, then press **Check inbox** in the app. It appears in the S-2 Shop. The app also checks the inbox every 5 minutes on its own.
+
+Reports apply to the campaign straight away. To approve each one first, set **Player reports** to wait for you under **Approvals → Who decides what**.
+
+### Full
+
+**Step 6. Discord channels**
+
+For each team: in its Discord channel, open the cog → **Integrations → Webhooks → New Webhook**, name it (for example *RW Backend*), and **Copy Webhook URL**. Paste it beside the team under **Discord** in the app, press **Save**, then **Test**.
+
+After each Publish, the channel is told what is new on its board. It only says the kind of thing and its grid square, never what a report or order says.
+
+**Step 7. Slash commands**
+
+1. Open discord.com/developers/applications → **New Application** → name it.
+2. Copy the **Application ID** and **Public Key** into the app (Player Access → Discord → **Slash commands**).
+3. In the Developer Portal open **Bot → Reset Token**, and copy the token into **Bot token** in the app.
+4. Open the **Install link** the app shows, choose your server and authorize.
+5. In the app press **Set up slash commands**. It shows an address ending `/interactions`.
+6. In the Developer Portal → **General Information**, paste that address into **Interactions Endpoint URL** and **Save Changes**.
+
+Players can now type `/board`, `/status` and `/spotrep` in their team's channel, even while your PC is off.
+
+### Optional: while the app is closed
+
+**Step 8.** Under **While the app is closed**, tick **Collect and publish every hour while the app is closed**. Windows then starts the app every hour with no window, takes in what players sent and publishes. It runs only while you are signed in to Windows and the PC is on (and not on battery).
+
+### The Connections card
+
+The Dashboard and Player Access show a **Connections** card with one green, amber or red line for each part you use. A red line also puts ⚠ beside Player Access in the sidebar and adds a step to the guide. Press **Fix on Player Access** to see what's wrong.
+
+---
+
+## 12. Backing up and handing over a campaign
+
+A campaign is a single file.
+
+- **Back it up or send it:** on the main menu, use **Save a copy…** on the campaign.
+- **Open one someone sent you:** on the main menu, press **Import a campaign**. An import never overwrites a campaign that's already here without asking. If you agree to replace one, the old one goes to the Recycle Bin.
+
+What does **not** travel with the file: your AI key, the map library and the roster. Those stay on each PC.
+
+---
+
+## 13. FAQ
+
+### What does the AI cost?
+It depends on the model and how much happens each cycle. The **Dashboard** shows the totals, and **AI Decision History** breaks the cost down by cycle and by job. Set a **Limit per cycle, in dollars** there and press **Save limit**; the app stops making calls once it is reached. A Single Mission is the cheapest way to see what one mission costs on your account.
+
+### Can I use the app without AI?
+Yes. Untick **Use AI in campaigns** in Settings. Every part of the app still works by hand: build missions in the Mission Builder, check files in Mission Exchange, and debrief by hand.
+
+### Will the AI change my campaign on its own?
+The AI only ever proposes. The app checks each proposal and applies it. By default proposals apply on their own so play isn't held up. Under **Approvals → Who decides what**, set any kind of decision (the starting picture, enemy reinforcements, intel and so on) to wait for your approval.
+
+### Arma says the import file belongs to another campaign.
+The Campaign ID in the mission's **RW Core** module doesn't match this campaign. Copy the ID from Campaign Setup into the module in Eden and save the mission ([section 6](#point-the-app-at-your-arma-mission)).
+
+### Where is `rw_import.txt` supposed to go?
+In the mission folder, beside `mission.sqm`, named exactly `rw_import.txt`. On a dedicated server, that means the mission folder the server loads.
+
+### The results won't paste, or the app says something is wrong with them.
+Make sure you copied all of the `#rwexport` text, from the first line to the last. The results must come from the mission this app issued for the current cycle.
+
+### Arma won't load the mission, or says a mod is missing.
+The app does not check your mods; Arma does. Make sure everyone, including the server, has RW_2, CBA, ACE, the S.O.G. Prairie Fire CDLC, Unsung, the QTVN factions and the terrain.
+
+### Can I use a map that isn't listed?
+Yes. Export the terrain's **Map Index** from RW_2 in Arma and import it on **System → Map Library**. The app then knows its roads, water, buildings and open ground. Only the four official maps come with a map sheet image.
+
+### Can players see the enemy?
+Not in Player mode, and never on their team boards. Only Dev mode shows the enemy's side. Set a Dev mode password if players use the same PC.
+
+### Can we run more than one team?
+Yes. Add the teams under Task Organization. Each team has its own mission, and the S-3 Shop asks which team is going out. With Player Access, each team gets its own board.
+
+### A player lost their code.
+Issue a new one under Player Access → Codes. The old code stops working at the next Publish. Codes can't be looked up, because the app never keeps them.
+
+### Players don't see a change on their board.
+GitHub Pages can take up to 10 minutes to show a Publish. Wait, then press **Check for a newer board** or reload the page. Check the Connections card for anything red.
+
+### Where are my campaigns stored?
+In `%APPDATA%\recondo-wars-backend-manager\campaigns`, one file per campaign. Use **Save a copy…** rather than copying these files while the app is open.
+
+### How do I update the app?
+Until there is an installer: close the app, get the newer version (`git pull`, or download and unzip the new ZIP over the old folder), and start `Start RWBM.bat` again. Your campaigns are kept, and older campaign files open in newer versions of the app.
+
+### Something went wrong and the app shows an error.
+Note the exact message and what you were doing, and report it as an issue on this project's GitHub page.
