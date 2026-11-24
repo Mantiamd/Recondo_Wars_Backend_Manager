@@ -26,7 +26,7 @@ GM's app ── Publish ──▶ GitHub repo (gh-pages) ──▶ GitHub Pages:
 ## 3. People, teams and codes
 
 - The Game Master gives every player a **personal code**, tied to one person record and one team in the world. Codes are managed in the app (Dev mode only) under a new **Player Access** screen in Game Master: issue, show once, revoke, reissue.
-- Codes are kept in the campaign file's `setting` table (schema step 13), which never leaves the Game Master's PC. The board holds only what a code unlocks, never the code.
+- Codes are kept in the campaign file's `setting` table (`players:*` keys, no schema change), which never leaves the Game Master's PC. The app keeps only the keys derived from each code, never the code itself, so a code is shown once when issued and cannot be read back. The board holds only what a code unlocks, never the code.
 - A code must be long enough to resist guessing against a public file: about 60 bits, e.g. four words from a fixed list (`ember-ridge-canoe-falcon`) or 12 letters and digits. Short PINs are not safe here, because anyone can download the encrypted board and try codes offline.
 - A team leader's code unlocks the same board as everyone else's in the team (decided, §15).
 - The Game Master can also hold a code if they play on a team.
@@ -57,8 +57,10 @@ Every board says when it was published, everywhere it is shown: "Board as of 221
 All in the browser's built-in Web Crypto; no library and no server.
 
 - At each Publish, every team gets a **new random key** (AES-GCM, 256 bits). The board is encrypted with it.
-- For each player in the team, the team key is also stored **wrapped**: encrypted under a key derived from that player's code (PBKDF2-SHA-256, a random salt per player, a high iteration count). The site publishes a small file per team listing `{ playerHash, salt, wrappedKey }`.
-- Signing in: the player types their code; the page derives the key, unwraps the team key, decrypts the board. A wrong code fails to unwrap. The page can remember the code on that device if the player asks (browser storage, per device).
+- For each player in the team, the team key is also stored **wrapped**: encrypted under a key derived from that player's code (PBKDF2-SHA-256, 600,000 rounds, one random salt per campaign). One derivation gives three keys: one unwraps the team key, one signs submissions (§6.2), one only finds the player's entry. The site publishes one index, `keys.json`, listing `{ id, iv, data }` per player, sorted by `id`; which board an entry opens is inside the wrapping, so the index shows neither teams nor names. Board files have random names.
+- One salt per campaign, not per player, so signing in costs one derivation however many players there are. Someone guessing codes against the site tests each guess against every player at once; at 60 bits that changes nothing.
+- Signing in: the player types their code; the page derives the keys, finds its entry, unwraps the team key, decrypts the board. A wrong code finds no entry. The page can remember the code on that device if the player asks (browser storage, per device).
+- Built: `src/shared/boardCrypto.ts` (Web Crypto only, so the same code runs in the app and on the page), `src/main/playerAccess.ts`, the Player Access screen with a try-out that opens a board with a code exactly as the page will.
 - **Revoking** a code: the next Publish leaves that player out and gives the team a new key, so the old code opens nothing new.
 - **History.** Git keeps old commits, and an old board could still be opened with an old code. Publish therefore replaces the `gh-pages` branch with a single new commit each time (an orphan commit, force-updated), so only the latest boards exist on GitHub. Anyone who already downloaded an old board keeps it; that is accepted.
 
@@ -162,7 +164,7 @@ Setting it up: the app deploys the Worker itself through Cloudflare's API with a
 
 - `world.ts`: `ACTORS` gains `player`.
 - `autonomy.ts`: a responsibility `playerReports`, and `responsibilityOf` places player proposals there.
-- Storage: schema step 13 for player codes and inbox progress in `setting`; nothing else new in the campaign file.
+- Storage: player keys and inbox progress in `setting` under `players:*`; no schema step and nothing else new in the campaign file.
 - `src/main/`: a `PlayerAccessService` (codes, building and encrypting boards, publishing to GitHub, collecting the inbox, announcing, the automatic Publish and collection of §10.1, the scheduled task of §10.2), with the GitHub token, Cloudflare token, inbox key and webhooks stored like the AI key.
 - `worker/`: the Cloudflare Worker's source (§10.3), deployed by the app.
 - `src/shared/board.ts`: builds a team's board from the existing player-safe views. Pure, tested.
@@ -186,7 +188,7 @@ Setting it up: the app deploys the Worker itself through Cloudflare's API with a
 ## 14. Build order
 
 1. `board.ts` and its tests: a team's board from the existing views, nothing enemy in it.
-2. Codes and encryption: Player Access screen, wrapped keys, a local test page that opens a board with a code.
+2. Codes and encryption: Player Access screen, wrapped keys, a try-out in the app that opens a board with a code. (Built.)
 3. Publish to GitHub Pages: the site, the token, the orphan commit; automatic Publish (§10.1).
 4. The Worker and spot reports: the app deploys it, collects the inbox on its own, intake as proposals, the Player reports responsibility.
 5. Announcements, and the Worker's receipts in Discord.
@@ -206,3 +208,4 @@ Setting it up: the app deploys the Worker itself through Cloudflare's API with a
 - Map sheets are published on the site as they are; the terrains' author, who advises on this project, is fine with it. (2026-11-24)
 - A team leader's code unlocks the same board as the rest of the team. (2026-11-24)
 - Step 1 built: the team board (`board.ts`). (2026-11-24)
+- Step 2 built: codes of 12 letters and digits, one salt per campaign, keys kept instead of codes, the Player Access screen and its try-out. (2026-11-24)

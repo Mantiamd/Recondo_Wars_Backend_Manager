@@ -44,6 +44,7 @@ export const SCREENS: ScreenDef[] = [
   { id: 'timeline', group: 'Game Master', label: 'Duty Log', purpose: 'Every change to the campaign world, with who made it and why; corrections.', devOnly: true },
   { id: 'ailog', group: 'Game Master', label: 'AI Decision History', purpose: 'Every call to the model in full, what it cost, and the spending limit per cycle.', devOnly: true },
   { id: 'rules', group: 'Game Master', label: 'Rules of Play', purpose: 'Your rules for the Game Master, the BLUFOR TOC and the OPFOR Commander, and the ideas they may draw on.', devOnly: true },
+  { id: 'players', group: 'Game Master', label: 'Player Access', purpose: 'Codes for your players to read their team’s board in a browser, and a try-out of a code on this PC.', devOnly: true },
   { id: 'exchange', group: 'Game Master', label: 'Mission Exchange', purpose: 'Check an rw_import.txt or #rwexport text by hand.', devOnly: true },
 
   { id: 'settings', group: 'System', label: 'Settings', purpose: 'The AI connection.' },

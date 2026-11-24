@@ -14,6 +14,7 @@ import type { MapImportResult, MapLayers, MapProbe, MapResult, MapSummary, NewMa
 import type { Point } from './mapSearch'
 import type { ResultSummary } from './rw2/exportDocument'
 import type { Issue } from './rw2/issues'
+import type { PlayerAccessResult, PlayerAccessView, PreviewSiteResult } from './playerAccess'
 import type { NewMapString, NewPinnedNote, NewStroke, PinnedNoteChange, TocMapResult, TocMapView, TocStringResult, TocStrokeResult } from './tocMap'
 
 export type CampaignResult = { ok: true; campaign: CampaignSummary } | { ok: false; message: string }
@@ -222,4 +223,11 @@ export interface RwbmApi {
   routeOnMap: (worldName: string, from: Point, to: Point, mode: RouteMode) => Promise<RouteResult>
   addMapPlace: (worldName: string, place: NewMapPlace) => Promise<MapResult>
   removeMapPlace: (worldName: string, id: number) => Promise<MapResult>
+  // Player Access (shared/playerAccess.ts): who holds a code. Issuing and revoking work only in Dev mode; a code
+  // just issued is in that one result and never again.
+  playerAccess: (campaignId: string) => Promise<PlayerAccessView | undefined>
+  issuePlayerCode: (campaignId: string, person: number) => Promise<PlayerAccessResult>
+  revokePlayerCode: (campaignId: string, person: number) => Promise<PlayerAccessResult>
+  // Every team's board, encrypted exactly as a Publish would make it, for trying a code on this PC.
+  previewBoards: (campaignId: string) => Promise<PreviewSiteResult>
 }

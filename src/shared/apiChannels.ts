@@ -80,6 +80,10 @@ export function makeApi(invoke: Invoke): RwbmApi {
     probeMap: (worldName, pos) => invoke('maps:probe', worldName, pos),
     routeOnMap: (worldName, from, to, mode) => invoke('maps:route', worldName, from, to, mode),
     addMapPlace: (worldName, place) => invoke('maps:addPlace', worldName, place),
-    removeMapPlace: (worldName, id) => invoke('maps:removePlace', worldName, id)
+    removeMapPlace: (worldName, id) => invoke('maps:removePlace', worldName, id),
+    playerAccess: (campaignId) => invoke('players:view', campaignId),
+    issuePlayerCode: (campaignId, person) => invoke('players:issue', campaignId, person),
+    revokePlayerCode: (campaignId, person) => invoke('players:revoke', campaignId, person),
+    previewBoards: (campaignId) => invoke('players:preview', campaignId)
   }
 }

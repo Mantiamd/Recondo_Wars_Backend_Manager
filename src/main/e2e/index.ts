@@ -19,6 +19,7 @@ import { registerIpc } from '../ipc'
 import { registerMapIpc, seedBundledMaps } from '../mapLibrary'
 import { registerMissionIpc } from '../missions'
 import { registerTocMapIpc } from '../tocMap'
+import { registerPlayerAccessIpc } from '../playerAccess'
 import { CampaignStore } from '../storage/campaignStore'
 import { MapStore } from '../storage/mapStore'
 import { makeApi, type Invoke } from '../../shared/apiChannels'
@@ -297,6 +298,7 @@ async function main(): Promise<number> {
   const missions = registerMissionIpc(campaigns, maps, join(dataDir, 'snapshots'))
   const access = registerIpc(campaigns, (id) => missions.workingTeamOf(id), (id) => missions.leadCycle(id))
   registerTocMapIpc(campaigns, maps, missions, access)
+  registerPlayerAccessIpc(campaigns, maps, missions, access)
   await seedBundledMaps(maps, join(root, 'resources', 'maps'))
   const keys = new KeyStore(join(dataDir, 'ai', 'api-key.bin'), {
     isAvailable: () => safeStorage.isEncryptionAvailable(),
