@@ -129,12 +129,12 @@ describe('receipts from the inbox', () => {
     const e = env()
     posts.length = 0
     expect((await call(e, '/config', JSON.stringify({ receipts: { L1: { team: 'Alpha Squad', hook: HOOK } } }))).status).toBe(401)
-    const configured = await call(e, '/config', JSON.stringify({ receipts: { L1: { team: 'Alpha Squad', hook: HOOK }, L2: { team: 'Bravo', hook: 'https://evil.com/x' } } }), 'secret-key')
+    const configured = await call(e, '/config', JSON.stringify({ receipts: { L1: { team: 'Alpha Squad', hook: HOOK, name: 'PO2 Miller' }, L2: { team: 'Bravo', hook: 'https://evil.com/x' } } }), 'secret-key')
     expect(await configured.json()).toEqual({ ok: true, receipts: 1 })
     await call(e, '/submit', JSON.stringify({ id: 'a', sig: 's', kind: 'spot', lookup: 'L1', payload: { activity: 'SECRET-ACTIVITY' } }))
     await call(e, '/submit', JSON.stringify({ id: 'b', sig: 's', kind: 'spot', lookup: 'L2', payload: {} }))
     await call(e, '/submit', JSON.stringify({ id: 'c', sig: 's', kind: 'spot', lookup: 'unknown', payload: {} }))
-    expect(posts).toEqual([{ url: HOOK, content: "Spot report received from Alpha Squad. The Game Master's app takes it in when it next checks." }])
+    expect(posts).toEqual([{ url: HOOK, content: "Spot report received from PO2 Miller (Alpha Squad). The Game Master's app takes it in when it next checks." }])
     // A second one straight after from the same sign-in is kept, but not announced again.
     await call(e, '/submit', JSON.stringify({ id: 'd', sig: 's', kind: 'spot', lookup: 'L1', payload: {} }))
     expect(posts).toHaveLength(1)
@@ -259,7 +259,7 @@ describe('announcing on Publish', () => {
     if (!issued.ok || !issued.code) throw new Error('no code')
     await service.setWebhook(id, 1, HOOK)
     const config = JSON.parse(kv.data.get('config:receipts')!) as { receipts: Record<string, { team: string; hook: string }> }
-    expect(Object.values(config.receipts)).toEqual([{ team: 'Alpha Squad', hook: HOOK }])
+    expect(Object.values(config.receipts)).toEqual([{ team: 'Alpha Squad', hook: HOOK, name: 'PO2 Miller' }])
     expect(service.view(id)!.discord.lastReceipts).toMatchObject({ ok: true, message: 'The inbox posts receipts for 1 team.' })
     // Switched off, the inbox is told to post none.
     await service.setAnnounce(id, { receipts: false })

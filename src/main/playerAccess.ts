@@ -906,7 +906,8 @@ export class PlayerAccessService {
       if (!person?.teamName || person.team === undefined) continue
       lookups[c.keys.lookup] = person.teamName
       const hook = settings.webhooks[String(person.team)]
-      if (settings.receipts && hook) receipts[c.keys.lookup] = { team: person.teamName, hook }
+      // The player's name goes with it, so the team's channel sees who sent what (never what it says).
+      if (settings.receipts && hook) receipts[c.keys.lookup] = { team: person.teamName, hook, name: person.name }
     }
     const channels: Record<string, string> = {}
     for (const team of view.discord.teams) {

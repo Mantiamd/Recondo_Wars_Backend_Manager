@@ -1,7 +1,8 @@
 // The inbox for the players' team boards (docs/PLAYER_ACCESS_PROPOSAL.md section 10.3): a Cloudflare Worker on the
 // free plan, deployed by the Recondo Wars Backend Manager. It does these things only:
 //   POST /submit  takes a report from a team board and keeps it (Workers KV) until the app collects it, then posts a
-//                 receipt ("Spot report received from Team 2") to the team's Discord channel, if the app gave it one.
+//                 receipt ("Spot report received from PO2 Miller (Team 2)") to the team's Discord channel, if the app
+//                 gave it one.
 //   GET  /inbox   hands the waiting reports to the app, which shows the inbox key.
 //   POST /ack     deletes the reports the app has taken.
 //   POST /config  what the app tells it: where receipts go (per sign-in lookup, the team's name and Discord webhook),
@@ -106,7 +107,9 @@ async function receipt(env, message, now, post) {
   lastReceipt.set(message.lookup, now)
   const kind = KINDS[message.kind] || 'Report'
   const team = typeof to.team === 'string' ? to.team.slice(0, 80) : 'the team'
-  const content = `${kind} received from ${team}. The Game Master's app takes it in when it next checks.`
+  // Who sent it, when the app said: their name as on the roster, and their team.
+  const who = typeof to.name === 'string' && to.name !== '' ? `${to.name.slice(0, 80)} (${team})` : team
+  const content = `${kind} received from ${who}. The Game Master's app takes it in when it next checks.`
   await post(to.hook, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ content, allowed_mentions: { parse: [] } }) }).catch(() => undefined)
 }
 
@@ -197,7 +200,8 @@ export default {
       const receipts = {}
       const given = body && typeof body.receipts === 'object' && body.receipts !== null ? body.receipts : {}
       for (const [lookup, to] of Object.entries(given).slice(0, 500)) {
-        if (to && typeof to.hook === 'string' && WEBHOOK.test(to.hook) && typeof to.team === 'string') receipts[lookup] = { team: to.team.slice(0, 80), hook: to.hook }
+        if (to && typeof to.hook === 'string' && WEBHOOK.test(to.hook) && typeof to.team === 'string')
+          receipts[lookup] = { team: to.team.slice(0, 80), hook: to.hook, ...(typeof to.name === 'string' ? { name: to.name.slice(0, 80) } : {}) }
       }
       const names = (map, keyOk) => {
         const out = {}

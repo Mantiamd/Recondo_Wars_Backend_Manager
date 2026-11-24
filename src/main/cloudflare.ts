@@ -125,7 +125,7 @@ export async function ackInbox(inbox: InboxSettings, keys: string[], fetchImpl: 
 
 // Where the Worker posts its receipts: per sign-in lookup, the team's name and its Discord webhook. An inbox put up
 // before receipts existed answers 404, and must be set up again.
-export type ReceiptConfig = Record<string, { team: string; hook: string }>
+export type ReceiptConfig = Record<string, { team: string; hook: string; name?: string }>
 
 // What else the inbox holds for the slash commands: each sign-in's team, each channel's team, the boards' address, when
 // they were last published, and the Discord application's public key.
