@@ -122,7 +122,6 @@ The in-app guide (`guide.ts`, the "Next" bar) already covers the loop once a cam
 
 ## 12. Open questions
 
-- **A licence for the content** (profiles, guidance, rules, compositions, art): the same MIT as the code, or a separate one such as the Arma Public License (APL-SA, non-commercial, share-alike).
 - **Nothing in the repository that is someone else's**, checked before it goes public: the author's source documents are kept out already (a test checks names from them), but the composition files' originals and the map sheets need a look.
 - **Map sheet permission** from the terrains' authors (§7). Who are they, and are the terrains public?
 - **AI cost per mission and per cycle**, measured (§9).
@@ -143,6 +142,7 @@ The in-app guide (`guide.ts`, the "Next" bar) already covers the loop once a cam
 
 - Each group runs its own copy with its own accounts; nothing is run or paid for by us. (2026-11-24)
 - The code is public and free, under the MIT licence. Not sold. (2026-11-24)
+- The content (profiles, guidance, rules, compositions, art) is under the same MIT licence as the code. Anything in the repository that is someone else's, such as the map sheets, is not covered and needs its owner's permission (§7, §12). (2026-11-24)
 - The installer ships unsigned, with the SmartScreen step in the guide. (2026-11-24)
 - Support is the GitHub README and instructions, with problems reported through GitHub Issues. (2026-11-24)
 - RW_2 gets a version number, asked of the RW_2 agent (§5). (2026-11-24)
