@@ -4,13 +4,14 @@ Status: proposal, nothing built. Would become B23 in `BACKEND_BRAIN_PROPOSAL.md`
 
 ## 1. The idea in one paragraph
 
-A group of 6 to 12 players, in several teams, reads its own side of the campaign in a web browser and sends reports back, with no server to run. Only the Game Master installs the app. When the Game Master presses **Publish**, the app builds one board per team (Operations Map, taskings or leads, S-2 reports, the order, the after action report, the journal), encrypts each with that team's key and pushes them to a GitHub Pages site. A player opens the link, enters their personal code, and sees their own team's board and nothing else. A spot report, a pin on the map or a debrief answer is signed with the code and sent to a hidden Discord channel through a webhook. The next time the Game Master opens the app, it reads that channel and turns each one into a proposal, applied or held like any other. The app also posts short headlines ("New tasking for Team 2") to the group's Discord, where the players already are.
+A group of 6 to 12 players, in several teams, reads its own side of the campaign in a web browser and sends reports back, with no server to run. Only the Game Master installs the app. When the Game Master presses **Publish**, the app builds one board per team (Operations Map, taskings or leads, S-2 reports, the order, the after action report, the journal), encrypts each with that team's key and pushes them to a GitHub Pages site. A player opens the link, enters their personal code, and sees their own team's board and nothing else. A spot report, a pin on the map or a debrief answer is signed with the code and sent to a small Cloudflare Worker on the free plan (§10.3), which keeps it until the app collects it. The app turns each one into a proposal, applied or held like any other. The app also posts short headlines ("New tasking for Team 2") to the group's Discord, where the players already are. Publishing, announcing and collecting all happen on their own while the app is open (§10).
 
 ```
 GM's app ── Publish ──▶ GitHub repo (gh-pages) ──▶ GitHub Pages: site + encrypted boards, one per team
    │                                                      │
-   │ ◀── reads the inbox channel when opened ◀── Discord webhook ◀── Submit (signed with the player's code)
-   │
+   │ ◀── collects the inbox (on open, every few minutes) ◀── Cloudflare Worker ◀── Submit (signed with the player's code)
+   │                                                            │
+   │                                         Discord slash commands (/board, /status)
    └── Announce ──▶ Discord team channels (headlines only)
 ```
 
@@ -27,7 +28,7 @@ GM's app ── Publish ──▶ GitHub repo (gh-pages) ──▶ GitHub Pages:
 - The Game Master gives every player a **personal code**, tied to one person record and one team in the world. Codes are managed in the app (Dev mode only) under a new **Player Access** screen in Game Master: issue, show once, revoke, reissue.
 - Codes are kept in the campaign file's `setting` table (schema step 13), which never leaves the Game Master's PC. The board holds only what a code unlocks, never the code.
 - A code must be long enough to resist guessing against a public file: about 60 bits, e.g. four words from a fixed list (`ember-ridge-canoe-falcon`) or 12 letters and digits. Short PINs are not safe here, because anyone can download the encrypted board and try codes offline.
-- A team leader's code unlocks the same board as everyone else's in the team (open question, §11).
+- A team leader's code unlocks the same board as everyone else's in the team (open question, §12).
 - The Game Master can also hold a code if they play on a team.
 
 ## 4. The board
@@ -74,17 +75,21 @@ All in the browser's built-in Web Crypto; no library and no server.
 
 - The page builds a JSON message: `{ id, kind, team, person, boardVersion, sentAt, payload }`, `id` a random identifier.
 - It signs it: an HMAC over the message with a second key derived from the player's code (a different derivation from the one that unwraps the board). The Game Master's app knows the codes, so it can check the signature; nobody else can make one.
-- It posts the message to the team's **inbox webhook** as an attached JSON file, so long reports are not cut at Discord's 2000-character message limit. The inbox is a hidden channel only the Game Master can read.
+- It posts the message to the **inbox**: the Cloudflare Worker's address (§10.3), which answers "received" at once and keeps the message until the app collects it.
 - The page shows the player what was sent and keeps a local copy until the board shows it applied.
 
-### 6.3 Why Discord, not GitHub
+### 6.3 Why a Worker, not GitHub or a Discord channel
 
-A page can only write to GitHub with a token, and any token in a public page can be read and abused. Writing through GitHub Issues would need every player to have a GitHub account. The group already lives on Discord, and a webhook takes a post from a browser without any account. The cost: the webhook address sits in the page (inside the encrypted board), so a player could find it and post junk. Junk is unsigned and is dropped; the players are trusted anyway.
+A page can only write to GitHub with a token, and any token in a public page can be read and abused. Writing through GitHub Issues would need every player to have a GitHub account.
+
+A Discord webhook into a hidden channel also works, and was the first plan, but it leaves three things to prove before building (§12): that a page may post to a webhook (CORS), that a bot may read webhook posts (the Message Content intent), and that it may read them without connecting to the gateway. The Worker removes all three: it is our own address, it accepts the page's post, and the app reads it back with its own key. It is free at this size (§10.3). The Discord inbox stays as the fallback if the Worker is ever unwanted; the message format is the same either way.
+
+Either way the inbox address sits in the page (inside the encrypted board), so a player could find it and post junk. Junk is unsigned and is dropped; the players are trusted anyway.
 
 ### 6.4 Intake
 
-- When the Game Master opens the campaign (and on a **Check inbox** button), the app reads the inbox channels through Discord's REST API with a **bot token** kept with `safeStorage`, like the AI key. The bot never runs anywhere; only the app uses its token, and only while the app is open.
-- For each message: check the signature against the person's code, drop it if it fails or the code is revoked, skip it if its `id` was seen before. The app keeps the last message read per channel in `setting`.
+- The app collects the inbox when the campaign opens, every few minutes while it is open, and on a **Check inbox** button (§10.1). It reads the Worker with an **inbox key** kept with `safeStorage`, like the AI key; the Worker hands its queue only to that key.
+- For each message: check the signature against the person's code, drop it if it fails or the code is revoked, skip it if its `id` was seen before. The app tells the Worker which messages it has taken, and the Worker deletes them. The app keeps the `id`s it has seen in `setting`.
 - A good submission becomes a **proposal** with the player named as its source, checked by `checkProposal`. It belongs to a new responsibility **Player reports** in `autonomy.ts`: applied on its own by default, or held for Approvals if the Game Master prefers to read them first. Applied ones are written with actor `player` (a new value in `ACTORS`) and the person in the event.
 - A spot report about something the enemy really has does not touch the truth. It is a belief of the players' side, as it is when typed into the S-2 Shop today.
 - The next Publish shows the result on the board, so the player sees their report taken in.
@@ -105,49 +110,98 @@ Each player can send answers to the same questions. On After Action (panel 3), t
 - A separate Vite entry in this repo (`src/web/`), built with the app. It reuses the renderer's player screens read-only: the TOC Map drawing, the report and order views, the journal. No Game Master screen is in its bundle (a build check fails if one is imported).
 - Publish pushes the built site, the boards and the key files to a **public** GitHub repository's `gh-pages` branch through GitHub's REST API (no git install needed), with a fine-grained token limited to that one repository and kept with `safeStorage`. GitHub Pages serves it in about a minute.
 - GitHub Pages is public even from a private repository on a paid plan, which is why everything about a team is encrypted (§5). The site's code is public; that is fine.
-- The map sheets (the 4096 px copies) are part of the site. They show terrain only. Whether to encrypt them too is an open question (§11).
+- The map sheets (the 4096 px copies) are part of the site. They show terrain only. Whether to encrypt them too is an open question (§12).
 - Works on a phone: a player can read the board on a second screen during a session.
 - Limits that matter at this size: 1 GB per site, about 10 Pages builds an hour, 100 GB of traffic a month. A Publish is one build.
 
-## 10. What changes elsewhere
+## 10. Automation
+
+The aim: after the one-time setup, the Game Master's only upkeep is to open the app and run sessions as now. Everything below is automatic unless the Game Master turns it off (Settings → Player Access).
+
+### 10.1 Inside the app
+
+- **Publish on its own** whenever the players' picture changes: an order written, a report or proposal applied, a cycle closed, a code issued or revoked. Changes close together are gathered into one Publish (wait a minute after the last change), which keeps well inside the Pages build limit. The **Publish** button stays for doing it at once.
+- **Announce on its own** as part of each Publish (§8).
+- **Collect the inbox** when the campaign opens and every few minutes while the app is open (§6.4).
+- **Apply player reports on their own** through the Player reports responsibility in `autonomy.ts`, or hold them for Approvals.
+- **Debrief answers**: when only one player answers, or all answers agree, they are taken as the team's on their own. The Game Master is asked only when answers disagree (§7).
+- **Warnings, not chores**: the Dashboard says when the GitHub token is close to expiring (fine-grained tokens last at most a year), when a Publish or a collection failed and why, and when the Worker is near a free-plan limit.
+
+### 10.2 With the app closed: a scheduled task (optional)
+
+- The app can register a Windows scheduled task that runs it with no window (as `npm run e2e` already runs it) every hour or at chosen times: collect the inbox, apply what applies on its own, Publish, then exit. The PC must be on; the campaign file stays where it is.
+- It never runs an AI job. Planning, orders and evaluations still start from the Game Master or the player flow, so no AI money is spent while nobody is watching.
+- Off by default. Turned on and off in Settings → Player Access; the app removes the task when turned off or uninstalled.
+
+### 10.3 Always on: the Cloudflare Worker (free plan)
+
+A small Worker on Cloudflare's **free plan** (about 100,000 requests a day; no card, no trial, no subscription; check the limits at sign-up). Its address is the free `<name>.workers.dev`; a custom domain is not needed. At this group's size it uses a small fraction of the free limits. It does three things, and nothing else:
+
+1. **The inbox.** Takes a signed submission from the page, answers "received", and keeps it (Workers KV, free) until the app collects it with the inbox key, then deletes it. It does not read or check the message; the app checks signatures, because only the app knows the codes.
+2. **Receipts in Discord.** Posts "Spot report received from Team 2" to the team's channel through its webhook, so players know it arrived even while the Game Master's PC is off. The kind and team only, never the content.
+3. **Slash commands in Discord.** `/board` (the site's link), `/status` (how many of the team's reports are waiting to be taken in, and when the board was last published), `/spotrep` (a link that opens the board's spot report form). They answer from what the Worker itself holds; none of them reads or changes the campaign.
+
+What the Worker never has: the campaign file, any player code, any board key, the AI key, or anything of the enemy. If it is lost or deleted, nothing is lost but messages not yet collected.
+
+Setting it up: the app deploys the Worker itself through Cloudflare's API with a token the Game Master pastes in once (kept with `safeStorage`), so no Cloudflare tools need installing.
+
+### 10.4 What is not automated, on purpose
+
+- **The campaign never moves to the cloud.** A fully hands-off campaign (the AI planning and evaluating with the PC off) would mean putting the campaign file, which holds the enemy's whole picture, and the AI key on a server. That breaks §2 and is a different project.
+- Issuing and revoking codes, and handing them to players, stay with the Game Master.
+
+### 10.5 The Game Master's upkeep
+
+| When | What |
+|---|---|
+| Once (about an hour, the app walks through it) | GitHub repository and token; Cloudflare account and token; Discord channels, announce webhooks and the slash command app; a code for each player |
+| Each session | Open the app before the session, as now. Nothing else |
+| Now and then | A code when someone joins or leaves; a new GitHub token about once a year (the app warns); a look at Approvals if player reports are held |
+
+## 11. What changes elsewhere
 
 - `world.ts`: `ACTORS` gains `player`.
 - `autonomy.ts`: a responsibility `playerReports`, and `responsibilityOf` places player proposals there.
 - Storage: schema step 13 for player codes and inbox progress in `setting`; nothing else new in the campaign file.
-- `src/main/`: a `PlayerAccessService` (codes, building and encrypting boards, publishing to GitHub, reading the inbox, announcing), with the GitHub token, bot token and webhooks stored like the AI key.
+- `src/main/`: a `PlayerAccessService` (codes, building and encrypting boards, publishing to GitHub, collecting the inbox, announcing, the automatic Publish and collection of §10.1, the scheduled task of §10.2), with the GitHub token, Cloudflare token, inbox key and webhooks stored like the AI key.
+- `worker/`: the Cloudflare Worker's source (§10.3), deployed by the app.
 - `src/shared/board.ts`: builds a team's board from the existing player-safe views. Pure, tested.
 - Renderer: Player Access screen (Game Master); a Publish button and the inbox count on the Dashboard (the count only, no content, in Player mode); After Action panel 3 shows players' debrief answers.
 - `guide.ts`: a step for Publish once a mission's order or after action report is ready, pointing at the Dashboard button.
-- Tests: no enemy data in a board or a headline; codes and Game Master settings never in a board; a board for one team holds nothing addressed to another; signature checks; replayed `id`s dropped; revoked codes refused.
+- Tests: no enemy data in a board or a headline; codes and Game Master settings never in a board; a board for one team holds nothing addressed to another; signature checks; replayed `id`s dropped; revoked codes refused; the Worker's receipts and slash command answers carry no content.
 
-## 11. Open questions
+## 12. Open questions
 
 - **Map sheets public or encrypted?** Public is simpler and loads faster; depends also on whether the terrain's map may be published.
 - **What a team leader's code unlocks.** The same as the team, or also another team's taskings when teams work together?
 - **Who merges debrief answers** if the Game Master is not at the session: could the team leader's answers count as the team's?
-- **Discord to check before building:** that a bot which never connects to the gateway can read a channel through REST; that the Message Content intent (needed to read posts by webhooks) is a switch in the developer portal for a bot in one server; that Discord's webhook endpoint accepts a post from a browser page (CORS). If the last fails, the fallback is a small Cloudflare Worker that only forwards (§12).
-- **One inbox channel or one per team.** One per team keeps a stray webhook from mixing teams; one is simpler to set up.
+- **The Worker as the inbox, or beside a Discord inbox.** The proposal now takes submissions through the Worker (§6.3, §10.3). If the Discord inbox is kept instead, three things need checking before building: that a bot which never connects to the gateway can read a channel through REST; that the Message Content intent (needed to read posts by webhooks) is a switch in the developer portal for a bot in one server; that Discord's webhook endpoint accepts a post from a browser page (CORS).
+- **Worker free-plan limits** to confirm at sign-up (requests a day, KV writes a day). At 6 to 12 players they should not be reached.
+- **The scheduled task (§10.2):** worth building in the first round, or only once automatic Publish inside the app has been used for a while?
 
-## 12. Later
+## 13. Later
 
-- **A Cloudflare Worker** (free, serverless, always on) as the inbox instead of Discord, if Discord gets in the way, or to answer a `/spotrep` slash command inside Discord itself. The submission format stays the same.
 - **Requests to the TOC** answered by the BLUFOR TOC job.
 - **Live updates** while the Game Master's app is open, through a tunnel, if waiting for Publish ever feels slow.
+- **More slash commands**, if the three in §10.3 are used: each answers only from what the Worker holds.
 
-## 13. Build order
+## 14. Build order
 
 1. `board.ts` and its tests: a team's board from the existing views, nothing enemy in it.
 2. Codes and encryption: Player Access screen, wrapped keys, a local test page that opens a board with a code.
-3. Publish to GitHub Pages: the site, the token, the orphan commit.
-4. Spot reports through the Discord inbox, intake as proposals, the Player reports responsibility.
-5. Announcements.
+3. Publish to GitHub Pages: the site, the token, the orphan commit; automatic Publish (§10.1).
+4. The Worker and spot reports: the app deploys it, collects the inbox on its own, intake as proposals, the Player reports responsibility.
+5. Announcements, and the Worker's receipts in Discord.
 6. Map pins, lines and strings from players.
-7. Debrief answers from several players.
+7. Debrief answers from several players, taken on their own when they agree.
+8. Slash commands; the scheduled task (§10.2).
 
-## 14. Decisions so far
+## 15. Decisions so far
 
 - Only the Game Master installs the app; players use a browser. (2026-11-22)
 - Everyone but the Game Master is in Player mode and signs in to one team. (2026-11-22)
 - The Game Master hands out personal codes. (2026-11-22)
 - First submissions: spot reports, then map pins and lines, then debrief answers. (2026-11-22)
 - GitHub Pages for reading, Discord for the inbox and announcements, no server. (2026-11-22)
+- No paid plans: GitHub Pages, Discord and a Cloudflare Worker on the free plan. The Worker is part of the plan; the proposal uses it as the inbox (open question §12). (2026-11-24)
+- Automate the Game Master's upkeep inside the app (§10); the campaign file never moves to the cloud. (2026-11-24)
