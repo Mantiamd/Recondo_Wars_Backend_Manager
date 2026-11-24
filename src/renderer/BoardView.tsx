@@ -1,4 +1,4 @@
-import { useState, type PointerEvent } from 'react'
+import { useEffect, useRef, useState, type PointerEvent } from 'react'
 import type { TeamBoard } from '../shared/board'
 import { MARK_LIMITS, MARK_PAPERS, MARK_PENS, markLength, thinLine, type MapMark, type MarkPoint } from '../shared/mapMark'
 import { mapSheet } from './mapImages'
@@ -77,6 +77,31 @@ export function marksOf(notes: DraftNote[], lines: DraftLine[], strings: DraftSt
 // The most a mark may weigh when sent, under the inbox's limit with room for the signature.
 const MARK_BYTES = 14_000
 
+// How far the map zooms in. The sheet is 4096 px across, so even fully zoomed on a phone it stays sharp.
+const MAX_ZOOM = 6
+// A finger that moves less than this (in screen pixels) between down and up is a tap.
+const TAP = 10
+
+interface View {
+  zoom: number
+  x: number
+  y: number
+}
+
+// Keeps the zoomed sheet covering the frame: no empty edge is ever pulled into view.
+function clampView(view: View, size: number): View {
+  const zoom = Math.min(MAX_ZOOM, Math.max(1, view.zoom))
+  const low = size - size * zoom
+  return { zoom, x: Math.min(0, Math.max(low, view.x)), y: Math.min(0, Math.max(low, view.y)) }
+}
+
+// Zooms by `factor` about a point of the frame (in pixels from its top left), keeping that point where it is.
+function zoomAbout(view: View, factor: number, cx: number, cy: number, size: number): View {
+  const zoom = Math.min(MAX_ZOOM, Math.max(1, view.zoom * factor))
+  const k = zoom / view.zoom
+  return clampView({ zoom, x: cx - (cx - view.x) * k, y: cy - (cy - view.y) * k }, size)
+}
+
 const lengthText = (metres: number) => (metres >= 1000 ? `${(metres / 1000).toFixed(2)} km` : `${Math.round(metres)} m`)
 
 function BoardMap({ board, onMark }: { board: TeamBoard; onMark?: SendMark }) {
@@ -96,6 +121,26 @@ function BoardMap({ board, onMark }: { board: TeamBoard; onMark?: SendMark }) {
   const [pins, setPins] = useState<MarkPoint[]>([])
   const [markMessage, setMarkMessage] = useState<{ ok: boolean; text: string }>()
   const [sending, setSending] = useState(false)
+  // Zoom and pan: pinch with two fingers (or the mouse wheel, or the buttons); in Look one finger drags once zoomed.
+  const [view, setView] = useState<View>({ zoom: 1, x: 0, y: 0 })
+  const frameRef = useRef<HTMLDivElement>(null)
+  const sheetRef = useRef<HTMLDivElement>(null)
+  const fingers = useRef(new Map<number, { x: number; y: number }>())
+  const gesture = useRef<{ pinch?: { dist: number; mx: number; my: number }; pinched: boolean; start?: { x: number; y: number }; last?: { x: number; y: number } }>({ pinched: false })
+  const sizeOf = () => frameRef.current?.getBoundingClientRect().width ?? 1
+  useEffect(() => {
+    // The wheel zooms the map, not the page: React's own wheel listener cannot stop the page scrolling.
+    const el = frameRef.current
+    if (!el) return
+    const wheel = (e: WheelEvent) => {
+      e.preventDefault()
+      const box = el.getBoundingClientRect()
+      setView((v) => zoomAbout(v, e.deltaY < 0 ? 1.25 : 0.8, e.clientX - box.left, e.clientY - box.top, box.width))
+    }
+    el.addEventListener('wheel', wheel, { passive: false })
+    return () => el.removeEventListener('wheel', wheel)
+  }, [mapName])
+  useEffect(() => setView({ zoom: 1, x: 0, y: 0 }), [mapName])
   const map = board.map.maps.find((m) => m.worldName === mapName)
   if (!map) return null
   const sheet = mapSheet(map.worldName)
@@ -104,9 +149,10 @@ function BoardMap({ board, onMark }: { board: TeamBoard; onMark?: SendMark }) {
   const fx = (x: number) => frame.left + (x / map.worldSize) * (frame.right - frame.left)
   const fy = (y: number) => frame.top + (1 - y / map.worldSize) * (frame.bottom - frame.top)
   const line = (points: MarkPoint[]) => points.map(([x, y]) => `${fx(x)},${fy(y)}`).join(' ')
-  // Where the pointer is, in map metres, kept inside the terrain.
-  const metresAt = (e: PointerEvent<HTMLDivElement>): MarkPoint => {
-    const box = e.currentTarget.getBoundingClientRect()
+  // Where the pointer is, in map metres, kept inside the terrain. The sheet's own box is measured as zoomed and
+  // panned, so this holds at any zoom.
+  const metresAt = (e: { clientX: number; clientY: number }): MarkPoint => {
+    const box = sheetRef.current!.getBoundingClientRect()
     const u = (e.clientX - box.left) / box.width
     const v = (e.clientY - box.top) / box.height
     const clamp = (n: number) => Math.min(map.worldSize, Math.max(0, n))
@@ -119,24 +165,88 @@ function BoardMap({ board, onMark }: { board: TeamBoard; onMark?: SendMark }) {
     setTool(next)
     setMarkMessage(undefined)
   }
+  // One handler for every finger, mouse and pen on the map. Two fingers always zoom and pan, and end any line being
+  // drawn. One finger draws with the pencil; with a note or a string it places a pin when it lifts, if it barely
+  // moved (so the first finger of a pinch never drops a pin); in Look it drags the zoomed map.
+  const frameXY = (e: PointerEvent<HTMLDivElement>) => {
+    const box = frameRef.current!.getBoundingClientRect()
+    return { x: e.clientX - box.left, y: e.clientY - box.top }
+  }
   const down = (e: PointerEvent<HTMLDivElement>) => {
-    const at = metresAt(e)
-    if (tool === 'pin') setPinAt(at)
-    else if (tool === 'string' && pins.length < MARK_LIMITS.stringPins) setPins([...pins, at])
-    else if (tool === 'pencil' && lines.length < MARK_LIMITS.strokesAtOnce) {
+    if (e.pointerType === 'mouse' && e.button !== 0) return
+    fingers.current.set(e.pointerId, { x: e.clientX, y: e.clientY })
+    const g = gesture.current
+    if (fingers.current.size === 2) {
+      const [a, b] = [...fingers.current.values()]
+      const box = frameRef.current!.getBoundingClientRect()
+      g.pinch = { dist: Math.hypot(a!.x - b!.x, a!.y - b!.y), mx: (a!.x + b!.x) / 2 - box.left, my: (a!.y + b!.y) / 2 - box.top }
+      g.pinched = true
+      setDrawing(undefined)
+      return
+    }
+    if (fingers.current.size > 2) return
+    g.pinched = false
+    g.start = { x: e.clientX, y: e.clientY }
+    g.last = frameXY(e)
+    if (onMark && tool === 'pencil' && lines.length < MARK_LIMITS.strokesAtOnce) {
       e.currentTarget.setPointerCapture(e.pointerId)
-      setDrawing([at])
+      setDrawing([metresAt(e)])
     }
   }
   const move = (e: PointerEvent<HTMLDivElement>) => {
-    if (drawing && drawing.length < MARK_LIMITS.strokePoints * 4) setDrawing([...drawing, metresAt(e)])
+    if (!fingers.current.has(e.pointerId)) return
+    fingers.current.set(e.pointerId, { x: e.clientX, y: e.clientY })
+    const g = gesture.current
+    if (g.pinch && fingers.current.size >= 2) {
+      const [a, b] = [...fingers.current.values()]
+      const box = frameRef.current!.getBoundingClientRect()
+      const dist = Math.hypot(a!.x - b!.x, a!.y - b!.y)
+      const mx = (a!.x + b!.x) / 2 - box.left
+      const my = (a!.y + b!.y) / 2 - box.top
+      const last = g.pinch
+      setView((v) => zoomAbout({ ...v, x: v.x + mx - last.mx, y: v.y + my - last.my }, last.dist > 0 ? dist / last.dist : 1, mx, my, box.width))
+      g.pinch = { dist, mx, my }
+      return
+    }
+    if (drawing && drawing.length < MARK_LIMITS.strokePoints * 4) return setDrawing([...drawing, metresAt(e)])
+    if ((!onMark || tool === 'look') && g.last && !g.pinched) {
+      const at = frameXY(e)
+      const dx = at.x - g.last.x
+      const dy = at.y - g.last.y
+      g.last = at
+      setView((v) => (v.zoom > 1 ? clampView({ ...v, x: v.x + dx, y: v.y + dy }, sizeOf()) : v))
+    }
   }
-  const up = () => {
-    if (!drawing) return
-    const kept = thinLine(drawing, map.worldSize / 800).slice(0, MARK_LIMITS.strokePoints)
-    if (kept.length >= 2) setLines([...lines, { map: map.worldName, sheet: sheetId, pen, points: kept }])
-    setDrawing(undefined)
+  const up = (e: PointerEvent<HTMLDivElement>) => {
+    if (!fingers.current.delete(e.pointerId)) return
+    const g = gesture.current
+    if (fingers.current.size >= 1) {
+      // One finger of a pinch lifted: the other neither draws nor drops a pin.
+      g.pinch = undefined
+      g.last = undefined
+      return
+    }
+    g.pinch = undefined
+    const tapped = !g.pinched && g.start !== undefined && Math.hypot(e.clientX - g.start.x, e.clientY - g.start.y) < TAP
+    g.start = undefined
+    g.last = undefined
+    if (drawing) {
+      const kept = thinLine(drawing, map.worldSize / (800 * view.zoom)).slice(0, MARK_LIMITS.strokePoints)
+      if (kept.length >= 2) setLines([...lines, { map: map.worldName, sheet: sheetId, pen, points: kept }])
+      setDrawing(undefined)
+      return
+    }
+    if (!onMark || !tapped) return
+    const at = metresAt(e)
+    if (tool === 'pin') setPinAt(at)
+    else if (tool === 'string' && pins.length < MARK_LIMITS.stringPins) setPins([...pins, at])
   }
+  const zoomBy = (factor: number) => {
+    const size = sizeOf()
+    setView((v) => zoomAbout(v, factor, size / 2, size / 2, size))
+  }
+  // Pins and lines keep their size on screen as the sheet is zoomed.
+  const pinR = 0.004 / view.zoom
   // The string being run now counts as waiting once it has two pins.
   const allStrings = [...strings, ...(pins.length >= 2 ? [{ map: map.worldName, points: pins }] : [])]
   const waiting = [draftNotes.length ? count(draftNotes.length, 'note') : '', lines.length ? count(lines.length, 'line') : '', allStrings.length ? count(allStrings.length, 'string') : '']
@@ -225,8 +335,26 @@ function BoardMap({ board, onMark }: { board: TeamBoard; onMark?: SendMark }) {
           <input type="checkbox" checked={showOld} onChange={(e) => setShowOld(e.target.checked)} /> Show finished business
         </label>
       </div>
-      <div style={{ position: 'relative', width: '100%', maxWidth: 1000, aspectRatio: '1 / 1', background: '#efe9d8', overflow: 'hidden' }}>
-        {sheet && <img src={sheet.src} alt={`Map sheet of ${map.label}`} style={{ position: 'absolute', inset: 0, width: '100%', height: '100%' }} />}
+      <div
+        ref={frameRef}
+        onPointerDown={down}
+        onPointerMove={move}
+        onPointerUp={up}
+        onPointerCancel={up}
+        style={{
+          position: 'relative',
+          width: '100%',
+          maxWidth: 1000,
+          aspectRatio: '1 / 1',
+          background: '#efe9d8',
+          overflow: 'hidden',
+          // Unzoomed in Look, a finger on the map still scrolls the page; otherwise the map takes the gestures.
+          touchAction: (!onMark || tool === 'look') && view.zoom === 1 ? 'pan-y' : 'none',
+          cursor: onMark && tool !== 'look' ? 'crosshair' : view.zoom > 1 ? 'grab' : 'default'
+        }}
+      >
+        <div ref={sheetRef} style={{ position: 'absolute', inset: 0, transformOrigin: '0 0', transform: `translate(${view.x}px, ${view.y}px) scale(${view.zoom})` }}>
+        {sheet && <img draggable={false} src={sheet.src} alt={`Map sheet of ${map.label}`} style={{ position: 'absolute', inset: 0, width: '100%', height: '100%' }} />}
         <svg viewBox="0 0 1 1" preserveAspectRatio="none" style={{ position: 'absolute', inset: 0, width: '100%', height: '100%' }}>
           {board.map.strokes
             .filter((s) => s.map === map.worldName)
@@ -246,7 +374,7 @@ function BoardMap({ board, onMark }: { board: TeamBoard; onMark?: SendMark }) {
             points.length > 1 ? <polyline key={`str${i}`} points={line(points)} fill="none" stroke="#7a1f1f" strokeWidth={2} strokeDasharray="4 3" vectorEffect="non-scaling-stroke" /> : null
           )}
           {[...strings.filter((str) => str.map === map.worldName).flatMap((str) => str.points), ...pins, ...(pinAt ? [pinAt] : [])].map(([x, y], i) => (
-            <circle key={`pin${i}`} cx={fx(x)} cy={fy(y)} r={0.004} fill="#b3261e" stroke="#fff" strokeWidth={1} vectorEffect="non-scaling-stroke" />
+            <circle key={`pin${i}`} cx={fx(x)} cy={fy(y)} r={pinR} fill="#b3261e" stroke="#fff" strokeWidth={1} vectorEffect="non-scaling-stroke" />
           ))}
           {notes
             .filter((n) => n.area)
@@ -266,15 +394,15 @@ function BoardMap({ board, onMark }: { board: TeamBoard; onMark?: SendMark }) {
                 left: `${fx(n.pos[0]) * 100}%`,
                 top: `${fy(n.pos[1]) * 100}%`,
                 transform: 'translate(-50%, -100%)',
-                padding: '2px 6px',
-                fontSize: 11,
-                maxWidth: 140,
+                padding: `${2 / view.zoom}px ${6 / view.zoom}px`,
+                fontSize: 11 / view.zoom,
+                maxWidth: 140 / view.zoom,
                 whiteSpace: 'nowrap',
                 overflow: 'hidden',
                 textOverflow: 'ellipsis',
                 background: PAPER_COLOURS[n.paper] ?? '#fff',
                 color: '#1d1d1b',
-                border: '1px solid #00000055',
+                border: `${1 / view.zoom}px solid #00000055`,
                 opacity: n.old ? 0.6 : 1
               }}
             >
@@ -293,24 +421,37 @@ function BoardMap({ board, onMark }: { board: TeamBoard; onMark?: SendMark }) {
                 left: `${fx(n.pos[0]) * 100}%`,
                 top: `${fy(n.pos[1]) * 100}%`,
                 transform: 'translate(-50%, -100%)',
-                padding: '2px 6px',
-                fontSize: 11,
-                maxWidth: 140,
+                padding: `${2 / view.zoom}px ${6 / view.zoom}px`,
+                fontSize: 11 / view.zoom,
+                maxWidth: 140 / view.zoom,
                 whiteSpace: 'nowrap',
                 overflow: 'hidden',
                 textOverflow: 'ellipsis',
                 background: PAPER_COLOURS[n.paper] ?? '#fff',
                 color: '#1d1d1b',
-                border: '1px dashed #1d1d1b',
+                border: `${1 / view.zoom}px dashed #1d1d1b`,
                 opacity: 0.85
               }}
             >
               {n.title}
             </div>
           ))}
-        {onMark && tool !== 'look' && (
-          <div onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={up} style={{ position: 'absolute', inset: 0, cursor: 'crosshair', touchAction: 'none' }} />
-        )}
+        {/* With a tool in hand, the notes on the map are not buttons: a tap on one places a pin there instead. */}
+        {onMark && tool !== 'look' && <div style={{ position: 'absolute', inset: 0 }} />}
+        </div>
+        <div className="button-row" onPointerDown={(e) => e.stopPropagation()} style={{ position: 'absolute', top: 6, right: 6, margin: 0, gap: 4 }}>
+          <button aria-label="Zoom in" onClick={() => zoomBy(1.6)} disabled={view.zoom >= MAX_ZOOM} style={{ minWidth: 36, padding: '4px 8px' }}>
+            +
+          </button>
+          <button aria-label="Zoom out" onClick={() => zoomBy(1 / 1.6)} disabled={view.zoom <= 1} style={{ minWidth: 36, padding: '4px 8px' }}>
+            −
+          </button>
+          {view.zoom > 1 && (
+            <button className="secondary" onClick={() => setView({ zoom: 1, x: 0, y: 0 })} style={{ padding: '4px 8px' }}>
+              Reset
+            </button>
+          )}
+        </div>
       </div>
       {onMark && tool === 'pin' && pinAt && (
         <div className="result">
