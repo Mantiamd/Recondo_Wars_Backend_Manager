@@ -187,11 +187,15 @@ export async function openSite(code: unknown, read: (path: string) => Promise<st
 
 // --- What players send back (proposal section 6.2) -----------------------------------------------------------------
 
+// What a player sends: a spot report (spotReport.ts) or a mark on the Operations Map (mapMark.ts).
+export const SUBMISSION_KINDS = ['spot', 'map'] as const
+export type SubmissionKind = (typeof SUBMISSION_KINDS)[number]
+
 // One message from a team board. `lookup` says whose code signed it; `sig` is an HMAC-SHA-256 over everything else,
 // with the key only that code gives. The Worker stores it unread; the app checks the signature.
 export interface Submission {
   id: string
-  kind: 'spot'
+  kind: SubmissionKind
   lookup: string
   boardVersion: number
   sentAt: string
@@ -216,8 +220,8 @@ export async function signSubmission(keys: SignInKeys, message: Omit<Submission,
 export async function verifySubmission(signKey: string, raw: unknown): Promise<Submission | undefined> {
   if (typeof raw !== 'object' || raw === null) return undefined
   const m = raw as Record<string, unknown>
-  if (typeof m.id !== 'string' || m.kind !== 'spot' || typeof m.lookup !== 'string' || typeof m.boardVersion !== 'number' || typeof m.sentAt !== 'string' || typeof m.sig !== 'string') return undefined
-  const message = { id: m.id, kind: m.kind, lookup: m.lookup, boardVersion: m.boardVersion, sentAt: m.sentAt, payload: m.payload } as const
+  if (typeof m.id !== 'string' || !SUBMISSION_KINDS.includes(m.kind as SubmissionKind) || typeof m.lookup !== 'string' || typeof m.boardVersion !== 'number' || typeof m.sentAt !== 'string' || typeof m.sig !== 'string') return undefined
+  const message = { id: m.id, kind: m.kind as SubmissionKind, lookup: m.lookup, boardVersion: m.boardVersion, sentAt: m.sentAt, payload: m.payload } as const
   try {
     const ok = await subtle().verify('HMAC', await hmacKey(signKey, ['verify']), fromBase64(m.sig), new TextEncoder().encode(signedText(message)))
     return ok ? { ...message, sig: m.sig } : undefined

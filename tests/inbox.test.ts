@@ -13,6 +13,7 @@ import { missionIo } from '../src/main/missions'
 import { PlayerAccessService } from '../src/main/playerAccess'
 import { CampaignStore } from '../src/main/storage/campaignStore'
 import { MapStore } from '../src/main/storage/mapStore'
+import { TocMapStore } from '../src/main/storage/tocMapStore'
 import { WorldStore } from '../src/main/storage/worldStore'
 import { DEFAULT_AUTONOMY } from '../src/shared/autonomy'
 import { deriveKeys, newSalt, openSite, signSubmission, verifySubmission } from '../src/shared/boardCrypto'
@@ -235,8 +236,8 @@ describe('spot reports from the team board', () => {
     if (!opened.ok) throw new Error(opened.message)
     return { code: issued.code, board: opened.board, keys: opened.keys }
   }
-  const send = async (keys: { lookup: string; signKey: string }, payload: unknown = SPOT, id?: string) => {
-    const signed = await signSubmission(keys, { kind: 'spot', boardVersion: 1, sentAt: '2026-11-24T10:00:00Z', payload, ...(id ? { id } : {}) })
+  const send = async (keys: { lookup: string; signKey: string }, payload: unknown = SPOT, id?: string, kind: 'spot' | 'map' = 'spot') => {
+    const signed = await signSubmission(keys, { kind, boardVersion: 1, sentAt: '2026-11-24T10:00:00Z', payload, ...(id ? { id } : {}) })
     await worker.fetch(new Request('https://x.workers.dev/submit', { method: 'POST', body: JSON.stringify(signed) }), { INBOX: kv, INBOX_KEY: 'unused', ALLOW_ORIGIN: '' })
     return signed
   }
@@ -290,5 +291,32 @@ describe('spot reports from the team board', () => {
     service.setCloudflareToken(id, cf.token)
     const settings = campaigns.withDb(id, (db) => (db.prepare('SELECT value FROM setting').all() as { value: string }[]).map((r) => r.value).join(' '))
     expect(settings).not.toContain(cf.token)
+  })
+
+  it('takes notes, grease pencil lines and strings onto the Operations Map, signed with the player’s name', async () => {
+    const { code, board, keys } = await ready()
+    const map = 'rtbf_tien_giang'
+    expect(board.map.sheets.filter((s) => !s.old).map((s) => s.id)).toEqual(['standing'])
+    await send(keys, { op: 'pin', map, pos: [4520, 8730], paper: 'pink', title: 'Fresh tracks', body: 'Heading east', author: 'Someone else' }, undefined, 'map')
+    await send(keys, { op: 'lines', map, sheet: 'standing', pen: 'red', lines: [[[100, 100], [200, 200]], [[300, 300], [400, 300], [500, 350]]] }, undefined, 'map')
+    await send(keys, { op: 'string', map, points: [[0, 0], [1000, 0]] }, undefined, 'map')
+    // An overlay the player's board does not show, a note with no title, a point off the map, an unknown kind.
+    await send(keys, { op: 'lines', map, sheet: 'm99', pen: 'red', lines: [[[1, 1], [2, 2]]] }, undefined, 'map')
+    await send(keys, { op: 'pin', map, pos: [1, 1], paper: 'pink', title: '  ', body: '' }, undefined, 'map')
+    await send(keys, { op: 'string', map, points: [[0, 0], [999999, 0]] }, undefined, 'map')
+    await send(keys, { op: 'erase', map }, undefined, 'map')
+    expect(await service.collect(id)).toEqual({ ok: true, message: '3 marks put on the Operations Map, 4 dropped (unsigned, repeated or not readable).', taken: 3, held: 0, dropped: 4 })
+    const toc = new TocMapStore(campaigns)
+    expect(toc.pins(id)).toEqual([expect.objectContaining({ map, pos: [4520, 8730], paper: 'pink', title: 'Fresh tracks', body: 'Heading east', author: 'PO2 Miller', by: 'player' })])
+    expect(toc.strokes(id).map((s) => [s.sheet, s.pen, s.points.length])).toEqual([['standing', 'red', 2], ['standing', 'red', 3]])
+    expect(toc.strings(id).map((s) => s.points)).toEqual([[[0, 0], [1000, 0]]])
+    // They are on the next board.
+    await service.publish(id)
+    const files = gh.files()
+    const opened = await openSite(code, async (p) => files[p])
+    if (!opened.ok) throw new Error(opened.message)
+    expect(opened.board.map.notes.some((n) => n.title === 'Fresh tracks')).toBe(true)
+    expect(opened.board.map.strokes).toHaveLength(2)
+    expect(opened.board.map.strings).toHaveLength(1)
   })
 })

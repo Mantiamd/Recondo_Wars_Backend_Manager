@@ -1,0 +1,36 @@
+// What a player may put on the Operations Map from the team board (docs/PLAYER_ACCESS_PROPOSAL.md section 6.1,
+// kind 2): a pinned note, grease pencil lines, or a string from pin to pin. The players' page builds one of these and
+// signs it; the app checks it with the TOC Map's own rules (cleanNewNote, cleanStrokes, cleanString in tocMap.ts) and
+// stores it as a map_note, map_stroke or map_string. Points are in map metres, as the TOC Map keeps them.
+//
+// It imports nothing, because the players' page imports it and is published in the clear. The values below mirror
+// the TOC Map's own (OWN_PAPERS, PENS, LIMITS); tests/mapMark.test.ts checks that they agree.
+
+export type MarkPoint = [number, number]
+
+export type MapMark =
+  | { op: 'pin'; map: string; pos: MarkPoint; paper: string; title: string; body: string }
+  | { op: 'lines'; map: string; sheet: string; pen: string; lines: MarkPoint[][] }
+  | { op: 'string'; map: string; points: MarkPoint[] }
+
+export const MARK_PAPERS = ['pink', 'lilac', 'white'] as const
+export const MARK_PENS = ['black', 'red', 'blue', 'green'] as const
+export const MARK_LIMITS = { title: 60, body: 2000, strokePoints: 1500, strokesAtOnce: 200, stringPins: 30 } as const
+
+// A string's length in metres, pin to pin.
+export const markLength = (points: readonly MarkPoint[]): number =>
+  points.slice(1).reduce((sum, [x, y], i) => sum + Math.hypot(x - points[i]![0], y - points[i]![1]), 0)
+
+// Drops points closer than `gap` metres to the last one kept, so a line drawn by hand stays small enough to send.
+export function thinLine(points: readonly MarkPoint[], gap: number): MarkPoint[] {
+  const kept: MarkPoint[] = []
+  for (const p of points) {
+    const last = kept[kept.length - 1]
+    if (!last || Math.hypot(p[0] - last[0], p[1] - last[1]) >= gap) kept.push([Math.round(p[0]), Math.round(p[1])])
+  }
+  const end = points[points.length - 1]
+  const last = kept[kept.length - 1]
+  // The line still ends where it was drawn to.
+  if (end && last && (last[0] !== Math.round(end[0]) || last[1] !== Math.round(end[1]))) kept.push([Math.round(end[0]), Math.round(end[1])])
+  return kept
+}

@@ -1,9 +1,11 @@
 import { StrictMode, useEffect, useState } from 'react'
 import { createRoot } from 'react-dom/client'
 import type { TeamBoard } from '../shared/board'
+import type { MapMark } from '../shared/mapMark'
 import { openSite, type SignInKeys } from '../shared/boardCrypto'
 import { BoardView } from '../renderer/BoardView'
 import { SpotReportForm } from './SpotReportForm'
+import { sendToInbox } from './send'
 import '../renderer/styles.css'
 
 // The players' page (docs/PLAYER_ACCESS_PROPOSAL.md section 9), published to GitHub Pages beside the encrypted
@@ -94,7 +96,21 @@ function Page() {
             Sign out
           </button>
         </div>
-        <BoardView board={board} />
+        <BoardView
+          board={board}
+          {...(keys && board.inbox
+            ? {
+                onMark: async (mark: MapMark) => {
+                  try {
+                    await sendToInbox(board, keys, 'map', mark)
+                    return { ok: true, message: 'Sent. It shows on the map once the Game Master’s app has taken it in and published.' }
+                  } catch (error) {
+                    return { ok: false, message: `Not sent: ${error instanceof Error ? error.message : String(error)}. Try again in a moment.` }
+                  }
+                }
+              }
+            : {})}
+        />
         {keys && <SpotReportForm board={board} keys={keys} />}
       </main>
     )

@@ -19,7 +19,7 @@ const KEEP_SECONDS = 60 * 60 * 24 * 30
 const BATCH = 100
 const CONFIG = 'config:receipts'
 const WEBHOOK = /^https:\/\/discord\.com\/api\/webhooks\/\d+\/[A-Za-z0-9_-]+$/
-const KINDS = { spot: 'Spot report' }
+const KINDS = { spot: 'Spot report', map: 'Map update' }
 // At most one receipt per sign-in every RECEIPT_GAP ms, in this copy of the Worker: a guard against someone posting
 // junk under a lookup copied from the public keys.json to flood a channel.
 const RECEIPT_GAP = 20000

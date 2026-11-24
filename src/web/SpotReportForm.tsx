@@ -1,7 +1,8 @@
 import { useState } from 'react'
 import type { TeamBoard } from '../shared/board'
-import { signSubmission, type SignInKeys } from '../shared/boardCrypto'
+import type { SignInKeys } from '../shared/boardCrypto'
 import { cleanSpot, SPOT_FIELDS, type SpotKey } from '../shared/spotReport'
+import { sendToInbox } from './send'
 
 // The spot report form on the players' page (docs/PLAYER_ACCESS_PROPOSAL.md section 6): SALUTE, signed with the
 // player's own key and sent to the team's inbox. The Game Master's app takes it in the next time it collects the
@@ -40,9 +41,7 @@ export function SpotReportForm({ board, keys }: { board: TeamBoard; keys: SignIn
     setBusy(true)
     setMessage(undefined)
     try {
-      const submission = await signSubmission(keys, { kind: 'spot', boardVersion: board.version, sentAt: new Date().toISOString(), payload: checked.value })
-      const response = await fetch(`${board.inbox}/submit`, { method: 'POST', headers: { 'Content-Type': 'text/plain' }, body: JSON.stringify(submission) })
-      if (!response.ok) throw new Error(`the inbox answered ${response.status}`)
+      const submission = await sendToInbox(board, keys, 'spot', checked.value)
       const kept = [{ at: submission.sentAt, text: SPOT_FIELDS.filter(({ key }) => checked.value[key]).map(({ letter, key }) => `${letter}: ${checked.value[key]}`).join(' · ') }, ...sent].slice(0, 20)
       try {
         localStorage.setItem(SENT, JSON.stringify(kept))

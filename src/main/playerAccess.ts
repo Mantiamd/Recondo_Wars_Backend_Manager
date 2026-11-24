@@ -4,10 +4,11 @@ import { join, relative, sep } from 'node:path'
 import type { DatabaseSync } from 'node:sqlite'
 import { ipcMain } from 'electron'
 import { announcement, ANNOUNCE_KINDS, boardMarks, headlines, type AnnounceKind } from '../shared/announce'
-import { teamBoards, type TeamBoard } from '../shared/board'
+import { teamBoard, teamBoards, type TeamBoard } from '../shared/board'
+import { cleanNewNote, cleanStrokes, cleanString, LIMITS } from '../shared/tocMap'
 import { DEFAULT_ITERATIONS, deriveKeys, newCode, newSalt, sealSite, toBase64, verifySubmission, type PlayerKeys, type SitePlayer } from '../shared/boardCrypto'
 import { isCampaignId } from '../shared/campaign'
-import type { BoardsStatus, CloudflareStatus, CollectResult, DiscordResult, DiscordView, GitHubStatus, LastCollect, LastNotice, LastPublish, PlayerAccessResult, PlayerAccessView, PreviewSiteResult, PublishResult } from '../shared/playerAccess'
+import type { BoardsStatus, CloudflareStatus, CollectResult, DiscordResult, DiscordView, GitHubStatus, LastCollect, LastNotice, LastPublish, PlayerAccessPerson, PlayerAccessResult, PlayerAccessView, PreviewSiteResult, PublishResult } from '../shared/playerAccess'
 import { cleanSpot, spotText } from '../shared/spotReport'
 import { ackInbox, CloudflareWorkers, configureInbox, readInbox, type CfFetch, type InboxFetch, type InboxSettings, type ReceiptConfig } from './cloudflare'
 import { cleanWebhook, postWebhook, webhookHint, type DiscordFetch } from './discord'
@@ -19,6 +20,7 @@ import { cleanRepo, GitHubPages, siteUrl, type Fetch, type SiteFile } from './gi
 import type { MissionService } from './missionService'
 import type { CampaignStore } from './storage/campaignStore'
 import type { MapStore } from './storage/mapStore'
+import { TocMapStore } from './storage/tocMapStore'
 import { WorldStore } from './storage/worldStore'
 
 // Player codes, the boards they open, and publishing them (docs/PLAYER_ACCESS_PROPOSAL.md sections 3 to 5 and 9).
@@ -123,6 +125,7 @@ export interface PlayerAccessOptions {
 
 export class PlayerAccessService {
   private readonly world: WorldStore
+  private readonly toc: TocMapStore
   private readonly iterations: number
 
   constructor(
@@ -134,6 +137,7 @@ export class PlayerAccessService {
     private readonly options: PlayerAccessOptions
   ) {
     this.world = new WorldStore(campaigns)
+    this.toc = new TocMapStore(campaigns)
     this.iterations = options.iterations ?? DEFAULT_ITERATIONS
   }
 
@@ -473,6 +477,7 @@ export class PlayerAccessService {
     if (!reports) return { ok: false, message: 'Not available here.' }
     const campaign = this.campaigns.get(id)!
     const counts = { taken: 0, held: 0, dropped: 0 }
+    let marks = 0
     for (let round = 0; round < 5; round++) {
       const read = await readInbox(inbox, this.options.inboxFetch)
       if (!read.ok) {
@@ -498,8 +503,15 @@ export class PlayerAccessService {
           continue
         }
         seen.add(signed.id)
-        const spot = cleanSpot(signed.payload, campaign.maps)
         const person = people.find((p) => p.id === code.person)
+        if (signed.kind === 'map') {
+          if (person && this.takeMark(id, signed.payload, person, now) === undefined) {
+            counts.taken++
+            marks++
+          } else counts.dropped++
+          continue
+        }
+        const spot = cleanSpot(signed.payload, campaign.maps)
         if ('problem' in spot || !person) {
           counts.dropped++
           continue
@@ -528,12 +540,56 @@ export class PlayerAccessService {
       if (!read.more) break
     }
     const total = counts.taken + counts.held + counts.dropped
-    const message =
-      total === 0
-        ? 'Nothing new in the inbox.'
-        : `${counts.taken} ${counts.taken === 1 ? 'report' : 'reports'} taken in${counts.held > 0 ? `, ${counts.held} waiting under Approvals` : ''}${counts.dropped > 0 ? `, ${counts.dropped} dropped (unsigned, repeated or not readable)` : ''}.`
+    const spots = counts.taken - marks
+    const parts = [
+      spots > 0 || (marks === 0 && counts.held === 0) ? `${spots} ${spots === 1 ? 'report' : 'reports'} taken in` : '',
+      marks > 0 ? `${marks} ${marks === 1 ? 'mark' : 'marks'} put on the Operations Map` : '',
+      counts.held > 0 ? `${counts.held} waiting under Approvals` : '',
+      counts.dropped > 0 ? `${counts.dropped} dropped (unsigned, repeated or not readable)` : ''
+    ].filter(Boolean)
+    const message = total === 0 ? 'Nothing new in the inbox.' : `${parts.join(', ')}.`
     this.campaigns.withDb(id, (db) => put(db, COLLECTED, JSON.stringify({ at: now.toISOString(), ok: true, message, ...counts })))
     return { ok: true, message, ...counts }
+  }
+
+  // A mark a player sent for the Operations Map (mapMark.ts), checked by the TOC Map's own rules and stored as the TOC
+  // Map stores what is pinned or drawn there, signed with the player's name. Lines go only on an overlay the
+  // player's own board shows (the standing one, or one of the team's own missions still under way), so nothing a
+  // player draws reaches another team's board. Answers with the problem, or undefined once it is stored.
+  private takeMark(id: string, payload: unknown, person: PlayerAccessPerson, now: Date): string | undefined {
+    const sources = boardSources(this.campaigns, this.maps, this.missions, id)
+    if (!sources || person.team === undefined || typeof payload !== 'object' || payload === null) return 'unreadable'
+    const input = payload as Record<string, unknown>
+    const stamp = now.toISOString()
+    if (input.op === 'pin') {
+      const checked = cleanNewNote({ map: input.map, pos: input.pos, paper: input.paper, title: input.title, body: input.body, author: person.name.slice(0, LIMITS.author) }, sources.maps)
+      if ('problem' in checked) return checked.problem
+      if (this.toc.pins(id).length >= LIMITS.notes) return 'full'
+      const { asGm: _asGm, ...pin } = checked.value
+      this.toc.addPin(id, { ...pin, by: 'player', gameTime: sources.campaign.gameTime, createdAt: stamp, updatedAt: stamp })
+      return undefined
+    }
+    if (input.op === 'lines') {
+      const sheets = (teamBoard(sources, person.team, { version: 0, publishedAt: '' })?.map.sheets ?? []).filter((s) => !s.old)
+      const lines = Array.isArray(input.lines) ? input.lines : []
+      const checked = cleanStrokes(
+        lines.map((points) => ({ map: input.map, sheet: input.sheet, pen: input.pen, points })),
+        sources.maps,
+        sheets
+      )
+      if ('problem' in checked) return checked.problem
+      if (this.toc.strokes(id).length + checked.value.length > LIMITS.strokes) return 'full'
+      this.toc.addStrokes(id, checked.value, stamp)
+      return undefined
+    }
+    if (input.op === 'string') {
+      const checked = cleanString({ map: input.map, points: input.points }, sources.maps)
+      if ('problem' in checked) return checked.problem
+      if (this.toc.strings(id).length >= LIMITS.strings) return 'full'
+      this.toc.addString(id, checked.value, stamp)
+      return undefined
+    }
+    return 'unknown'
   }
 
   // --- Discord (proposal section 8, and the receipts of section 10.3) -------------------------------------------------

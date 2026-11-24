@@ -70,6 +70,7 @@ All in the browser's built-in Web Crypto; no library and no server.
 
 1. **Spot report** — the S-2 Shop's SALUTE form (size, activity, location, unit, time, equipment), with a grid. Becomes a BLUFOR belief, graded as the S-2 Shop grades a new report.
 2. **Map pin, pencil line, string** — what the TOC Map lets players draw. Becomes a `map_note`, `map_stroke` or `map_string` with the player as author.
+   - Built (step 6): the board's map on the players' page has tools (Pin a note, Grease pencil, Pin and string) when the board has an inbox; a mark is `src/shared/mapMark.ts` (imports nothing, its papers, pencils and limits checked against the TOC Map's by `tests/mapMark.test.ts`), sent as kind `map`. `PlayerAccessService.takeMark` checks it with the TOC Map's own `cleanNewNote`, `cleanStrokes` and `cleanString` and stores it straight away: a note signed with the person's name (whatever name was sent) as `by: 'player'`, lines only on an overlay the player's own board shows (the standing one or the team's own mission still under way), so nothing drawn reaches another team. Map marks are not proposals and are not held under Approvals: they are the players' own wall, as on the TOC Map in the app. Players add only; taking a note or line down is still done on the TOC Map in the app.
 3. **Debrief answers** — each player answers the debrief questions for the mission just closed. The answers are gathered on After Action for the Game Master to merge (§7), instead of one person filling in panel 3 for the team.
 4. Later: **requests to the TOC** (resupply, a recon of a grid, a question to the S-2), which the BLUFOR TOC job could answer through `findOpportunities`.
 
@@ -199,7 +200,7 @@ Setting it up: the app deploys the Worker itself through Cloudflare's API with a
 3. Publish to GitHub Pages: the site, the token, the orphan commit; automatic Publish (§10.1), the Dashboard button and the guide step. (Built; first real Publish to `Mantiamd/team-boards` worked 2026-11-24.)
 4. The Worker and spot reports: the app deploys it, collects the inbox on its own, intake as proposals, the Player reports responsibility. (Built.)
 5. Announcements, and the Worker's receipts in Discord. (Built.)
-6. Map pins, lines and strings from players.
+6. Map pins, lines and strings from players. (Built.)
 7. Debrief answers from several players, taken on their own when they agree.
 8. Slash commands; the scheduled task (§10.2).
 
@@ -218,5 +219,6 @@ Setting it up: the app deploys the Worker itself through Cloudflare's API with a
 - Step 2 built: codes of 12 letters and digits, one salt per campaign, keys kept instead of codes, the Player Access screen and its try-out. (2026-11-24)
 - Step 3 split in two: manual Publish first; automatic Publish only after the first real Publish works. The token is limited to Contents; Pages is switched on by hand. (2026-11-24)
 - First real Publish worked; GitHub switched Pages on by itself when the `gh-pages` branch appeared. Step 3 finished with automatic Publish, on by default once a Publish has worked. (2026-11-24)
+- Step 6 built: players pin notes, draw lines and run strings from the board; they go straight onto the Operations Map (not held), and players can add but not take down. (2026-11-24)
 - Step 5 built: one Discord webhook per team, kept in the campaign; headlines name the kind and the 1 km square only, posted after each Publish; the Worker posts receipts. (2026-11-24)
 - Step 4 built: the Worker is the inbox (not a Discord channel); the app deploys it with a token from Cloudflare's "Edit Cloudflare Workers" template; the account's workers.dev name is chosen by the Game Master in Cloudflare's dashboard, never by the app. (2026-11-24)

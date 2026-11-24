@@ -7,7 +7,7 @@ import { describe, expect, it } from 'vitest'
 // the encryption, the board view and the map sheets (docs/PLAYER_ACCESS_PROPOSAL.md section 9).
 
 const ROOT = resolve(__dirname, '..')
-const ALLOWED = new Set(['src/web/main.tsx', 'src/web/SpotReportForm.tsx', 'src/shared/spotReport.ts', 'src/shared/boardCrypto.ts', 'src/renderer/BoardView.tsx', 'src/renderer/mapImages.ts', 'src/renderer/styles.css'])
+const ALLOWED = new Set(['src/web/main.tsx', 'src/web/SpotReportForm.tsx', 'src/web/send.ts', 'src/shared/mapMark.ts', 'src/shared/spotReport.ts', 'src/shared/boardCrypto.ts', 'src/renderer/BoardView.tsx', 'src/renderer/mapImages.ts', 'src/renderer/styles.css'])
 const PACKAGES = new Set(['react', 'react-dom/client', 'react/jsx-runtime'])
 
 // The modules a file imports at run time: `import type` is left out, since it is gone from the built page.
