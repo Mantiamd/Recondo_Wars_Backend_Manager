@@ -7,6 +7,7 @@ import { BELIEF_STATUS_CHOICES, BELIEF_STATUS_HELP, BELIEF_STATUS_LABELS, find, 
 import type { Mode } from '../navigation'
 import { useWorld, WorldRecords, type FieldText } from '../WorldRecords'
 import { RosterInCampaign } from '../RosterInCampaign'
+import { usePatches } from '../TeamPatch'
 import { HomeBasesPanel } from '../HomeBases'
 
 // The screens where the campaign's world is built and edited by hand. Each is a set of record lists over the same
@@ -129,17 +130,19 @@ export function AggressorScreen({ campaign }: Props) {
 
 export function TaskOrganizationScreen({ campaign, profile }: Props & { profile: CampaignProfile }) {
   const [view, setView] = useWorld(campaign)
+  const patches = usePatches(campaign.id, view)
   if (!view) return <div className="panel">Loading…</div>
   return (
     <>
       <RosterInCampaign campaign={campaign} world={view} onView={setView} />
-      <WorldRecords campaign={campaign} view={view} onView={setView} table="team" title={profile.terms.teamPlural} />
+      <WorldRecords campaign={campaign} view={view} onView={setView} table="team" title={profile.terms.teamPlural} patches={patches} />
       <WorldRecords
         campaign={campaign}
         view={view}
         onView={setView}
         table="person"
         title="People"
+        patches={patches}
         intro="Everyone on your side, counted exactly. A name or team changed here, for someone on the roster, changes on the roster and in every campaign they are in; status and rank are this campaign's own."
       />
       <WorldRecords

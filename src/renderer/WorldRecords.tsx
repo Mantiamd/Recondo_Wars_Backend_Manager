@@ -4,6 +4,7 @@ import type { CampaignSummary } from '../shared/campaign'
 import { mapLabel } from '../shared/maps'
 import { campaignChanged } from './Guide'
 import { find, nameOf, WORLD, type FieldDef, type FieldValue, type WorldRecord, type WorldTable } from '../shared/world'
+import { TeamPatch } from './TeamPatch'
 
 // One list-and-form editor for any kind of world record. The fields, their choices and their help text all come
 // from the record descriptions in shared/world.ts, and every save goes through the change service, so each edit
@@ -146,7 +147,8 @@ export function WorldRecords({
   intro,
   words = {},
   fieldText = {},
-  formHead
+  formHead,
+  patches
 }: {
   campaign: CampaignSummary
   view: WorldView
@@ -162,6 +164,8 @@ export function WorldRecords({
   fieldText?: Record<string, FieldText>
   // Shown at the top of the form, above the fields.
   formHead?: ReactNode
+  // Each team's patch from the roster, by team id: shown beside a team's name and beside a reference to a team.
+  patches?: Record<number, string>
 }) {
   const def = WORLD[table]
   // The roster's links are the app's own (world.ts `app`): never on the form, never sent from it.
@@ -245,7 +249,10 @@ export function WorldRecords({
             {records.map((r) => (
               <tr key={r.id} className={selected === r.id ? 'selected' : undefined} onClick={() => open(r)}>
                 {columns.map((f) => (
-                  <td key={f.key}>{cell(f, r.values[f.key], view, fieldText[f.key])}</td>
+                  <td key={f.key}>
+                    {patches && <TeamPatch src={patches[Number(table === 'team' && f.key === 'name' ? r.id : f.type === 'ref' && f.ref === 'team' ? r.values[f.key] : NaN)]} />}
+                    {cell(f, r.values[f.key], view, fieldText[f.key])}
+                  </td>
                 ))}
               </tr>
             ))}
