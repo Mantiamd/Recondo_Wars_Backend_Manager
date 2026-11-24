@@ -249,7 +249,7 @@ describe('spot reports from the team board', () => {
     const belief = world.state(id)!.knowledge.find((k) => k.values.side === 'blufor')!
     expect(belief.values).toMatchObject({ belief: spotText({ ...SPOT, grid: '04520873', map: 'rtbf_tien_giang' }), status: 'reported', source: 'PO2 Miller (Alpha Squad), from the team board', grid: '04520873' })
     expect(world.events(id).at(-1)).toMatchObject({ actor: 'player', reason: expect.stringContaining('Spot report from PO2 Miller') })
-    expect(kv.data.size).toBe(0)
+    expect([...kv.data.keys()].filter((k) => k.startsWith('msg:'))).toEqual([])
     // The next board shows it.
     await service.publish(id)
     expect(service.status(id)).toMatchObject({ upToDate: true })

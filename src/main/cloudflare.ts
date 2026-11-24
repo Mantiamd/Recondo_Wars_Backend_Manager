@@ -122,3 +122,19 @@ export async function ackInbox(inbox: InboxSettings, keys: string[], fetchImpl: 
     return false
   }
 }
+
+// Where the Worker posts its receipts: per sign-in lookup, the team's name and its Discord webhook. An inbox put up
+// before receipts existed answers 404, and must be set up again.
+export type ReceiptConfig = Record<string, { team: string; hook: string }>
+
+export async function configureInbox(inbox: InboxSettings, receipts: ReceiptConfig, fetchImpl: InboxFetch = fetch as unknown as InboxFetch): Promise<{ ok: true } | { ok: false; message: string }> {
+  try {
+    const response = await fetchImpl(`${inbox.url}/config`, { method: 'POST', headers: { Authorization: `Bearer ${inbox.key}`, 'Content-Type': 'application/json' }, body: JSON.stringify({ receipts }) })
+    if (response.status === 200) return { ok: true }
+    if (response.status === 404) return { ok: false, message: 'The inbox is older than receipts. Press Set up the inbox again to update it.' }
+    if (response.status === 401) return { ok: false, message: 'The inbox did not accept the app’s key. Set the inbox up again.' }
+    return { ok: false, message: `The inbox answered ${response.status}.` }
+  } catch (error) {
+    return { ok: false, message: `Could not reach the inbox: ${error instanceof Error ? error.message : String(error)}` }
+  }
+}

@@ -14,7 +14,7 @@ import type { MapImportResult, MapLayers, MapProbe, MapResult, MapSummary, NewMa
 import type { Point } from './mapSearch'
 import type { ResultSummary } from './rw2/exportDocument'
 import type { Issue } from './rw2/issues'
-import type { BoardsStatus, CloudflareStatus, CloudflareTokenResult, CollectResult, GitHubStatus, GitHubTokenResult, PlayerAccessResult, PlayerAccessView, PreviewSiteResult, PublishResult } from './playerAccess'
+import type { BoardsStatus, CloudflareStatus, CloudflareTokenResult, CollectResult, DiscordResult, GitHubStatus, GitHubTokenResult, PlayerAccessResult, PlayerAccessView, PreviewSiteResult, PublishResult } from './playerAccess'
 import type { NewMapString, NewPinnedNote, NewStroke, PinnedNoteChange, TocMapResult, TocMapView, TocStringResult, TocStrokeResult } from './tocMap'
 
 export type CampaignResult = { ok: true; campaign: CampaignSummary } | { ok: false; message: string }
@@ -246,4 +246,7 @@ export interface RwbmApi {
   setCloudflareToken: (campaignId: string, token: string | null) => Promise<CloudflareTokenResult>
   setupInbox: (campaignId: string) => Promise<PublishResult>
   collectInbox: (campaignId: string) => Promise<CollectResult>
+  setWebhook: (campaignId: string, team: number, url: string | null) => Promise<DiscordResult>
+  testWebhook: (campaignId: string, team: number) => Promise<DiscordResult>
+  setAnnounce: (campaignId: string, choice: { off?: string[]; receipts?: boolean }) => Promise<DiscordResult>
 }

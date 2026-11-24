@@ -12,5 +12,7 @@ export interface InboxEnv {
   ALLOW_ORIGIN?: string
 }
 
-declare const worker: { fetch(request: Request, env: InboxEnv): Promise<Response> }
+export type ReceiptPost = (url: string, init: { method: string; headers: Record<string, string>; body: string }) => Promise<unknown>
+
+declare const worker: { fetch(request: Request, env: InboxEnv, ctx?: { waitUntil(p: Promise<unknown>): void }, post?: ReceiptPost): Promise<Response> }
 export default worker

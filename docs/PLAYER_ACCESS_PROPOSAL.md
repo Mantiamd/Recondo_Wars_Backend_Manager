@@ -107,6 +107,7 @@ Each player can send answers to the same questions. On After Action (panel 3), t
 - On Publish, the app posts a headline for each thing new on that team's board since the last Publish: a new tasking or lead, a new intel report, the order ready, the after action report ready, a new journal entry. The line names the kind and, at most, a 1 km square. Never the content of a report, and never anything from the Game Master's side.
 - Headlines are built from the board itself, after it is filtered, so they cannot carry more than the board does. A test checks this.
 - Posting is optional per kind (Settings → Player Access).
+- Built (step 5): `src/shared/announce.ts` turns a board into marks (a key per tasking or lead, intel report, order, after action report and journal entry) and headlines ("New intel report (grid square 0506).", "The order is ready."). After each Publish that reached GitHub, `PlayerAccessService` posts one message per team with what is new since its channel was last told (`players:announced`), with the site's link and the ten-minute wait. A new webhook starts from what the board holds then, so the channel is not flooded; a failed post is tried again at the next Publish. Webhooks are kept in the campaign's settings (`players:discord`) and only `discord.com` is called (`src/main/discord.ts`), with mentions switched off. The Discord panel on Player Access takes a webhook per team, tests it, and switches each kind and the receipts on or off. `tests/announce.test.ts` checks that no text from the board reaches a headline.
 
 ## 9. The site
 
@@ -146,6 +147,7 @@ A small Worker on Cloudflare's **free plan** (about 100,000 requests a day; no c
 
 1. **The inbox.** Takes a signed submission from the page, answers "received", and keeps it (Workers KV, free) until the app collects it with the inbox key, then deletes it. It does not read or check the message; the app checks signatures, because only the app knows the codes.
 2. **Receipts in Discord.** Posts "Spot report received from Team 2" to the team's channel through its webhook, so players know it arrived even while the Game Master's PC is off. The kind and team only, never the content.
+   - Built (step 5): the app gives the Worker, through `POST /config` with the inbox key, each code's lookup with its team's name and webhook, and sends it again whenever that changes (a code issued or revoked, a webhook changed; checked every minute). The Worker cannot check a signature, and the lookups are public in `keys.json`, so a receipt only says something arrived: the app still checks each report. It posts at most one receipt per sign-in every 20 seconds. An inbox set up before step 5 answers 404 to `/config`, and the app asks for Set up the inbox again.
 3. **Slash commands in Discord.** `/board` (the site's link), `/status` (how many of the team's reports are waiting to be taken in, and when the board was last published), `/spotrep` (a link that opens the board's spot report form). They answer from what the Worker itself holds; none of them reads or changes the campaign.
 
 What the Worker never has: the campaign file, any player code, any board key, the AI key, or anything of the enemy. If it is lost or deleted, nothing is lost but messages not yet collected.
@@ -196,7 +198,7 @@ Setting it up: the app deploys the Worker itself through Cloudflare's API with a
 2. Codes and encryption: Player Access screen, wrapped keys, a try-out in the app that opens a board with a code. (Built.)
 3. Publish to GitHub Pages: the site, the token, the orphan commit; automatic Publish (§10.1), the Dashboard button and the guide step. (Built; first real Publish to `Mantiamd/team-boards` worked 2026-11-24.)
 4. The Worker and spot reports: the app deploys it, collects the inbox on its own, intake as proposals, the Player reports responsibility. (Built.)
-5. Announcements, and the Worker's receipts in Discord.
+5. Announcements, and the Worker's receipts in Discord. (Built.)
 6. Map pins, lines and strings from players.
 7. Debrief answers from several players, taken on their own when they agree.
 8. Slash commands; the scheduled task (§10.2).
@@ -216,4 +218,5 @@ Setting it up: the app deploys the Worker itself through Cloudflare's API with a
 - Step 2 built: codes of 12 letters and digits, one salt per campaign, keys kept instead of codes, the Player Access screen and its try-out. (2026-11-24)
 - Step 3 split in two: manual Publish first; automatic Publish only after the first real Publish works. The token is limited to Contents; Pages is switched on by hand. (2026-11-24)
 - First real Publish worked; GitHub switched Pages on by itself when the `gh-pages` branch appeared. Step 3 finished with automatic Publish, on by default once a Publish has worked. (2026-11-24)
+- Step 5 built: one Discord webhook per team, kept in the campaign; headlines name the kind and the 1 km square only, posted after each Publish; the Worker posts receipts. (2026-11-24)
 - Step 4 built: the Worker is the inbox (not a Discord channel); the app deploys it with a token from Cloudflare's "Edit Cloudflare Workers" template; the account's workers.dev name is chosen by the Game Master in Cloudflare's dashboard, never by the app. (2026-11-24)

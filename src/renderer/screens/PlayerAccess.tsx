@@ -5,6 +5,7 @@ import type { CampaignSummary } from '../../shared/campaign'
 import type { BoardsStatus, GitHubStatus, PlayerAccessView } from '../../shared/playerAccess'
 import { BoardView, boardTime } from '../BoardView'
 import { Busy } from '../Hourglass'
+import { PlayerDiscord } from './PlayerDiscord'
 import { PlayerInbox } from './PlayerInbox'
 
 // Player Access (docs/PLAYER_ACCESS_PROPOSAL.md): the Game Master issues each player a personal code that opens
@@ -342,6 +343,7 @@ export function PlayerAccess({ campaign }: { campaign: CampaignSummary }) {
           <Codes campaign={campaign} view={view} onView={setView} />
           <Publishing campaign={campaign} view={view} onView={setView} />
           <PlayerInbox campaign={campaign} view={view} onView={setView} />
+          <PlayerDiscord campaign={campaign} view={view} onView={setView} />
         </>
       ) : (
         <section className="panel">Loading…</section>

@@ -1,3 +1,5 @@
+import type { AnnounceKind } from './announce'
+
 // Player Access (docs/PLAYER_ACCESS_PROPOSAL.md): what the Game Master's screen shows and gets back. The codes and
 // the keys derived from them, and the GitHub token, stay in the main process; the window sees only who has a code
 // and, once, a code just issued.
@@ -32,6 +34,23 @@ export interface LastCollect {
   dropped: number
 }
 
+// When the app last posted to Discord, or last told the inbox where its receipts go, and how that went.
+export interface LastNotice {
+  at: string
+  ok: boolean
+  message: string
+}
+
+// Discord (proposal section 8): a webhook per team, which kinds of headline are posted, and whether the inbox posts a
+// receipt for each report. The window sees only whether a team has a webhook and the end of its id.
+export interface DiscordView {
+  teams: { id: number; name: string; webhook?: string }[]
+  off: AnnounceKind[]
+  receipts: boolean
+  lastAnnounce?: LastNotice
+  lastReceipts?: LastNotice
+}
+
 export interface PlayerAccessView {
   people: PlayerAccessPerson[]
   // How many times the boards have been published.
@@ -43,6 +62,7 @@ export interface PlayerAccessView {
   // The inbox Worker's address, once set up, and the last time it was collected.
   inbox?: string
   lastCollect?: LastCollect
+  discord: DiscordView
 }
 
 export type PlayerAccessResult = { ok: true; view: PlayerAccessView; code?: string } | { ok: false; message: string }
@@ -82,3 +102,5 @@ export interface CloudflareStatus {
 export type CloudflareTokenResult = { ok: true; cloudflare: CloudflareStatus } | { ok: false; message: string }
 
 export type CollectResult = { ok: true; message: string; taken: number; held: number; dropped: number } | { ok: false; message: string }
+
+export type DiscordResult = { ok: true; message: string; view: PlayerAccessView } | { ok: false; message: string }

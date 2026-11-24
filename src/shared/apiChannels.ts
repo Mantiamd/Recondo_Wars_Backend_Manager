@@ -95,6 +95,9 @@ export function makeApi(invoke: Invoke): RwbmApi {
     cloudflareStatus: () => invoke('players:cloudflare'),
     setCloudflareToken: (campaignId, token) => invoke('players:setCfToken', campaignId, token),
     setupInbox: (campaignId) => invoke('players:setupInbox', campaignId),
-    collectInbox: (campaignId) => invoke('players:collect', campaignId)
+    collectInbox: (campaignId) => invoke('players:collect', campaignId),
+    setWebhook: (campaignId, team, url) => invoke('players:setWebhook', campaignId, team, url),
+    testWebhook: (campaignId, team) => invoke('players:testWebhook', campaignId, team),
+    setAnnounce: (campaignId, choice) => invoke('players:setAnnounce', campaignId, choice)
   }
 }

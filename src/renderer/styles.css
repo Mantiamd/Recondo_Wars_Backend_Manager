@@ -1717,3 +1717,9 @@ button.toc-ruler-tag,
 input.short {
   width: 70px;
 }
+
+/* A checkbox on a line of its own (Player Access, Discord). */
+.check-line {
+  display: block;
+  margin: 0.25rem 0;
+}

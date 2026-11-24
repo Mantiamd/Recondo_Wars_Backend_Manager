@@ -3,12 +3,14 @@ import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs'
 import { join, relative, sep } from 'node:path'
 import type { DatabaseSync } from 'node:sqlite'
 import { ipcMain } from 'electron'
-import { teamBoards } from '../shared/board'
+import { announcement, ANNOUNCE_KINDS, boardMarks, headlines, type AnnounceKind } from '../shared/announce'
+import { teamBoards, type TeamBoard } from '../shared/board'
 import { DEFAULT_ITERATIONS, deriveKeys, newCode, newSalt, sealSite, toBase64, verifySubmission, type PlayerKeys, type SitePlayer } from '../shared/boardCrypto'
 import { isCampaignId } from '../shared/campaign'
-import type { BoardsStatus, CloudflareStatus, CollectResult, GitHubStatus, LastCollect, LastPublish, PlayerAccessResult, PlayerAccessView, PreviewSiteResult, PublishResult } from '../shared/playerAccess'
+import type { BoardsStatus, CloudflareStatus, CollectResult, DiscordResult, DiscordView, GitHubStatus, LastCollect, LastNotice, LastPublish, PlayerAccessResult, PlayerAccessView, PreviewSiteResult, PublishResult } from '../shared/playerAccess'
 import { cleanSpot, spotText } from '../shared/spotReport'
-import { ackInbox, CloudflareWorkers, readInbox, type CfFetch, type InboxFetch, type InboxSettings } from './cloudflare'
+import { ackInbox, CloudflareWorkers, configureInbox, readInbox, type CfFetch, type InboxFetch, type InboxSettings, type ReceiptConfig } from './cloudflare'
+import { cleanWebhook, postWebhook, webhookHint, type DiscordFetch } from './discord'
 import { nameOf, type Change } from '../shared/world'
 import type { AccessService } from './access'
 import type { KeyStore } from './ai/keyStore'
@@ -34,6 +36,10 @@ import { WorldStore } from './storage/worldStore'
 //   players:inbox        the inbox Worker: its address, the app's key to read it, and where it lives on Cloudflare
 //   players:seen         ids of the messages already taken in, so a message sent twice counts once
 //   players:lastCollect  when the inbox was last collected and what came of it
+//   players:discord      each team's Discord webhook, the kinds of headline switched off, and whether receipts are on
+//   players:announced    per team, the keys of what its channel has been told about (announce.ts)
+//   players:lastAnnounce when the app last posted headlines, and how that went
+//   players:receiptsSent a fingerprint of where receipts go, as last given to the inbox; players:lastReceipts how it went
 // A code is shown once, when it is issued, and cannot be read back. Issuing again replaces it; revoking removes it,
 // and the next Publish leaves the person out with a new key for the team.
 //
@@ -58,6 +64,18 @@ const INBOX = 'players:inbox'
 const SEEN = 'players:seen'
 const COLLECTED = 'players:lastCollect'
 // How often the inbox is collected while the app is open, and how many message ids are remembered against replays.
+const DISCORD = 'players:discord'
+const ANNOUNCED = 'players:announced'
+const LAST_ANNOUNCE = 'players:lastAnnounce'
+const RECEIPTS_SENT = 'players:receiptsSent'
+const LAST_RECEIPTS = 'players:lastReceipts'
+
+interface DiscordSettings {
+  webhooks: Record<string, string>
+  off: AnnounceKind[]
+  receipts: boolean
+}
+
 export const COLLECT_MINUTES = 5
 const SEEN_KEPT = 2000
 const PRINT = 'players:publishedPrint'
@@ -98,6 +116,7 @@ export interface PlayerAccessOptions {
   workerSource?: string
   cfFetch?: CfFetch
   inboxFetch?: InboxFetch
+  discordFetch?: DiscordFetch
   // Turns a player's report into a proposal and applies it, or holds it (AiService.takePlayerReport).
   reports?: { take(campaignId: string, change: Change, summary: string, reason: string, now: Date): { outcome: 'applied' | 'held' | 'setAside'; message?: string } | undefined }
 }
@@ -159,6 +178,10 @@ export class PlayerAccessService {
         ...(last ? { lastPublish: JSON.parse(last) as PlayerAccessView['lastPublish'] } : {}),
         ...(get(db, INBOX) ? { inbox: (JSON.parse(get(db, INBOX)!) as InboxSettings).url } : {}),
         ...(get(db, COLLECTED) ? { lastCollect: JSON.parse(get(db, COLLECTED)!) as LastCollect } : {}),
+        discord: this.discordView(
+          db,
+          state.team.filter((t) => t.values.status === 'active').map((t) => ({ id: t.id, name: nameOf('team', t.values) }))
+        ),
         people: state.person.map((p) => {
           const teamId = typeof p.values.team === 'number' ? p.values.team : undefined
           const team = teamId === undefined ? undefined : state.team.find((t) => t.id === teamId)
@@ -217,7 +240,7 @@ export class PlayerAccessService {
       const team = view.people.find((p) => p.id === c.person)?.team
       return team === undefined ? [] : [{ team, keys: c.keys }]
     })
-    return { site: await sealSite(boards, players, { salt, iterations, version, publishedAt }), codes: codes.length }
+    return { site: await sealSite(boards, players, { salt, iterations, version, publishedAt }), codes: codes.length, boards }
   }
 
   // The boards as a Publish would make them now, for the try-out. Not a Publish: nothing is counted or sent.
@@ -377,7 +400,8 @@ export class PlayerAccessService {
       if (!result.overwrite || !asGm) record(false, result.message)
       return { ok: false, message: result.message, ...(result.overwrite ? { overwrite: true } : {}) }
     }
-    const message = `Published version ${version}: ${sealed.site.boards} ${sealed.site.boards === 1 ? 'board' : 'boards'} for ${sealed.site.players} ${sealed.site.players === 1 ? 'player' : 'players'}, ${result.uploaded} of ${result.files} files sent. Players see it within about ${CACHE_MINUTES} minutes, as GitHub keeps each file that long.`
+    const announced = await this.announce(id, sealed.boards, view.url, now)
+    const message = `Published version ${version}: ${sealed.site.boards} ${sealed.site.boards === 1 ? 'board' : 'boards'} for ${sealed.site.players} ${sealed.site.players === 1 ? 'player' : 'players'}, ${result.uploaded} of ${result.files} files sent. Players see it within about ${CACHE_MINUTES} minutes, as GitHub keeps each file that long.${announced ? ` ${announced}` : ''}`
     record(true, message)
     return { ok: true, message, view: this.view(id)! }
   }
@@ -427,7 +451,11 @@ export class PlayerAccessService {
     const origin = new URL(view.url).origin
     const deployed = await new CloudflareWorkers(token, this.options.cfFetch).deploy({ script, source: this.options.workerSource, origin, key, ...(existing ? { existing } : {}) })
     if (!deployed.ok) return deployed
-    this.campaigns.withDb(id, (db) => put(db, INBOX, JSON.stringify(deployed.inbox)))
+    this.campaigns.withDb(id, (db) => {
+      put(db, INBOX, JSON.stringify(deployed.inbox))
+      db.prepare('DELETE FROM setting WHERE key = ?').run(RECEIPTS_SENT)
+    })
+    await this.sendReceipts(id)
     return { ok: true, message: `The inbox is up at ${deployed.inbox.url} (Cloudflare account ${deployed.accountName}). Publish, and players can send spot reports from their boards.`, view: this.view(id)! }
   }
 
@@ -508,6 +536,159 @@ export class PlayerAccessService {
     return { ok: true, message, ...counts }
   }
 
+  // --- Discord (proposal section 8, and the receipts of section 10.3) -------------------------------------------------
+
+  private discordOf(db: DatabaseSync): DiscordSettings {
+    const text = get(db, DISCORD)
+    const stored = text ? (JSON.parse(text) as Partial<DiscordSettings>) : {}
+    return { webhooks: stored.webhooks ?? {}, off: (stored.off ?? []).filter((k) => ANNOUNCE_KINDS.includes(k)), receipts: stored.receipts !== false }
+  }
+
+  private discordView(db: DatabaseSync, teams: { id: number; name: string }[]): DiscordView {
+    const settings = this.discordOf(db)
+    const last = (key: string) => {
+      const text = get(db, key)
+      return text ? (JSON.parse(text) as LastNotice) : undefined
+    }
+    const lastAnnounce = last(LAST_ANNOUNCE)
+    const lastReceipts = last(LAST_RECEIPTS)
+    return {
+      teams: teams.map((t) => {
+        const hook = settings.webhooks[String(t.id)]
+        return { ...t, ...(hook ? { webhook: webhookHint(hook) } : {}) }
+      }),
+      off: settings.off,
+      receipts: settings.receipts,
+      ...(lastAnnounce ? { lastAnnounce } : {}),
+      ...(lastReceipts ? { lastReceipts } : {})
+    }
+  }
+
+  // The marks a team's channel has been told about start from what its board holds now, so a new webhook is not
+  // flooded with everything already on the board.
+  private baseline(id: string, team: number): void {
+    const sources = boardSources(this.campaigns, this.maps, this.missions, id)
+    const board = sources && teamBoards(sources, { version: 0, publishedAt: '' }).find((b) => b.team.id === team)
+    this.campaigns.withDb(id, (db) => {
+      const announced = JSON.parse(get(db, ANNOUNCED) ?? '{}') as Record<string, string[]>
+      announced[String(team)] = board ? boardMarks(board).map((m) => m.key) : []
+      put(db, ANNOUNCED, JSON.stringify(announced))
+    })
+  }
+
+  // Sets or removes a team's webhook. A new one starts from what the team's board holds now.
+  async setWebhook(campaignId: unknown, team: unknown, url: unknown): Promise<DiscordResult> {
+    const view = this.view(campaignId)
+    if (!view) return { ok: false, message: 'That campaign was not found.' }
+    const id = campaignId as string
+    if (!this.isGm(id)) return { ok: false, message: 'Discord is set up in Dev mode.' }
+    const known = view.discord.teams.find((t) => t.id === team)
+    if (!known) return { ok: false, message: 'That team is not active.' }
+    const clean = url === null ? null : cleanWebhook(url)
+    if (clean === undefined) return { ok: false, message: 'That is not a Discord webhook address. It starts with https://discord.com/api/webhooks/.' }
+    this.campaigns.withDb(id, (db) => {
+      const settings = this.discordOf(db)
+      if (clean === null) delete settings.webhooks[String(known.id)]
+      else settings.webhooks[String(known.id)] = clean
+      put(db, DISCORD, JSON.stringify(settings))
+    })
+    if (clean !== null) this.baseline(id, known.id)
+    await this.sendReceipts(id)
+    return { ok: true, message: clean === null ? `${known.name}'s webhook removed.` : `${known.name}'s webhook saved.`, view: this.view(id)! }
+  }
+
+  async testWebhook(campaignId: unknown, team: unknown): Promise<DiscordResult> {
+    const view = this.view(campaignId)
+    if (!view) return { ok: false, message: 'That campaign was not found.' }
+    const id = campaignId as string
+    if (!this.isGm(id)) return { ok: false, message: 'Discord is set up in Dev mode.' }
+    const known = view.discord.teams.find((t) => t.id === team)
+    const hook = known && this.campaigns.withDb(id, (db) => this.discordOf(db).webhooks[String(known.id)])
+    if (!known || !hook) return { ok: false, message: 'That team has no webhook.' }
+    const sent = await postWebhook(hook, `Test from the Game Master's app: news of ${known.name}'s board will be posted here.`, this.options.discordFetch)
+    return sent.ok ? { ok: true, message: `Posted a test to ${known.name}'s channel.`, view } : sent
+  }
+
+  async setAnnounce(campaignId: unknown, choice: unknown): Promise<DiscordResult> {
+    const view = this.view(campaignId)
+    if (!view) return { ok: false, message: 'That campaign was not found.' }
+    const id = campaignId as string
+    if (!this.isGm(id)) return { ok: false, message: 'Discord is set up in Dev mode.' }
+    const given = (typeof choice === 'object' && choice !== null ? choice : {}) as { off?: unknown; receipts?: unknown }
+    this.campaigns.withDb(id, (db) => {
+      const settings = this.discordOf(db)
+      if (Array.isArray(given.off)) settings.off = ANNOUNCE_KINDS.filter((k) => (given.off as unknown[]).includes(k))
+      if (typeof given.receipts === 'boolean') settings.receipts = given.receipts
+      put(db, DISCORD, JSON.stringify(settings))
+    })
+    await this.sendReceipts(id)
+    return { ok: true, message: 'Saved.', view: this.view(id)! }
+  }
+
+  // After a Publish: one message to each team's channel listing what is new on its board. What has been told is
+  // remembered only once Discord has it, so a failed post is tried again at the next Publish.
+  private async announce(id: string, boards: TeamBoard[], url: string | undefined, now: Date): Promise<string | undefined> {
+    const { settings, announced } = this.campaigns.withDb(id, (db) => ({ settings: this.discordOf(db), announced: JSON.parse(get(db, ANNOUNCED) ?? '{}') as Record<string, string[]> }))
+    const told: string[] = []
+    const failed: string[] = []
+    for (const board of boards) {
+      const team = String(board.team.id)
+      const hook = settings.webhooks[team]
+      if (!hook) continue
+      const marks = boardMarks(board).map((m) => m.key)
+      const before = announced[team]
+      if (before === undefined) {
+        announced[team] = marks
+        continue
+      }
+      const lines = headlines(board, before, settings.off)
+      if (lines.length > 0) {
+        const sent = await postWebhook(hook, announcement(board.team.name, lines, url, CACHE_MINUTES), this.options.discordFetch)
+        if (!sent.ok) {
+          failed.push(`${board.team.name} (${sent.message})`)
+          continue
+        }
+        told.push(board.team.name)
+      }
+      announced[team] = marks
+    }
+    const message = [told.length > 0 ? `Posted to Discord for ${told.join(', ')}.` : '', failed.length > 0 ? `Could not post to Discord for ${failed.join('; ')}` : ''].filter(Boolean).join(' ')
+    this.campaigns.withDb(id, (db) => {
+      put(db, ANNOUNCED, JSON.stringify(announced))
+      if (message) put(db, LAST_ANNOUNCE, JSON.stringify({ at: now.toISOString(), ok: failed.length === 0, message }))
+    })
+    return message || undefined
+  }
+
+  // Tells the inbox where receipts go: each code's lookup, its team's name and the team's webhook. Sent only when
+  // that has changed since it was last sent.
+  private async sendReceipts(id: string, now = new Date()): Promise<void> {
+    const inbox = this.inboxOf(id)
+    const view = this.view(id)
+    if (!inbox || !view) return
+    const { settings, codes, sent } = this.campaigns.withDb(id, (db) => ({ settings: this.discordOf(db), codes: this.codes(db), sent: get(db, RECEIPTS_SENT) }))
+    const receipts: ReceiptConfig = {}
+    if (settings.receipts) {
+      for (const c of codes) {
+        const person = view.people.find((p) => p.id === c.person)
+        const hook = person?.team === undefined ? undefined : settings.webhooks[String(person.team)]
+        if (person?.teamName && hook) receipts[c.keys.lookup] = { team: person.teamName, hook }
+      }
+    }
+    const print = createHash('sha256')
+      .update(inbox.url)
+      .update(JSON.stringify(Object.entries(receipts).sort(([a], [b]) => a.localeCompare(b))))
+      .digest('hex')
+    if (print === sent) return
+    const result = await configureInbox(inbox, receipts, this.options.inboxFetch)
+    const teams = new Set(Object.values(receipts).map((r) => r.team)).size
+    const message = result.ok ? (teams === 0 ? 'The inbox posts no receipts.' : `The inbox posts receipts for ${teams} ${teams === 1 ? 'team' : 'teams'}.`) : result.message
+    this.campaigns.withDb(id, (db) => {
+      if (result.ok) put(db, RECEIPTS_SENT, print)
+      put(db, LAST_RECEIPTS, JSON.stringify({ at: now.toISOString(), ok: result.ok, message }))
+    })
+  }
+
   // --- Automatic Publish (proposal section 10.1) ---------------------------------------------------------------------
 
   // The fingerprint each campaign had at the last check, to wait until changes have stopped for a minute.
@@ -529,6 +710,8 @@ export class PlayerAccessService {
       for (const campaign of this.campaigns.list()) {
         if (campaign.kind === 'single') continue
         const id = campaign.id
+        // The inbox is told where receipts go whenever that changes (a code issued or revoked, a webhook changed).
+        if (this.inboxOf(id)) await this.sendReceipts(id, now)
         // The inbox is collected every few minutes, whether or not automatic Publish is on.
         if (this.inboxOf(id) && now.getTime() - (this.collected.get(id) ?? 0) >= COLLECT_MINUTES * 60_000) {
           this.collected.set(id, now.getTime())
@@ -579,5 +762,8 @@ export function registerPlayerAccessIpc(campaigns: CampaignStore, maps: MapStore
   ipcMain.handle('players:setCfToken', (_e, id, token) => service.setCloudflareToken(id, token))
   ipcMain.handle('players:setupInbox', (_e, id) => service.setupInbox(id))
   ipcMain.handle('players:collect', (_e, id) => service.collect(id))
+  ipcMain.handle('players:setWebhook', (_e, id, team, url) => service.setWebhook(id, team, url))
+  ipcMain.handle('players:testWebhook', (_e, id, team) => service.testWebhook(id, team))
+  ipcMain.handle('players:setAnnounce', (_e, id, choice) => service.setAnnounce(id, choice))
   return service
 }
