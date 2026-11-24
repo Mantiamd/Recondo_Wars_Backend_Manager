@@ -1,6 +1,6 @@
 import type { DebriefAnswers, DebriefQuestion } from './debrief'
 import type { ConnectionsView } from './connections'
-import type { LinkPlan, LinkResult, Roster, RosterResult, RosterView } from './roster'
+import type { DiscordPerson, DiscordStatus, LinkPlan, LinkResult, Roster, RosterResult, RosterView } from './roster'
 import type { AccessMode, AccessResult, CampaignAccess, TransferResult } from './access'
 import type { AfterActionReport } from './afterAction'
 import type { AiView } from './aiJobs'
@@ -16,7 +16,7 @@ import type { MapImportResult, MapLayers, MapProbe, MapResult, MapSummary, NewMa
 import type { Point } from './mapSearch'
 import type { ResultSummary } from './rw2/exportDocument'
 import type { Issue } from './rw2/issues'
-import type { BoardsStatus, CloudflareStatus, CloudflareTokenResult, CollectResult, DiscordResult, GitHubStatus, GitHubTokenResult, PlayerAccessResult, PlayerAccessView, PlayerDebriefsView, PreviewSiteResult, PublishResult, ScheduleStatus } from './playerAccess'
+import type { BoardsStatus, CloudflareStatus, CloudflareTokenResult, CollectResult, DiscordResult, GitHubStatus, GitHubTokenResult, PlayerAccessResult, PlayerAccessView, PlayerDebriefsView, PreviewSiteResult, PublishResult, ScheduleStatus, InvitesResult } from './playerAccess'
 import type { NewMapString, NewPinnedNote, NewStroke, PinnedNoteChange, TocMapResult, TocMapView, TocStringResult, TocStrokeResult } from './tocMap'
 
 export type CampaignResult = { ok: true; campaign: CampaignSummary } | { ok: false; message: string }
@@ -270,5 +270,14 @@ export interface RwbmApi {
   linkToRoster: (campaignId: string, answers: { teams?: Record<string, string>; people?: Record<string, string> }) => Promise<LinkResult>
   // teams: all (each one's own team), first (the first one's only: a single mission) or none (straphangers).
   addFromRoster: (campaignId: string, members: string[], teams?: 'all' | 'first' | 'none') => Promise<LinkResult>
+  // Discord for the roster: the bot, its servers, who is who (docs/ROSTER_PROPOSAL.md section 5).
+  rosterDiscord: () => Promise<DiscordStatus>
+  setRosterBot: (token: string | null) => Promise<{ ok: true; status: DiscordStatus } | { ok: false; message: string }>
+  discordMembers: (server: string) => Promise<{ ok: true; members: DiscordPerson[]; suggested: Record<string, string> } | { ok: false; message: string }>
+  matchDiscord: (matches: Record<string, { id: string; username: string } | null>) => Promise<RosterResult>
+  // A new code for each player, sent by Discord direct message; those it cannot reach are listed once to hand over.
+  sendInvites: (campaignId: string, everyone: boolean) => Promise<InvitesResult>
+  // One person's new invite (a new code), by Discord direct message or to hand over.
+  sendInvite: (campaignId: string, person: number) => Promise<InvitesResult>
   setSchedule: (campaignId: string, on: boolean) => Promise<{ ok: true; message: string; schedule: ScheduleStatus } | { ok: false; message: string }>
 }

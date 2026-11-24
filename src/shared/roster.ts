@@ -183,3 +183,37 @@ export interface RosterView {
 
 export type RosterResult = { ok: true; view: RosterView } | { ok: false; message: string }
 export type LinkResult = { ok: true; state: WorldState; message: string } | { ok: false; message: string }
+
+// --- Discord (docs/ROSTER_PROPOSAL.md section 5) ------------------------------------------------------------------------
+
+// A member of the Discord server, as the roster screen sees it.
+export interface DiscordPerson {
+  id: string
+  username: string
+  // Its nickname on the server, display name and username: the names a player may be known by.
+  names: string[]
+}
+
+// Who is who: a roster member is paired with the one Discord member whose names include theirs (any case), when
+// exactly one does and no other roster member has that Discord account already. The rest are left to choose.
+export function suggestDiscordMatches(members: RosterMember[], discord: DiscordPerson[]): Record<string, string> {
+  const taken = new Set(members.map((m) => m.discordId).filter(Boolean))
+  const out: Record<string, string> = {}
+  for (const member of members) {
+    if (member.discordId) continue
+    const found = discord.filter((d) => !taken.has(d.id) && d.names.some((n) => same(n, member.name)))
+    if (found.length === 1) {
+      out[member.id] = found[0]!.id
+      taken.add(found[0]!.id)
+    }
+  }
+  return out
+}
+
+export interface DiscordStatus {
+  hasBot: boolean
+  // The application the bot belongs to, and the link that adds it to a server.
+  app?: { id: string; name: string; install: string }
+  servers?: { id: string; name: string }[]
+  message?: string
+}

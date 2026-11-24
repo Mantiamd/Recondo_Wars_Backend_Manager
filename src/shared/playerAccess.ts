@@ -125,3 +125,25 @@ export interface ScheduleStatus {
   // The command line it runs, to show the Game Master.
   command?: string
 }
+
+// A player's invite (docs/ROSTER_PROPOSAL.md section 5.3): the board's address, their code, and how to sign in. Sent
+// by Discord direct message, or shown once to hand over by hand. Never kept.
+// `discord`: for a Discord message, where the link shows as Team Boards rather than the address.
+export function inviteText(i: { campaign: string; team?: string; name: string; url?: string; code: string; discord?: boolean }): string {
+  return [
+    `**${i.campaign}: your team board**`,
+    `${i.name}${i.team ? `, you are in ${i.team}` : ''}.`,
+    i.url ? `Open ${i.discord ? `[Team Boards](${i.url})` : i.url} and sign in with your code: \`${i.code}\`` : `Your code: \`${i.code}\` (the Game Master will send the board's address).`,
+    'Tick Remember me on your phone. Keep the code to yourself; the Game Master can give you a new one at any time.'
+  ].join('\n')
+}
+
+export interface HandOver {
+  name: string
+  reason: string
+  code: string
+  text: string
+}
+
+// What Send invites did: who got a Discord message, and whose invite is to be handed over by hand (shown once).
+export type InvitesResult = { ok: true; message: string; sent: string[]; handOver: HandOver[]; view: PlayerAccessView } | { ok: false; message: string }

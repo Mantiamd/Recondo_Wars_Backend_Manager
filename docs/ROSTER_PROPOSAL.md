@@ -111,7 +111,7 @@ The codes are not kept. A failed DM shows that player's code on screen once, to 
 
 1. **The roster**: the store, the Roster screen on the main menu, **Who is playing** in both wizards, **Link to the roster** and **Add from the roster** for a campaign, names and teams kept in line. (Built. In a campaign it is on Campaign Setup's team step and Task Organization rather than the Campaign Creation Wizard, which has no team step; the Single Mission wizard picks who goes from the roster. Straphangers from the roster, step 2, came with it.)
 2. **Straphangers** (section 4): the party picker. Small, and useful on its own. (Built with step 1: from another team already worked; from the roster is new.)
-3. **Discord**: verify 5.1 (point 4), the bot joining, **Match with Discord**, **Send invites**.
+3. **Discord**: verify 5.1 (point 4), the bot joining, **Match with Discord**, **Send invites**. (Built: the bot token is the app's, set on the Roster screen or by the slash commands; the install link adds the bot as well as the commands; `serverMembers` lists a server's people, `suggestDiscordMatches` pairs a name with the one account going by it, and the Game Master picks the rest; `sendInvites` on Player Access makes a new code per player, DMs it with the board link as Team Boards, lists the rest once with their invite to hand over, and publishes. Discord's one gateway connection before a bot's first message is made on the first send (`identifyOnce`) and remembered in `discord/gateway-identified`. Not yet tried against the real Discord.)
 4. Then the setup wizard of `PLAYER_ACCESS_SETUP_PROPOSAL.md`, its Player codes step becoming **Send invites**.
 
 ## 8. Questions

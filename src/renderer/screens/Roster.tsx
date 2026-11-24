@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import type { RosterMemberView, RosterResult, RosterView } from '../../shared/roster'
+import { RosterDiscord } from './RosterDiscord'
 
 // The roster on the main menu (docs/ROSTER_PROPOSAL.md): the group's teams and members, kept on this PC and shared
 // by every campaign and single mission. A name or team changed here changes in every campaign the member is in
@@ -149,6 +150,8 @@ export function RosterScreen({ onBack }: { onBack: () => void }) {
           {view.members.some((m) => m.inGroup && m.team === null) ? `; ${view.members.filter((m) => m.inGroup && m.team === null).length} with no team` : ''}.
         </p>
       </section>
+
+      <RosterDiscord roster={view} onView={setView} />
     </div>
   )
 }

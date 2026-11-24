@@ -63,8 +63,9 @@ export const isAppId = (value: unknown): value is string => typeof value === 'st
 export const isPublicKey = (value: unknown): value is string => typeof value === 'string' && /^[0-9a-f]{64}$/i.test(value)
 export const isBotToken = (value: unknown): value is string => typeof value === 'string' && /^[A-Za-z0-9._-]{50,100}$/.test(value)
 
-// The link that adds the application's commands to a server; the Game Master opens it once.
-export const installUrl = (appId: string): string => `https://discord.com/oauth2/authorize?client_id=${appId}&scope=applications.commands`
+// The link that adds the application to a server, once: its slash commands, and its bot as a member with no
+// permissions in any channel (docs/ROSTER_PROPOSAL.md section 5.1: a bot may only DM people it shares a server with).
+export const installUrl = (appId: string): string => `https://discord.com/oauth2/authorize?client_id=${appId}&scope=bot%20applications.commands&permissions=0`
 
 export async function registerCommands(appId: string, guild: string, botToken: string, fetchImpl: DiscordFetch = fetch as unknown as DiscordFetch): Promise<{ ok: true } | { ok: false; message: string }> {
   try {
@@ -119,4 +120,143 @@ export async function commandsHealth(appId: string, guilds: string[], botToken: 
   } catch {
     return undefined
   }
+}
+
+// --- The bot: who it is, its servers, their members, and direct messages (docs/ROSTER_PROPOSAL.md section 5) ---------
+
+const API = 'https://discord.com/api/v10'
+
+export interface DiscordMember {
+  id: string
+  // The account's username, and the names it goes by: its nickname on that server, its display name, its username.
+  username: string
+  names: string[]
+}
+
+type Outcome<T> = { ok: true; value: T } | { ok: false; message: string }
+
+async function botCall<T>(bot: string, path: string, fetchImpl: DiscordFetch, init: { method?: string; body?: unknown } = {}): Promise<{ status: number; data: T }> {
+  const response = await fetchImpl(`${API}${path}`, {
+    method: init.method ?? 'GET',
+    headers: { Authorization: `Bot ${bot}`, ...(init.body !== undefined ? { 'Content-Type': 'application/json' } : {}) },
+    ...(init.body !== undefined ? { body: JSON.stringify(init.body) } : {})
+  })
+  return { status: response.status, data: (await response.json().catch(() => ({}))) as T }
+}
+
+const unreachable = (error: unknown) => ({ ok: false as const, message: `Could not reach Discord: ${error instanceof Error ? error.message : String(error)}` })
+
+// The application the bot token belongs to: its id (for the install link) and name.
+export async function botApplication(bot: string, fetchImpl: DiscordFetch = fetch as unknown as DiscordFetch): Promise<Outcome<{ id: string; name: string }>> {
+  try {
+    const { status, data } = await botCall<{ id?: string; name?: string }>(bot, '/applications/@me', fetchImpl)
+    if (status === 401) return { ok: false, message: 'Discord does not accept the bot token. Reset it in the Developer Portal (Bot → Reset Token) and paste the new one.' }
+    if (status !== 200 || !data.id) return { ok: false, message: `Discord answered ${status}.` }
+    return { ok: true, value: { id: data.id, name: data.name ?? '' } }
+  } catch (error) {
+    return unreachable(error)
+  }
+}
+
+// The servers the bot is a member of.
+export async function botServers(bot: string, fetchImpl: DiscordFetch = fetch as unknown as DiscordFetch): Promise<Outcome<{ id: string; name: string }[]>> {
+  try {
+    const { status, data } = await botCall<{ id: string; name: string }[]>(bot, '/users/@me/guilds', fetchImpl)
+    if (status !== 200 || !Array.isArray(data)) return { ok: false, message: status === 401 ? 'Discord does not accept the bot token.' : `Discord answered ${status}.` }
+    return { ok: true, value: data.map((g) => ({ id: g.id, name: g.name })) }
+  } catch (error) {
+    return unreachable(error)
+  }
+}
+
+// A server's members, people only (no bots). Needs Server Members Intent switched on for the application.
+export async function serverMembers(bot: string, server: string, fetchImpl: DiscordFetch = fetch as unknown as DiscordFetch): Promise<Outcome<DiscordMember[]>> {
+  try {
+    const members: DiscordMember[] = []
+    let after = '0'
+    for (let page = 0; page < 10; page++) {
+      const { status, data } = await botCall<{ nick?: string | null; user?: { id: string; username: string; global_name?: string | null; bot?: boolean } }[] & { message?: string; code?: number }>(bot, `/guilds/${server}/members?limit=1000&after=${after}`, fetchImpl)
+      if (status === 403) {
+        const said = typeof data.message === 'string' ? ` (Discord said: ${data.message}${data.code ? `, code ${data.code}` : ''})` : ''
+        return { ok: false, message: `Discord will not list the server’s members. In the Developer Portal, open Bot, switch on Server Members Intent and press Save Changes, then try again.${said}` }
+      }
+      if (status !== 200 || !Array.isArray(data)) return { ok: false, message: `Discord answered ${status}.` }
+      for (const m of data) {
+        if (!m.user || m.user.bot) continue
+        members.push({ id: m.user.id, username: m.user.username, names: [m.nick, m.user.global_name, m.user.username].filter((n): n is string => typeof n === 'string' && n !== '') })
+      }
+      if (data.length < 1000) break
+      after = data[data.length - 1]!.user?.id ?? after
+    }
+    return { ok: true, value: members }
+  } catch (error) {
+    return unreachable(error)
+  }
+}
+
+// A direct message from the bot to one person. Discord refuses it when they share no server with the bot or have
+// switched off direct messages from server members; the reason is said in plain words.
+export async function sendDirect(bot: string, userId: string, content: string, fetchImpl: DiscordFetch = fetch as unknown as DiscordFetch): Promise<{ ok: true } | { ok: false; message: string; gateway?: true }> {
+  try {
+    const opened = await botCall<{ id?: string }>(bot, '/users/@me/channels', fetchImpl, { method: 'POST', body: { recipient_id: userId } })
+    if (opened.status !== 200 || !opened.data.id) return { ok: false, message: opened.status === 401 ? 'Discord does not accept the bot token' : 'Discord would not open a direct message to them' }
+    const sent = await botCall<{ code?: number; message?: string }>(bot, `/channels/${opened.data.id}/messages`, fetchImpl, { method: 'POST', body: { content: content.slice(0, 2000), allowed_mentions: { parse: [] } } })
+    if (sent.status >= 200 && sent.status < 300) return { ok: true }
+    if (sent.data.code === 50007) return { ok: false, message: 'they do not take direct messages from server members, or share no server with the bot' }
+    if (sent.data.code === 40001 || /gateway/i.test(sent.data.message ?? '')) return { ok: false, message: 'Discord wants the bot to connect once first', gateway: true }
+    return { ok: false, message: `Discord answered ${sent.status}${sent.data.message ? `: ${sent.data.message}` : ''}` }
+  } catch (error) {
+    return unreachable(error)
+  }
+}
+
+// A WebSocket as the app uses it: Node's own (the global WebSocket) in the app, a stand-in in tests.
+export interface GatewaySocket {
+  send(data: string): void
+  close(): void
+  onmessage: ((event: { data: unknown }) => void) | null
+  onerror: ((event: unknown) => void) | null
+  onclose: ((event: unknown) => void) | null
+}
+export type OpenSocket = (url: string) => GatewaySocket
+
+// Connects the bot to Discord's live gateway once and leaves again: Discord asks this of a bot before it may send
+// messages. Hello, identify with no intents, wait for Ready, close. A few seconds; nothing is listened to.
+export function identifyOnce(bot: string, open: OpenSocket = (url) => new WebSocket(url) as unknown as GatewaySocket, timeoutMs = 15_000): Promise<{ ok: true } | { ok: false; message: string }> {
+  return new Promise((resolve) => {
+    let socket: GatewaySocket | undefined
+    let done = false
+    const finish = (result: { ok: true } | { ok: false; message: string }) => {
+      if (done) return
+      done = true
+      clearTimeout(timer)
+      try {
+        socket?.close()
+      } catch {
+        // Already closed.
+      }
+      resolve(result)
+    }
+    const timer = setTimeout(() => finish({ ok: false, message: 'Discord’s gateway did not answer in time.' }), timeoutMs)
+    try {
+      socket = open('wss://gateway.discord.gg/?v=10&encoding=json')
+    } catch (error) {
+      finish({ ok: false, message: `Could not reach Discord’s gateway: ${error instanceof Error ? error.message : String(error)}` })
+      return
+    }
+    const s = socket
+    s.onmessage = (event) => {
+      let payload: { op?: number; t?: string | null }
+      try {
+        payload = JSON.parse(String(event.data)) as { op?: number; t?: string | null }
+      } catch {
+        return
+      }
+      if (payload.op === 10) s.send(JSON.stringify({ op: 2, d: { token: bot, intents: 0, properties: { os: 'windows', browser: 'recondo-wars-backend-manager', device: 'recondo-wars-backend-manager' } } }))
+      else if (payload.op === 0 && payload.t === 'READY') finish({ ok: true })
+      else if (payload.op === 9) finish({ ok: false, message: 'Discord refused the bot’s connection. Check the bot token.' })
+    }
+    s.onerror = () => finish({ ok: false, message: 'The connection to Discord’s gateway failed.' })
+    s.onclose = () => finish({ ok: false, message: 'Discord closed the connection. Check the bot token.' })
+  })
 }

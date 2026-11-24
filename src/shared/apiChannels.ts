@@ -112,6 +112,12 @@ export function makeApi(invoke: Invoke): RwbmApi {
     rosterLinkPlan: (campaignId) => invoke('roster:linkPlan', campaignId),
     linkToRoster: (campaignId, answers) => invoke('roster:link', campaignId, answers),
     addFromRoster: (campaignId, members, teams) => invoke('roster:add', campaignId, members, teams ?? 'all'),
+    rosterDiscord: () => invoke('roster:discord'),
+    setRosterBot: (token) => invoke('roster:setBot', token),
+    discordMembers: (server) => invoke('roster:discordMembers', server),
+    matchDiscord: (matches) => invoke('roster:matchDiscord', matches),
+    sendInvites: (campaignId, everyone) => invoke('players:sendInvites', campaignId, everyone),
+    sendInvite: (campaignId, person) => invoke('players:sendInvite', campaignId, person),
     setSchedule: (campaignId, on) => invoke('players:setSchedule', campaignId, on === true)
   }
 }

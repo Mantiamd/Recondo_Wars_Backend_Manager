@@ -15,12 +15,17 @@ import {
   type Roster,
   type RosterMemberView,
   type RosterResult,
-  type RosterView
+  type RosterView,
+  suggestDiscordMatches,
+  type DiscordPerson,
+  type DiscordStatus
 } from '../shared/roster'
 import { editableFields, find, WORLD, type Change, type ChangeMeta } from '../shared/world'
 import type { CampaignStore } from './storage/campaignStore'
 import type { RosterStore } from './storage/rosterStore'
 import { WorldStore, type ApplyResult } from './storage/worldStore'
+import type { KeyStore } from './ai/keyStore'
+import { botApplication, botServers, installUrl, isBotToken, serverMembers, type DiscordFetch } from './discord'
 
 // The roster service (docs/ROSTER_PROPOSAL.md): the one list of teams and members, and keeping every campaign's
 // linked records in line with it. Every write to a campaign goes through the change service with actor `app`, so a
@@ -34,7 +39,9 @@ export class RosterService {
 
   constructor(
     private readonly campaigns: CampaignStore,
-    private readonly store: RosterStore
+    private readonly store: RosterStore,
+    // The Discord bot's token (app-wide, encrypted; shared with the slash commands) and the way to reach Discord.
+    private readonly discord: { botStore?: KeyStore; fetch?: DiscordFetch } = {}
   ) {
     this.world = new WorldStore(campaigns)
   }
@@ -90,6 +97,70 @@ export class RosterService {
   removeTeam(id: unknown): RosterResult {
     if (!isRosterId(id)) return { ok: false, message: 'That team could not be found.' }
     if (!this.store.removeTeam(id)) return { ok: false, message: 'Move its members to another team first.' }
+    return { ok: true, view: this.view() }
+  }
+
+  // --- Discord (docs/ROSTER_PROPOSAL.md section 5) -----------------------------------------------------------------
+
+  async discordStatus(): Promise<DiscordStatus> {
+    const bot = this.discord.botStore?.load()
+    if (!bot) return { hasBot: false }
+    const app = await botApplication(bot, this.discord.fetch)
+    if (!app.ok) return { hasBot: true, message: app.message }
+    const servers = await botServers(bot, this.discord.fetch)
+    return {
+      hasBot: true,
+      app: { ...app.value, install: installUrl(app.value.id) },
+      ...(servers.ok ? { servers: servers.value } : { message: servers.message })
+    }
+  }
+
+  async setBotToken(token: unknown): Promise<{ ok: true; status: DiscordStatus } | { ok: false; message: string }> {
+    const store = this.discord.botStore
+    if (!store) return { ok: false, message: 'Not available here.' }
+    if (token === null) {
+      store.remove()
+      return { ok: true, status: await this.discordStatus() }
+    }
+    if (!isBotToken(typeof token === 'string' ? token.trim() : token)) return { ok: false, message: 'That does not look like a bot token. Copy it from the application’s Bot page (Reset Token).' }
+    const app = await botApplication((token as string).trim(), this.discord.fetch)
+    if (!app.ok) return app
+    store.save((token as string).trim())
+    return { ok: true, status: await this.discordStatus() }
+  }
+
+  // A server's members beside the roster, with the pairs the app is sure of already.
+  async discordMembers(server: unknown): Promise<{ ok: true; members: DiscordPerson[]; suggested: Record<string, string> } | { ok: false; message: string }> {
+    const bot = this.discord.botStore?.load()
+    if (!bot) return { ok: false, message: 'Paste the bot token first.' }
+    if (typeof server !== 'string' || !/^\d{5,25}$/.test(server)) return { ok: false, message: 'Choose the server.' }
+    const members = await serverMembers(bot, server, this.discord.fetch)
+    if (!members.ok) return members
+    return { ok: true, members: members.value, suggested: suggestDiscordMatches(this.roster().members, members.value) }
+  }
+
+  // Keeps who is who: per roster member, a Discord account (its id and username) or null to unpair. Only the roster
+  // file holds them.
+  matchDiscord(matches: unknown): RosterResult {
+    if (typeof matches !== 'object' || matches === null) return { ok: false, message: 'Nothing to save.' }
+    const roster = this.roster()
+    const used = new Map<string, string>()
+    for (const m of roster.members) if (m.discordId) used.set(m.discordId, m.id)
+    for (const [memberId, to] of Object.entries(matches as Record<string, unknown>)) {
+      const member = roster.members.find((m) => m.id === memberId)
+      if (!member) continue
+      if (to === null) {
+        if (member.discordId) used.delete(member.discordId)
+        this.store.saveMember({ ...member, discordId: '', discordName: '' })
+        continue
+      }
+      const account = to as { id?: unknown; username?: unknown }
+      if (typeof account.id !== 'string' || !/^\d{15,25}$/.test(account.id) || typeof account.username !== 'string') return { ok: false, message: `${member.name}: that Discord account could not be read.` }
+      const holder = used.get(account.id)
+      if (holder && holder !== member.id) return { ok: false, message: `${account.username} is already ${roster.members.find((m) => m.id === holder)?.name ?? 'someone else'} on the roster.` }
+      used.set(account.id, member.id)
+      this.store.saveMember({ ...member, discordId: account.id, discordName: account.username.slice(0, 40) })
+    }
     return { ok: true, view: this.view() }
   }
 
@@ -310,5 +381,9 @@ export function registerRosterIpc(service: RosterService): void {
   ipcMain.handle('roster:linkPlan', (_e, campaignId) => service.linkPlan(campaignId))
   ipcMain.handle('roster:link', (_e, campaignId, answers) => service.link(campaignId, answers))
   ipcMain.handle('roster:add', (_e, campaignId, members, teams) => service.addToCampaign(campaignId, members, teams))
+  ipcMain.handle('roster:discord', () => service.discordStatus())
+  ipcMain.handle('roster:setBot', (_e, token) => service.setBotToken(token))
+  ipcMain.handle('roster:discordMembers', (_e, server) => service.discordMembers(server))
+  ipcMain.handle('roster:matchDiscord', (_e, matches) => service.matchDiscord(matches))
 }
 

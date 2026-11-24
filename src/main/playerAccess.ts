@@ -10,10 +10,12 @@ import { cleanAnswers, questionsFor } from '../shared/debrief'
 import { mergeDebriefs, type PlayerDebrief } from '../shared/debriefMerge'
 import { DEFAULT_ITERATIONS, deriveKeys, newCode, newSalt, sealSite, toBase64, verifySubmission, type PlayerKeys, type SitePlayer } from '../shared/boardCrypto'
 import { isCampaignId } from '../shared/campaign'
-import type { BoardsStatus, CloudflareStatus, CollectResult, DiscordResult, DiscordView, GitHubStatus, LastCollect, LastNotice, LastPublish, PlayerAccessPerson, PlayerAccessResult, PlayerAccessView, PlayerDebriefsView, PreviewSiteResult, PublishResult, ScheduleStatus } from '../shared/playerAccess'
+import type { BoardsStatus, CloudflareStatus, CollectResult, DiscordResult, DiscordView, GitHubStatus, LastCollect, LastNotice, LastPublish, PlayerAccessPerson, PlayerAccessResult, PlayerAccessView, PlayerDebriefsView, PreviewSiteResult, PublishResult, ScheduleStatus, InvitesResult, HandOver } from '../shared/playerAccess'
+import { inviteText } from '../shared/playerAccess'
 import { cleanSpot, spotText } from '../shared/spotReport'
 import { ackInbox, CloudflareWorkers, configureInbox, inboxAnswers, readInbox, verifyCloudflareToken, type CfFetch, type InboxFetch, type InboxSettings, type ReceiptConfig } from './cloudflare'
 import { connectionLines, worstOf, type CheckResult, type ConnectionChecks, type ConnectionsView } from '../shared/connections'
+import { identifyOnce, sendDirect, type OpenSocket } from './discord'
 import { cleanWebhook, commandsHealth, installUrl, isAppId, isBotToken, isPublicKey, postWebhook, registerCommands, webhookAlive, webhookHint, webhookPlace, type DiscordFetch } from './discord'
 import { nameOf, type Change } from '../shared/world'
 import type { AccessService } from './access'
@@ -24,6 +26,7 @@ import type { MissionService } from './missionService'
 import type { CampaignStore } from './storage/campaignStore'
 import type { MapStore } from './storage/mapStore'
 import type { TaskScheduler } from './schedule'
+import type { Roster } from '../shared/roster'
 import { TocMapStore } from './storage/tocMapStore'
 import { WorldStore } from './storage/worldStore'
 
@@ -139,6 +142,11 @@ export interface PlayerAccessOptions {
   discordFetch?: DiscordFetch
   // The Discord bot token's encrypted store: used only to register the slash commands.
   discordBotStore?: KeyStore
+  // The roster, for each player's Discord account (docs/ROSTER_PROPOSAL.md section 5).
+  roster?: () => Roster
+  // Whether the bot has connected to Discord's gateway once, which Discord asks before it may send messages.
+  gatewayMark?: { done(): boolean; mark(): void }
+  openSocket?: OpenSocket
   // The Windows scheduled task (src/main/schedule.ts). Left out by the e2e runner and the tests.
   scheduler?: Pick<TaskScheduler, 'isOn' | 'set' | 'commandLine' | 'details'>
   // Turns a player's report into a proposal and applies it, or holds it (AiService.takePlayerReport).
@@ -904,6 +912,84 @@ export class PlayerAccessService {
     })
   }
 
+  // --- Invites (docs/ROSTER_PROPOSAL.md section 5.3) ----------------------------------------------------------------
+
+  // Gives each player who can play (in an active team, active or wounded) a new code and sends it to them in a Discord
+  // direct message: those without a code, or everyone with `everyone` (their old codes stop at the next Publish).
+  // A player with no Discord account on the roster, or whom Discord will not let the bot message, is listed with their
+  // invite to hand over by hand: the only time those codes are shown. Then the boards are published, so the new
+  // codes work. No code is kept.
+  // `who`: one person's record id, to send just them a new invite (Send invite on their row).
+  async sendInvites(campaignId: unknown, everyone: unknown = false, now = new Date(), who?: unknown): Promise<InvitesResult> {
+    const view = this.view(campaignId)
+    if (!view) return { ok: false, message: 'That campaign was not found.' }
+    const id = campaignId as string
+    if (!this.isGm(id)) return { ok: false, message: 'Invites are sent in Dev mode.' }
+    const teams = new Set(view.discord.teams.map((t) => t.id))
+    const players = view.people.filter((p) => p.team !== undefined && teams.has(p.team) && ['active', 'wounded'].includes(p.status))
+    if (who !== undefined) {
+      const person = view.people.find((p) => p.id === who)
+      if (!person) return { ok: false, message: 'That person is not in the task organization.' }
+      if (!players.includes(person)) return { ok: false, message: `${person.name} is not in an active team, or cannot play (${person.status}).` }
+    }
+    const targets = who !== undefined ? players.filter((p) => p.id === who) : everyone === true ? players : players.filter((p) => p.issuedAt === undefined)
+    if (targets.length === 0) return { ok: false, message: players.length === 0 ? 'No one in an active team can play yet.' : 'Everyone already has a code. Send new invites to everyone to replace them.' }
+
+    const roster = this.options.roster?.()
+    const state = this.world.state(id)
+    const bot = this.options.discordBotStore?.load()
+    const campaign = this.campaigns.get(id)!
+    let gateway: { ok: true } | { ok: false; message: string } | undefined
+    const connectOnce = async () => {
+      if (!bot) return { ok: false as const, message: 'no bot token' }
+      gateway ??= await identifyOnce(bot, this.options.openSocket)
+      if (gateway.ok) this.options.gatewayMark?.mark()
+      return gateway
+    }
+    const sent: string[] = []
+    const handOver: HandOver[] = []
+    for (const person of targets) {
+      const issued = await this.issue(id, person.id, now)
+      if (!issued.ok || !issued.code) {
+        handOver.push({ name: person.name, reason: issued.ok ? 'no code was made' : issued.message, code: '', text: '' })
+        continue
+      }
+      const text = inviteText({ campaign: campaign.name, ...(person.teamName ? { team: person.teamName } : {}), name: person.name, ...(view.url ? { url: view.url } : {}), code: issued.code })
+      const memberId = state?.person.find((p) => p.id === person.id)?.values.member
+      const member = roster?.members.find((m) => m.id === memberId)
+      const keep = (reason: string) => handOver.push({ name: person.name, reason, code: issued.code!, text })
+      if (!member) {
+        keep('not linked to the roster yet: press Link to the roster under Task Organization, then send again')
+        continue
+      }
+      if (!member.discordId) {
+        keep('no Discord account matched on the roster')
+        continue
+      }
+      if (!bot) {
+        keep('the app has no Discord bot token')
+        continue
+      }
+      if (!this.options.gatewayMark?.done() && !(await connectOnce()).ok) {
+        keep(`could not connect the bot to Discord (${gateway && !gateway.ok ? gateway.message : ''})`)
+        continue
+      }
+      const message = inviteText({ campaign: campaign.name, ...(person.teamName ? { team: person.teamName } : {}), name: person.name, ...(view.url ? { url: view.url } : {}), code: issued.code, discord: true })
+      let dm = await sendDirect(bot, member.discordId, message, this.options.discordFetch)
+      if (!dm.ok && dm.gateway && (await connectOnce()).ok) dm = await sendDirect(bot, member.discordId, message, this.options.discordFetch)
+      if (dm.ok) sent.push(person.name)
+      else keep(dm.message)
+    }
+    // The new codes work once the boards are published.
+    let published = ''
+    if (view.repo && this.options.tokenStore.has()) {
+      const result = await this.send(id, { asGm: true, overwrite: false, now })
+      published = result.ok ? ` Published, so the codes work within about ${CACHE_MINUTES} minutes.` : ` The boards could not be published (${result.message}); publish before the codes work.`
+    } else published = ' Publish the boards before the codes work.'
+    const message = `${sent.length > 0 ? `Sent ${sent.length} ${sent.length === 1 ? 'invite' : 'invites'} by Discord.` : 'No invite went by Discord.'}${handOver.length > 0 ? ` ${handOver.length} to hand over yourself (below).` : ''}${published}`
+    return { ok: true, message, sent, handOver, view: this.view(id)! }
+  }
+
   // --- The Connections card (docs/PLAYER_ACCESS_SETUP_PROPOSAL.md section 4) ------------------------------------------
 
   // The card as it stands: built from what the app keeps and the last outside checks. When those are an hour old or
@@ -1099,6 +1185,8 @@ export function registerPlayerAccessIpc(campaigns: CampaignStore, maps: MapStore
   ipcMain.handle('players:debriefs', (_e, id, mission) => service.playerDebriefs(id, mission))
   ipcMain.handle('players:setupCommands', (_e, id, given) => service.setupCommands(id, given))
   ipcMain.handle('players:schedule', () => service.schedule())
+  ipcMain.handle('players:sendInvites', (_e, id, everyone) => service.sendInvites(id, everyone === true))
+  ipcMain.handle('players:sendInvite', (_e, id, person) => service.sendInvites(id, true, new Date(), person))
   ipcMain.handle('players:connections', (_e, id) => service.connections(id))
   ipcMain.handle('players:checkConnections', (_e, id) => service.checkConnections(id))
   ipcMain.handle('players:setSchedule', (_e, id, on) => service.setSchedule(id, on))

@@ -1,3 +1,4 @@
+import { existsSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { app, BrowserWindow, safeStorage } from 'electron'
 import { registerAiIpc, registerAiJobsIpc } from './ai/ipc'
@@ -78,8 +79,15 @@ async function start(): Promise<void> {
   const maps = new MapStore(join(dataDir, 'maps'))
   registerMapIpc(maps)
   const missions = registerMissionIpc(campaigns, maps, join(dataDir, 'snapshots'))
+  const sealed = {
+    isAvailable: () => safeStorage.isEncryptionAvailable(),
+    encrypt: (plain: string) => safeStorage.encryptString(plain),
+    decrypt: (encrypted: Buffer) => safeStorage.decryptString(encrypted)
+  }
+  // The Discord bot's token: app-wide, shared by the slash commands and the roster's invites.
+  const discordBotStore = new KeyStore(join(dataDir, 'discord', 'bot.bin'), sealed)
   // The roster: one list of teams and members for every campaign (docs/ROSTER_PROPOSAL.md).
-  const roster = new RosterService(campaigns, new RosterStore(join(dataDir, 'roster.sqlite')))
+  const roster = new RosterService(campaigns, new RosterStore(join(dataDir, 'roster.sqlite')), { botStore: discordBotStore })
   registerRosterIpc(roster)
   const access = registerIpc(campaigns, (id) => missions.workingTeamOf(id), (id) => missions.leadCycle(id), roster)
   registerTocMapIpc(campaigns, maps, missions, access)
@@ -92,17 +100,16 @@ async function start(): Promise<void> {
   const aiSettings = new AiSettingsStore(join(dataDir, 'ai', 'settings.json'))
   registerAiIpc(keys, aiSettings)
   const ai = registerAiJobsIpc(campaigns, missions, keys, aiSettings, maps)
-  const sealed = {
-    isAvailable: () => safeStorage.isEncryptionAvailable(),
-    encrypt: (plain: string) => safeStorage.encryptString(plain),
-    decrypt: (encrypted: Buffer) => safeStorage.decryptString(encrypted)
-  }
+  // Discord asks a bot to connect to its gateway once before it may send messages; this remembers it has.
+  const gatewayFile = join(dataDir, 'discord', 'gateway-identified')
   const players = registerPlayerAccessIpc(campaigns, maps, missions, access, {
     webDir: join(app.getAppPath(), 'out', 'web'),
     tokenStore: new KeyStore(join(dataDir, 'github', 'token.bin'), sealed),
     cfTokenStore: new KeyStore(join(dataDir, 'cloudflare', 'token.bin'), sealed),
     workerSource,
-    discordBotStore: new KeyStore(join(dataDir, 'discord', 'bot.bin'), sealed),
+    discordBotStore,
+    roster: () => roster.roster(),
+    gatewayMark: { done: () => existsSync(gatewayFile), mark: () => writeFileSync(gatewayFile, new Date().toISOString()) },
     // The scheduled task starts this same program: the exe when packaged, electron.exe with the app's folder in dev.
     scheduler: new TaskScheduler({ exe: process.execPath, args: app.isPackaged ? [] : [app.getAppPath()] }),
     reports: { take: (id, change, summary, reason, now) => ai.takePlayerReport(id, change, summary, reason, now) }

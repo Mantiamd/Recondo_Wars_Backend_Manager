@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 import type { TeamBoard } from '../../shared/board'
 import { openSite } from '../../shared/boardCrypto'
 import type { CampaignSummary } from '../../shared/campaign'
-import type { BoardsStatus, GitHubStatus, PlayerAccessView } from '../../shared/playerAccess'
+import type { BoardsStatus, GitHubStatus, PlayerAccessView, InvitesResult } from '../../shared/playerAccess'
 import { BoardView, boardTime } from '../BoardView'
 import { Busy } from '../Hourglass'
 import { ConnectionsCard } from '../Connections'
@@ -15,6 +15,18 @@ import { PlayerInbox } from './PlayerInbox'
 // encrypts every board exactly as a Publish would, and opens one with a code the same way the players' page does.
 
 function Codes({ campaign, view, onView }: { campaign: CampaignSummary; view: PlayerAccessView; onView: (v: PlayerAccessView) => void }) {
+  // What the last invite did, for one person or many, shown in one place above the table.
+  const [inviteResult, setInviteResult] = useState<InvitesResult>()
+  const [inviting, setInviting] = useState(false)
+  const inviteOne = async (id: number, name: string) => {
+    if (!window.confirm(`Send ${name} a new invite? Their old code stops working at the next Publish, which this does.`)) return
+    setInviting(true)
+    setInviteResult(undefined)
+    const sent = await window.rwbm.sendInvite(campaign.id, id)
+    setInviting(false)
+    setInviteResult(sent)
+    if (sent.ok) onView(sent.view)
+  }
   const [issued, setIssued] = useState<{ name: string; code: string }>()
   const [message, setMessage] = useState<string>()
   const [busy, setBusy] = useState(false)
@@ -43,6 +55,7 @@ function Codes({ campaign, view, onView }: { campaign: CampaignSummary; view: Pl
         the app keeps only keys made from it and cannot show it again. Issue a new one if a player loses theirs. Revoking a code, or issuing a new one, takes
         effect at the next Publish.
       </p>
+      <Invites campaign={campaign} view={view} onView={onView} result={inviteResult} onResult={setInviteResult} busy={inviting} onBusy={setInviting} />
       {issued && (
         <div className="result">
           <h2>Code for {issued.name}</h2>
@@ -83,6 +96,14 @@ function Codes({ campaign, view, onView }: { campaign: CampaignSummary; view: Pl
                     <button className="secondary" disabled={busy || p.team === undefined} onClick={() => void issue(p.id, p.name)}>
                       {p.issuedAt ? 'Issue a new code' : 'Issue code'}
                     </button>
+                    <button
+                      className="secondary"
+                      disabled={busy || inviting || p.team === undefined || !['active', 'wounded'].includes(p.status)}
+                      title="A new code, sent in a Discord direct message if they are paired on the roster; otherwise shown to hand over."
+                      onClick={() => void inviteOne(p.id, p.name)}
+                    >
+                      Send invite
+                    </button>
                     {p.issuedAt && (
                       <button className="danger" onClick={() => window.confirm(`Revoke ${p.name}'s code? It stops opening the board at the next Publish.`) && void revoke(p.id)}>
                         Revoke
@@ -98,6 +119,83 @@ function Codes({ campaign, view, onView }: { campaign: CampaignSummary; view: Pl
       {busy && <Busy>Making the code…</Busy>}
       {message && <p className="issues error">✗ {message}</p>}
     </section>
+  )
+}
+
+// Send invites (docs/ROSTER_PROPOSAL.md section 5.3): a new code for each player, sent in a Discord direct message to
+// those paired with a Discord account on the roster. Anyone it cannot reach is listed here with their invite, once.
+function Invites({
+  campaign,
+  view,
+  onView,
+  result,
+  onResult: setResult,
+  busy,
+  onBusy: setBusy
+}: {
+  campaign: CampaignSummary
+  view: PlayerAccessView
+  onView: (v: PlayerAccessView) => void
+  result: InvitesResult | undefined
+  onResult: (r: InvitesResult | undefined) => void
+  busy: boolean
+  onBusy: (b: boolean) => void
+}) {
+  const send = async (everyone: boolean) => {
+    if (everyone && !window.confirm('Send everyone a new invite? Their old codes stop working at the next Publish.')) return
+    setBusy(true)
+    setResult(undefined)
+    const sent = await window.rwbm.sendInvites(campaign.id, everyone)
+    setBusy(false)
+    setResult(sent)
+    if (sent.ok) onView(sent.view)
+  }
+  const without = view.people.filter((p) => p.team !== undefined && p.issuedAt === undefined && ['active', 'wounded'].includes(p.status)).length
+  return (
+    <div className="result">
+      <h3>Send invites</h3>
+      <p className="muted">
+        Each player gets a new code with the board&apos;s address, in a Discord direct message if they are paired with a Discord account under Roster on the main
+        menu. Then the boards are published so the codes work.
+      </p>
+      <div className="button-row">
+        <button disabled={busy || without === 0} onClick={() => void send(false)}>
+          Send invites{without > 0 ? ` (${without} without a code)` : ''}
+        </button>
+        <button className="secondary" disabled={busy} onClick={() => void send(true)}>
+          Send new invites to everyone
+        </button>
+      </div>
+      {busy && <Busy>Making codes and sending invites…</Busy>}
+      {result && !result.ok && <p className="issues error">✗ {result.message}</p>}
+      {result?.ok && (
+        <>
+          <p className="ok">✓ {result.message}</p>
+          {result.sent.length > 0 && <p className="muted">By Discord: {result.sent.join(', ')}.</p>}
+          {result.handOver.length > 0 && (
+            <>
+              <p className="warning-text">Hand these over yourself now. They are not shown again; closing this means sending that player a new invite.</p>
+              {result.handOver.map((h) => (
+                <div key={h.name} className="brief-card">
+                  <strong>{h.name}</strong> <span className="muted">({h.reason})</span>
+                  {h.code && (
+                    <>
+                      <pre style={{ whiteSpace: 'pre-wrap' }}>{h.text}</pre>
+                      <button className="secondary" onClick={() => void navigator.clipboard.writeText(h.text)}>
+                        Copy invite
+                      </button>
+                    </>
+                  )}
+                </div>
+              ))}
+              <button className="secondary" onClick={() => setResult(undefined)}>
+                Done
+              </button>
+            </>
+          )}
+        </>
+      )}
+    </div>
   )
 }
 
