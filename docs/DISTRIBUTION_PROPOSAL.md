@@ -64,7 +64,8 @@ From `rw_core`'s `requiredAddons`: CBA, ACE, the S.O.G. Prairie Fire CDLC (paid 
 ## 7. Maps
 
 - **The official maps** (Oscar Eight, Tien Giang) ship with their Map Index (`resources/maps/`) and their map sheet images. The group needs those terrains in Arma; the guide links them.
-- **Permission for the map sheets.** The 4096 px images are drawn from the terrains. Before a public release, ask the terrains' authors whether the app may carry them (and whether Player Access may publish them, `PLAYER_ACCESS_PROPOSAL.md` §12). Without permission, the app ships without images and draws the Map Index data (roads, water, buildings) on a plain sheet, as `MapView.tsx` can already do over the data.
+- **Permission for the map sheets.** The 4096 px images are drawn from the terrains. Their author advises on this project and is fine with the app carrying them and Player Access publishing them (§14).
+- A terrain with no sheet image is drawn as its Map Index data (roads, water, buildings) on a plain sheet, as `MapView.tsx` already does.
 - **Any other terrain** works through RW_2's own Map Index export, imported on Map Library. The guide shows how to make one. There is no map sheet image for those unless the user adds one (a later feature: import an image and mark its corners, as `mapImages.ts` records for the official ones).
 - `maps.json` marks the official maps `verified`; others show as unverified until someone has played a campaign on them.
 
@@ -123,7 +124,6 @@ The in-app guide (`guide.ts`, the "Next" bar) already covers the loop once a cam
 ## 12. Open questions
 
 - **Nothing in the repository that is someone else's**, checked before it goes public: the author's source documents are kept out already (a test checks names from them), but the composition files' originals and the map sheets need a look.
-- **Map sheet permission** from the terrains' authors (§7). Who are they, and are the terrains public?
 - **AI cost per mission and per cycle**, measured (§9).
 - **RW_2 version number**: asked of the RW_2 agent (§5); the field name in the exports to be settled with it.
 
@@ -135,7 +135,7 @@ The in-app guide (`guide.ts`, the "Next" bar) already covers the loop once a cam
 4. First-run wizard.
 5. Updates through GitHub Releases, with campaign backups before each.
 6. AI cost measured; Getting Started guide with screenshots; `RELEASING.md`.
-7. Map sheet permission settled; plain-sheet drawing for maps without images.
+7. Plain-sheet drawing for maps without images (other terrains).
 8. First public release.
 
 ## 14. Decisions so far
@@ -146,3 +146,4 @@ The in-app guide (`guide.ts`, the "Next" bar) already covers the loop once a cam
 - The installer ships unsigned, with the SmartScreen step in the guide. (2026-11-24)
 - Support is the GitHub README and instructions, with problems reported through GitHub Issues. (2026-11-24)
 - RW_2 gets a version number, asked of the RW_2 agent (§5). (2026-11-24)
+- The map sheets may ship with the app and be published on Player Access sites: the terrains' author advises on this project and is fine with it (§7). (2026-11-24)

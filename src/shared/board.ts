@@ -1,0 +1,280 @@
+import type { AfterActionReport } from './afterAction'
+import { journalOf, type StoryEntry } from './aiStory'
+import { forTeam, grade, isActive, statusLabel, type IntelReport, type MissionItem } from './briefing'
+import type { CampaignSummary } from './campaign'
+import { questionsFor, type DebriefQuestion } from './debrief'
+import { choiceLabel, type BriefingGuidance } from './guidance'
+import { dayOf, firstCycleOf, type Mission } from './mission'
+import type { CampaignProfile } from './profiles'
+import { missionIsKnown, missionSheet, STANDING_SHEET, tocNotes, tocSheets, type MapString, type PinnedNote, type Stroke, type TocMapInfo, type TocNote, type TocOperation, type TocSheet } from './tocMap'
+import { BELIEF_STATUS_LABELS, nameOf, type FieldValue, type WorldState } from './world'
+
+// A team's board (docs/PLAYER_ACCESS_PROPOSAL.md section 4): everything one team may read of the campaign, as one
+// document, built when the Game Master publishes. It is encrypted for that team and put on a public web site, so
+// it is held to the rule for Campaign and Team Room screens word for word: no enemy entity, enemy belief, mission
+// placement, results row, guidance, concept, director's note, proposal or enemy turn. A test checks this, keep it
+// true.
+//
+// It is built only from the views that are already player-safe (tocNotes, the after action report, the unit
+// journal, the briefing records, the debrief questions), and every part is an allow-list of fields: nothing is
+// copied by spreading a record, so a field added to a record later does not reach a board by itself.
+//
+// A team sees its own business only: its own missions (their tasks, area, order, overlay, after action report and
+// debrief) and the leads or taskings addressed to it. What belongs to the whole unit is on every board: intel
+// reports, the S-2's spot reports, friendly bases, the unit journal, the notes and strings pinned to the wall and
+// the standing overlay.
+
+export const BOARD_FORMAT = 1
+
+export interface BoardSources {
+  campaign: CampaignSummary
+  profile: CampaignProfile
+  guidance: BriefingGuidance
+  state: WorldState
+  reports: IntelReport[]
+  items: MissionItem[]
+  // Every mission as its newest day, with the after action report once the team is back (MissionService.operations).
+  operations: TocOperation[]
+  maps: TocMapInfo[]
+  pins: PinnedNote[]
+  strokes: Stroke[]
+  strings: MapString[]
+  story: StoryEntry[]
+}
+
+export interface BoardStamp {
+  // Counts up with each Publish, so a page can tell a newer board from the one it remembers.
+  version: number
+  // Real time, ISO. Every board shows it, so a board never looks live.
+  publishedAt: string
+}
+
+export interface BoardPerson {
+  rank: string
+  name: string
+  role: string
+  status: string
+}
+
+export interface BoardItem {
+  id: number
+  kind: MissionItem['kind']
+  type: string
+  target: string
+  map?: string
+  grid?: string
+  summary: string
+  status: string
+  active: boolean
+  issuedCycle: number
+  expiresCycle?: number
+  response?: string
+}
+
+export interface BoardReport {
+  id: number
+  source: string
+  grade: string
+  subject: string
+  body: string
+  cycle: number
+  map?: string
+  grid?: string
+}
+
+export interface BoardSpotReport {
+  id: number
+  belief: string
+  status: string
+  old: boolean
+  grade?: string
+  source?: string
+  map?: string
+  grid?: string
+}
+
+export interface BoardOrder {
+  // The mission it is for, by its first cycle.
+  mission: number
+  title: string
+  sections: { heading: string; body: string }[]
+  writtenAt: string
+}
+
+export interface BoardAfterAction {
+  mission: number
+  title: string
+  days: number
+  party: { name: string; status: string }[]
+  report: AfterActionReport
+}
+
+export interface BoardJournal {
+  background?: { title: string; text: string }
+  entries: { cycle: number; title: string; text: string; gameTime: string }[]
+}
+
+export interface BoardDebrief {
+  mission: number
+  title: string
+  questions: DebriefQuestion[]
+}
+
+export interface TeamBoard {
+  format: typeof BOARD_FORMAT
+  version: number
+  publishedAt: string
+  campaign: { name: string; profile: string }
+  team: { id: number; name: string }
+  // The team's own clock: its mission's game time when it has one, otherwise the campaign's.
+  gameTime: string
+  roster: BoardPerson[]
+  items: BoardItem[]
+  reports: BoardReport[]
+  spotReports: BoardSpotReport[]
+  order?: BoardOrder
+  map: { maps: TocMapInfo[]; notes: TocNote[]; sheets: TocSheet[]; strokes: Stroke[]; strings: MapString[] }
+  afterAction?: BoardAfterAction
+  journal: BoardJournal
+  debrief?: BoardDebrief
+}
+
+const text = (value: unknown): string => (typeof value === 'string' ? value : value === undefined || value === null ? '' : String(value))
+const optional = <K extends string>(key: K, value: string | undefined): Partial<Record<K, string>> => (value ? ({ [key]: value } as Record<K, string>) : {})
+
+// A mission is over once its last day closed with the team back at base.
+const isOver = (mission: Mission): boolean => mission.status === 'closed' && !mission.ron
+
+// The team's own missions. One with no team is the team's only while the campaign has a single team; with several
+// it is on nobody's board, because it is nobody's yet.
+export function missionsOfTeam(operations: TocOperation[], team: number, state: WorldState): TocOperation[] {
+  const single = state.team.length === 1
+  return operations.filter(({ mission }) => mission.team === team || (mission.team === undefined && single))
+}
+
+const missionTitle = (mission: Mission): string => mission.brief?.title || mission.title || `Mission, cycle ${firstCycleOf(mission)}`
+
+export function teamBoard(sources: BoardSources, team: number, stamp: BoardStamp): TeamBoard | undefined {
+  const { campaign, profile, guidance, state } = sources
+  const record = state.team.find((t) => t.id === team)
+  if (!record) return undefined
+
+  const operations = missionsOfTeam(sources.operations, team, state)
+  // The mission in hand: the team's newest one that is not over. Its order and clock are on the board only once it
+  // has been made known to the team.
+  const current = operations
+    .filter(({ mission }) => !isOver(mission))
+    .map(({ mission }) => mission)
+    .sort((a, b) => firstCycleOf(a) - firstCycleOf(b))
+    .at(-1)
+  const inHand = current && missionIsKnown(current) ? current : undefined
+  // Leads are judged at the first cycle of the mission in hand (MissionService.leadCycle), else the campaign's.
+  const leadCycle = current ? firstCycleOf(current) : campaign.cycle
+  const items = sources.items.filter((item) => forTeam(item, team))
+
+  const person = (id: number) => state.person.find((p) => p.id === id)
+  const personName = (values: Record<string, FieldValue>) => [text(values.rank), nameOf('person', values)].filter(Boolean).join(' ')
+
+  // The map: tocNotes over the team's own missions and leads only.
+  const { notes } = tocNotes({ campaign, profile, guidance, state, reports: sources.reports, items, operations, pins: sources.pins, leadCycle })
+  const { sheets } = tocSheets({ operations, state })
+  const sheetIds = new Set(sheets.map((s) => s.id))
+  const ownSheets = new Set([STANDING_SHEET, ...operations.map(({ mission }) => missionSheet(firstCycleOf(mission)))])
+
+  // The newest mission the team came back from, by when it was closed (cycles are not in order across teams).
+  const last = operations
+    .filter(({ mission, report }) => isOver(mission) && report !== undefined)
+    .sort((a, b) => (a.mission.closedAt ?? '').localeCompare(b.mission.closedAt ?? ''))
+    .at(-1)
+
+  // The debrief is open while the team's mission is out or its results are in.
+  const toDebrief = operations.map(({ mission }) => mission).find((m) => m.status === 'issued' || m.status === 'results')
+
+  const journal = journalOf(sources.story)
+
+  return {
+    format: BOARD_FORMAT,
+    version: stamp.version,
+    publishedAt: stamp.publishedAt,
+    campaign: { name: campaign.name, profile: profile.label },
+    team: { id: team, name: nameOf('team', record.values) },
+    gameTime: inHand?.time ?? campaign.gameTime,
+    roster: state.person
+      .filter((p) => p.values.team === team)
+      .map((p) => ({ rank: text(p.values.rank), name: nameOf('person', p.values), role: text(p.values.role), status: text(p.values.status) })),
+    items: items.map((item) => ({
+      id: item.id,
+      kind: item.kind,
+      type: choiceLabel(guidance.missionTypes, item.missionType),
+      target: item.target,
+      ...optional('map', item.map),
+      ...optional('grid', item.grid),
+      summary: item.summary,
+      status: statusLabel(item, leadCycle),
+      active: isActive(item, leadCycle),
+      issuedCycle: item.cycle,
+      ...(item.expiresCycle !== undefined ? { expiresCycle: item.expiresCycle } : {}),
+      ...optional('response', item.response)
+    })),
+    reports: sources.reports.map((r) => ({
+      id: r.id,
+      source: choiceLabel(guidance.intelSources, r.source),
+      grade: grade(r),
+      subject: r.subject,
+      body: r.body,
+      cycle: r.cycle,
+      ...optional('map', r.map),
+      ...optional('grid', r.grid)
+    })),
+    // The S-2's own picture. Only the players' side's beliefs; what a belief is about is not named here.
+    spotReports: state.knowledge
+      .filter((k) => k.values.side === 'blufor')
+      .map((k) => {
+        const status = text(k.values.status)
+        const graded = k.values.reliability && k.values.credibility ? `${text(k.values.reliability)}-${text(k.values.credibility)}` : undefined
+        return {
+          id: k.id,
+          belief: text(k.values.belief),
+          status: BELIEF_STATUS_LABELS[status] ?? status,
+          old: status === 'superseded',
+          ...optional('grade', graded),
+          ...optional('source', text(k.values.source) || undefined),
+          ...optional('map', text(k.values.map) || undefined),
+          ...optional('grid', text(k.values.grid) || undefined)
+        }
+      }),
+    // The order: its title and paragraphs only. The director's notes are the game master's.
+    ...(inHand?.brief ? { order: { mission: firstCycleOf(inHand), title: inHand.brief.title, sections: inHand.brief.sections.map((s) => ({ heading: s.heading, body: s.body })), writtenAt: inHand.brief.writtenAt } } : {}),
+    map: {
+      maps: sources.maps.map((m) => ({ worldName: m.worldName, label: m.label, worldSize: m.worldSize })),
+      notes,
+      sheets,
+      strokes: sources.strokes.filter((s) => ownSheets.has(s.sheet) && sheetIds.has(s.sheet)),
+      strings: sources.strings
+    },
+    ...(last?.report
+      ? {
+          afterAction: {
+            mission: firstCycleOf(last.mission),
+            title: missionTitle(last.mission),
+            days: dayOf(last.mission),
+            party: (last.mission.party ?? []).flatMap((id) => {
+              const p = person(id)
+              return p ? [{ name: personName(p.values), status: text(p.values.status) }] : []
+            }),
+            report: last.report
+          }
+        }
+      : {}),
+    journal: {
+      ...(journal.background ? { background: { title: journal.background.title, text: journal.background.text } } : {}),
+      entries: journal.entries.map((e) => ({ cycle: e.cycle, title: e.title, text: e.text, gameTime: e.gameTime }))
+    },
+    ...(toDebrief ? { debrief: { mission: firstCycleOf(toDebrief), title: missionTitle(toDebrief), questions: questionsFor(campaign.profileId).filter((q) => !q.gameMasterOnly) } } : {})
+  }
+}
+
+// A board for every active team.
+export function teamBoards(sources: BoardSources, stamp: BoardStamp): TeamBoard[] {
+  return sources.state.team.filter((t) => t.values.status === 'active').flatMap((t) => teamBoard(sources, t.id, stamp) ?? [])
+}

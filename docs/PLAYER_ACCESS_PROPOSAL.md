@@ -28,7 +28,7 @@ GM's app ── Publish ──▶ GitHub repo (gh-pages) ──▶ GitHub Pages:
 - The Game Master gives every player a **personal code**, tied to one person record and one team in the world. Codes are managed in the app (Dev mode only) under a new **Player Access** screen in Game Master: issue, show once, revoke, reissue.
 - Codes are kept in the campaign file's `setting` table (schema step 13), which never leaves the Game Master's PC. The board holds only what a code unlocks, never the code.
 - A code must be long enough to resist guessing against a public file: about 60 bits, e.g. four words from a fixed list (`ember-ridge-canoe-falcon`) or 12 letters and digits. Short PINs are not safe here, because anyone can download the encrypted board and try codes offline.
-- A team leader's code unlocks the same board as everyone else's in the team (open question, §12).
+- A team leader's code unlocks the same board as everyone else's in the team (decided, §15).
 - The Game Master can also hold a code if they play on a team.
 
 ## 4. The board
@@ -42,13 +42,13 @@ One JSON document per team, built at Publish. Nothing in it is worked out in the
 | Taskings or leads | `MissionItem` with `forTeam` | Open ones and recently closed, in the profile's words |
 | S-2 reports | intel reports, BLUFOR beliefs | What the S-2 Shop shows, with grades |
 | The order | `Mission.brief` | Only once the team has it (`missionIsKnown`), never before |
-| Operations Map | `tocNotes`, `map_note`, `map_stroke`, `map_string` | The team's notes, pins, pencil lines and strings, as the TOC Map draws them |
+| Operations Map | `tocNotes`, `map_note`, `map_stroke`, `map_string` | The team's notes, pins, pencil lines and strings, as the TOC Map draws them. Its own missions' overlays only; pins, strings and the standing overlay are the unit's wall and on every board |
 | After action report | `afterActionReport` | The newest mission with results, for this team |
-| Unit Journal | `playerStoryOf` | The unit's own record |
+| Unit Journal | `journalOf` | The unit's own record, as the Unit Journal screen shows it |
 | Debrief questions | `questionsFor` | So each player can answer their own; no prefill beyond what the team itself knows |
 | Inbox address | settings | The webhook for submissions (§6), inside the encryption |
 
-Things shared by every team (the unit's background, the journal) are copied into each team's board rather than published in the clear.
+Things shared by every team (the unit's background, the journal, intel reports, the S-2's spot reports, friendly bases) are copied into each team's board rather than published in the clear. A mission that belongs to no team is on no board while the campaign has several teams. Built: `src/shared/board.ts` (`teamBoard`, `teamBoards`), gathered by `src/main/board.ts`, tested in `tests/board.test.ts`.
 
 Every board says when it was published, everywhere it is shown: "Board as of 221830H NOV". A board that is days old is fine in this setting; it must just never look live.
 
@@ -110,7 +110,7 @@ Each player can send answers to the same questions. On After Action (panel 3), t
 - A separate Vite entry in this repo (`src/web/`), built with the app. It reuses the renderer's player screens read-only: the TOC Map drawing, the report and order views, the journal. No Game Master screen is in its bundle (a build check fails if one is imported).
 - Publish pushes the built site, the boards and the key files to a **public** GitHub repository's `gh-pages` branch through GitHub's REST API (no git install needed), with a fine-grained token limited to that one repository and kept with `safeStorage`. GitHub Pages serves it in about a minute.
 - GitHub Pages is public even from a private repository on a paid plan, which is why everything about a team is encrypted (§5). The site's code is public; that is fine.
-- The map sheets (the 4096 px copies) are part of the site. They show terrain only. Whether to encrypt them too is an open question (§12).
+- The map sheets (the 4096 px copies) are part of the site, published as they are. They show terrain only, and the terrains' author, who advises on this project, has cleared it (§15).
 - Works on a phone: a player can read the board on a second screen during a session.
 - Limits that matter at this size: 1 GB per site, about 10 Pages builds an hour, 100 GB of traffic a month. A Publish is one build.
 
@@ -172,8 +172,6 @@ Setting it up: the app deploys the Worker itself through Cloudflare's API with a
 
 ## 12. Open questions
 
-- **Map sheets public or encrypted?** Public is simpler and loads faster; depends also on whether the terrain's map may be published.
-- **What a team leader's code unlocks.** The same as the team, or also another team's taskings when teams work together?
 - **Who merges debrief answers** if the Game Master is not at the session: could the team leader's answers count as the team's?
 - **The Worker as the inbox, or beside a Discord inbox.** The proposal now takes submissions through the Worker (§6.3, §10.3). If the Discord inbox is kept instead, three things need checking before building: that a bot which never connects to the gateway can read a channel through REST; that the Message Content intent (needed to read posts by webhooks) is a switch in the developer portal for a bot in one server; that Discord's webhook endpoint accepts a post from a browser page (CORS).
 - **Worker free-plan limits** to confirm at sign-up (requests a day, KV writes a day). At 6 to 12 players they should not be reached.
@@ -205,3 +203,6 @@ Setting it up: the app deploys the Worker itself through Cloudflare's API with a
 - GitHub Pages for reading, Discord for the inbox and announcements, no server. (2026-11-22)
 - No paid plans: GitHub Pages, Discord and a Cloudflare Worker on the free plan. The Worker is part of the plan; the proposal uses it as the inbox (open question §12). (2026-11-24)
 - Automate the Game Master's upkeep inside the app (§10); the campaign file never moves to the cloud. (2026-11-24)
+- Map sheets are published on the site as they are; the terrains' author, who advises on this project, is fine with it. (2026-11-24)
+- A team leader's code unlocks the same board as the rest of the team. (2026-11-24)
+- Step 1 built: the team board (`board.ts`). (2026-11-24)
