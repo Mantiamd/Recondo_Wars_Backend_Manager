@@ -110,12 +110,12 @@ The board must show **Send a spot report** (Part D done): the map tools appear o
 | # | Do | You should see |
 |---|---|---|
 | E1 | On the phone, scroll to **Operations Map**. | Buttons: **Look**, **Pin a note**, **Grease pencil**, **Pin and string**. |
-| E2 | **Pin a note** → tap the map → write a title and detail → pick a paper → **Send note**. | ✓ Sent. |
-| E3 | **Grease pencil** → pick red → draw two lines with your finger → **Send 2 lines**. | The lines show while you draw; ✓ Sent. **Tell me if the page scrolled instead of drawing.** |
-| E4 | **Pin and string** → tap three points. | It shows 3 pins and the length in m or km. **Send string**. |
-| E5 | In the app: **Check inbox**. | ✓ 3 marks put on the Operations Map. |
-| E6 | Open the **Operations Map** in the app. | The note (signed with the player's name), the two red lines and the string. |
-| E7 | After the next Publish (plus 10 minutes), look at the phone. | All three on the board's map. |
+| E2 | **Pin a note** → tap the map → write a title and detail → pick a paper → **Keep note**. Pin a second one. | Both notes sit on the map with a dashed edge (not sent yet). Under the map: "Not sent yet: 2 notes." |
+| E3 | **Grease pencil** → pick red → draw a line → pick blue → draw another. | Each line keeps its own colour. "Not sent yet: 2 notes, 2 lines." **Tell me if the page scrolled instead of drawing.** |
+| E4 | **Pin and string** → tap three points (it shows the length) → **New string** → tap two more points. | "Not sent yet: 2 notes, 2 lines, 2 strings." Then press **Submit work**: ✓ Sent, and the dashed work is gone from the map. |
+| E5 | In the app: **Check inbox**. | ✓ 5 marks put on the Operations Map (2 notes, the lines together, 2 strings), with your name. |
+| E6 | Open the **Operations Map** in the app. | Both notes (signed with the player's name), the red and the blue line, and both strings. |
+| E7 | After the next Publish (plus 10 minutes), look at the phone. | All of it on the board's map. |
 
 ---
 
@@ -126,7 +126,7 @@ The board must show **Send a spot report** (Part D done): the map tools appear o
 | F1 | In Discord: the team's channel → the cog → **Integrations** → **Webhooks** → **New Webhook** → name it (for example TOC) → **Copy Webhook URL**. | A link starting `https://discord.com/api/webhooks/`. |
 | F2 | In the app: Player Access → **Discord** → paste it beside the team → **Save**. | ✓ The team's webhook is saved; the team shows "webhook saved (…1234)". |
 | F3 | Press **Test**. | In Discord: "Test from the Game Master's app: news of &lt;team&gt;'s board will be posted here." |
-| F4 | Add an intel report with a grid in the S-2 Shop, then press **Publish**. | The Publish message ends with "Posted to Discord for &lt;team&gt;." Discord shows **New on &lt;team&gt;'s board** with "New intel report (grid square ….)" and the site link. **No words of the report itself.** |
+| F4 | Add an intel report with a grid in the S-2 Shop, then press **Publish**. | The Publish message ends with "Posted to Discord for &lt;team&gt;." Discord shows **New on &lt;team&gt;'s board** with "New intel report (grid square ….)" and a **Team Boards** link. **No words of the report itself.** |
 | F5 | Press **Publish** again with nothing changed. | Nothing new is posted. |
 | F6 | Untick **A new intel report** under **What is posted**, add another report, and Publish. | No headline for it. Tick it again afterwards. |
 | F7 | Make sure **A receipt when a team's spot report reaches the inbox** is ticked. Send a spot report from the phone. | Within seconds, Discord shows "Spot report received from &lt;team&gt;. The Game Master's app takes it in when it next checks." It never shows what the report says. |
@@ -146,10 +146,10 @@ Parts D and F must be done first. If you set up the inbox before step 8 was buil
 | G4 | Copy the install link into your browser, choose your server, and authorize. | The application is added to the server. |
 | G5 | In the app, press **Set up slash commands**. | ✓ /board, /status and /spotrep are on your server, followed by an address ending `/interactions`. **Send me the exact message if this fails.** |
 | G6 | In the Developer Portal → **General Information** → paste that address into **Interactions Endpoint URL** → **Save Changes**. | Discord accepts it. If Discord says it could not verify the URL, send me that message. |
-| G7 | In the team's channel, type `/board`. | Only you see: "&lt;team&gt;'s board: https://mantiamd.github.io/team-boards/ …" |
+| G7 | In the team's channel, type `/board`. | Only you see: "Open **&lt;team&gt;'s board** and sign in with your own code", with the team's board as a link. |
 | G8 | Send a spot report from the phone, then **straight away** (before the app collects) type `/status` in the team's channel. | "&lt;team&gt;: 1 report waiting for the Game Master's app to take in. The boards were last published &lt;time ago&gt;." |
 | G9 | Type `/spotrep`, open the link on the phone, and sign in if asked. | The page opens on the **Send a spot report** form. |
-| G10 | Type `/status` in a channel that is no team's. | "Ask in your team's channel." plus the site link, and no team's numbers. |
+| G10 | Type `/status` in a channel that is no team's. | "Ask in your team's channel." and a **Team Boards** link, with no team's numbers. |
 
 ---
 

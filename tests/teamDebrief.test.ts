@@ -173,7 +173,7 @@ describe('a debrief sent from the team board', () => {
     // Another mission, and nothing answered.
     await send(keys[1]!, { mission: cycle + 50, answers: { [text.id]: { text: 'x' } } })
     await send(keys[1]!, { mission: cycle, answers: { nonsense: { text: 'x' } } })
-    expect(await service.collect(id)).toMatchObject({ ok: true, taken: 3, dropped: 2, message: '3 debriefs for After Action, 2 dropped (unsigned, repeated or not readable).' })
+    expect(await service.collect(id)).toMatchObject({ ok: true, taken: 3, dropped: 2, message: '3 debriefs for After Action, 2 dropped (unsigned, repeated or not readable). From PO2 Miller (2 debriefs), PO3 Jones (1 debrief).' })
 
     const view = service.playerDebriefs(id, cycle)!
     expect(view.players.map((p) => [p.name, Object.keys(p.answers).sort()]).sort(([a], [b]) => String(a).localeCompare(String(b)))).toEqual([

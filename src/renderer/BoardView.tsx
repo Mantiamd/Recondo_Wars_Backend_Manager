@@ -25,10 +25,55 @@ export type SendMark = (mark: MapMark) => Promise<{ ok: boolean; message: string
 type Tool = 'look' | 'pin' | 'pencil' | 'string'
 const TOOLS: { id: Tool; label: string; hint: string }[] = [
   { id: 'look', label: 'Look', hint: '' },
-  { id: 'pin', label: 'Pin a note', hint: 'Click the map where the note goes.' },
-  { id: 'pencil', label: 'Grease pencil', hint: 'Draw on the map; draw as many lines as you like, then send them together.' },
-  { id: 'string', label: 'Pin and string', hint: 'Click from pin to pin to run a string; it measures as you go.' }
+  { id: 'pin', label: 'Pin a note', hint: 'Tap the map where the note goes, write it, then Keep note. Pin as many as you like.' },
+  { id: 'pencil', label: 'Grease pencil', hint: 'Pick a pencil and draw; change pencils whenever you like. Each line keeps its colour.' },
+  { id: 'string', label: 'Pin and string', hint: 'Tap from pin to pin to run a string; it measures as you go. New string starts another.' }
 ]
+
+// What the player has put on the map but not sent yet. Each piece names its map, so work on two maps can wait together.
+interface DraftNote {
+  map: string
+  pos: MarkPoint
+  paper: string
+  title: string
+  body: string
+}
+interface DraftLine {
+  map: string
+  sheet: string
+  pen: string
+  points: MarkPoint[]
+}
+interface DraftString {
+  map: string
+  points: MarkPoint[]
+}
+
+const round = ([x, y]: MarkPoint): MarkPoint => [Math.round(x), Math.round(y)]
+const count = (n: number, one: string) => `${n} ${n === 1 ? one : `${one}s`}`
+
+// Everything waiting, as the marks to send: each note and each string on its own, and the lines of one map and
+// overlay together, split so that no mark is too big for the inbox.
+export function marksOf(notes: DraftNote[], lines: DraftLine[], strings: DraftString[]): MapMark[] {
+  const marks: MapMark[] = notes.map((n) => ({ op: 'pin', map: n.map, pos: round(n.pos), paper: n.paper, title: n.title, body: n.body }))
+  const groups = new Map<string, DraftLine[]>()
+  for (const l of lines) groups.set(`${l.map}|${l.sheet}`, [...(groups.get(`${l.map}|${l.sheet}`) ?? []), l])
+  for (const group of groups.values()) {
+    let batch: { pen: string; points: MarkPoint[] }[] = []
+    const flush = () => {
+      if (batch.length > 0) marks.push({ op: 'lines', map: group[0]!.map, sheet: group[0]!.sheet, strokes: batch })
+      batch = []
+    }
+    for (const l of group) {
+      const stroke = { pen: l.pen, points: l.points }
+      if (batch.length >= MARK_LIMITS.strokesAtOnce || JSON.stringify([...batch, stroke]).length > MARK_BYTES - 500) flush()
+      batch.push(stroke)
+    }
+    flush()
+  }
+  for (const str of strings) marks.push({ op: 'string', map: str.map, points: str.points.map(round) })
+  return marks
+}
 // The most a mark may weigh when sent, under the inbox's limit with room for the signature.
 const MARK_BYTES = 14_000
 
@@ -41,7 +86,9 @@ function BoardMap({ board, onMark }: { board: TeamBoard; onMark?: SendMark }) {
   const [tool, setTool] = useState<Tool>('look')
   const [pinAt, setPinAt] = useState<MarkPoint>()
   const [pinText, setPinText] = useState({ title: '', body: '', paper: MARK_PAPERS[0] as string })
-  const [lines, setLines] = useState<MarkPoint[][]>([])
+  const [draftNotes, setDraftNotes] = useState<DraftNote[]>([])
+  const [lines, setLines] = useState<DraftLine[]>([])
+  const [strings, setStrings] = useState<DraftString[]>([])
   const [drawing, setDrawing] = useState<MarkPoint[]>()
   const [pen, setPen] = useState<string>(MARK_PENS[1])
   const liveSheets = board.map.sheets.filter((s) => !s.old)
@@ -87,29 +134,72 @@ function BoardMap({ board, onMark }: { board: TeamBoard; onMark?: SendMark }) {
   const up = () => {
     if (!drawing) return
     const kept = thinLine(drawing, map.worldSize / 800).slice(0, MARK_LIMITS.strokePoints)
-    if (kept.length >= 2) setLines([...lines, kept])
+    if (kept.length >= 2) setLines([...lines, { map: map.worldName, sheet: sheetId, pen, points: kept }])
     setDrawing(undefined)
   }
-  const send = async (mark: MapMark, done: () => void) => {
-    if (!onMark) return
-    if (JSON.stringify(mark).length > MARK_BYTES) return setMarkMessage({ ok: false, text: 'That is too much to send at once. Send fewer lines, then draw the rest.' })
-    setSending(true)
-    setMarkMessage(undefined)
-    const result = await onMark(mark)
-    setSending(false)
-    setMarkMessage({ ok: result.ok, text: result.message })
-    if (result.ok) done()
-  }
-  const sendPin = () => {
+  // The string being run now counts as waiting once it has two pins.
+  const allStrings = [...strings, ...(pins.length >= 2 ? [{ map: map.worldName, points: pins }] : [])]
+  const waiting = [draftNotes.length ? count(draftNotes.length, 'note') : '', lines.length ? count(lines.length, 'line') : '', allStrings.length ? count(allStrings.length, 'string') : '']
+    .filter(Boolean)
+    .join(', ')
+  const keepNote = () => {
     if (!pinAt) return
     if (pinText.title.trim() === '') return setMarkMessage({ ok: false, text: 'Give the note a title.' })
-    void send({ op: 'pin', map: map.worldName, pos: [Math.round(pinAt[0]), Math.round(pinAt[1])], paper: pinText.paper, title: pinText.title.trim(), body: pinText.body.trim() }, () => {
-      setPinAt(undefined)
-      setPinText({ ...pinText, title: '', body: '' })
-    })
+    setDraftNotes([...draftNotes, { map: map.worldName, pos: pinAt, paper: pinText.paper, title: pinText.title.trim(), body: pinText.body.trim() }])
+    setPinAt(undefined)
+    setPinText({ ...pinText, title: '', body: '' })
+    setMarkMessage(undefined)
   }
-  const sendLines = () => void send({ op: 'lines', map: map.worldName, sheet: sheetId, pen, lines }, () => setLines([]))
-  const sendString = () => void send({ op: 'string', map: map.worldName, points: pins.map(([x, y]) => [Math.round(x), Math.round(y)]) }, () => setPins([]))
+  const newString = () => {
+    if (pins.length >= 2) setStrings([...strings, { map: map.worldName, points: pins }])
+    setPins([])
+  }
+  const discard = () => {
+    if (!window.confirm('Throw away everything you have not sent?')) return
+    setDraftNotes([])
+    setLines([])
+    setStrings([])
+    setPins([])
+    setPinAt(undefined)
+    setMarkMessage(undefined)
+  }
+  // Sends everything waiting, one mark at a time. What went is taken off the map; what did not stays to try again.
+  const submit = async () => {
+    if (!onMark) return
+    const notesLeft = [...draftNotes]
+    const linesLeft = [...lines]
+    const stringsLeft = [...allStrings]
+    const marks = marksOf(notesLeft, linesLeft, stringsLeft)
+    setSending(true)
+    setMarkMessage(undefined)
+    let sent = 0
+    let failed: string | undefined
+    for (const mark of marks) {
+      const result = await onMark(mark)
+      if (!result.ok) {
+        failed = result.message
+        break
+      }
+      sent++
+      if (mark.op === 'pin') notesLeft.shift()
+      else if (mark.op === 'string') stringsLeft.shift()
+      else {
+        // The lines just sent, known by their own points.
+        const gone = new Set(mark.strokes.map((stroke) => stroke.points))
+        for (let i = linesLeft.length - 1; i >= 0; i--) if (gone.has(linesLeft[i]!.points)) linesLeft.splice(i, 1)
+      }
+    }
+    setDraftNotes(notesLeft)
+    setLines(linesLeft)
+    setStrings(stringsLeft)
+    setPins([])
+    setSending(false)
+    setMarkMessage(
+      failed
+        ? { ok: false, text: `${sent > 0 ? `Sent ${sent} of ${marks.length}; the rest is still on the map. ` : ''}${failed}` }
+        : { ok: true, text: 'Sent. It shows on the map once the Game Master’s app has taken it in and published.' }
+    )
+  }
 
   return (
     <section className="panel">
@@ -149,11 +239,13 @@ function BoardMap({ board, onMark }: { board: TeamBoard; onMark?: SendMark }) {
               <polyline key={`s${s.id}`} points={s.points.map(([x, y]) => `${fx(x)},${fy(y)}`).join(' ')} fill="none" stroke="#7a1f1f" strokeWidth={1.5} strokeDasharray="4 3" vectorEffect="non-scaling-stroke" />
             ))}
           {/* What the player has drawn but not sent yet. */}
-          {[...lines, ...(drawing ? [drawing] : [])].map((points, i) => (
-            <polyline key={`new${i}`} points={line(points)} fill="none" stroke={PEN_COLOURS[pen] ?? '#000'} strokeWidth={2.5} strokeOpacity={0.75} vectorEffect="non-scaling-stroke" />
+          {[...lines.filter((l) => l.map === map.worldName), ...(drawing ? [{ pen, points: drawing }] : [])].map((l, i) => (
+            <polyline key={`new${i}`} points={line(l.points)} fill="none" stroke={PEN_COLOURS[l.pen] ?? '#000'} strokeWidth={2.5} strokeOpacity={0.75} vectorEffect="non-scaling-stroke" />
           ))}
-          {pins.length > 1 && <polyline points={line(pins)} fill="none" stroke="#7a1f1f" strokeWidth={2} strokeDasharray="4 3" vectorEffect="non-scaling-stroke" />}
-          {[...pins, ...(pinAt ? [pinAt] : [])].map(([x, y], i) => (
+          {[...strings.filter((str) => str.map === map.worldName).map((str) => str.points), pins].map((points, i) =>
+            points.length > 1 ? <polyline key={`str${i}`} points={line(points)} fill="none" stroke="#7a1f1f" strokeWidth={2} strokeDasharray="4 3" vectorEffect="non-scaling-stroke" /> : null
+          )}
+          {[...strings.filter((str) => str.map === map.worldName).flatMap((str) => str.points), ...pins, ...(pinAt ? [pinAt] : [])].map(([x, y], i) => (
             <circle key={`pin${i}`} cx={fx(x)} cy={fy(y)} r={0.004} fill="#b3261e" stroke="#fff" strokeWidth={1} vectorEffect="non-scaling-stroke" />
           ))}
           {notes
@@ -190,6 +282,32 @@ function BoardMap({ board, onMark }: { board: TeamBoard; onMark?: SendMark }) {
               {n.title}
             </button>
           ))}
+        {draftNotes
+          .filter((n) => n.map === map.worldName)
+          .map((n, i) => (
+            <div
+              key={`draft${i}`}
+              title={`${n.title} (not sent yet)`}
+              style={{
+                position: 'absolute',
+                left: `${fx(n.pos[0]) * 100}%`,
+                top: `${fy(n.pos[1]) * 100}%`,
+                transform: 'translate(-50%, -100%)',
+                padding: '2px 6px',
+                fontSize: 11,
+                maxWidth: 140,
+                whiteSpace: 'nowrap',
+                overflow: 'hidden',
+                textOverflow: 'ellipsis',
+                background: PAPER_COLOURS[n.paper] ?? '#fff',
+                color: '#1d1d1b',
+                border: '1px dashed #1d1d1b',
+                opacity: 0.85
+              }}
+            >
+              {n.title}
+            </div>
+          ))}
         {onMark && tool !== 'look' && (
           <div onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={up} style={{ position: 'absolute', inset: 0, cursor: 'crosshair', touchAction: 'none' }} />
         )}
@@ -212,9 +330,7 @@ function BoardMap({ board, onMark }: { board: TeamBoard; onMark?: SendMark }) {
             ))}
           </div>
           <div className="button-row">
-            <button onClick={sendPin} disabled={sending}>
-              {sending ? 'Sending…' : 'Send note'}
-            </button>
+            <button onClick={keepNote}>Keep note</button>
             <button className="secondary" onClick={() => setPinAt(undefined)}>
               Cancel
             </button>
@@ -240,11 +356,8 @@ function BoardMap({ board, onMark }: { board: TeamBoard; onMark?: SendMark }) {
               </select>
             </label>
           )}
-          <button onClick={sendLines} disabled={sending || lines.length === 0}>
-            {sending ? 'Sending…' : `Send ${lines.length} ${lines.length === 1 ? 'line' : 'lines'}`}
-          </button>
           <button className="secondary" onClick={() => setLines(lines.slice(0, -1))} disabled={lines.length === 0}>
-            Undo
+            Undo last line
           </button>
         </div>
       )}
@@ -254,11 +367,22 @@ function BoardMap({ board, onMark }: { board: TeamBoard; onMark?: SendMark }) {
             {pins.length} {pins.length === 1 ? 'pin' : 'pins'}
             {pins.length > 1 ? `, ${lengthText(markLength(pins))}` : ''}
           </span>
-          <button onClick={sendString} disabled={sending || pins.length < 2}>
-            {sending ? 'Sending…' : 'Send string'}
+          <button className="secondary" onClick={newString} disabled={pins.length < 2}>
+            New string
           </button>
           <button className="secondary" onClick={() => setPins(pins.slice(0, -1))} disabled={pins.length === 0}>
-            Undo
+            Undo last pin
+          </button>
+        </div>
+      )}
+      {onMark && waiting && (
+        <div className="button-row">
+          <span className="muted">Not sent yet: {waiting}.</span>
+          <button onClick={() => void submit()} disabled={sending}>
+            {sending ? 'Sending…' : 'Submit work'}
+          </button>
+          <button className="secondary" onClick={discard} disabled={sending}>
+            Discard
           </button>
         </div>
       )}

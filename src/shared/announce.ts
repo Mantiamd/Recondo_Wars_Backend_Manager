@@ -6,16 +6,21 @@ import { normalizeGrid } from './rw2/contract'
 // thing that is new and, at most, the 1 km square it is in. Never a report's words, a target, a title or a name.
 // tests/announce.test.ts checks this.
 
-export const ANNOUNCE_KINDS = ['tasking', 'report', 'order', 'afterAction', 'journal'] as const
+export const ANNOUNCE_KINDS = ['tasking', 'report', 'spot', 'order', 'afterAction', 'journal'] as const
 export type AnnounceKind = (typeof ANNOUNCE_KINDS)[number]
 
 export const ANNOUNCE_LABELS: Record<AnnounceKind, string> = {
   tasking: 'A new tasking or lead',
   report: 'A new intel report',
+  spot: 'A new spot report (not the ones players send, which get a receipt)',
   order: 'The order ready',
   afterAction: 'The after action report ready',
   journal: 'A new journal entry'
 }
+
+// The end of the source a spot report sent from a team board is given (PlayerAccessService.collect). Those are not
+// announced: the player already had a receipt for it.
+export const FROM_THE_BOARD = 'from the team board'
 
 // One thing on a board that can be new: a key that stays the same from one Publish to the next, and its headline.
 export interface BoardMark {
@@ -43,6 +48,10 @@ export function boardMarks(board: TeamBoard): BoardMark[] {
     marks.push({ key: `item:${item.id}`, kind: 'tasking', line: `New ${what}${near(item.grid)}.` })
   }
   for (const report of board.reports) marks.push({ key: `report:${report.id}`, kind: 'report', line: `New intel report${near(report.grid)}.` })
+  for (const spot of board.spotReports) {
+    if (spot.old || spot.source?.endsWith(FROM_THE_BOARD)) continue
+    marks.push({ key: `spot:${spot.id}`, kind: 'spot', line: `New spot report${near(spot.grid)}.` })
+  }
   if (board.order) marks.push({ key: `order:${board.order.mission}:${board.order.writtenAt}`, kind: 'order', line: 'The order is ready.' })
   if (board.afterAction) marks.push({ key: `afterAction:${board.afterAction.mission}`, kind: 'afterAction', line: 'The after action report is ready.' })
   for (const entry of board.journal.entries) marks.push({ key: `journal:${entry.cycle}`, kind: 'journal', line: 'A new entry in the unit journal.' })
@@ -61,10 +70,10 @@ export function headlines(board: TeamBoard, announced: readonly string[], off: r
   return [...counts].map(([line, n]) => (n === 1 ? line : `${line} (×${n})`))
 }
 
-// The message for a team's channel. `minutes` is how long GitHub Pages may take to show the new board.
-export function announcement(team: string, lines: readonly string[], url: string | undefined, minutes: number): string {
+// The message for a team's channel, ending with a link Discord shows as "Team Boards" only.
+export function announcement(team: string, lines: readonly string[], url: string | undefined): string {
   const head = `**New on ${team}'s board**`
   const body = lines.map((l) => `• ${l}`).join('\n')
-  const link = url ? `\n${url} (it may take up to ${minutes} minutes to show)` : ''
+  const link = url ? `\n[Team Boards](${url})` : ''
   return `${head}\n${body}${link}`
 }

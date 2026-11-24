@@ -246,7 +246,7 @@ describe('spot reports from the team board', () => {
     const { board, keys } = await ready()
     expect(board.inbox).toMatch(/workers\.dev$/)
     await send(keys)
-    expect(await service.collect(id)).toEqual({ ok: true, message: '1 report taken in.', taken: 1, held: 0, dropped: 0 })
+    expect(await service.collect(id)).toEqual({ ok: true, message: '1 report taken in. From PO2 Miller (1 report).', taken: 1, held: 0, dropped: 0 })
     const belief = world.state(id)!.knowledge.find((k) => k.values.side === 'blufor')!
     expect(belief.values).toMatchObject({ belief: spotText({ ...SPOT, grid: '04520873', map: 'rtbf_tien_giang' }), status: 'reported', source: 'PO2 Miller (Alpha Squad), from the team board', grid: '04520873' })
     expect(world.events(id).at(-1)).toMatchObject({ actor: 'player', reason: expect.stringContaining('Spot report from PO2 Miller') })
@@ -298,17 +298,19 @@ describe('spot reports from the team board', () => {
     const map = 'rtbf_tien_giang'
     expect(board.map.sheets.filter((s) => !s.old).map((s) => s.id)).toEqual(['standing'])
     await send(keys, { op: 'pin', map, pos: [4520, 8730], paper: 'pink', title: 'Fresh tracks', body: 'Heading east', author: 'Someone else' }, undefined, 'map')
-    await send(keys, { op: 'lines', map, sheet: 'standing', pen: 'red', lines: [[[100, 100], [200, 200]], [[300, 300], [400, 300], [500, 350]]] }, undefined, 'map')
+    // Each line in its own colour, and the form a page from before sends: one pen for all its lines.
+    await send(keys, { op: 'lines', map, sheet: 'standing', strokes: [{ pen: 'red', points: [[100, 100], [200, 200]] }, { pen: 'blue', points: [[300, 300], [400, 300], [500, 350]] }] }, undefined, 'map')
+    await send(keys, { op: 'lines', map, sheet: 'standing', pen: 'green', lines: [[[600, 600], [700, 700]]] }, undefined, 'map')
     await send(keys, { op: 'string', map, points: [[0, 0], [1000, 0]] }, undefined, 'map')
     // An overlay the player's board does not show, a note with no title, a point off the map, an unknown kind.
     await send(keys, { op: 'lines', map, sheet: 'm99', pen: 'red', lines: [[[1, 1], [2, 2]]] }, undefined, 'map')
     await send(keys, { op: 'pin', map, pos: [1, 1], paper: 'pink', title: '  ', body: '' }, undefined, 'map')
     await send(keys, { op: 'string', map, points: [[0, 0], [999999, 0]] }, undefined, 'map')
     await send(keys, { op: 'erase', map }, undefined, 'map')
-    expect(await service.collect(id)).toEqual({ ok: true, message: '3 marks put on the Operations Map, 4 dropped (unsigned, repeated or not readable).', taken: 3, held: 0, dropped: 4 })
+    expect(await service.collect(id)).toEqual({ ok: true, message: '4 marks put on the Operations Map, 4 dropped (unsigned, repeated or not readable). From PO2 Miller (4 marks).', taken: 4, held: 0, dropped: 4 })
     const toc = new TocMapStore(campaigns)
     expect(toc.pins(id)).toEqual([expect.objectContaining({ map, pos: [4520, 8730], paper: 'pink', title: 'Fresh tracks', body: 'Heading east', author: 'PO2 Miller', by: 'player' })])
-    expect(toc.strokes(id).map((s) => [s.sheet, s.pen, s.points.length])).toEqual([['standing', 'red', 2], ['standing', 'red', 3]])
+    expect(toc.strokes(id).map((s) => [s.sheet, s.pen, s.points.length])).toEqual([['standing', 'red', 2], ['standing', 'blue', 3], ['standing', 'green', 2]])
     expect(toc.strings(id).map((s) => s.points)).toEqual([[[0, 0], [1000, 0]]])
     // They are on the next board.
     await service.publish(id)
@@ -316,7 +318,7 @@ describe('spot reports from the team board', () => {
     const opened = await openSite(code, async (p) => files[p])
     if (!opened.ok) throw new Error(opened.message)
     expect(opened.board.map.notes.some((n) => n.title === 'Fresh tracks')).toBe(true)
-    expect(opened.board.map.strokes).toHaveLength(2)
+    expect(opened.board.map.strokes).toHaveLength(3)
     expect(opened.board.map.strings).toHaveLength(1)
   })
 })

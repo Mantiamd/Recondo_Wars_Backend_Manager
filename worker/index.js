@@ -79,10 +79,11 @@ async function answer(env, config, interaction) {
   const site = typeof config.site === 'string' ? config.site : ''
   let content
   if (!site) content = 'The Game Master has not published the team boards yet.'
-  else if (name === 'board') content = `${team ? `${team}'s board` : 'The team boards'}: ${site} (sign in with your own code).`
-  else if (name === 'spotrep') content = `Send a spot report: ${site}#spot (sign in with your code; the form is under the board).`
+  // Links are masked: Discord shows only their words.
+  else if (name === 'board') content = `Open [${team ? `${team}'s board` : 'Team Boards'}](${site}) and sign in with your own code.`
+  else if (name === 'spotrep') content = `[Send a spot report](${site}#spot): sign in with your code; the form is under the board.`
   else if (name === 'status') {
-    if (!team) content = `Ask in your team's channel. The team boards: ${site}`
+    if (!team) content = `Ask in your team's channel. [Team Boards](${site})`
     else {
       const waiting = await waitingFor(env, config, team)
       const at = Date.parse(config.publishedAt || '')

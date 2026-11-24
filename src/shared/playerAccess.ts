@@ -67,6 +67,8 @@ export interface PlayerAccessView {
   // The inbox Worker's address, once set up, and the last time it was collected.
   inbox?: string
   lastCollect?: LastCollect
+  // The last collection that brought anything in, kept when later ones find nothing, so who sent it stays readable.
+  lastBrought?: LastCollect
   discord: DiscordView
 }
 

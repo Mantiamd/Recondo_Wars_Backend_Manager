@@ -34,7 +34,11 @@ function secretBoard(): TeamBoard {
       { id: 7, source: 'SECRET-SOURCE', grade: 'B3', subject: 'SECRET-SUBJECT', body: 'SECRET-BODY', cycle: 1, grid: '0510 0610' },
       { id: 8, source: 's', grade: 'B3', subject: 's', body: 's', cycle: 1 }
     ],
-    spotReports: [{ id: 3, belief: 'SECRET-BELIEF', status: 'Probable', old: false }],
+    spotReports: [
+      { id: 3, belief: 'SECRET-BELIEF', status: 'Probable', old: false, source: 'SECRET-SOURCE', grid: '0452 0873' },
+      { id: 4, belief: 'SECRET-OWN', status: 'Probable', old: false, source: 'PO2 SECRET-NAME (Alpha Squad), from the team board' },
+      { id: 5, belief: 'SECRET-OLD', status: 'Probable', old: true }
+    ],
     order: { mission: 4, title: 'SECRET-TITLE', sections: [{ heading: 'SECRET-HEADING', body: 'SECRET-ORDER' }], writtenAt: '2026-11-24T10:00:00Z' },
     afterAction: { mission: 4, title: 'SECRET-AAR', days: 1, party: [{ name: 'SECRET-NAME', status: 'active' }], report: {} as never },
     journal: { entries: [{ cycle: 1, title: 'SECRET-JOURNAL', text: 'SECRET-ENTRY', gameTime: 'x' }] }
@@ -45,9 +49,12 @@ describe('headlines for Discord', () => {
   it('name the kind and the grid square, and nothing the board says', () => {
     const board = secretBoard()
     const lines = headlines(board, [])
-    expect(lines).toEqual(['New tasking (grid square 0408).', 'New intel report (grid square 0506).', 'New intel report.', 'The order is ready.', 'The after action report is ready.', 'A new entry in the unit journal.'])
-    const message = announcement(board.team.name, lines, 'https://me.github.io/team-boards/', 10)
+    // A spot report a player sent from the board, or an old one, is not announced.
+    expect(lines).toEqual(['New tasking (grid square 0408).', 'New intel report (grid square 0506).', 'New intel report.', 'New spot report (grid square 0408).', 'The order is ready.', 'The after action report is ready.', 'A new entry in the unit journal.'])
+    const message = announcement(board.team.name, lines, 'https://me.github.io/team-boards/')
     expect(message).toContain('Alpha Squad')
+    // The link shows as its words only.
+    expect(message.split('\n').at(-1)).toBe('[Team Boards](https://me.github.io/team-boards/)')
     expect(message).not.toMatch(/SECRET/)
   })
 

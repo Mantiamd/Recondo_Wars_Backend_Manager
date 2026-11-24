@@ -106,7 +106,12 @@ export function PlayerInbox({ campaign, view, onView }: { campaign: CampaignSumm
       {message && <p className={message.ok ? 'ok' : 'issues error'}>{message.ok ? '✓' : '✗'} {message.text}</p>}
       {view.lastCollect && (
         <p className="muted">
-          Last collected {boardTime(view.lastCollect.at)}: {view.lastCollect.message}
+          Last checked {boardTime(view.lastCollect.at)}: {view.lastCollect.message}
+        </p>
+      )}
+      {view.lastBrought && view.lastBrought.at !== view.lastCollect?.at && (
+        <p className="muted">
+          Last brought in {boardTime(view.lastBrought.at)}: {view.lastBrought.message}
         </p>
       )}
     </section>

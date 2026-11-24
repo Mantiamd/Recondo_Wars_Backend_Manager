@@ -79,9 +79,9 @@ describe('slash commands, answered by the inbox', () => {
     expect(alpha).toEqual({ type: 4, data: { content: `Alpha Squad: 2 reports waiting for the Game Master's app to take in. The boards were last published <t:${Date.parse('2026-11-24T18:30:00.000Z') / 1000}:R>.`, flags: 64, allowed_mentions: { parse: [] } } })
     expect((await command('status', BRAVO)).data.content).toMatch(/^Bravo Squad: 1 report waiting/)
     // A channel that is no team's learns no team's numbers.
-    expect((await command('status', '900000000000000099')).data.content).toBe("Ask in your team's channel. The team boards: https://me.github.io/team-boards/")
-    expect((await command('board', ALPHA)).data.content).toBe("Alpha Squad's board: https://me.github.io/team-boards/ (sign in with your own code).")
-    expect((await command('spotrep', BRAVO)).data.content).toContain('https://me.github.io/team-boards/#spot')
+    expect((await command('status', '900000000000000099')).data.content).toBe("Ask in your team's channel. [Team Boards](https://me.github.io/team-boards/)")
+    expect((await command('board', ALPHA)).data.content).toBe("Open [Alpha Squad's board](https://me.github.io/team-boards/) and sign in with your own code.")
+    expect((await command('spotrep', BRAVO)).data.content).toContain('[Send a spot report](https://me.github.io/team-boards/#spot)')
     for (const name of ['status', 'board', 'spotrep']) expect(JSON.stringify(await command(name, ALPHA))).not.toContain('SECRET')
   })
 })

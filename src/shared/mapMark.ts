@@ -10,7 +10,9 @@ export type MarkPoint = [number, number]
 
 export type MapMark =
   | { op: 'pin'; map: string; pos: MarkPoint; paper: string; title: string; body: string }
-  | { op: 'lines'; map: string; sheet: string; pen: string; lines: MarkPoint[][] }
+  // Each line keeps the pencil it was drawn with. (The first pages sent one `pen` for all their `lines`; the app still
+  // takes that form from a page left open.)
+  | { op: 'lines'; map: string; sheet: string; strokes: { pen: string; points: MarkPoint[] }[] }
   | { op: 'string'; map: string; points: MarkPoint[] }
 
 export const MARK_PAPERS = ['pink', 'lilac', 'white'] as const

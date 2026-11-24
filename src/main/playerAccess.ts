@@ -3,7 +3,7 @@ import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs'
 import { join, relative, sep } from 'node:path'
 import type { DatabaseSync } from 'node:sqlite'
 import { ipcMain } from 'electron'
-import { announcement, ANNOUNCE_KINDS, boardMarks, headlines, type AnnounceKind } from '../shared/announce'
+import { announcement, ANNOUNCE_KINDS, boardMarks, FROM_THE_BOARD, headlines, type AnnounceKind } from '../shared/announce'
 import { teamBoard, teamBoards, type TeamBoard } from '../shared/board'
 import { cleanNewNote, cleanStrokes, cleanString, LIMITS } from '../shared/tocMap'
 import { cleanAnswers, questionsFor } from '../shared/debrief'
@@ -41,6 +41,7 @@ import { WorldStore } from './storage/worldStore'
 //   players:inbox        the inbox Worker: its address, the app's key to read it, and where it lives on Cloudflare
 //   players:seen         ids of the messages already taken in, so a message sent twice counts once
 //   players:lastCollect  when the inbox was last collected and what came of it
+//   players:lastBrought  the last collection that brought anything in, and from whom
 //   players:discord      each team's Discord webhook, the kinds of headline switched off, and whether receipts are on
 //   players:announced    per team, the keys of what its channel has been told about (announce.ts)
 //   players:lastAnnounce when the app last posted headlines, and how that went
@@ -70,6 +71,7 @@ const AUTO = 'players:auto'
 const INBOX = 'players:inbox'
 const SEEN = 'players:seen'
 const COLLECTED = 'players:lastCollect'
+const BROUGHT = 'players:lastBrought'
 // How often the inbox is collected while the app is open, and how many message ids are remembered against replays.
 const DEBRIEFS = 'players:debriefs'
 const PUBLISHED_AT = 'players:publishedAt'
@@ -197,6 +199,7 @@ export class PlayerAccessService {
         ...(last ? { lastPublish: JSON.parse(last) as PlayerAccessView['lastPublish'] } : {}),
         ...(get(db, INBOX) ? { inbox: (JSON.parse(get(db, INBOX)!) as InboxSettings).url } : {}),
         ...(get(db, COLLECTED) ? { lastCollect: JSON.parse(get(db, COLLECTED)!) as LastCollect } : {}),
+        ...(get(db, BROUGHT) ? { lastBrought: JSON.parse(get(db, BROUGHT)!) as LastCollect } : {}),
         discord: this.discordView(
           db,
           state.team.filter((t) => t.values.status === 'active').map((t) => ({ id: t.id, name: nameOf('team', t.values) }))
@@ -496,6 +499,13 @@ export class PlayerAccessService {
     const counts = { taken: 0, held: 0, dropped: 0 }
     let marks = 0
     let debriefs = 0
+    // Who sent what was taken in or is waiting, for the message: per person, counts of each kind.
+    const senders = new Map<string, { report: number; mark: number; debrief: number }>()
+    const credit = (name: string, kind: 'report' | 'mark' | 'debrief') => {
+      const c = senders.get(name) ?? { report: 0, mark: 0, debrief: 0 }
+      c[kind]++
+      senders.set(name, c)
+    }
     for (let round = 0; round < 5; round++) {
       const read = await readInbox(inbox, this.options.inboxFetch)
       if (!read.ok) {
@@ -526,6 +536,7 @@ export class PlayerAccessService {
           if (person && this.takeDebrief(id, signed.payload, person, signed.sentAt, now) === undefined) {
             counts.taken++
             debriefs++
+            credit(person.name, 'debrief')
           } else counts.dropped++
           continue
         }
@@ -533,6 +544,7 @@ export class PlayerAccessService {
           if (person && this.takeMark(id, signed.payload, person, now) === undefined) {
             counts.taken++
             marks++
+            credit(person.name, 'mark')
           } else counts.dropped++
           continue
         }
@@ -551,14 +563,16 @@ export class PlayerAccessService {
             side: 'blufor',
             belief: text,
             status: 'reported',
-            source: `${who}, from the team board`,
+            source: `${who}, ${FROM_THE_BOARD}`,
             ...(grid ? { grid, ...(spot.value.map ? { map: spot.value.map } : {}) } : {})
           }
         }
         const outcome = reports?.take(id, change, `Spot report from ${who}: ${text.slice(0, 120)}`, `Spot report from ${who}, sent from the team board ${signed.sentAt}.`, now)
-        if (outcome?.outcome === 'applied') counts.taken++
-        else if (outcome?.outcome === 'held') counts.held++
-        else counts.dropped++
+        if (outcome?.outcome === 'applied' || outcome?.outcome === 'held') {
+          if (outcome.outcome === 'applied') counts.taken++
+          else counts.held++
+          credit(person.name, 'report')
+        } else counts.dropped++
       }
       this.campaigns.withDb(id, (db) => put(db, SEEN, JSON.stringify([...seen].slice(-SEEN_KEPT))))
       await ackInbox(inbox, read.messages.map((m) => m.key), this.options.inboxFetch)
@@ -573,8 +587,16 @@ export class PlayerAccessService {
       counts.held > 0 ? `${counts.held} waiting under Approvals` : '',
       counts.dropped > 0 ? `${counts.dropped} dropped (unsigned, repeated or not readable)` : ''
     ].filter(Boolean)
-    const message = total === 0 ? 'Nothing new in the inbox.' : `${parts.join(', ')}.`
-    this.campaigns.withDb(id, (db) => put(db, COLLECTED, JSON.stringify({ at: now.toISOString(), ok: true, message, ...counts })))
+    const plural = (n: number, one: string) => `${n} ${n === 1 ? one : `${one}s`}`
+    const from = [...senders]
+      .map(([name, c]) => `${name} (${[c.report ? plural(c.report, 'report') : '', c.mark ? plural(c.mark, 'mark') : '', c.debrief ? plural(c.debrief, 'debrief') : ''].filter(Boolean).join(', ')})`)
+      .join(', ')
+    const message = total === 0 ? 'Nothing new in the inbox.' : `${parts.join(', ')}.${from ? ` From ${from}.` : ''}`
+    this.campaigns.withDb(id, (db) => {
+      const record = JSON.stringify({ at: now.toISOString(), ok: true, message, ...counts })
+      put(db, COLLECTED, record)
+      if (total > 0) put(db, BROUGHT, record)
+    })
     return { ok: true, message, ...counts }
   }
 
@@ -597,9 +619,14 @@ export class PlayerAccessService {
     }
     if (input.op === 'lines') {
       const sheets = (teamBoard(sources, person.team, { version: 0, publishedAt: '' })?.map.sheets ?? []).filter((s) => !s.old)
-      const lines = Array.isArray(input.lines) ? input.lines : []
+      // Each line with its own pencil; a page from before that sent one pen for all its lines.
+      const strokes: { pen: unknown; points: unknown }[] = Array.isArray(input.strokes)
+        ? (input.strokes as unknown[]).map((s) => (typeof s === 'object' && s !== null ? (s as { pen: unknown; points: unknown }) : { pen: undefined, points: undefined }))
+        : Array.isArray(input.lines)
+          ? (input.lines as unknown[]).map((points) => ({ pen: input.pen, points }))
+          : []
       const checked = cleanStrokes(
-        lines.map((points) => ({ map: input.map, sheet: input.sheet, pen: input.pen, points })),
+        strokes.map((s) => ({ map: input.map, sheet: input.sheet, pen: s.pen, points: s.points })),
         sources.maps,
         sheets
       )
@@ -818,7 +845,7 @@ export class PlayerAccessService {
       }
       const lines = headlines(board, before, settings.off)
       if (lines.length > 0) {
-        const sent = await postWebhook(hook, announcement(board.team.name, lines, url, CACHE_MINUTES), this.options.discordFetch)
+        const sent = await postWebhook(hook, announcement(board.team.name, lines, url), this.options.discordFetch)
         if (!sent.ok) {
           failed.push(`${board.team.name} (${sent.message})`)
           continue
