@@ -1,15 +1,16 @@
 import { StrictMode, useEffect, useState } from 'react'
 import { createRoot } from 'react-dom/client'
 import type { TeamBoard } from '../shared/board'
-import { openSite } from '../shared/boardCrypto'
+import { openSite, type SignInKeys } from '../shared/boardCrypto'
 import { BoardView } from '../renderer/BoardView'
+import { SpotReportForm } from './SpotReportForm'
 import '../renderer/styles.css'
 
 // The players' page (docs/PLAYER_ACCESS_PROPOSAL.md section 9), published to GitHub Pages beside the encrypted
 // boards. A player types their code; the page opens their team's board in the browser. Nothing is sent anywhere.
 //
 // This file and everything it imports are published in the clear, so it may import only the board's types,
-// boardCrypto and BoardView. tests/webBundle.test.ts checks this.
+// boardCrypto, the spot report rules, BoardView and SpotReportForm. tests/webBundle.test.ts checks this.
 
 const REMEMBER = 'rwbm-code'
 
@@ -43,6 +44,7 @@ function Page() {
   const [code, setCode] = useState(remembered)
   const [keep, setKeep] = useState(remembered() !== '')
   const [board, setBoard] = useState<TeamBoard>()
+  const [keys, setKeys] = useState<SignInKeys>()
   const [message, setMessage] = useState<string>()
   const [busy, setBusy] = useState(false)
   const supported = typeof globalThis.crypto?.subtle !== 'undefined'
@@ -57,6 +59,7 @@ function Page() {
     if (!result.ok) return setMessage(result.message)
     remember(keep ? typed : undefined)
     setBoard(result.board)
+    setKeys(result.keys)
   }
 
   useEffect(() => {
@@ -92,6 +95,7 @@ function Page() {
           </button>
         </div>
         <BoardView board={board} />
+        {keys && <SpotReportForm board={board} keys={keys} />}
       </main>
     )
   }

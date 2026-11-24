@@ -47,6 +47,8 @@ export interface BoardStamp {
   version: number
   // Real time, ISO. Every board shows it, so a board never looks live.
   publishedAt: string
+  // Where the page sends what players report (the Cloudflare Worker), once the Game Master has set one up.
+  inbox?: string
 }
 
 export interface BoardPerson {
@@ -139,6 +141,8 @@ export interface TeamBoard {
   afterAction?: BoardAfterAction
   journal: BoardJournal
   debrief?: BoardDebrief
+  // Where to send a spot report; inside the encryption, so only the team knows it.
+  inbox?: string
 }
 
 const text = (value: unknown): string => (typeof value === 'string' ? value : value === undefined || value === null ? '' : String(value))
@@ -273,6 +277,7 @@ export function teamBoard(sources: BoardSources, team: number, stamp: BoardStamp
       ...(journal.background ? { background: { title: journal.background.title, text: journal.background.text } } : {}),
       entries: journal.entries.map((e) => ({ cycle: e.cycle, title: e.title, text: e.text, gameTime: e.gameTime }))
     },
+    ...(stamp.inbox ? { inbox: stamp.inbox } : {}),
     ...(toDebrief ? { debrief: { mission: firstCycleOf(toDebrief), title: missionTitle(toDebrief), questions: questionsFor(campaign.profileId).filter((q) => !q.gameMasterOnly) } } : {})
   }
 }

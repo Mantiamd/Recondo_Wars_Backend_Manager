@@ -91,6 +91,10 @@ export function makeApi(invoke: Invoke): RwbmApi {
     checkPublishing: (campaignId) => invoke('players:check', campaignId),
     publishBoards: (campaignId, overwrite) => invoke('players:publish', campaignId, overwrite === true),
     boardsStatus: (campaignId) => invoke('players:status', campaignId),
-    setAutoPublish: (campaignId, on) => invoke('players:setAuto', campaignId, on === true)
+    setAutoPublish: (campaignId, on) => invoke('players:setAuto', campaignId, on === true),
+    cloudflareStatus: () => invoke('players:cloudflare'),
+    setCloudflareToken: (campaignId, token) => invoke('players:setCfToken', campaignId, token),
+    setupInbox: (campaignId) => invoke('players:setupInbox', campaignId),
+    collectInbox: (campaignId) => invoke('players:collect', campaignId)
   }
 }

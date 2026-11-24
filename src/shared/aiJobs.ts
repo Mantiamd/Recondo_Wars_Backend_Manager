@@ -14,6 +14,10 @@ import { APP_ENTITY_KINDS, applyChange, ChangeRefused, find, nameOf, STRENGTHS, 
 
 export const AI_JOBS = ['evaluateResults', 'draftMission', 'opforTurn', 'advanceWorld', 'findOpportunities', 'writeOpord', 'setupCampaign', 'writeBackstory', 'writeDigest', 'writeJournal'] as const
 export type AiJob = (typeof AI_JOBS)[number]
+// A proposal comes from an AI job, or from a player's report sent from their team board (Player Access), which the
+// app turns into a proposal like any other.
+export const PLAYER_REPORT = 'playerReport'
+export type ProposalJob = AiJob | typeof PLAYER_REPORT
 
 export const JOB_LABELS: Record<AiJob, string> = {
   evaluateResults: 'Evaluate results',
@@ -455,7 +459,7 @@ export interface Proposal {
   runId: number
   cycle: number
   at: string
-  job: AiJob
+  job: ProposalJob
   change: ProposalChange
   summary: string
   reason: string

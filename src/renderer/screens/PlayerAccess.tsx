@@ -5,6 +5,7 @@ import type { CampaignSummary } from '../../shared/campaign'
 import type { BoardsStatus, GitHubStatus, PlayerAccessView } from '../../shared/playerAccess'
 import { BoardView, boardTime } from '../BoardView'
 import { Busy } from '../Hourglass'
+import { PlayerInbox } from './PlayerInbox'
 
 // Player Access (docs/PLAYER_ACCESS_PROPOSAL.md): the Game Master issues each player a personal code that opens
 // their team's board in a browser, and publishes the boards to a GitHub Pages site. The try-out builds and
@@ -340,6 +341,7 @@ export function PlayerAccess({ campaign }: { campaign: CampaignSummary }) {
         <>
           <Codes campaign={campaign} view={view} onView={setView} />
           <Publishing campaign={campaign} view={view} onView={setView} />
+          <PlayerInbox campaign={campaign} view={view} onView={setView} />
         </>
       ) : (
         <section className="panel">Loading…</section>

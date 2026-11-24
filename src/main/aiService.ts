@@ -14,6 +14,7 @@ import {
   evaluateResultsRequest,
   formatCost,
   isWorldChange,
+  PLAYER_REPORT,
   readEvaluation,
   type AiJob,
   type AiRequest,
@@ -22,6 +23,7 @@ import {
   type AiView,
   type Proposal,
   type ProposalChange,
+  type ProposalJob,
   type RunStatus
 } from '../shared/aiJobs'
 import { advanceWorldRequest, findOpportunitiesRequest, opforTurnRequest, readOpforTurn, readOpportunities, toItem, toReport, type WorldInput } from '../shared/aiWorld'
@@ -29,7 +31,7 @@ import { isActive, prepareMission, prepareReport, forTeam } from '../shared/brie
 import { getGuidance } from '../shared/guidance'
 import { dayOf, hoursBetween, RON_HOURS, type Mission } from '../shared/mission'
 import { isObjective, taskType, tooCloseToOtherTeams } from '../shared/rules'
-import { nameOf, scopeToTheater, theaterOfMap, type WorldState } from '../shared/world'
+import { nameOf, scopeToTheater, theaterOfMap, type Change, type WorldState } from '../shared/world'
 import { cleanAutonomy, isHeld, type Autonomy } from '../shared/autonomy'
 import { ideaTexts } from '../shared/ideas'
 import { placesForAi } from '../shared/terrainNames'
@@ -93,7 +95,7 @@ interface ProposalRow {
   run_id: number
   cycle: number
   at: string
-  job: AiJob
+  job: ProposalJob
   change: string
   summary: string
   reason: string
@@ -929,7 +931,9 @@ export class AiService {
       if (proposal.problem) return fail(`This proposal cannot be applied: ${proposal.problem}`)
       const change = proposal.change
       if (isWorldChange(change)) {
-        const applied = this.world.apply(campaignId, resolveAreaName(change, this.world.state(campaignId, now)!), { actor: 'llm', reason: proposal.reason.slice(0, 500) }, now)
+        // A player's report is written as the player's; everything else here was proposed by the AI.
+        const actor = proposal.job === PLAYER_REPORT ? 'player' : 'llm'
+        const applied = this.world.apply(campaignId, resolveAreaName(change, this.world.state(campaignId, now)!), { actor, reason: proposal.reason.slice(0, 500) }, now)
         if (!applied.ok) return fail(`The world has changed since this was proposed: ${applied.message}`)
         eventId = applied.event.id
       } else {
@@ -982,6 +986,27 @@ export class AiService {
       setAside += 1
     }
     return this.done(campaignId, `${applied} applied${setAside > 0 ? `, ${setAside} set aside` : ''}${held > 0 ? `, ${held} held for the game master` : ''}.`)
+  }
+
+  // A player's report from their team board (Player Access), kept as a proposal like the AI's and then applied at
+  // once, or left waiting under Approvals when the campaign holds Player reports for the game master. It belongs
+  // to no AI run (run 0) and costs nothing. Returns what became of it.
+  takePlayerReport(campaignId: string, change: Change, summary: string, reason: string, now = new Date()): { id: number; outcome: 'applied' | 'held' | 'setAside'; message?: string } | undefined {
+    const campaign = this.campaigns.get(campaignId)
+    const state = this.world.state(campaignId, now)
+    if (!campaign || !state) return undefined
+    const id = this.campaigns.withDb(campaignId, (db) =>
+      Number(
+        db
+          .prepare("INSERT INTO proposal (run_id, cycle, at, job, change, summary, reason, problem, status) VALUES (0, ?, ?, ?, ?, ?, ?, '', 'pending')")
+          .run(campaign.cycle, now.toISOString(), PLAYER_REPORT, JSON.stringify(change), summary.slice(0, 500), reason.slice(0, 2000)).lastInsertRowid
+      )
+    )
+    if (isHeld({ job: PLAYER_REPORT, change }, state, this.autonomy(campaignId))) return { id, outcome: 'held' }
+    const result = this.decide(campaignId, id, true, 'Applied on its own (player report).', now)
+    if (result.ok) return { id, outcome: 'applied' }
+    this.decide(campaignId, id, false, `Set aside: ${result.message}`.slice(0, 500), now)
+    return { id, outcome: 'setAside', message: result.message }
   }
 
   // Approves every waiting proposal the app can apply, in the order they were proposed.

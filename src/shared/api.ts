@@ -14,7 +14,7 @@ import type { MapImportResult, MapLayers, MapProbe, MapResult, MapSummary, NewMa
 import type { Point } from './mapSearch'
 import type { ResultSummary } from './rw2/exportDocument'
 import type { Issue } from './rw2/issues'
-import type { BoardsStatus, GitHubStatus, GitHubTokenResult, PlayerAccessResult, PlayerAccessView, PreviewSiteResult, PublishResult } from './playerAccess'
+import type { BoardsStatus, CloudflareStatus, CloudflareTokenResult, CollectResult, GitHubStatus, GitHubTokenResult, PlayerAccessResult, PlayerAccessView, PreviewSiteResult, PublishResult } from './playerAccess'
 import type { NewMapString, NewPinnedNote, NewStroke, PinnedNoteChange, TocMapResult, TocMapView, TocStringResult, TocStrokeResult } from './tocMap'
 
 export type CampaignResult = { ok: true; campaign: CampaignSummary } | { ok: false; message: string }
@@ -240,4 +240,10 @@ export interface RwbmApi {
   // Whether publishing is set up and the boards are up to date; for the Dashboard and the guide, in either mode.
   boardsStatus: (campaignId: string) => Promise<BoardsStatus | undefined>
   setAutoPublish: (campaignId: string, on: boolean) => Promise<{ ok: true; status: BoardsStatus } | { ok: false; message: string }>
+  // The players' inbox (a Cloudflare Worker): the app's Cloudflare token (never sent back, only whether there is
+  // one), setting the inbox up, and collecting it now. Dev mode only.
+  cloudflareStatus: () => Promise<CloudflareStatus>
+  setCloudflareToken: (campaignId: string, token: string | null) => Promise<CloudflareTokenResult>
+  setupInbox: (campaignId: string) => Promise<PublishResult>
+  collectInbox: (campaignId: string) => Promise<CollectResult>
 }

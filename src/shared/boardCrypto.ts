@@ -150,7 +150,13 @@ export async function sealSite(boards: TeamBoard[], players: SitePlayer[], optio
 // anything for a few minutes after it.
 const NO_BOARD = 'That code does not open any board. If the Game Master published in the last ten minutes, wait a little and try again; otherwise check the code, or ask the Game Master.'
 
-export type OpenResult = { ok: true; board: TeamBoard; version: number; publishedAt: string } | { ok: false; message: string }
+// What sign-in gives the page besides the board: the player's lookup id and signing key, to sign what they send.
+export interface SignInKeys {
+  lookup: string
+  signKey: string
+}
+
+export type OpenResult = { ok: true; board: TeamBoard; version: number; publishedAt: string; keys: SignInKeys } | { ok: false; message: string }
 
 // What the players' page does on sign-in: read the index, derive the keys from the code, find the entry, unwrap the
 // team key and decrypt the board. `read` fetches a published file's text, or undefined when it is not there.
@@ -176,5 +182,46 @@ export async function openSite(code: unknown, read: (path: string) => Promise<st
   if (!boardText) return { ok: false, message: 'Your board is missing from the site. Ask the Game Master to publish again.' }
   const plain = await decrypt(await aesKey(fromBase64(key), ['decrypt']), JSON.parse(boardText) as SealedBoard, AAD)
   if (!plain) return { ok: false, message: 'Your board could not be opened. Ask the Game Master to publish again.' }
-  return { ok: true, board: JSON.parse(new TextDecoder().decode(plain)) as TeamBoard, version: index.version, publishedAt: index.publishedAt }
+  return { ok: true, board: JSON.parse(new TextDecoder().decode(plain)) as TeamBoard, version: index.version, publishedAt: index.publishedAt, keys: { lookup: keys.lookup, signKey: keys.signKey } }
+}
+
+// --- What players send back (proposal section 6.2) -----------------------------------------------------------------
+
+// One message from a team board. `lookup` says whose code signed it; `sig` is an HMAC-SHA-256 over everything else,
+// with the key only that code gives. The Worker stores it unread; the app checks the signature.
+export interface Submission {
+  id: string
+  kind: 'spot'
+  lookup: string
+  boardVersion: number
+  sentAt: string
+  payload: unknown
+  sig: string
+}
+
+export const SUBMISSION_LIMIT = 16_000
+
+// The signed text: the fields in a fixed order, so the page and the app sign the same bytes.
+const signedText = (s: Omit<Submission, 'sig'>): string => JSON.stringify([s.id, s.kind, s.lookup, s.boardVersion, s.sentAt, s.payload])
+
+const hmacKey = (signKey: string, use: KeyUsage[]) => subtle().importKey('raw', fromBase64(signKey), { name: 'HMAC', hash: 'SHA-256' }, false, use)
+
+export async function signSubmission(keys: SignInKeys, message: Omit<Submission, 'sig' | 'lookup' | 'id'> & { id?: string }): Promise<Submission> {
+  const unsigned = { ...message, id: message.id ?? toHex(random(16)), lookup: keys.lookup }
+  const sig = new Uint8Array(await subtle().sign('HMAC', await hmacKey(keys.signKey, ['sign']), new TextEncoder().encode(signedText(unsigned))))
+  return { id: unsigned.id, kind: unsigned.kind, lookup: unsigned.lookup, boardVersion: unsigned.boardVersion, sentAt: unsigned.sentAt, payload: unsigned.payload, sig: toBase64(sig) }
+}
+
+// The message as received, if it is well formed and signed with this key. undefined otherwise.
+export async function verifySubmission(signKey: string, raw: unknown): Promise<Submission | undefined> {
+  if (typeof raw !== 'object' || raw === null) return undefined
+  const m = raw as Record<string, unknown>
+  if (typeof m.id !== 'string' || m.kind !== 'spot' || typeof m.lookup !== 'string' || typeof m.boardVersion !== 'number' || typeof m.sentAt !== 'string' || typeof m.sig !== 'string') return undefined
+  const message = { id: m.id, kind: m.kind, lookup: m.lookup, boardVersion: m.boardVersion, sentAt: m.sentAt, payload: m.payload } as const
+  try {
+    const ok = await subtle().verify('HMAC', await hmacKey(signKey, ['verify']), fromBase64(m.sig), new TextEncoder().encode(signedText(message)))
+    return ok ? { ...message, sig: m.sig } : undefined
+  } catch {
+    return undefined
+  }
 }

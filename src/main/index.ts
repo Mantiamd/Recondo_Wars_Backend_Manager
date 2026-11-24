@@ -7,6 +7,7 @@ import { registerIpc } from './ipc'
 import { registerMapIpc, seedBundledMaps } from './mapLibrary'
 import { registerMissionIpc } from './missions'
 import { registerPlayerAccessIpc } from './playerAccess'
+import workerSource from '../../worker/index.js?raw'
 import { registerTocMapIpc } from './tocMap'
 import { CampaignStore } from './storage/campaignStore'
 import { MapStore } from './storage/mapStore'
@@ -40,17 +41,6 @@ app.whenReady().then(() => {
   const missions = registerMissionIpc(campaigns, maps, join(dataDir, 'snapshots'))
   const access = registerIpc(campaigns, (id) => missions.workingTeamOf(id), (id) => missions.leadCycle(id))
   registerTocMapIpc(campaigns, maps, missions, access)
-  const players = registerPlayerAccessIpc(campaigns, maps, missions, access, {
-    webDir: join(app.getAppPath(), 'out', 'web'),
-    tokenStore: new KeyStore(join(dataDir, 'github', 'token.bin'), {
-      isAvailable: () => safeStorage.isEncryptionAvailable(),
-      encrypt: (plain) => safeStorage.encryptString(plain),
-      decrypt: (encrypted) => safeStorage.decryptString(encrypted)
-    })
-  })
-  // Automatic Publish of the team boards, once a minute while the app is open. Only here: the e2e runner never
-  // starts it, so a test run cannot publish a real campaign.
-  setInterval(() => void players.autoTick().catch(() => undefined), 60_000)
   void seedBundledMaps(maps, join(app.getAppPath(), 'resources', 'maps'))
   const keys = new KeyStore(join(dataDir, 'ai', 'api-key.bin'), {
     isAvailable: () => safeStorage.isEncryptionAvailable(),
@@ -59,7 +49,22 @@ app.whenReady().then(() => {
   })
   const aiSettings = new AiSettingsStore(join(dataDir, 'ai', 'settings.json'))
   registerAiIpc(keys, aiSettings)
-  registerAiJobsIpc(campaigns, missions, keys, aiSettings, maps)
+  const ai = registerAiJobsIpc(campaigns, missions, keys, aiSettings, maps)
+  const sealed = {
+    isAvailable: () => safeStorage.isEncryptionAvailable(),
+    encrypt: (plain: string) => safeStorage.encryptString(plain),
+    decrypt: (encrypted: Buffer) => safeStorage.decryptString(encrypted)
+  }
+  const players = registerPlayerAccessIpc(campaigns, maps, missions, access, {
+    webDir: join(app.getAppPath(), 'out', 'web'),
+    tokenStore: new KeyStore(join(dataDir, 'github', 'token.bin'), sealed),
+    cfTokenStore: new KeyStore(join(dataDir, 'cloudflare', 'token.bin'), sealed),
+    workerSource,
+    reports: { take: (id, change, summary, reason, now) => ai.takePlayerReport(id, change, summary, reason, now) }
+  })
+  // Automatic Publish of the team boards and collecting the inbox, once a minute while the app is open. Only here:
+  // the e2e runner never starts it, so a test run cannot publish a real campaign.
+  setInterval(() => void players.autoTick().catch(() => undefined), 60_000)
   createWindow()
   app.on('activate', () => {
     if (BrowserWindow.getAllWindows().length === 0) createWindow()

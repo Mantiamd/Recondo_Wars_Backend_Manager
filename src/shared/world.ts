@@ -169,7 +169,8 @@ export type Change =
   | { op: 'update'; table: WorldTable; id: number; values: Record<string, unknown> }
   | { op: 'remove'; table: WorldTable; id: number }
 
-export const ACTORS = ['human', 'app', 'llm'] as const
+// player: a report a player sent from their team board (Player Access), taken in by the app.
+export const ACTORS = ['human', 'app', 'llm', 'player'] as const
 export type Actor = (typeof ACTORS)[number]
 
 // Who may see an event. "all" is common ground (theaters, areas); the rest belong to one side's picture.

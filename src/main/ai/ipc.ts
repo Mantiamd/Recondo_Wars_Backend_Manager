@@ -54,7 +54,7 @@ export function registerAiIpc(keys: KeyStore, settings: AiSettingsStore): void {
 }
 
 // AI job handlers. The key is read here in the main process and handed only to the provider.
-export function registerAiJobsIpc(campaigns: CampaignStore, missions: MissionService, keys: KeyStore, settings: AiSettingsStore, maps: MapStore): void {
+export function registerAiJobsIpc(campaigns: CampaignStore, missions: MissionService, keys: KeyStore, settings: AiSettingsStore, maps: MapStore): AiService {
   const service = new AiService(campaigns, new WorldStore(campaigns), missions, {
     settings: () => settings.load(),
     key: () => keys.load() ?? undefined,
@@ -80,4 +80,5 @@ export function registerAiJobsIpc(campaigns: CampaignStore, missions: MissionSer
   ipcMain.handle('aijobs:settle', (_event, id: unknown) => (isCampaignId(id) ? service.settle(id) : bad))
   ipcMain.handle('aijobs:autonomy', (_event, id: unknown, autonomy: unknown) => (isCampaignId(id) ? service.setAutonomy(id, autonomy) : bad))
   ipcMain.handle('aijobs:limit', (_event, id: unknown, limit: unknown) => (isCampaignId(id) ? service.setCycleLimit(id, limit) : bad))
+  return service
 }

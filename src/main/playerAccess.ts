@@ -4,10 +4,12 @@ import { join, relative, sep } from 'node:path'
 import type { DatabaseSync } from 'node:sqlite'
 import { ipcMain } from 'electron'
 import { teamBoards } from '../shared/board'
-import { DEFAULT_ITERATIONS, deriveKeys, newCode, newSalt, sealSite, toBase64, type PlayerKeys, type SitePlayer } from '../shared/boardCrypto'
+import { DEFAULT_ITERATIONS, deriveKeys, newCode, newSalt, sealSite, toBase64, verifySubmission, type PlayerKeys, type SitePlayer } from '../shared/boardCrypto'
 import { isCampaignId } from '../shared/campaign'
-import type { BoardsStatus, GitHubStatus, LastPublish, PlayerAccessResult, PlayerAccessView, PreviewSiteResult, PublishResult } from '../shared/playerAccess'
-import { nameOf } from '../shared/world'
+import type { BoardsStatus, CloudflareStatus, CollectResult, GitHubStatus, LastCollect, LastPublish, PlayerAccessResult, PlayerAccessView, PreviewSiteResult, PublishResult } from '../shared/playerAccess'
+import { cleanSpot, spotText } from '../shared/spotReport'
+import { ackInbox, CloudflareWorkers, readInbox, type CfFetch, type InboxFetch, type InboxSettings } from './cloudflare'
+import { nameOf, type Change } from '../shared/world'
 import type { AccessService } from './access'
 import type { KeyStore } from './ai/keyStore'
 import { boardSources } from './board'
@@ -29,6 +31,9 @@ import { WorldStore } from './storage/worldStore'
 //   players:lastPublish  when the last Publish happened, where to, and whether it worked
 //   players:auto         on / off: automatic Publish (on by default once a Publish has worked)
 //   players:publishedPrint  a fingerprint of what the last Publish put up, to tell when something has changed
+//   players:inbox        the inbox Worker: its address, the app's key to read it, and where it lives on Cloudflare
+//   players:seen         ids of the messages already taken in, so a message sent twice counts once
+//   players:lastCollect  when the inbox was last collected and what came of it
 // A code is shown once, when it is issued, and cannot be read back. Issuing again replaces it; revoking removes it,
 // and the next Publish leaves the person out with a new key for the team.
 //
@@ -49,6 +54,12 @@ const REPO = 'players:repo'
 const SITE_ID = 'players:siteId'
 const LAST = 'players:lastPublish'
 const AUTO = 'players:auto'
+const INBOX = 'players:inbox'
+const SEEN = 'players:seen'
+const COLLECTED = 'players:lastCollect'
+// How often the inbox is collected while the app is open, and how many message ids are remembered against replays.
+export const COLLECT_MINUTES = 5
+const SEEN_KEPT = 2000
 const PRINT = 'players:publishedPrint'
 // GitHub Pages keeps each file for this long (max-age=600), so players may see the board before the last for up to
 // this many minutes after a Publish.
@@ -82,6 +93,13 @@ export interface PlayerAccessOptions {
   tokenStore: KeyStore
   fetch?: Fetch
   iterations?: number
+  // The Cloudflare token's encrypted store, the Worker's source, and the ways to reach Cloudflare and the inbox.
+  cfTokenStore?: KeyStore
+  workerSource?: string
+  cfFetch?: CfFetch
+  inboxFetch?: InboxFetch
+  // Turns a player's report into a proposal and applies it, or holds it (AiService.takePlayerReport).
+  reports?: { take(campaignId: string, change: Change, summary: string, reason: string, now: Date): { outcome: 'applied' | 'held' | 'setAside'; message?: string } | undefined }
 }
 
 export class PlayerAccessService {
@@ -139,6 +157,8 @@ export class PlayerAccessService {
         version: Number(get(db, VERSION) ?? 0),
         ...(repo ? { repo, url: siteUrl(repo) } : {}),
         ...(last ? { lastPublish: JSON.parse(last) as PlayerAccessView['lastPublish'] } : {}),
+        ...(get(db, INBOX) ? { inbox: (JSON.parse(get(db, INBOX)!) as InboxSettings).url } : {}),
+        ...(get(db, COLLECTED) ? { lastCollect: JSON.parse(get(db, COLLECTED)!) as LastCollect } : {}),
         people: state.person.map((p) => {
           const teamId = typeof p.values.team === 'number' ? p.values.team : undefined
           const team = teamId === undefined ? undefined : state.team.find((t) => t.id === teamId)
@@ -190,7 +210,8 @@ export class PlayerAccessService {
     if (!sources) return undefined
     const { salt, iterations, codes } = this.campaigns.withDb(id, (db) => ({ ...this.secret(db), codes: this.codes(db) }))
     const publishedAt = now.toISOString()
-    const boards = teamBoards(sources, { version, publishedAt })
+    const inbox = this.inboxOf(id)?.url
+    const boards = teamBoards(sources, { version, publishedAt, ...(inbox ? { inbox } : {}) })
     // A code opens the board of the team its person is in now.
     const players: SitePlayer[] = codes.flatMap((c) => {
       const team = view.people.find((p) => p.id === c.person)?.team
@@ -276,7 +297,8 @@ export class PlayerAccessService {
     const sources = view && boardSources(this.campaigns, this.maps, this.missions, id)
     if (!view || !sources) return undefined
     const hash = createHash('sha256')
-    hash.update(JSON.stringify(teamBoards(sources, { version: 0, publishedAt: '' })))
+    const inbox = this.inboxOf(id)?.url
+    hash.update(JSON.stringify(teamBoards(sources, { version: 0, publishedAt: '', ...(inbox ? { inbox } : {}) })))
     const codes = this.campaigns.withDb(id, (db) => this.codes(db))
     hash.update(JSON.stringify(codes.map((c) => [c.keys.lookup, view.people.find((p) => p.id === c.person)?.team ?? null])))
     if (this.webPrint === undefined && existsSync(this.options.webDir)) {
@@ -360,11 +382,139 @@ export class PlayerAccessService {
     return { ok: true, message, view: this.view(id)! }
   }
 
+  // --- The inbox (proposal sections 6 and 10.3) ------------------------------------------------------------------------
+
+  private inboxOf(id: string): InboxSettings | undefined {
+    const text = this.campaigns.withDb(id, (db) => get(db, INBOX))
+    return text ? (JSON.parse(text) as InboxSettings) : undefined
+  }
+
+  cloudflare(): CloudflareStatus {
+    const token = this.options.cfTokenStore?.load()
+    return { hasToken: token !== undefined, ...(token ? { hint: `…${token.slice(-4)}` } : {}) }
+  }
+
+  setCloudflareToken(campaignId: unknown, token: unknown): { ok: true; cloudflare: CloudflareStatus } | { ok: false; message: string } {
+    if (!isCampaignId(campaignId) || !this.isGm(campaignId)) return { ok: false, message: 'The Cloudflare token can only be changed in Dev mode.' }
+    const store = this.options.cfTokenStore
+    if (!store) return { ok: false, message: 'Not available here.' }
+    if (token === null) {
+      store.remove()
+      return { ok: true, cloudflare: this.cloudflare() }
+    }
+    if (typeof token !== 'string' || !/^[A-Za-z0-9_-]{30,}$/.test(token.trim())) return { ok: false, message: 'That does not look like a Cloudflare API token.' }
+    try {
+      store.save(token.trim())
+    } catch (error) {
+      return { ok: false, message: error instanceof Error ? error.message : 'The token could not be saved.' }
+    }
+    return { ok: true, cloudflare: this.cloudflare() }
+  }
+
+  // Deploys (or updates) the campaign's inbox Worker. The boards carry its address from the next Publish.
+  async setupInbox(campaignId: unknown): Promise<PublishResult> {
+    const view = this.view(campaignId)
+    if (!view) return { ok: false, message: 'That campaign was not found.' }
+    const id = campaignId as string
+    if (!this.isGm(id)) return { ok: false, message: 'The inbox is set up in Dev mode.' }
+    if (!view.url) return { ok: false, message: 'Set up publishing to GitHub first: the inbox takes reports only from your boards’ site.' }
+    const token = this.options.cfTokenStore?.load()
+    if (!token || !this.options.workerSource) return { ok: false, message: 'Paste a Cloudflare token first.' }
+    const existing = this.inboxOf(id)
+    const siteId = this.campaigns.withDb(id, (db) => this.siteId(db))
+    const script = existing?.script ?? `rwbm-${siteId.toLowerCase().replace(/[^a-z0-9]/g, '').slice(0, 12)}`
+    const key = existing?.key ?? toBase64(globalThis.crypto.getRandomValues(new Uint8Array(32))).replace(/[+/=]/g, '')
+    const origin = new URL(view.url).origin
+    const deployed = await new CloudflareWorkers(token, this.options.cfFetch).deploy({ script, source: this.options.workerSource, origin, key, ...(existing ? { existing } : {}) })
+    if (!deployed.ok) return deployed
+    this.campaigns.withDb(id, (db) => put(db, INBOX, JSON.stringify(deployed.inbox)))
+    return { ok: true, message: `The inbox is up at ${deployed.inbox.url} (Cloudflare account ${deployed.accountName}). Publish, and players can send spot reports from their boards.`, view: this.view(id)! }
+  }
+
+  // Takes in what players sent: each message signed by a code that is still issued becomes a proposal, applied on
+  // its own or held for the Game Master (Player reports, autonomy.ts). Unsigned, wrongly signed, revoked, repeated
+  // or malformed messages are dropped. Everything read is then deleted from the inbox.
+  async collect(campaignId: unknown, asGm = true, now = new Date()): Promise<CollectResult> {
+    const view = this.view(campaignId)
+    if (!view) return { ok: false, message: 'That campaign was not found.' }
+    const id = campaignId as string
+    if (asGm && !this.isGm(id)) return { ok: false, message: 'The inbox is checked in Dev mode.' }
+    const inbox = this.inboxOf(id)
+    if (!inbox) return { ok: false, message: 'Set up the inbox first.' }
+    const reports = this.options.reports
+    if (!reports) return { ok: false, message: 'Not available here.' }
+    const campaign = this.campaigns.get(id)!
+    const counts = { taken: 0, held: 0, dropped: 0 }
+    for (let round = 0; round < 5; round++) {
+      const read = await readInbox(inbox, this.options.inboxFetch)
+      if (!read.ok) {
+        this.campaigns.withDb(id, (db) => put(db, COLLECTED, JSON.stringify({ at: now.toISOString(), ok: false, message: read.message, ...counts })))
+        return { ok: false, message: read.message }
+      }
+      const codes = this.campaigns.withDb(id, (db) => this.codes(db))
+      const seen = new Set<string>(this.campaigns.withDb(id, (db) => JSON.parse(get(db, SEEN) ?? '[]') as string[]))
+      const people = this.view(id)!.people
+      for (const message of read.messages) {
+        let raw: unknown
+        try {
+          raw = JSON.parse(message.text)
+        } catch {
+          counts.dropped++
+          continue
+        }
+        const lookup = (raw as { lookup?: unknown } | null)?.lookup
+        const code = codes.find((c) => c.keys.lookup === lookup)
+        const signed = code ? await verifySubmission(code.keys.signKey, raw) : undefined
+        if (!code || !signed || seen.has(signed.id)) {
+          counts.dropped++
+          continue
+        }
+        seen.add(signed.id)
+        const spot = cleanSpot(signed.payload, campaign.maps)
+        const person = people.find((p) => p.id === code.person)
+        if ('problem' in spot || !person) {
+          counts.dropped++
+          continue
+        }
+        const who = `${person.name}${person.teamName ? ` (${person.teamName})` : ''}`
+        const text = spotText(spot.value)
+        const grid = spot.value.grid
+        const change: Change = {
+          op: 'create',
+          table: 'knowledge',
+          values: {
+            side: 'blufor',
+            belief: text,
+            status: 'reported',
+            source: `${who}, from the team board`,
+            ...(grid ? { grid, ...(spot.value.map ? { map: spot.value.map } : {}) } : {})
+          }
+        }
+        const outcome = reports.take(id, change, `Spot report from ${who}: ${text.slice(0, 120)}`, `Spot report from ${who}, sent from the team board ${signed.sentAt}.`, now)
+        if (outcome?.outcome === 'applied') counts.taken++
+        else if (outcome?.outcome === 'held') counts.held++
+        else counts.dropped++
+      }
+      this.campaigns.withDb(id, (db) => put(db, SEEN, JSON.stringify([...seen].slice(-SEEN_KEPT))))
+      await ackInbox(inbox, read.messages.map((m) => m.key), this.options.inboxFetch)
+      if (!read.more) break
+    }
+    const total = counts.taken + counts.held + counts.dropped
+    const message =
+      total === 0
+        ? 'Nothing new in the inbox.'
+        : `${counts.taken} ${counts.taken === 1 ? 'report' : 'reports'} taken in${counts.held > 0 ? `, ${counts.held} waiting under Approvals` : ''}${counts.dropped > 0 ? `, ${counts.dropped} dropped (unsigned, repeated or not readable)` : ''}.`
+    this.campaigns.withDb(id, (db) => put(db, COLLECTED, JSON.stringify({ at: now.toISOString(), ok: true, message, ...counts })))
+    return { ok: true, message, ...counts }
+  }
+
   // --- Automatic Publish (proposal section 10.1) ---------------------------------------------------------------------
 
   // The fingerprint each campaign had at the last check, to wait until changes have stopped for a minute.
   private readonly seen = new Map<string, string>()
   private ticking = false
+  // When each campaign's inbox was last collected, in this run of the app.
+  private readonly collected = new Map<string, number>()
 
   // Run once a minute while the app is open (src/main/index.ts, never the e2e runner). For every campaign set up to
   // publish, with automatic Publish on: publishes when what players would see has changed, has stayed the same
@@ -379,6 +529,11 @@ export class PlayerAccessService {
       for (const campaign of this.campaigns.list()) {
         if (campaign.kind === 'single') continue
         const id = campaign.id
+        // The inbox is collected every few minutes, whether or not automatic Publish is on.
+        if (this.inboxOf(id) && now.getTime() - (this.collected.get(id) ?? 0) >= COLLECT_MINUTES * 60_000) {
+          this.collected.set(id, now.getTime())
+          await this.collect(id, false, now)
+        }
         const state = this.campaigns.withDb(id, (db) => ({ on: this.autoOn(db), repo: get(db, REPO), print: get(db, PRINT), last: get(db, LAST) }))
         if (!state.on || !state.repo || !this.options.tokenStore.has()) continue
         const print = this.fingerprint(id)
@@ -420,5 +575,9 @@ export function registerPlayerAccessIpc(campaigns: CampaignStore, maps: MapStore
   ipcMain.handle('players:publish', (_e, id, overwrite) => service.publish(id, overwrite === true))
   ipcMain.handle('players:status', (_e, id) => service.status(id))
   ipcMain.handle('players:setAuto', (_e, id, on) => service.setAuto(id, on))
+  ipcMain.handle('players:cloudflare', () => service.cloudflare())
+  ipcMain.handle('players:setCfToken', (_e, id, token) => service.setCloudflareToken(id, token))
+  ipcMain.handle('players:setupInbox', (_e, id) => service.setupInbox(id))
+  ipcMain.handle('players:collect', (_e, id) => service.collect(id))
   return service
 }

@@ -95,6 +95,7 @@ Either way the inbox address sits in the page (inside the encrypted board), so a
 - A good submission becomes a **proposal** with the player named as its source, checked by `checkProposal`. It belongs to a new responsibility **Player reports** in `autonomy.ts`: applied on its own by default, or held for Approvals if the Game Master prefers to read them first. Applied ones are written with actor `player` (a new value in `ACTORS`) and the person in the event.
 - A spot report about something the enemy really has does not touch the truth. It is a belief of the players' side, as it is when typed into the S-2 Shop today.
 - The next Publish shows the result on the board, so the player sees their report taken in.
+- Built (step 4): the Worker is `worker/index.js` (bundled into the app as text and deployed by it); the page's form is `src/web/SpotReportForm.tsx`, the spot report rules `src/shared/spotReport.ts` (SALUTE, the grid read from the location), signing `signSubmission` / `verifySubmission` in `boardCrypto.ts`; deployment and reading in `src/main/cloudflare.ts`; intake `PlayerAccessService.collect`, every five minutes from the same once-a-minute timer, and on **Check inbox**. The inbox key is kept in the campaign's `setting` (`players:inbox`), not in `safeStorage`: it opens only the queue, and the campaign file never leaves the Game Master's PC. Reports become proposals through `AiService.takePlayerReport` (run 0, job `playerReport`), not `checkProposal`, which is for the AI's answers; the change service checks them as it checks any change. The spot report is a BLUFOR belief, status `reported` (Probable), with the person and team as its source and its grid when one was given.
 
 ## 7. Debrief answers from several players
 
@@ -194,7 +195,7 @@ Setting it up: the app deploys the Worker itself through Cloudflare's API with a
 1. `board.ts` and its tests: a team's board from the existing views, nothing enemy in it.
 2. Codes and encryption: Player Access screen, wrapped keys, a try-out in the app that opens a board with a code. (Built.)
 3. Publish to GitHub Pages: the site, the token, the orphan commit; automatic Publish (§10.1), the Dashboard button and the guide step. (Built; first real Publish to `Mantiamd/team-boards` worked 2026-11-24.)
-4. The Worker and spot reports: the app deploys it, collects the inbox on its own, intake as proposals, the Player reports responsibility.
+4. The Worker and spot reports: the app deploys it, collects the inbox on its own, intake as proposals, the Player reports responsibility. (Built.)
 5. Announcements, and the Worker's receipts in Discord.
 6. Map pins, lines and strings from players.
 7. Debrief answers from several players, taken on their own when they agree.
@@ -215,3 +216,4 @@ Setting it up: the app deploys the Worker itself through Cloudflare's API with a
 - Step 2 built: codes of 12 letters and digits, one salt per campaign, keys kept instead of codes, the Player Access screen and its try-out. (2026-11-24)
 - Step 3 split in two: manual Publish first; automatic Publish only after the first real Publish works. The token is limited to Contents; Pages is switched on by hand. (2026-11-24)
 - First real Publish worked; GitHub switched Pages on by itself when the `gh-pages` branch appeared. Step 3 finished with automatic Publish, on by default once a Publish has worked. (2026-11-24)
+- Step 4 built: the Worker is the inbox (not a Discord channel); the app deploys it with a token from Cloudflare's "Edit Cloudflare Workers" template; the account's workers.dev name is chosen by the Game Master in Cloudflare's dashboard, never by the app. (2026-11-24)

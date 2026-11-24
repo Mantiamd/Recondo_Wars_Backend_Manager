@@ -23,6 +23,15 @@ export interface LastPublish {
   automatic?: boolean
 }
 
+export interface LastCollect {
+  at: string
+  ok: boolean
+  message: string
+  taken: number
+  held: number
+  dropped: number
+}
+
 export interface PlayerAccessView {
   people: PlayerAccessPerson[]
   // How many times the boards have been published.
@@ -31,6 +40,9 @@ export interface PlayerAccessView {
   repo?: string
   url?: string
   lastPublish?: LastPublish
+  // The inbox Worker's address, once set up, and the last time it was collected.
+  inbox?: string
+  lastCollect?: LastCollect
 }
 
 export type PlayerAccessResult = { ok: true; view: PlayerAccessView; code?: string } | { ok: false; message: string }
@@ -61,3 +73,12 @@ export interface BoardsStatus {
 // overwrite: the repository's gh-pages branch holds something this campaign did not publish; ask, then publish
 // again with overwrite.
 export type PublishResult = { ok: true; message: string; view: PlayerAccessView } | { ok: false; message: string; overwrite?: boolean }
+
+export interface CloudflareStatus {
+  hasToken: boolean
+  hint?: string
+}
+
+export type CloudflareTokenResult = { ok: true; cloudflare: CloudflareStatus } | { ok: false; message: string }
+
+export type CollectResult = { ok: true; message: string; taken: number; held: number; dropped: number } | { ok: false; message: string }

@@ -1,4 +1,4 @@
-import type { Proposal } from './aiJobs'
+import { PLAYER_REPORT, type Proposal } from './aiJobs'
 import { find, STRENGTHS, type WorldState } from './world'
 
 // Who decides what (proposal section 10). Everything the AI proposes belongs to a responsibility, and each
@@ -19,7 +19,8 @@ export const RESPONSIBILITIES = [
   { id: 'enemyLearns', label: 'What the enemy learns', what: 'New beliefs of the enemy about your teams. The enemy commander acts on these.' },
   { id: 'enemyRoutine', label: 'Enemy movement and routine', what: 'Between missions: forces that move, patrol, run down or withdraw.' },
   { id: 'enemyMajor', label: 'Enemy reinforcement and new sites', what: 'Between missions: a force that grows stronger, or a new camp, cache or force.' },
-  { id: 'intel', label: 'Intel reports and leads or taskings', what: 'What goes onto the briefing officer’s screens for the team to read.' }
+  { id: 'intel', label: 'Intel reports and leads or taskings', what: 'What goes onto the briefing officer’s screens for the team to read.' },
+  { id: 'playerReports', label: 'Player reports', what: 'Spot reports your players send from their team board on the web.' }
 ] as const
 export type ResponsibilityId = (typeof RESPONSIBILITIES)[number]['id']
 
@@ -46,6 +47,7 @@ export const responsibilityLabel = (id: ResponsibilityId): string => RESPONSIBIL
 // change of strength can be told from the strength the entity has now.
 export function responsibilityOf(proposal: Pick<Proposal, 'job' | 'change'>, state: WorldState): ResponsibilityId {
   const { change, job } = proposal
+  if (job === PLAYER_REPORT) return 'playerReports'
   if (change.op === 'report' || change.op === 'lead') return 'intel'
   if (change.op !== 'remove') {
     if (change.table === 'knowledge' && change.values.side === 'opfor') return 'enemyLearns'
