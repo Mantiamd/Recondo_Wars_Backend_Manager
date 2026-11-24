@@ -267,7 +267,7 @@ export function App() {
         ) : screen.id === 'maps' ? (
           <MapLibrary campaign={campaign} />
         ) : screen.id === 'dashboard' ? (
-          <Dashboard campaign={campaign} profile={profile} guide={guide} onGo={go} />
+          <Dashboard campaign={campaign} profile={profile} guide={guide} mode={mode} onGo={go} />
         ) : screen.id === 'setup' ? (
           <CampaignSetup campaign={campaign} profile={profile} onCampaign={setCampaign} onGo={go} />
         ) : screen.id === 'after' ? (

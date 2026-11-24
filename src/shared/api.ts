@@ -14,7 +14,7 @@ import type { MapImportResult, MapLayers, MapProbe, MapResult, MapSummary, NewMa
 import type { Point } from './mapSearch'
 import type { ResultSummary } from './rw2/exportDocument'
 import type { Issue } from './rw2/issues'
-import type { GitHubStatus, GitHubTokenResult, PlayerAccessResult, PlayerAccessView, PreviewSiteResult, PublishResult } from './playerAccess'
+import type { BoardsStatus, GitHubStatus, GitHubTokenResult, PlayerAccessResult, PlayerAccessView, PreviewSiteResult, PublishResult } from './playerAccess'
 import type { NewMapString, NewPinnedNote, NewStroke, PinnedNoteChange, TocMapResult, TocMapView, TocStringResult, TocStrokeResult } from './tocMap'
 
 export type CampaignResult = { ok: true; campaign: CampaignSummary } | { ok: false; message: string }
@@ -237,4 +237,7 @@ export interface RwbmApi {
   setPublishRepo: (campaignId: string, repo: string) => Promise<PlayerAccessResult>
   checkPublishing: (campaignId: string) => Promise<PublishResult>
   publishBoards: (campaignId: string, overwrite?: boolean) => Promise<PublishResult>
+  // Whether publishing is set up and the boards are up to date; for the Dashboard and the guide, in either mode.
+  boardsStatus: (campaignId: string) => Promise<BoardsStatus | undefined>
+  setAutoPublish: (campaignId: string, on: boolean) => Promise<{ ok: true; status: BoardsStatus } | { ok: false; message: string }>
 }

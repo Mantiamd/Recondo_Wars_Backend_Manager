@@ -40,7 +40,7 @@ app.whenReady().then(() => {
   const missions = registerMissionIpc(campaigns, maps, join(dataDir, 'snapshots'))
   const access = registerIpc(campaigns, (id) => missions.workingTeamOf(id), (id) => missions.leadCycle(id))
   registerTocMapIpc(campaigns, maps, missions, access)
-  registerPlayerAccessIpc(campaigns, maps, missions, access, {
+  const players = registerPlayerAccessIpc(campaigns, maps, missions, access, {
     webDir: join(app.getAppPath(), 'out', 'web'),
     tokenStore: new KeyStore(join(dataDir, 'github', 'token.bin'), {
       isAvailable: () => safeStorage.isEncryptionAvailable(),
@@ -48,6 +48,9 @@ app.whenReady().then(() => {
       decrypt: (encrypted) => safeStorage.decryptString(encrypted)
     })
   })
+  // Automatic Publish of the team boards, once a minute while the app is open. Only here: the e2e runner never
+  // starts it, so a test run cannot publish a real campaign.
+  setInterval(() => void players.autoTick().catch(() => undefined), 60_000)
   void seedBundledMaps(maps, join(app.getAppPath(), 'resources', 'maps'))
   const keys = new KeyStore(join(dataDir, 'ai', 'api-key.bin'), {
     isAvailable: () => safeStorage.isEncryptionAvailable(),

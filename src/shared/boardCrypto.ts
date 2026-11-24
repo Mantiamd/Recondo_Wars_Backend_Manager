@@ -146,6 +146,10 @@ export async function sealSite(boards: TeamBoard[], players: SitePlayer[], optio
   return { files, boards: Object.keys(files).length - 1, players: entries.length }
 }
 
+// GitHub keeps each published file for up to ten minutes, so a code issued just before a Publish may not open
+// anything for a few minutes after it.
+const NO_BOARD = 'That code does not open any board. If the Game Master published in the last ten minutes, wait a little and try again; otherwise check the code, or ask the Game Master.'
+
 export type OpenResult = { ok: true; board: TeamBoard; version: number; publishedAt: string } | { ok: false; message: string }
 
 // What the players' page does on sign-in: read the index, derive the keys from the code, find the entry, unwrap the
@@ -164,9 +168,9 @@ export async function openSite(code: unknown, read: (path: string) => Promise<st
   if (index.format !== SITE_FORMAT) return { ok: false, message: 'This board was published by a newer version of the app. Reload the page.' }
   const keys = await deriveKeys(normal, index.salt, index.iterations)
   const entry = index.entries.find((e) => e.id === keys.lookup)
-  if (!entry) return { ok: false, message: 'That code does not open any board. Check it, or ask the Game Master.' }
+  if (!entry) return { ok: false, message: NO_BOARD }
   const payload = await decrypt(await aesKey(fromBase64(keys.wrapKey), ['decrypt']), entry, WRAP_AAD)
-  if (!payload) return { ok: false, message: 'That code does not open any board. Check it, or ask the Game Master.' }
+  if (!payload) return { ok: false, message: NO_BOARD }
   const { key, board: name } = JSON.parse(new TextDecoder().decode(payload)) as { key: string; board: string }
   const boardText = await read(name)
   if (!boardText) return { ok: false, message: 'Your board is missing from the site. Ask the Game Master to publish again.' }

@@ -89,6 +89,8 @@ export function makeApi(invoke: Invoke): RwbmApi {
     setGithubToken: (campaignId, token) => invoke('players:setToken', campaignId, token),
     setPublishRepo: (campaignId, repo) => invoke('players:setRepo', campaignId, repo),
     checkPublishing: (campaignId) => invoke('players:check', campaignId),
-    publishBoards: (campaignId, overwrite) => invoke('players:publish', campaignId, overwrite === true)
+    publishBoards: (campaignId, overwrite) => invoke('players:publish', campaignId, overwrite === true),
+    boardsStatus: (campaignId) => invoke('players:status', campaignId),
+    setAutoPublish: (campaignId, on) => invoke('players:setAuto', campaignId, on === true)
   }
 }

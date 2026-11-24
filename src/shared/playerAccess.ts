@@ -19,6 +19,8 @@ export interface LastPublish {
   message: string
   repo: string
   version?: number
+  // Made by automatic Publish rather than the Game Master's click.
+  automatic?: boolean
 }
 
 export interface PlayerAccessView {
@@ -44,6 +46,17 @@ export interface GitHubStatus {
 }
 
 export type GitHubTokenResult = { ok: true; github: GitHubStatus } | { ok: false; message: string }
+
+// The boards as the Dashboard and the guide see them. Nothing of the campaign's content: whether publishing is set
+// up, whether what players would see has changed since the last Publish, and how that went.
+export interface BoardsStatus {
+  configured: boolean
+  auto: boolean
+  upToDate: boolean
+  version: number
+  url?: string
+  lastPublish?: LastPublish
+}
 
 // overwrite: the repository's gh-pages branch holds something this campaign did not publish; ask, then publish
 // again with overwrite.

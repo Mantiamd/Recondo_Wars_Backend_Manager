@@ -116,6 +116,18 @@ describe('the guide', () => {
     expect(step.detail).toContain('Mission Builder')
   })
 
+  it('has a step for the team boards once publishing is set up, which never holds the player up', () => {
+    expect(guideSteps(fresh()).map((s) => s.id)).not.toContain('boards')
+    const input = { ...fresh(), boards: { configured: true, upToDate: false, auto: false } }
+    const step = guideSteps(input).find((s) => s.id === 'boards')!
+    expect(step).toMatchObject({ screen: 'dashboard', press: BUTTONS.publish, optional: true, state: 'later' })
+    expect(SCREENS.find((s) => s.id === step.screen)!.devOnly).toBeUndefined()
+    // The rest of the loop goes on as before.
+    expect(next(input)).toBe(next(fresh()))
+    expect(state({ ...input, boards: { configured: true, upToDate: true, auto: false } }).boards).toBe('done')
+    expect(state({ ...input, boards: { configured: true, upToDate: false, auto: true } }).boards).toBe('done')
+  })
+
   it('without the AI, a mission built by hand needs no order', () => {
     const input = { ...fresh(), worldReady: true }
     input.mission = { ...input.mission, folderReady: true, instructions: 3 }

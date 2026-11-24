@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 import type { TeamBoard } from '../../shared/board'
 import { openSite } from '../../shared/boardCrypto'
 import type { CampaignSummary } from '../../shared/campaign'
-import type { GitHubStatus, PlayerAccessView } from '../../shared/playerAccess'
+import type { BoardsStatus, GitHubStatus, PlayerAccessView } from '../../shared/playerAccess'
 import { BoardView, boardTime } from '../BoardView'
 import { Busy } from '../Hourglass'
 
@@ -103,10 +103,20 @@ function Publishing({ campaign, view, onView }: { campaign: CampaignSummary; vie
   const [repo, setRepo] = useState(view.repo ?? '')
   const [message, setMessage] = useState<{ ok: boolean; text: string }>()
   const [busy, setBusy] = useState<string>()
+  const [boards, setBoards] = useState<BoardsStatus>()
 
   useEffect(() => {
     void window.rwbm.githubStatus().then(setGithub)
   }, [])
+  useEffect(() => {
+    void window.rwbm.boardsStatus(campaign.id).then(setBoards)
+  }, [campaign.id, view])
+
+  const setAuto = async (on: boolean) => {
+    const result = await window.rwbm.setAutoPublish(campaign.id, on)
+    if (!result.ok) return setMessage({ ok: false, text: result.message })
+    setBoards(result.status)
+  }
 
   const saveToken = async (value: string | null) => {
     const result = await window.rwbm.setGithubToken(campaign.id, value)
@@ -222,9 +232,17 @@ function Publishing({ campaign, view, onView }: { campaign: CampaignSummary; vie
       </div>
       {busy && <Busy>{busy}</Busy>}
       {message && <p className={message.ok ? 'ok' : 'issues error'}>{message.ok ? '✓' : '✗'} {message.text}</p>}
+      {boards && boards.version > 0 && (
+        <label>
+          <input type="checkbox" checked={boards.auto} onChange={(e) => void setAuto(e.target.checked)} /> Publish on my own: while the app is open, the boards go
+          up a few minutes after anything players would see has changed (at most every six minutes)
+        </label>
+      )}
+      {boards && boards.version > 0 && <p className="muted">{boards.upToDate ? 'The published boards are up to date.' : 'Something players would see has changed since the last Publish.'}</p>}
       {view.lastPublish && (
         <p className="muted">
-          Last Publish {boardTime(view.lastPublish.at)} to {view.lastPublish.repo}: {view.lastPublish.ok ? view.lastPublish.message : `failed. ${view.lastPublish.message}`}
+          Last Publish {boardTime(view.lastPublish.at)}
+          {view.lastPublish.automatic ? ' (automatic)' : ''} to {view.lastPublish.repo}: {view.lastPublish.ok ? view.lastPublish.message : `failed. ${view.lastPublish.message}`}
         </p>
       )}
     </section>

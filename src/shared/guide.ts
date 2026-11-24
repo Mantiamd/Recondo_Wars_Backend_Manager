@@ -57,6 +57,9 @@ export interface GuideInput {
   flow: 'tasking' | 'leads'
   item: string
   order: string
+  // Player Access: the team boards on the web, once publishing is set up (repository and token). auto: the app
+  // publishes on its own; upToDate: nothing players would see has changed since the last Publish.
+  boards?: { configured: boolean; upToDate: boolean; auto: boolean }
 }
 
 // The words on the buttons the steps name. The screens use these same constants, so the two cannot drift apart.
@@ -72,7 +75,8 @@ export const BUTTONS = {
   accept: (flow: 'tasking' | 'leads') => (flow === 'leads' ? 'Select lead' : 'Accept'),
   results: 'Save results',
   ron: 'Remain overnight',
-  close: (cycle: number) => `Close cycle ${cycle}`
+  close: (cycle: number) => `Close cycle ${cycle}`,
+  publish: 'Publish boards'
 }
 
 export function guideSteps(input: GuideInput): GuideStep[] {
@@ -153,6 +157,24 @@ export function guideSteps(input: GuideInput): GuideStep[] {
       optional: false,
       done: inPlay
     },
+    ...(input.boards?.configured
+      ? [
+          {
+            id: 'boards',
+            phase: 'The mission' as const,
+            title: 'Publish the team boards',
+            detail: input.boards.auto
+              ? 'The app publishes the team boards on its own while it is open, a few minutes after anything players should see has changed. Players see it within about ten minutes. You can also publish at once from the Dashboard.'
+              : 'Your players read their team’s board on the web. Publish after anything they should see has changed, such as a new order or after action report; they see it within about ten minutes.',
+            screen: 'dashboard',
+            press: BUTTONS.publish,
+            optional: true,
+            // Never holds the player up: the boards are for the other players.
+            aside: true,
+            done: input.boards.upToDate || input.boards.auto
+          }
+        ]
+      : []),
     {
       id: 'accept',
       phase: 'The mission',

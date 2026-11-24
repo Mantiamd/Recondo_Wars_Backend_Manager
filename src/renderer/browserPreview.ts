@@ -430,6 +430,8 @@ export function installBrowserPreview(): void {
     setPublishRepo: async () => ({ ok: false, message: unavailable.message }),
     checkPublishing: async () => ({ ok: false, message: unavailable.message }),
     publishBoards: async () => ({ ok: false, message: unavailable.message }),
+    boardsStatus: async () => undefined,
+    setAutoPublish: async () => ({ ok: false, message: unavailable.message }),
     mapLayers: async () => undefined,
     probeMap: async () => undefined,
     routeOnMap: async () => ({ ok: false, message: unavailable.message }),

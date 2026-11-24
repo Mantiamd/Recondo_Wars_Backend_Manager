@@ -124,6 +124,9 @@ The aim: after the one-time setup, the Game Master's only upkeep is to open the 
 ### 10.1 Inside the app
 
 - **Publish on its own** whenever the players' picture changes: an order written, a report or proposal applied, a cycle closed, a code issued or revoked. Changes close together are gathered into one Publish (wait a minute after the last change), which keeps well inside the Pages build limit. The **Publish** button stays for doing it at once.
+  - Built: `PlayerAccessService.autoTick`, run once a minute from `src/main/index.ts` only (never the e2e runner). It compares a fingerprint of what players would see (every board built with a fixed stamp, who holds a code for which team, the page's files) with the one kept at the last Publish (`players:publishedPrint`). It publishes when they differ, the fingerprint has not moved since the previous check, and the last Publish was at least six minutes ago. It is on by default only once a Publish has worked (`players:auto`, switch on Player Access). A `gh-pages` branch that is no longer this campaign's turns it off instead of being written over. No change-tracking hooks are needed in the other services.
+  - GitHub Pages keeps each file for up to ten minutes (`max-age=600`), so players see a Publish within about ten minutes. The app says so after each Publish, and the page says so when a code finds no board.
+  - The Dashboard has a **Team boards** panel (once publishing is set up) with **Publish boards**, and the guide a step that points to it; the step never holds the player up.
 - **Announce on its own** as part of each Publish (§8).
 - **Collect the inbox** when the campaign opens and every few minutes while the app is open (§6.4).
 - **Apply player reports on their own** through the Player reports responsibility in `autonomy.ts`, or hold them for Approvals.
@@ -190,7 +193,7 @@ Setting it up: the app deploys the Worker itself through Cloudflare's API with a
 
 1. `board.ts` and its tests: a team's board from the existing views, nothing enemy in it.
 2. Codes and encryption: Player Access screen, wrapped keys, a try-out in the app that opens a board with a code. (Built.)
-3. Publish to GitHub Pages: the site, the token, the orphan commit (built); then automatic Publish (§10.1), the Dashboard button and the guide step, only once a real Publish has worked.
+3. Publish to GitHub Pages: the site, the token, the orphan commit; automatic Publish (§10.1), the Dashboard button and the guide step. (Built; first real Publish to `Mantiamd/team-boards` worked 2026-11-24.)
 4. The Worker and spot reports: the app deploys it, collects the inbox on its own, intake as proposals, the Player reports responsibility.
 5. Announcements, and the Worker's receipts in Discord.
 6. Map pins, lines and strings from players.
@@ -211,3 +214,4 @@ Setting it up: the app deploys the Worker itself through Cloudflare's API with a
 - Step 1 built: the team board (`board.ts`). (2026-11-24)
 - Step 2 built: codes of 12 letters and digits, one salt per campaign, keys kept instead of codes, the Player Access screen and its try-out. (2026-11-24)
 - Step 3 split in two: manual Publish first; automatic Publish only after the first real Publish works. The token is limited to Contents; Pages is switched on by hand. (2026-11-24)
+- First real Publish worked; GitHub switched Pages on by itself when the `gh-pages` branch appeared. Step 3 finished with automatic Publish, on by default once a Publish has worked. (2026-11-24)

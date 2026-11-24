@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto'
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs'
 import { join, relative, sep } from 'node:path'
 import type { DatabaseSync } from 'node:sqlite'
@@ -5,7 +6,7 @@ import { ipcMain } from 'electron'
 import { teamBoards } from '../shared/board'
 import { DEFAULT_ITERATIONS, deriveKeys, newCode, newSalt, sealSite, toBase64, type PlayerKeys, type SitePlayer } from '../shared/boardCrypto'
 import { isCampaignId } from '../shared/campaign'
-import type { GitHubStatus, PlayerAccessResult, PlayerAccessView, PreviewSiteResult, PublishResult } from '../shared/playerAccess'
+import type { BoardsStatus, GitHubStatus, LastPublish, PlayerAccessResult, PlayerAccessView, PreviewSiteResult, PublishResult } from '../shared/playerAccess'
 import { nameOf } from '../shared/world'
 import type { AccessService } from './access'
 import type { KeyStore } from './ai/keyStore'
@@ -26,6 +27,8 @@ import { WorldStore } from './storage/worldStore'
 //   players:repo         the GitHub repository the site goes to, owner/name
 //   players:siteId       a random id marking this campaign's site on that repository's gh-pages branch
 //   players:lastPublish  when the last Publish happened, where to, and whether it worked
+//   players:auto         on / off: automatic Publish (on by default once a Publish has worked)
+//   players:publishedPrint  a fingerprint of what the last Publish put up, to tell when something has changed
 // A code is shown once, when it is issued, and cannot be read back. Issuing again replaces it; revoking removes it,
 // and the next Publish leaves the person out with a new key for the team.
 //
@@ -45,6 +48,13 @@ const VERSION = 'players:version'
 const REPO = 'players:repo'
 const SITE_ID = 'players:siteId'
 const LAST = 'players:lastPublish'
+const AUTO = 'players:auto'
+const PRINT = 'players:publishedPrint'
+// GitHub Pages keeps each file for this long (max-age=600), so players may see the board before the last for up to
+// this many minutes after a Publish.
+export const CACHE_MINUTES = 10
+// The least time between two automatic Publishes.
+export const AUTO_GAP = 6
 
 const get = (db: DatabaseSync, key: string): string | undefined => (db.prepare('SELECT value FROM setting WHERE key = ?').get(key) as { value: string } | undefined)?.value
 const put = (db: DatabaseSync, key: string, value: string): void => {
@@ -233,11 +243,11 @@ export class PlayerAccessService {
     return { ok: true, view: this.view(id)! }
   }
 
-  private ready(campaignId: unknown): { id: string; view: PlayerAccessView; repo: string; pages: GitHubPages; siteId: string } | { message: string } {
+  private ready(campaignId: unknown, asGm: boolean): { id: string; view: PlayerAccessView; repo: string; pages: GitHubPages; siteId: string } | { message: string } {
     const view = this.view(campaignId)
     if (!view) return { message: 'That campaign was not found.' }
     const id = campaignId as string
-    if (!this.isGm(id)) return { message: 'Publishing is done in Dev mode.' }
+    if (asGm && !this.isGm(id)) return { message: 'Publishing is done in Dev mode.' }
     if (!view.repo) return { message: 'Name the GitHub repository first.' }
     const token = this.options.tokenStore.load()
     if (!token) return { message: 'Paste a GitHub token first.' }
@@ -246,7 +256,7 @@ export class PlayerAccessService {
 
   // Reads only: the repository, the token's right to write, and whose gh-pages is there.
   async checkRepo(campaignId: unknown): Promise<PublishResult> {
-    const ready = this.ready(campaignId)
+    const ready = this.ready(campaignId, true)
     if ('message' in ready) return { ok: false, message: ready.message }
     const check = await ready.pages.check(ready.repo, ready.siteId)
     if (!check.ok) return check
@@ -254,14 +264,76 @@ export class PlayerAccessService {
     return { ok: true, message: `The token can write to ${ready.repo}. ${where}`, view: ready.view }
   }
 
+  // --- What would change -------------------------------------------------------------------------------------------
+
+  private webPrint: string | undefined
+
+  // A fingerprint of what a Publish would put up, leaving out what changes every time (the version, the time, the
+  // random keys): every board as built with a fixed stamp, who holds a code and for which team, and the page's own
+  // files. Two equal fingerprints mean nothing a player could see has changed.
+  private fingerprint(id: string): string | undefined {
+    const view = this.view(id)
+    const sources = view && boardSources(this.campaigns, this.maps, this.missions, id)
+    if (!view || !sources) return undefined
+    const hash = createHash('sha256')
+    hash.update(JSON.stringify(teamBoards(sources, { version: 0, publishedAt: '' })))
+    const codes = this.campaigns.withDb(id, (db) => this.codes(db))
+    hash.update(JSON.stringify(codes.map((c) => [c.keys.lookup, view.people.find((p) => p.id === c.person)?.team ?? null])))
+    if (this.webPrint === undefined && existsSync(this.options.webDir)) {
+      const web = createHash('sha256')
+      for (const f of filesUnder(this.options.webDir).sort((a, b) => a.path.localeCompare(b.path))) web.update(f.path).update(f.bytes)
+      this.webPrint = web.digest('hex')
+    }
+    hash.update(this.webPrint ?? '')
+    return hash.digest('hex')
+  }
+
+  // Automatic Publish is on unless the Game Master turned it off, and only once a Publish has worked.
+  private autoOn(db: DatabaseSync): boolean {
+    const set = get(db, AUTO)
+    return set === 'on' || (set === undefined && Number(get(db, VERSION) ?? 0) > 0)
+  }
+
+  status(campaignId: unknown): BoardsStatus | undefined {
+    const view = this.view(campaignId)
+    if (!view) return undefined
+    const id = campaignId as string
+    const configured = view.repo !== undefined && this.options.tokenStore.has()
+    const { published, auto } = this.campaigns.withDb(id, (db) => ({ published: get(db, PRINT), auto: this.autoOn(db) }))
+    return {
+      configured,
+      auto,
+      version: view.version,
+      ...(view.url ? { url: view.url } : {}),
+      ...(view.lastPublish ? { lastPublish: view.lastPublish } : {}),
+      upToDate: view.version > 0 && published !== undefined && published === this.fingerprint(id)
+    }
+  }
+
+  setAuto(campaignId: unknown, on: unknown): { ok: true; status: BoardsStatus } | { ok: false; message: string } {
+    const view = this.view(campaignId)
+    if (!view) return { ok: false, message: 'That campaign was not found.' }
+    const id = campaignId as string
+    if (!this.isGm(id)) return { ok: false, message: 'Automatic publishing can only be changed in Dev mode.' }
+    this.campaigns.withDb(id, (db) => put(db, AUTO, on === true ? 'on' : 'off'))
+    return { ok: true, status: this.status(id)! }
+  }
+
+  // --- Publishing --------------------------------------------------------------------------------------------------
+
   // Builds every board, encrypts it and replaces the repository's gh-pages branch with the page and the boards.
   // `overwrite` is the Game Master's yes to writing over a gh-pages branch this campaign did not make.
   async publish(campaignId: unknown, overwrite = false, now = new Date()): Promise<PublishResult> {
-    const ready = this.ready(campaignId)
+    return this.send(campaignId, { asGm: true, overwrite, now })
+  }
+
+  private async send(campaignId: unknown, { asGm, overwrite, now }: { asGm: boolean; overwrite: boolean; now: Date }): Promise<PublishResult> {
+    const ready = this.ready(campaignId, asGm)
     if ('message' in ready) return { ok: false, message: ready.message }
     const { id, view, repo, pages, siteId } = ready
     if (!existsSync(join(this.options.webDir, 'index.html'))) return { ok: false, message: 'The players’ page has not been built. Run npm run build:web, or restart with npm run dev.' }
     const version = view.version + 1
+    const print = this.fingerprint(id)
     const sealed = await this.seal(id, view, version, now)
     if (!sealed) return { ok: false, message: 'That campaign was not found.' }
     const files: SiteFile[] = [
@@ -273,16 +345,65 @@ export class PlayerAccessService {
     const record = (ok: boolean, message: string) =>
       this.campaigns.withDb(id, (db) => {
         // The version counts only a Publish that reached GitHub.
-        if (ok) put(db, VERSION, String(version))
-        put(db, LAST, JSON.stringify({ at: now.toISOString(), ok, message, repo, ...(ok ? { version } : {}) }))
+        if (ok) {
+          put(db, VERSION, String(version))
+          if (print) put(db, PRINT, print)
+        }
+        put(db, LAST, JSON.stringify({ at: now.toISOString(), ok, message, repo, ...(ok ? { version } : {}), ...(asGm ? {} : { automatic: true }) }))
       })
     if (!result.ok) {
-      if (!result.overwrite) record(false, result.message)
+      if (!result.overwrite || !asGm) record(false, result.message)
       return { ok: false, message: result.message, ...(result.overwrite ? { overwrite: true } : {}) }
     }
-    const message = `Published version ${version}: ${sealed.site.boards} ${sealed.site.boards === 1 ? 'board' : 'boards'} for ${sealed.site.players} ${sealed.site.players === 1 ? 'player' : 'players'}, ${result.uploaded} of ${result.files} files sent.`
+    const message = `Published version ${version}: ${sealed.site.boards} ${sealed.site.boards === 1 ? 'board' : 'boards'} for ${sealed.site.players} ${sealed.site.players === 1 ? 'player' : 'players'}, ${result.uploaded} of ${result.files} files sent. Players see it within about ${CACHE_MINUTES} minutes, as GitHub keeps each file that long.`
     record(true, message)
     return { ok: true, message, view: this.view(id)! }
+  }
+
+  // --- Automatic Publish (proposal section 10.1) ---------------------------------------------------------------------
+
+  // The fingerprint each campaign had at the last check, to wait until changes have stopped for a minute.
+  private readonly seen = new Map<string, string>()
+  private ticking = false
+
+  // Run once a minute while the app is open (src/main/index.ts, never the e2e runner). For every campaign set up to
+  // publish, with automatic Publish on: publishes when what players would see has changed, has stayed the same
+  // since the last check, and the last Publish was at least AUTO_GAP minutes ago, which keeps well inside GitHub's
+  // limit of about ten Pages builds an hour. A gh-pages branch that is no longer this campaign's turns automatic
+  // Publish off rather than being written over.
+  async autoTick(now = new Date()): Promise<string[]> {
+    if (this.ticking) return []
+    this.ticking = true
+    const published: string[] = []
+    try {
+      for (const campaign of this.campaigns.list()) {
+        if (campaign.kind === 'single') continue
+        const id = campaign.id
+        const state = this.campaigns.withDb(id, (db) => ({ on: this.autoOn(db), repo: get(db, REPO), print: get(db, PRINT), last: get(db, LAST) }))
+        if (!state.on || !state.repo || !this.options.tokenStore.has()) continue
+        const print = this.fingerprint(id)
+        if (!print || print === state.print) {
+          this.seen.delete(id)
+          continue
+        }
+        if (this.seen.get(id) !== print) {
+          this.seen.set(id, print)
+          continue
+        }
+        const lastAt = state.last ? Date.parse((JSON.parse(state.last) as LastPublish).at) : 0
+        if (now.getTime() - lastAt < AUTO_GAP * 60_000) continue
+        const result = await this.send(id, { asGm: false, overwrite: false, now })
+        if (result.ok) {
+          published.push(id)
+          this.seen.delete(id)
+        } else if (result.overwrite) {
+          this.campaigns.withDb(id, (db) => put(db, AUTO, 'off'))
+        }
+      }
+    } finally {
+      this.ticking = false
+    }
+    return published
   }
 }
 
@@ -297,5 +418,7 @@ export function registerPlayerAccessIpc(campaigns: CampaignStore, maps: MapStore
   ipcMain.handle('players:setRepo', (_e, id, repo) => service.setRepo(id, repo))
   ipcMain.handle('players:check', (_e, id) => service.checkRepo(id))
   ipcMain.handle('players:publish', (_e, id, overwrite) => service.publish(id, overwrite === true))
+  ipcMain.handle('players:status', (_e, id) => service.status(id))
+  ipcMain.handle('players:setAuto', (_e, id, on) => service.setAuto(id, on))
   return service
 }

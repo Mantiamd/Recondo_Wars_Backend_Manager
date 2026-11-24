@@ -299,6 +299,68 @@ describe('publishing the boards', () => {
     expect(await openSite(code, onGitHub())).toMatchObject({ ok: false })
   })
 
+  it('knows when what players would see has changed since the last Publish', async () => {
+    setUp()
+    await issue(1)
+    expect(service.status(id)).toMatchObject({ configured: true, auto: false, upToDate: false, version: 0 })
+    await service.publish(id)
+    expect(service.status(id)).toMatchObject({ auto: true, upToDate: true, version: 1, url: 'https://me.github.io/team-boards/' })
+    // A new person on the roster changes the board.
+    new WorldStore(campaigns).apply(id, { op: 'create', table: 'person', values: { name: 'Hale', rank: 'PO1', team: 1, status: 'active' } }, { actor: 'human' })
+    expect(service.status(id)).toMatchObject({ upToDate: false })
+    await service.publish(id)
+    expect(service.status(id)).toMatchObject({ upToDate: true, version: 2 })
+    // So does a new code, which changes who can open the board.
+    await issue(2)
+    expect(service.status(id)).toMatchObject({ upToDate: false })
+  })
+
+  it('publishes on its own once a change has settled, at most every six minutes', async () => {
+    const at = (minute: number) => new Date(Date.UTC(2026, 10, 24, 12, minute))
+    setUp()
+    await issue(1)
+    // Nothing on its own before a first Publish has worked.
+    expect(await service.autoTick(at(0))).toEqual([])
+    expect(await service.autoTick(at(1))).toEqual([])
+    expect(service.view(id)!.version).toBe(0)
+    await service.publish(id, false, at(2))
+    // Nothing changed: nothing sent.
+    const sent = gh.requests.length
+    expect(await service.autoTick(at(10))).toEqual([])
+    expect(gh.requests.length).toBe(sent)
+    // A change is published once it has stayed the same for a check...
+    new WorldStore(campaigns).apply(id, { op: 'create', table: 'person', values: { name: 'Hale', team: 1, status: 'active' } }, { actor: 'human' })
+    expect(await service.autoTick(at(11))).toEqual([])
+    expect(await service.autoTick(at(12))).toEqual([id])
+    expect(service.view(id)).toMatchObject({ version: 2, lastPublish: { ok: true, automatic: true } })
+    // ...and not sooner than six minutes after the last Publish.
+    new WorldStore(campaigns).apply(id, { op: 'create', table: 'person', values: { name: 'Ruiz', team: 1, status: 'active' } }, { actor: 'human' })
+    expect(await service.autoTick(at(13))).toEqual([])
+    expect(await service.autoTick(at(14))).toEqual([])
+    expect(await service.autoTick(at(18))).toEqual([id])
+    // Off is off.
+    gm = true
+    expect(service.setAuto(id, false)).toMatchObject({ ok: true, status: { auto: false } })
+    new WorldStore(campaigns).apply(id, { op: 'create', table: 'person', values: { name: 'Dunn', team: 1, status: 'active' } }, { actor: 'human' })
+    expect(await service.autoTick(at(30))).toEqual([])
+    expect(await service.autoTick(at(31))).toEqual([])
+    gm = false
+    expect(service.setAuto(id, true)).toEqual({ ok: false, message: 'Automatic publishing can only be changed in Dev mode.' })
+  })
+
+  it('stops publishing on its own rather than write over a gh-pages branch that is no longer this campaign’s', async () => {
+    const at = (minute: number) => new Date(Date.UTC(2026, 10, 24, 12, minute))
+    setUp()
+    await issue(1)
+    await service.publish(id, false, at(0))
+    gh.seedForeign()
+    new WorldStore(campaigns).apply(id, { op: 'create', table: 'person', values: { name: 'Hale', team: 1, status: 'active' } }, { actor: 'human' })
+    await service.autoTick(at(10))
+    expect(await service.autoTick(at(11))).toEqual([])
+    expect(gh.files()).toEqual({ 'index.html': '<h1>my blog</h1>' })
+    expect(service.status(id)).toMatchObject({ auto: false, lastPublish: { ok: false, automatic: true } })
+  })
+
   it('publishes only in Dev mode, with a token, a repository and the page built', async () => {
     expect(await service.publish(id)).toEqual({ ok: false, message: 'Name the GitHub repository first.' })
     service.setRepo(id, 'me/team-boards')
