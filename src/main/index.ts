@@ -109,6 +109,7 @@ async function start(): Promise<void> {
     workerSource,
     discordBotStore,
     roster: () => roster.roster(),
+    patches: (id) => roster.patchesFor(id),
     gatewayMark: { done: () => existsSync(gatewayFile), mark: () => writeFileSync(gatewayFile, new Date().toISOString()) },
     // The scheduled task starts this same program: the exe when packaged, electron.exe with the app's folder in dev.
     scheduler: new TaskScheduler({ exe: process.execPath, args: app.isPackaged ? [] : [app.getAppPath()] }),

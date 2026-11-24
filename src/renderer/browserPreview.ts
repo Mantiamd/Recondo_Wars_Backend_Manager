@@ -456,6 +456,8 @@ export function installBrowserPreview(): void {
     setRosterBot: async () => ({ ok: false, message: unavailable.message }),
     discordMembers: async () => ({ ok: false, message: unavailable.message }),
     matchDiscord: async () => ({ ok: false, message: unavailable.message }),
+    setTeamPatch: async () => ({ ok: false, message: unavailable.message }),
+    teamPatches: async () => ({}),
     sendInvites: async () => ({ ok: false, message: unavailable.message }),
     playerSetup: async () => undefined,
     setupSources: async () => [],

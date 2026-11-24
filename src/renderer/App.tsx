@@ -11,6 +11,7 @@ import { CampaignSelection } from './screens/CampaignSelection'
 import { CampaignWizard } from './screens/CampaignWizard'
 import { MapLibrary } from './screens/MapLibrary'
 import { RosterScreen } from './screens/Roster'
+import { TeamPatch, usePatches } from './TeamPatch'
 import { MissionExchange } from './screens/MissionExchange'
 import { EnemyAssets } from './screens/EnemyAssets'
 import { AiHistory, Approvals } from './screens/AiScreens'
@@ -77,6 +78,8 @@ export function App() {
   const openProfile = campaign && getProfile(campaign.profileId)
   // A single mission has no loop to guide.
   const guide = useGuide(campaign?.kind === 'single' ? undefined : campaign, openProfile, screenId)
+  // Each team's patch from the roster, for the header; looked up again as the guide changes.
+  const patches = usePatches(campaign?.kind === 'single' ? undefined : campaign?.id, guide)
 
   useEffect(() => {
     document.documentElement.dataset.theme = theme
@@ -199,6 +202,7 @@ export function App() {
         </button>
         {guide && guide.teams.length > 1 && (
           <label className={guide.workingTeam === undefined ? 'warning-text' : undefined}>
+            <TeamPatch src={guide.workingTeam !== undefined ? patches[guide.workingTeam] : undefined} />
             Working as{' '}
             <select
               value={guide.workingTeam ?? ''}

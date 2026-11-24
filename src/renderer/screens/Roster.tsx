@@ -1,6 +1,7 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import type { RosterMemberView, RosterResult, RosterView } from '../../shared/roster'
 import { RosterDiscord } from './RosterDiscord'
+import { makePatch, TeamPatch } from '../TeamPatch'
 
 // The roster on the main menu (docs/ROSTER_PROPOSAL.md): the group's teams and members, kept on this PC and shared
 // by every campaign and single mission. A name or team changed here changes in every campaign the member is in
@@ -48,11 +49,33 @@ export function RosterScreen({ onBack }: { onBack: () => void }) {
 
       <section className="panel">
         <h2>Teams</h2>
+        <p className="muted">
+          A team&apos;s patch shows beside its name in every campaign, on its board on the web, and on its posts in its Discord channel. A square PNG with a
+          transparent background looks best; it is shrunk to 256 pixels.
+        </p>
         {view.teams.length === 0 && <p className="muted">No teams yet.</p>}
         <table>
           <tbody>
             {view.teams.map((t) => (
               <tr key={t.id}>
+                <td>
+                  {t.patch ? <TeamPatch src={t.patch} size={40} name={t.name} /> : <span className="muted">No patch</span>}
+                </td>
+                <td>
+                  <PatchUpload
+                    label={t.patch ? 'Change patch' : 'Upload patch'}
+                    onPicked={(file) =>
+                      void makePatch(file)
+                        .then((patch) => run(() => window.rwbm.setTeamPatch(t.id, patch)))
+                        .catch((error: unknown) => setMessage({ ok: false, text: error instanceof Error ? error.message : 'That picture could not be read.' }))
+                    }
+                  />{' '}
+                  {t.patch && (
+                    <button className="link" onClick={() => void run(() => window.rwbm.setTeamPatch(t.id, null))}>
+                      Remove patch
+                    </button>
+                  )}
+                </td>
                 <td>
                   <input
                     defaultValue={t.name}
@@ -153,5 +176,28 @@ export function RosterScreen({ onBack }: { onBack: () => void }) {
 
       <RosterDiscord roster={view} onView={setView} />
     </div>
+  )
+}
+
+// A button that opens the file picker for a picture.
+function PatchUpload({ label, onPicked }: { label: string; onPicked: (file: File) => void }) {
+  const input = useRef<HTMLInputElement>(null)
+  return (
+    <>
+      <button className="secondary" onClick={() => input.current?.click()}>
+        {label}
+      </button>
+      <input
+        ref={input}
+        type="file"
+        accept="image/png,image/jpeg,image/webp,image/gif"
+        style={{ display: 'none' }}
+        onChange={(e) => {
+          const file = e.target.files?.[0]
+          e.target.value = ''
+          if (file) onPicked(file)
+        }}
+      />
+    </>
   )
 }

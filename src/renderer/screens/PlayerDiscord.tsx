@@ -3,11 +3,13 @@ import { ANNOUNCE_KINDS, ANNOUNCE_LABELS, type AnnounceKind } from '../../shared
 import type { CampaignSummary } from '../../shared/campaign'
 import type { DiscordResult, PlayerAccessView } from '../../shared/playerAccess'
 import { boardTime } from '../BoardView'
+import { TeamPatch, usePatches } from '../TeamPatch'
 
 // Discord (docs/PLAYER_ACCESS_PROPOSAL.md sections 8 and 10.3): a webhook per team. On each Publish the app posts
 // what is new on that team's board, by kind and grid square only; the inbox posts a receipt when a team's report
 // arrives. Nothing of a report, the order or the enemy is ever posted.
 export function PlayerDiscord({ campaign, view, onView }: { campaign: CampaignSummary; view: PlayerAccessView; onView: (v: PlayerAccessView) => void }) {
+  const patches = usePatches(campaign.id)
   const [hooks, setHooks] = useState<Record<number, string>>({})
   const [message, setMessage] = useState<{ ok: boolean; text: string }>()
   const [busy, setBusy] = useState(false)
@@ -56,7 +58,10 @@ export function PlayerDiscord({ campaign, view, onView }: { campaign: CampaignSu
       {discord.teams.map((team) => (
         <div className="field-row" key={team.id}>
           <label className="field">
-            {team.name}: {team.webhook ? `webhook saved (${team.webhook})` : 'no webhook'}
+            <span>
+              <TeamPatch src={patches[team.id]} name={team.name} />
+              {team.name}: {team.webhook ? `webhook saved (${team.webhook})` : 'no webhook'}
+            </span>
             <input
               type="password"
               autoComplete="off"

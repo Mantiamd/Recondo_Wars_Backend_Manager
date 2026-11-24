@@ -40,6 +40,8 @@ export interface BoardSources {
   strokes: Stroke[]
   strings: MapString[]
   story: StoryEntry[]
+  // Each team's patch from the roster (docs/ROSTER_PROPOSAL.md), by the campaign's team id.
+  patches?: Record<number, string>
 }
 
 export interface BoardStamp {
@@ -130,7 +132,8 @@ export interface TeamBoard {
   version: number
   publishedAt: string
   campaign: { name: string; profile: string }
-  team: { id: number; name: string }
+  // The team's patch (a PNG data URL), inside the encryption like everything else on the board.
+  team: { id: number; name: string; patch?: string }
   // The team's own clock: its mission's game time when it has one, otherwise the campaign's. gameTimeText is it in
   // words, so the players' page needs none of the app's code to show it.
   gameTime: string
@@ -206,7 +209,7 @@ export function teamBoard(sources: BoardSources, team: number, stamp: BoardStamp
     version: stamp.version,
     publishedAt: stamp.publishedAt,
     campaign: { name: campaign.name, profile: profile.label },
-    team: { id: team, name: nameOf('team', record.values) },
+    team: { id: team, name: nameOf('team', record.values), ...(sources.patches?.[team] ? { patch: sources.patches[team] } : {}) },
     gameTime: inHand?.time ?? campaign.gameTime,
     gameTimeText: formatGameTime(inHand?.time ?? campaign.gameTime),
     roster: state.person

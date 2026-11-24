@@ -15,7 +15,15 @@ export interface RosterTeam {
   name: string
   notes: string
   active: boolean
+  // The team's patch: a small PNG as a data URL (made in the window from the uploaded picture), or '' for none. Shown
+  // beside the team's name in the app, inside its encrypted board, and as its Discord posts' avatar.
+  patch: string
 }
+
+// A patch is a PNG of at most PATCH_SIZE pixels a side, as a data URL no longer than PATCH_LIMIT characters.
+export const PATCH_SIZE = 256
+export const PATCH_LIMIT = 300_000
+export const isPatch = (value: unknown): value is string => typeof value === 'string' && value.length <= PATCH_LIMIT && /^data:image\/png;base64,[A-Za-z0-9+/]+=*$/.test(value)
 
 export interface RosterMember {
   id: string
@@ -62,7 +70,9 @@ export function cleanTeam(input: unknown, roster: Roster): Checked<RosterTeam> {
   if (!isRosterId(id)) return { problem: 'That team could not be found.' }
   if (i.id !== undefined && !roster.teams.some((t) => t.id === id)) return { problem: 'That team could not be found.' }
   if (roster.teams.some((t) => t.id !== id && same(t.name, name))) return { problem: `There is already a team called ${name}.` }
-  return { value: { id, name, notes: text(i.notes, NOTES_LIMIT), active: i.active !== false } }
+  // The patch is changed only through its own call (setPatch); an edit of the name keeps it.
+  const before = roster.teams.find((t) => t.id === id)
+  return { value: { id, name, notes: text(i.notes, NOTES_LIMIT), active: i.active !== false, patch: before?.patch ?? '' } }
 }
 
 export function cleanMember(input: unknown, roster: Roster): Checked<RosterMember> {

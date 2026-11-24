@@ -27,7 +27,7 @@ describe('the roster’s rules', () => {
 
   it('brings a campaign into line, and leaves alone what the roster does not know', () => {
     const roster: Roster = {
-      teams: [{ id: 'aaaaaaaaaaaaaaaa', name: 'Alpha', notes: '', active: true }, { id: 'bbbbbbbbbbbbbbbb', name: 'Bravo', notes: '', active: true }],
+      teams: [{ id: 'aaaaaaaaaaaaaaaa', name: 'Alpha', notes: '', active: true, patch: '' }, { id: 'bbbbbbbbbbbbbbbb', name: 'Bravo', notes: '', active: true, patch: '' }],
       members: [{ id: '1111111111111111', name: 'Miller', team: 'bbbbbbbbbbbbbbbb', notes: '', inGroup: true, discordName: '', discordId: '' }]
     }
     const state: WorldState = emptyWorld()

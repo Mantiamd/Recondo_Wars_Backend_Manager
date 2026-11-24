@@ -6,6 +6,7 @@ import type { BoardsStatus, GitHubStatus, PlayerAccessView, InvitesResult, Setup
 import { BoardView, boardTime } from '../BoardView'
 import { Busy } from '../Hourglass'
 import { ConnectionsCard } from '../Connections'
+import { TeamPatch, usePatches } from '../TeamPatch'
 import { PlayerDiscord } from './PlayerDiscord'
 import { PlayerSchedule } from './PlayerSchedule'
 import { PlayerInbox } from './PlayerInbox'
@@ -16,6 +17,7 @@ import { LEVELS, SETUP_LEVELS, type SetupLevel, type SetupStepView, type SetupVi
 // encrypts every board exactly as a Publish would, and opens one with a code the same way the players' page does.
 
 function Codes({ campaign, view, onView }: { campaign: CampaignSummary; view: PlayerAccessView; onView: (v: PlayerAccessView) => void }) {
+  const patches = usePatches(campaign.id)
   // What the last invite did, for one person or many, shown in one place above the table.
   const [inviteResult, setInviteResult] = useState<InvitesResult>()
   const [inviting, setInviting] = useState(false)
@@ -89,7 +91,10 @@ function Codes({ campaign, view, onView }: { campaign: CampaignSummary; view: Pl
             {view.people.map((p) => (
               <tr key={p.id}>
                 <td>{p.name}</td>
-                <td>{p.teamName ?? <span className="muted">No team</span>}</td>
+                <td>
+                  {p.team !== undefined && <TeamPatch src={patches[p.team]} name={p.teamName} />}
+                  {p.teamName ?? <span className="muted">No team</span>}
+                </td>
                 <td>{p.status}</td>
                 <td>{p.issuedAt ? `Issued ${boardTime(p.issuedAt)}` : <span className="muted">None</span>}</td>
                 <td>

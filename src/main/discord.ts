@@ -260,3 +260,18 @@ export function identifyOnce(bot: string, open: OpenSocket = (url) => new WebSoc
     s.onclose = () => finish({ ok: false, message: 'Discord closed the connection. Check the bot token.' })
   })
 }
+
+// Sets the picture a webhook posts with (a team's patch, as a PNG data URL), or takes it off with null. Anyone holding
+// the webhook's address may do this; nothing is posted.
+export async function setWebhookAvatar(url: string, avatar: string | null, fetchImpl: DiscordFetch = fetch as unknown as DiscordFetch): Promise<{ ok: true } | { ok: false; message: string }> {
+  const clean = cleanWebhook(url)
+  if (!clean) return { ok: false, message: 'That is not a Discord webhook address.' }
+  try {
+    const response = await fetchImpl(clean, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ avatar }) })
+    if (response.status >= 200 && response.status < 300) return { ok: true }
+    if (response.status === 401 || response.status === 404) return { ok: false, message: 'Discord no longer knows that webhook.' }
+    return { ok: false, message: `Discord answered ${response.status}.` }
+  } catch (error) {
+    return { ok: false, message: `Could not reach Discord: ${error instanceof Error ? error.message : String(error)}` }
+  }
+}

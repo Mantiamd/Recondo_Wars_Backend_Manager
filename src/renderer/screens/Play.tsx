@@ -15,6 +15,7 @@ import { nameOf, theaterOfMap, WORLD } from '../../shared/world'
 import { campaignChanged } from '../Guide'
 import { DebriefForm } from '../DebriefForm'
 import { RosterInCampaign } from '../RosterInCampaign'
+import { TeamPatch, usePatches } from '../TeamPatch'
 import type { RosterView } from '../../shared/roster'
 import { TeamDebriefs } from '../TeamDebriefs'
 import type { DebriefAnswers } from '../../shared/debrief'
@@ -280,6 +281,7 @@ function PartyPicker({
   useEffect(() => {
     void window.rwbm.roster().then(setRoster)
   }, [])
+  const patches = usePatches(campaign.id)
   const teams = world.state.team.filter((t) => t.values.status === 'active')
   const fit = world.state.person.filter((p) => p.values.status === 'active' || p.values.status === 'wounded')
   const m = mission.mission
@@ -331,7 +333,10 @@ function PartyPicker({
   return (
     <div className="party">
       <label className="field">
-        <span>Team</span>
+        <span>
+          <TeamPatch src={team !== undefined ? patches[team] : undefined} />
+          Team
+        </span>
         <select
           value={team ?? ''}
           disabled={locked !== undefined || mission.workingTeam !== undefined}

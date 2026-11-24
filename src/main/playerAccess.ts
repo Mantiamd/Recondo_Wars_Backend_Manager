@@ -16,7 +16,7 @@ import { cleanSpot, spotText } from '../shared/spotReport'
 import { ackInbox, CloudflareWorkers, configureInbox, inboxAnswers, readInbox, verifyCloudflareToken, type CfFetch, type InboxFetch, type InboxSettings, type ReceiptConfig } from './cloudflare'
 import { connectionLines, worstOf, type CheckResult, type ConnectionChecks, type ConnectionsView } from '../shared/connections'
 import { SETUP_LEVELS, setupSteps, type SetupLevel, type SetupView } from '../shared/playerSetup'
-import { identifyOnce, sendDirect, type OpenSocket } from './discord'
+import { identifyOnce, sendDirect, setWebhookAvatar, type OpenSocket } from './discord'
 import { cleanWebhook, commandsHealth, installUrl, isAppId, isBotToken, isPublicKey, postWebhook, registerCommands, webhookAlive, webhookHint, webhookPlace, type DiscordFetch } from './discord'
 import { nameOf, type Change } from '../shared/world'
 import type { AccessService } from './access'
@@ -83,6 +83,7 @@ const BROUGHT = 'players:lastBrought'
 // How often the inbox is collected while the app is open, and how many message ids are remembered against replays.
 const DEBRIEFS = 'players:debriefs'
 const CONNECTIONS = 'players:connections'
+const AVATARS = 'players:avatars'
 const LEVEL = 'players:level'
 const HANDED_OVER = 'players:handedOver'
 const SEEN_BOARD = 'players:seenAt'
@@ -150,6 +151,8 @@ export interface PlayerAccessOptions {
   discordBotStore?: KeyStore
   // The roster, for each player's Discord account (docs/ROSTER_PROPOSAL.md section 5).
   roster?: () => Roster
+  // Each campaign team's patch from the roster, by the campaign's team id.
+  patches?: (campaignId: string) => Record<number, string>
   // Whether the bot has connected to Discord's gateway once, which Discord asks before it may send messages.
   gatewayMark?: { done(): boolean; mark(): void }
   openSocket?: OpenSocket
@@ -175,6 +178,13 @@ export class PlayerAccessService {
     this.world = new WorldStore(campaigns)
     this.toc = new TocMapStore(campaigns)
     this.iterations = options.iterations ?? DEFAULT_ITERATIONS
+  }
+
+  // What the boards are built from, with each team's patch from the roster.
+  private sources(id: string) {
+    const sources = boardSources(this.campaigns, this.maps, this.missions, id)
+    const patches = this.options.patches?.(id)
+    return sources && patches && Object.keys(patches).length > 0 ? { ...sources, patches } : sources
   }
 
   private codes(db: DatabaseSync): StoredCode[] {
@@ -271,7 +281,7 @@ export class PlayerAccessService {
   // Every active team's board, encrypted for the people who hold a code. With nobody holding a code the index is
   // empty, so a site already published stops opening for anyone.
   private async seal(id: string, view: PlayerAccessView, version: number, now: Date) {
-    const sources = boardSources(this.campaigns, this.maps, this.missions, id)
+    const sources = this.sources(id)
     if (!sources) return undefined
     const { salt, iterations, codes } = this.campaigns.withDb(id, (db) => ({ ...this.secret(db), codes: this.codes(db) }))
     const publishedAt = now.toISOString()
@@ -364,7 +374,7 @@ export class PlayerAccessService {
   // files. Two equal fingerprints mean nothing a player could see has changed.
   private fingerprint(id: string): string | undefined {
     const view = this.view(id)
-    const sources = view && boardSources(this.campaigns, this.maps, this.missions, id)
+    const sources = view && this.sources(id)
     if (!view || !sources) return undefined
     const hash = createHash('sha256')
     const inbox = this.inboxOf(id)?.url
@@ -635,7 +645,7 @@ export class PlayerAccessService {
   // player's own board shows (the standing one, or one of the team's own missions still under way), so nothing a
   // player draws reaches another team's board. Answers with the problem, or undefined once it is stored.
   private takeMark(id: string, payload: unknown, person: PlayerAccessPerson, now: Date): string | undefined {
-    const sources = boardSources(this.campaigns, this.maps, this.missions, id)
+    const sources = this.sources(id)
     if (!sources || person.team === undefined || typeof payload !== 'object' || payload === null) return 'unreadable'
     const input = payload as Record<string, unknown>
     const stamp = now.toISOString()
@@ -679,7 +689,7 @@ export class PlayerAccessService {
   // the questions their board shows. A player who sends again replaces their earlier answers. They wait on After
   // Action, where whoever fills in the debrief takes what the players agree on and chooses where they differ.
   private takeDebrief(id: string, payload: unknown, person: PlayerAccessPerson, sentAt: string, now: Date): string | undefined {
-    const sources = boardSources(this.campaigns, this.maps, this.missions, id)
+    const sources = this.sources(id)
     if (!sources || person.team === undefined || typeof payload !== 'object' || payload === null) return 'unreadable'
     const input = payload as { mission?: unknown; answers?: unknown }
     const open = teamBoard(sources, person.team, { version: 0, publishedAt: '' })?.debrief
@@ -748,7 +758,7 @@ export class PlayerAccessService {
   // The marks a team's channel has been told about start from what its board holds now, so a new webhook is not
   // flooded with everything already on the board.
   private baseline(id: string, team: number): void {
-    const sources = boardSources(this.campaigns, this.maps, this.missions, id)
+    const sources = this.sources(id)
     const board = sources && teamBoards(sources, { version: 0, publishedAt: '' }).find((b) => b.team.id === team)
     this.campaigns.withDb(id, (db) => {
       const announced = JSON.parse(get(db, ANNOUNCED) ?? '{}') as Record<string, string[]>
@@ -778,6 +788,7 @@ export class PlayerAccessService {
     })
     if (clean !== null) this.baseline(id, known.id)
     await this.sendReceipts(id)
+    await this.syncAvatars(id)
     return { ok: true, message: clean === null ? `${known.name}'s webhook removed.` : `${known.name}'s webhook saved.`, view: this.view(id)! }
   }
 
@@ -1122,6 +1133,33 @@ export class PlayerAccessService {
     return { ok: true, message, sent, handOver, view: this.view(id)! }
   }
 
+  // Sets each team webhook's avatar to the team's patch (or takes it off), only where that has changed since it was last
+  // set (players:avatars keeps a fingerprint per webhook and patch). Nothing is posted.
+  async syncAvatars(id: string): Promise<void> {
+    const { settings, done } = this.campaigns.withDb(id, (db) => ({ settings: this.discordOf(db), done: JSON.parse(get(db, AVATARS) ?? '{}') as Record<string, string> }))
+    const hooks = Object.entries(settings.webhooks)
+    if (hooks.length === 0) return
+    const patches = this.options.patches?.(id) ?? {}
+    let changed = false
+    for (const [team, hook] of hooks) {
+      const patch = patches[Number(team)] ?? null
+      const print = createHash('sha256').update(hook).update(patch ?? '').digest('hex')
+      if (done[team] === print) continue
+      // No patch, and none set on this webhook before: leave its picture as the Game Master made it.
+      if (patch === null && done[team] === undefined) {
+        done[team] = print
+        changed = true
+        continue
+      }
+      const set = await setWebhookAvatar(hook, patch, this.options.discordFetch)
+      if (set.ok) {
+        done[team] = print
+        changed = true
+      }
+    }
+    if (changed) this.campaigns.withDb(id, (db) => put(db, AVATARS, JSON.stringify(done)))
+  }
+
   // --- The Connections card (docs/PLAYER_ACCESS_SETUP_PROPOSAL.md section 4) ------------------------------------------
 
   // The card as it stands: built from what the app keeps and the last outside checks. When those are an hour old or
@@ -1259,6 +1297,8 @@ export class PlayerAccessService {
         const id = campaign.id
         // The Connections card's outside checks, every hour (and on the scheduled run).
         if (once || now.getTime() - (this.checked.get(id) ?? 0) >= CHECK_MINUTES * 60_000) await this.checkConnections(id, now).catch(() => undefined)
+        // Each team channel's posts carry the team's patch, set again whenever the patch or the webhook changes.
+        await this.syncAvatars(id).catch(() => undefined)
         // The inbox is told where receipts go whenever that changes (a code issued or revoked, a webhook changed).
         if (this.inboxOf(id)) await this.sendReceipts(id, now)
         // The inbox is collected every few minutes, whether or not automatic Publish is on.

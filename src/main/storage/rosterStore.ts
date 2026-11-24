@@ -22,7 +22,9 @@ const MIGRATIONS: string[] = [
      discord_name TEXT NOT NULL DEFAULT '',
      discord_id TEXT NOT NULL DEFAULT '',
      position INTEGER NOT NULL
-   );`
+   );`,
+  // Each team's patch (a PNG data URL, or empty).
+  `ALTER TABLE team ADD COLUMN patch TEXT NOT NULL DEFAULT '';`
 ]
 
 interface TeamRow {
@@ -30,6 +32,7 @@ interface TeamRow {
   name: string
   notes: string
   active: number
+  patch: string
 }
 interface MemberRow {
   id: string
@@ -69,7 +72,7 @@ export class RosterStore {
 
   get(): Roster {
     return this.withDb((db) => ({
-      teams: (db.prepare('SELECT id, name, notes, active FROM team ORDER BY position').all() as unknown as TeamRow[]).map((r) => ({ id: r.id, name: r.name, notes: r.notes, active: r.active === 1 })),
+      teams: (db.prepare('SELECT id, name, notes, active, patch FROM team ORDER BY position').all() as unknown as TeamRow[]).map((r) => ({ id: r.id, name: r.name, notes: r.notes, active: r.active === 1, patch: r.patch })),
       members: (db.prepare('SELECT id, name, team, notes, in_group, discord_name, discord_id FROM member ORDER BY position').all() as unknown as MemberRow[]).map((r) => ({
         id: r.id,
         name: r.name,
@@ -86,9 +89,9 @@ export class RosterStore {
     this.withDb((db) => {
       const next = (db.prepare('SELECT COALESCE(MAX(position), 0) + 1 AS n FROM team').get() as { n: number }).n
       db.prepare(
-        `INSERT INTO team (id, name, notes, active, position) VALUES (?, ?, ?, ?, ?)
-         ON CONFLICT(id) DO UPDATE SET name = excluded.name, notes = excluded.notes, active = excluded.active`
-      ).run(team.id, team.name, team.notes, team.active ? 1 : 0, next)
+        `INSERT INTO team (id, name, notes, active, patch, position) VALUES (?, ?, ?, ?, ?, ?)
+         ON CONFLICT(id) DO UPDATE SET name = excluded.name, notes = excluded.notes, active = excluded.active, patch = excluded.patch`
+      ).run(team.id, team.name, team.notes, team.active ? 1 : 0, team.patch, next)
     })
   }
 

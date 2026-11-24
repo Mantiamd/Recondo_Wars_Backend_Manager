@@ -653,6 +653,7 @@ export function BoardView({ board, onMark }: { board: TeamBoard; onMark?: SendMa
     <>
       <section className="panel">
         <h1>
+          {board.team.patch && <img className="team-patch" src={board.team.patch} alt="" width={48} height={48} />}
           {board.team.name}: {board.campaign.name}
         </h1>
         <p className="muted">

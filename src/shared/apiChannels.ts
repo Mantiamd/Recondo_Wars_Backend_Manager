@@ -116,6 +116,8 @@ export function makeApi(invoke: Invoke): RwbmApi {
     setRosterBot: (token) => invoke('roster:setBot', token),
     discordMembers: (server) => invoke('roster:discordMembers', server),
     matchDiscord: (matches) => invoke('roster:matchDiscord', matches),
+    setTeamPatch: (teamId, patch) => invoke('roster:setPatch', teamId, patch),
+    teamPatches: (campaignId) => invoke('roster:patches', campaignId),
     sendInvites: (campaignId, everyone) => invoke('players:sendInvites', campaignId, everyone),
     playerSetup: (campaignId) => invoke('players:setup', campaignId),
     setupSources: (campaignId) => invoke('players:setupSources', campaignId),

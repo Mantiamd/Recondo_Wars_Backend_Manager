@@ -17,6 +17,7 @@ import {
   type RosterResult,
   type RosterView,
   suggestDiscordMatches,
+  isPatch,
   type DiscordPerson,
   type DiscordStatus
 } from '../shared/roster'
@@ -92,6 +93,29 @@ export class RosterService {
     if (member.campaigns.length > 0) return { ok: false, message: `${member.name} is in ${member.campaigns.map((c) => c.name).join(', ')}. Mark them as having left the group instead.` }
     this.store.removeMember(id)
     return { ok: true, view: this.view() }
+  }
+
+  // A team's patch: a PNG data URL made in the window (resized there), or null to take it off.
+  setPatch(id: unknown, patch: unknown): RosterResult {
+    const team = this.roster().teams.find((t) => t.id === id)
+    if (!team) return { ok: false, message: 'That team could not be found.' }
+    if (patch !== null && !isPatch(patch)) return { ok: false, message: 'That picture could not be used. Try a PNG or JPG under a few megabytes.' }
+    this.store.saveTeam({ ...team, patch: patch ?? '' })
+    return { ok: true, view: this.view() }
+  }
+
+  // Each campaign team's patch, by the campaign's own team id, through its roster link. Teams with none are left out.
+  patchesFor(campaignId: unknown): Record<number, string> {
+    if (!isCampaignId(campaignId)) return {}
+    const state = this.world.state(campaignId)
+    if (!state) return {}
+    const teams = new Map(this.roster().teams.map((t) => [t.id, t.patch]))
+    const out: Record<number, string> = {}
+    for (const team of state.team) {
+      const patch = teams.get(String(team.values.rosterTeam ?? ''))
+      if (patch) out[team.id] = patch
+    }
+    return out
   }
 
   removeTeam(id: unknown): RosterResult {
@@ -382,6 +406,8 @@ export function registerRosterIpc(service: RosterService): void {
   ipcMain.handle('roster:link', (_e, campaignId, answers) => service.link(campaignId, answers))
   ipcMain.handle('roster:add', (_e, campaignId, members, teams) => service.addToCampaign(campaignId, members, teams))
   ipcMain.handle('roster:discord', () => service.discordStatus())
+  ipcMain.handle('roster:setPatch', (_e, id, patch) => service.setPatch(id, patch))
+  ipcMain.handle('roster:patches', (_e, campaignId) => service.patchesFor(campaignId))
   ipcMain.handle('roster:setBot', (_e, token) => service.setBotToken(token))
   ipcMain.handle('roster:discordMembers', (_e, server) => service.discordMembers(server))
   ipcMain.handle('roster:matchDiscord', (_e, matches) => service.matchDiscord(matches))

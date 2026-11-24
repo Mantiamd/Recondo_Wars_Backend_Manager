@@ -276,6 +276,10 @@ export interface RwbmApi {
   setRosterBot: (token: string | null) => Promise<{ ok: true; status: DiscordStatus } | { ok: false; message: string }>
   discordMembers: (server: string) => Promise<{ ok: true; members: DiscordPerson[]; suggested: Record<string, string> } | { ok: false; message: string }>
   matchDiscord: (matches: Record<string, { id: string; username: string } | null>) => Promise<RosterResult>
+  // A roster team's patch (a PNG data URL made in the window, or null to take it off), and a campaign's teams' patches
+  // by the campaign's team id.
+  setTeamPatch: (teamId: string, patch: string | null) => Promise<RosterResult>
+  teamPatches: (campaignId: string) => Promise<Record<number, string>>
   // A new code for each player, sent by Discord direct message; those it cannot reach are listed once to hand over.
   sendInvites: (campaignId: string, everyone: boolean) => Promise<InvitesResult>
   // The setup wizard (docs/PLAYER_ACCESS_SETUP_PROPOSAL.md section 3): its steps, the level chosen, and the Game
