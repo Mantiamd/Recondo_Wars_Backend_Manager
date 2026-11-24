@@ -10,6 +10,7 @@ import { BriefingMissions, BriefingReports } from './screens/Briefing'
 import { CampaignSelection } from './screens/CampaignSelection'
 import { CampaignWizard } from './screens/CampaignWizard'
 import { MapLibrary } from './screens/MapLibrary'
+import { RosterScreen } from './screens/Roster'
 import { MissionExchange } from './screens/MissionExchange'
 import { EnemyAssets } from './screens/EnemyAssets'
 import { AiHistory, Approvals } from './screens/AiScreens'
@@ -44,7 +45,7 @@ function ThemePicker({ theme, onChange }: { theme: Theme; onChange: (theme: Them
 export function App() {
   const [theme, setTheme] = useState<Theme>(loadTheme)
   const [campaign, setCampaign] = useState<CampaignSummary>()
-  const [creating, setCreating] = useState<'campaign' | 'single'>()
+  const [creating, setCreating] = useState<'campaign' | 'single' | 'roster'>()
   const [mode, setMode] = useState<Mode>('dev')
   const [screenId, setScreenId] = useState('dashboard')
   const [version, setVersion] = useState('')
@@ -109,10 +110,12 @@ export function App() {
         <div className="start-theme">
           <ThemePicker theme={theme} onChange={setTheme} />
         </div>
-        {creating ? (
+        {creating === 'roster' ? (
+          <RosterScreen onBack={() => setCreating(undefined)} />
+        ) : creating ? (
           <CampaignWizard key={creating} single={creating === 'single'} onCreated={openCampaign} onCancel={() => setCreating(undefined)} />
         ) : (
-          <CampaignSelection onOpen={openCampaign} onNew={() => setCreating('campaign')} onNewSingle={() => setCreating('single')} />
+          <CampaignSelection onOpen={openCampaign} onNew={() => setCreating('campaign')} onNewSingle={() => setCreating('single')} onRoster={() => setCreating('roster')} />
         )}
       </div>
     )

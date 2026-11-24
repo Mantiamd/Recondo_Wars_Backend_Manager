@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { AGGRESSORS, getAggressor, type AggressorId } from '../../shared/aggressors'
 import { assetsFor } from '../../shared/assets'
 import { startingCampaignAssets, type CampaignAssets } from '../../shared/assets/campaign'
@@ -7,6 +7,7 @@ import { getGuidance } from '../../shared/guidance'
 import { isWorldName, mapLabel, MAPS, MAX_CAMPAIGN_MAPS } from '../../shared/maps'
 import { formatGameTime, isGameTime, MAX_GUIDANCE, startingGameTime } from '../../shared/mission'
 import { membersFrom, setUpSingle, singleSetupProblem, type SingleSetup } from '../../shared/single'
+import type { RosterView } from '../../shared/roster'
 import { getProfile, PROFILES, type ProfileId } from '../../shared/profiles'
 import { AssetEditor, badClassnames } from '../AssetEditor'
 import { logoFor } from '../logos'
@@ -46,9 +47,15 @@ export function CampaignWizard({
   const [notes, setNotes] = useState('')
   const [team, setTeam] = useState('')
   const [membersText, setMembersText] = useState('')
+  // Who goes, from the roster: member ids.
+  const [rosterMembers, setRosterMembers] = useState<string[]>([])
+  const [roster, setRoster] = useState<RosterView>()
+  useEffect(() => {
+    if (single) void window.rwbm.roster().then(setRoster)
+  }, [single])
   const [gameTime, setGameTime] = useState(() => startingGameTime(getProfile('sog').period.start))
   const [timeTouched, setTimeTouched] = useState(false)
-  const setup: SingleSetup = { missionType, notes, team, members: membersFrom(membersText) }
+  const setup: SingleSetup = { missionType, notes, team, members: membersFrom(membersText), rosterMembers }
   // Once the user picks maps themselves, changing the BLUFOR profile no longer replaces their choice.
   const [mapsTouched, setMapsTouched] = useState(false)
   const [customMap, setCustomMap] = useState('')
@@ -303,12 +310,36 @@ export function CampaignWizard({
                 <textarea rows={3} maxLength={MAX_GUIDANCE} value={notes} onChange={(e) => setNotes(e.target.value)} placeholder="e.g. A quiet one in the hills in the north-west, with a river to cross." />
               </label>
               <p className="muted">The type and your notes go to the planner. The order names the type of mission, never your notes.</p>
+              {roster && roster.members.some((m) => m.inGroup) && (
+                <fieldset className="field">
+                  <legend>Who goes, from the roster</legend>
+                  {[...new Set(roster.members.filter((m) => m.inGroup).map((m) => m.team))].map((teamId) => (
+                    <div key={teamId ?? 'none'}>
+                      <strong>{roster.teams.find((t) => t.id === teamId)?.name ?? 'No team'}</strong>
+                      {roster.members
+                        .filter((m) => m.inGroup && m.team === teamId)
+                        .map((m) => (
+                          <label key={m.id} style={{ display: 'block' }}>
+                            <input
+                              type="checkbox"
+                              checked={rosterMembers.includes(m.id)}
+                              onChange={(e) => setRosterMembers(e.target.checked ? [...rosterMembers, m.id] : rosterMembers.filter((r) => r !== m.id))}
+                            />{' '}
+                            {m.name}
+                          </label>
+                        ))}
+                    </div>
+                  ))}
+                </fieldset>
+              )}
+              {rosterMembers.length === 0 && (
+                <label className="field">
+                  {profile.terms.team} going out
+                  <input value={team} maxLength={60} onChange={(e) => setTeam(e.target.value)} placeholder={`e.g. ${profile.terms.teamShort} Python`} />
+                </label>
+              )}
               <label className="field">
-                {profile.terms.team} going out
-                <input value={team} maxLength={60} onChange={(e) => setTeam(e.target.value)} placeholder={`e.g. ${profile.terms.teamShort} Python`} />
-              </label>
-              <label className="field">
-                Who goes, one name to a line (optional)
+                {rosterMembers.length > 0 ? 'Anyone else, one name to a line (optional; they join the roster)' : 'Who goes, one name to a line (optional)'}
                 <textarea rows={4} value={membersText} onChange={(e) => setMembersText(e.target.value)} placeholder={'e.g.\nSFC Miller\nSSG Ortiz'} />
               </label>
               <label className="field">
@@ -385,8 +416,9 @@ export function CampaignWizard({
                       <tr>
                         <th>Going out</th>
                         <td>
-                          {team.trim()}
-                          {setup.members.length > 0 ? `: ${setup.members.join(', ')}` : ''}
+                          {rosterMembers.length > 0
+                            ? [...rosterMembers.map((id) => roster?.members.find((m) => m.id === id)?.name ?? ''), ...setup.members].filter(Boolean).join(', ')
+                            : `${team.trim()}${setup.members.length > 0 ? `: ${setup.members.join(', ')}` : ''}`}
                         </td>
                       </tr>
                       <tr>

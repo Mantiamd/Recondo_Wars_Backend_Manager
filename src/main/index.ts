@@ -11,6 +11,8 @@ import workerSource from '../../worker/index.js?raw'
 import { registerTocMapIpc } from './tocMap'
 import { CampaignStore } from './storage/campaignStore'
 import { MapStore } from './storage/mapStore'
+import { RosterStore } from './storage/rosterStore'
+import { registerRosterIpc, RosterService } from './roster'
 import { SCHEDULED_FLAG, TaskScheduler } from './schedule'
 
 function createWindow(): void {
@@ -76,7 +78,10 @@ async function start(): Promise<void> {
   const maps = new MapStore(join(dataDir, 'maps'))
   registerMapIpc(maps)
   const missions = registerMissionIpc(campaigns, maps, join(dataDir, 'snapshots'))
-  const access = registerIpc(campaigns, (id) => missions.workingTeamOf(id), (id) => missions.leadCycle(id))
+  // The roster: one list of teams and members for every campaign (docs/ROSTER_PROPOSAL.md).
+  const roster = new RosterService(campaigns, new RosterStore(join(dataDir, 'roster.sqlite')))
+  registerRosterIpc(roster)
+  const access = registerIpc(campaigns, (id) => missions.workingTeamOf(id), (id) => missions.leadCycle(id), roster)
   registerTocMapIpc(campaigns, maps, missions, access)
   void seedBundledMaps(maps, join(app.getAppPath(), 'resources', 'maps'))
   const keys = new KeyStore(join(dataDir, 'ai', 'api-key.bin'), {

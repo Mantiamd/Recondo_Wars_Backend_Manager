@@ -109,8 +109,8 @@ The codes are not kept. A failed DM shows that player's code on screen once, to 
 
 ## 7. Build order
 
-1. **The roster**: the store, the Roster screen on the main menu, **Who is playing** in both wizards, **Link to the roster** and **Add from the roster** for a campaign, names and teams kept in line.
-2. **Straphangers** (section 4): the party picker. Small, and useful on its own.
+1. **The roster**: the store, the Roster screen on the main menu, **Who is playing** in both wizards, **Link to the roster** and **Add from the roster** for a campaign, names and teams kept in line. (Built. In a campaign it is on Campaign Setup's team step and Task Organization rather than the Campaign Creation Wizard, which has no team step; the Single Mission wizard picks who goes from the roster. Straphangers from the roster, step 2, came with it.)
+2. **Straphangers** (section 4): the party picker. Small, and useful on its own. (Built with step 1: from another team already worked; from the roster is new.)
 3. **Discord**: verify 5.1 (point 4), the bot joining, **Match with Discord**, **Send invites**.
 4. Then the setup wizard of `PLAYER_ACCESS_SETUP_PROPOSAL.md`, its Player codes step becoming **Send invites**.
 

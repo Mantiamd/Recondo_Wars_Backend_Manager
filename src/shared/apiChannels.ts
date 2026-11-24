@@ -104,6 +104,14 @@ export function makeApi(invoke: Invoke): RwbmApi {
     schedule: () => invoke('players:schedule'),
     connections: (campaignId) => invoke('players:connections', campaignId),
     checkConnections: (campaignId) => invoke('players:checkConnections', campaignId),
+    roster: () => invoke('roster:view'),
+    saveRosterTeam: (team) => invoke('roster:saveTeam', team),
+    saveRosterMember: (member) => invoke('roster:saveMember', member),
+    removeRosterTeam: (id) => invoke('roster:removeTeam', id),
+    removeRosterMember: (id) => invoke('roster:removeMember', id),
+    rosterLinkPlan: (campaignId) => invoke('roster:linkPlan', campaignId),
+    linkToRoster: (campaignId, answers) => invoke('roster:link', campaignId, answers),
+    addFromRoster: (campaignId, members, teams) => invoke('roster:add', campaignId, members, teams ?? 'all'),
     setSchedule: (campaignId, on) => invoke('players:setSchedule', campaignId, on === true)
   }
 }

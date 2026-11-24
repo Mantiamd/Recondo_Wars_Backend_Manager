@@ -14,6 +14,8 @@ import { buildWorld, closeCycle, prepareMission, remainOvernight, type RunResult
 import { nameOf, theaterOfMap, WORLD } from '../../shared/world'
 import { campaignChanged } from '../Guide'
 import { DebriefForm } from '../DebriefForm'
+import { RosterInCampaign } from '../RosterInCampaign'
+import type { RosterView } from '../../shared/roster'
 import { TeamDebriefs } from '../TeamDebriefs'
 import type { DebriefAnswers } from '../../shared/debrief'
 import { useWorld, WorldRecords } from '../WorldRecords'
@@ -215,10 +217,11 @@ export function CampaignSetup({ campaign, profile, onGo }: Props) {
 
       <Step n={2} title="Your team" done={world.state.person.length > 0}>
         <p className="muted">
-          Who is going out. The order names them and the debrief records who came back. You can add or remove people at any time under Team Room → Task
-          Organization.
+          Who is playing. Bring them in from the roster (your group, kept on the main menu), or add them below. The order names them and the debrief records
+          who came back. You can change it at any time under Team Room → Task Organization.
         </p>
       </Step>
+      <RosterInCampaign campaign={campaign} world={world} onView={setWorld} />
       <WorldRecords campaign={campaign} view={world} onView={setWorld} table="team" title={profile.terms.teamPlural} />
       <WorldRecords campaign={campaign} view={world} onView={setWorld} table="person" title="People" />
 
@@ -251,9 +254,32 @@ export function CampaignSetup({ campaign, profile, onGo }: Props) {
 }
 
 // Who goes out: one team, and a tick for each person who goes. A team's own people are listed first and ticked
-// when the team is chosen; anyone else active can be attached. Used before the mission on the S-3 Shop and after it
-// on After Action, for someone who did not make the session.
-function PartyPicker({ campaign, mission, world, onSaved, locked }: { campaign: CampaignSummary; mission: MissionView; world: WorldView; onSaved: () => Promise<void>; locked?: string }) {
+// when the team is chosen; anyone else active can go with them as a straphanger, from another team or from the
+// roster (docs/ROSTER_PROPOSAL.md section 4; brought into the campaign first). Used before the mission on the S-3
+// Shop and after it on After Action, for someone who did not make the session.
+function PartyPicker({
+  campaign,
+  mission,
+  world: given,
+  onSaved,
+  onWorld,
+  locked
+}: {
+  campaign: CampaignSummary
+  mission: MissionView
+  world: WorldView
+  onSaved: () => Promise<void>
+  // The screen's own world, given the person brought in here so it lists them too (casualties, the next picker).
+  onWorld?: (world: WorldView) => void
+  locked?: string
+}) {
+  // The world as given, or as it is after someone was brought in from the roster here.
+  const [broughtIn, setBroughtIn] = useState<WorldView>()
+  const world = broughtIn ?? given
+  const [roster, setRoster] = useState<RosterView>()
+  useEffect(() => {
+    void window.rwbm.roster().then(setRoster)
+  }, [])
   const teams = world.state.team.filter((t) => t.values.status === 'active')
   const fit = world.state.person.filter((p) => p.values.status === 'active' || p.values.status === 'wounded')
   const m = mission.mission
@@ -277,6 +303,22 @@ function PartyPicker({ campaign, mission, world, onSaved, locked }: { campaign: 
       {p.values.status === 'wounded' ? <span className="warning-text"> · wounded</span> : null}
     </label>
   )
+  // Roster members in the group who are not in this campaign yet.
+  const outside = (roster?.members ?? []).filter((r) => r.inGroup && !r.campaigns.some((c) => c.id === campaign.id))
+  const bringIn = async (memberId: string) => {
+    // A straphanger goes with the team without joining it, or any team.
+    const result = await window.rwbm.addFromRoster(campaign.id, [memberId], 'none')
+    if (!result.ok) return setNote({ ok: false, text: result.message })
+    const fresh = await window.rwbm.world(campaign.id)
+    if (fresh) {
+      setBroughtIn(fresh)
+      onWorld?.(fresh)
+    }
+    const person = fresh?.state.person.find((p) => p.values.member === memberId)
+    if (person) setParty([...party, person.id])
+    void window.rwbm.roster().then(setRoster)
+    campaignChanged()
+  }
   const save = async () => {
     if (team === undefined) return
     const result = await window.rwbm.setMissionParty(campaign.id, team, party)
@@ -313,8 +355,21 @@ function PartyPicker({ campaign, mission, world, onSaved, locked }: { campaign: 
           {own.length > 0 ? own.map(row) : <p className="muted">No one is listed in this team. Tick who goes below, or add people under Task Organization.</p>}
           {others.length > 0 && (
             <details open={party.some((id) => others.some((p) => p.id === id))}>
-              <summary>Attach someone from another team</summary>
+              <summary>Straphangers from another team</summary>
               {others.map(row)}
+            </details>
+          )}
+          {outside.length > 0 && !locked && (
+            <details>
+              <summary>Straphangers from the roster, not in this campaign</summary>
+              {outside.map((r) => (
+                <div key={r.id}>
+                  {r.name}{' '}
+                  <button className="link" onClick={() => void bringIn(r.id)}>
+                    Bring in and tick
+                  </button>
+                </div>
+              ))}
             </details>
           )}
         </div>
@@ -366,7 +421,7 @@ function OtherTeams({ mission, campaign, onSwitched }: { mission: MissionView; c
 // S-3 Shop: where the team gets its mission, reads the order and sends the mission to the game.
 export function MissionRoom({ campaign, profile, onCampaign, onGo }: Props) {
   const { mission, ai, reload } = usePlay(campaign)
-  const [world] = useWorld(campaign)
+  const [world, setWorld] = useWorld(campaign)
   const { busy, note, setNote, run } = useRun()
   if (!mission || !ai || !world) return <div className="panel">Loading…</div>
 
@@ -489,7 +544,7 @@ export function MissionRoom({ campaign, profile, onCampaign, onGo }: Props) {
               </label>
             )}
             <h2>Team going out</h2>
-            <PartyPicker campaign={campaign} mission={mission} world={world} onSaved={reload} />
+            <PartyPicker campaign={campaign} mission={mission} world={world} onSaved={reload} onWorld={setWorld} />
             <div className="button-row">
               <button onClick={() => void report()} disabled={busy !== undefined || !ai.ready || !worldReady || !teamChosen}>
                 {BUTTONS.mission(briefer)}
@@ -863,7 +918,7 @@ export function AfterAction({ campaign, onCampaign, onGo }: Props) {
           Untick anyone who did not make the session, and tick anyone who stood in. Save it, then say below who was lost or hurt. The game reports nothing
           about your own people; this is recorded whichever way the day ends.
         </p>
-        <PartyPicker key={`${m.cycle}-${(m.party ?? []).join(',')}`} campaign={campaign} mission={mission} world={world} onSaved={reload} />
+        <PartyPicker key={`${m.cycle}-${(m.party ?? []).join(',')}`} campaign={campaign} mission={mission} world={world} onSaved={reload} onWorld={setWorld} />
         <h2>Casualties</h2>
         {casualties}
       </section>

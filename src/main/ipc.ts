@@ -2,7 +2,7 @@ import { app, BrowserWindow, dialog, ipcMain, shell } from 'electron'
 import type { AssetsResult, CampaignResult, DeleteResult, ExportExpectationInput, WorldResult, WorldView } from '../shared/api'
 import { join } from 'node:path'
 import type { TransferResult } from '../shared/access'
-import type { Change } from '../shared/world'
+import type { Change, ChangeMeta } from '../shared/world'
 import { AccessService } from './access'
 import { insideRw2 } from './missions'
 import { cleanCampaignAssets } from '../shared/assets/campaign'
@@ -11,7 +11,7 @@ import { checkExportText, inspectImportFile } from './exchange'
 import { briefingApi } from '../shared/briefingService'
 import { BriefingStore } from './storage/briefingStore'
 import type { CampaignStore } from './storage/campaignStore'
-import { WorldStore } from './storage/worldStore'
+import { WorldStore, type ApplyResult } from './storage/worldStore'
 
 function isExpectation(v: unknown): v is ExportExpectationInput {
   if (typeof v !== 'object' || v === null) return false
@@ -28,7 +28,14 @@ const failure = (message: string): CampaignResult => ({ ok: false, message })
 
 // workingTeam says which team the user is working as in a campaign, so a tasking typed in by hand is for that team.
 // leadCycle is the cycle that team's leads are judged at (MissionService.leadCycle).
-export function registerIpc(campaigns: CampaignStore, workingTeam: (campaignId: string) => number | undefined, leadCycle: (campaignId: string) => number): AccessService {
+// `roster`: the roster service (docs/ROSTER_PROPOSAL.md). A person's edits to teams and people pass through it, and a
+// campaign is brought into line with it when opened. The e2e runner gives none, so its campaigns are left as they are.
+export interface RosterHooks {
+  applyFromCampaign(campaignId: string, change: Change, meta: ChangeMeta): ApplyResult | undefined
+  reconcile(campaignId: string): number
+}
+
+export function registerIpc(campaigns: CampaignStore, workingTeam: (campaignId: string) => number | undefined, leadCycle: (campaignId: string) => number, roster?: RosterHooks): AccessService {
   ipcMain.handle('app:version', () => app.getVersion())
 
   ipcMain.handle('campaigns:list', () => campaigns.list())
@@ -69,7 +76,8 @@ export function registerIpc(campaigns: CampaignStore, workingTeam: (campaignId: 
 
   ipcMain.handle('world:apply', (_event, id: unknown, change: unknown, reason: unknown): WorldResult => {
     if (!isCampaignId(id) || typeof change !== 'object' || change === null) return { ok: false, message: 'That change could not be read.' }
-    const result = world.apply(id, change as Change, { actor: 'human', reason: asReason(reason) })
+    const meta: ChangeMeta = { actor: 'human', reason: asReason(reason) }
+    const result = roster?.applyFromCampaign(id, change as Change, meta) ?? world.apply(id, change as Change, meta)
     return result.ok ? { ok: true, state: result.state, events: world.events(id) } : result
   })
 
@@ -83,6 +91,14 @@ export function registerIpc(campaigns: CampaignStore, workingTeam: (campaignId: 
     if (!isCampaignId(id)) return failure('That is not a campaign ID.')
     try {
       const campaign = campaigns.markOpened(id)
+      // Names and teams changed on the roster since it was last open.
+      if (campaign && roster) {
+        try {
+          roster.reconcile(id)
+        } catch {
+          // Brought into line next time; the campaign opens regardless.
+        }
+      }
       return campaign ? { ok: true, campaign } : failure(`Campaign ${id} was not found.`)
     } catch (e) {
       return failure(`Could not open the campaign: ${(e as Error).message}`)

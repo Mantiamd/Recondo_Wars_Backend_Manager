@@ -64,6 +64,8 @@ describe('what the single mission wizard collects', () => {
   it('needs a team and nothing else', () => {
     expect(singleSetupProblem({ missionType: '', notes: '', team: ' ', members: [] })).toContain('Name the team')
     expect(singleSetupProblem({ missionType: '', notes: '', team: 'RT Python', members: [] })).toBeUndefined()
+    // Picked from the roster, the team comes with them.
+    expect(singleSetupProblem({ missionType: '', notes: '', team: '', members: [], rosterMembers: ['1111111111111111'] })).toBeUndefined()
   })
 
   it('puts the team, its people, the type and the notes into the new mission through the app’s own calls', async () => {
@@ -73,6 +75,8 @@ describe('what the single mission wizard collects', () => {
     const view = () => ({ mission }) as MissionView
     const api: Parameters<typeof setUpSingle>[0] = {
       world: async () => ({ state: emptyWorld(), events: [] }),
+      // Nobody is picked from the roster here, so it is never asked.
+      addFromRoster: async () => ({ ok: false, message: 'not used' }),
       changeWorld: async (_id, change) => {
         changes.push(change)
         const state = emptyWorld()
@@ -107,6 +111,33 @@ describe('what the single mission wizard collects', () => {
     expect(mission).not.toHaveProperty('missionType')
     expect(party).toBeUndefined()
     expect(await setUpSingle(api, campaign, { missionType: '', notes: '', team: '', members: [] })).toMatchObject({ ok: false })
+  })
+
+  it('takes who goes from the roster: the first one’s team is the mission’s, and the rest go with them', async () => {
+    let asked: { members: string[]; teams?: string } | undefined
+    let party: { team: number; people: number[] } | undefined
+    const record = (id: number, values: Record<string, unknown>) => ({ id, values: values as never, createdAt: '', updatedAt: '' })
+    const brought = emptyWorld()
+    brought.team = [record(1, { name: 'JSAR', status: 'active' })]
+    brought.person = [record(1, { name: 'Miller', team: 1, member: 'aaaaaaaaaaaaaaaa' }), record(2, { name: 'Ortiz', team: null, member: 'bbbbbbbbbbbbbbbb' })]
+    const api: Parameters<typeof setUpSingle>[0] = {
+      world: async () => ({ state: emptyWorld(), events: [] }),
+      addFromRoster: async (_id, members, teams) => {
+        asked = { members, ...(teams ? { teams } : {}) }
+        return { ok: true, state: brought, message: '' }
+      },
+      changeWorld: async () => ({ ok: false, message: 'not expected' }) as WorldResult,
+      mission: async () => ({ mission: emptyMission(1, 'rtbf_oscar_eight') }) as MissionView,
+      saveMission: async () => ({ ok: true }) as MissionResult,
+      setMissionParty: async (_id, team, people) => {
+        party = { team, people }
+        return { ok: true } as MissionResult
+      }
+    }
+    const result = await setUpSingle(api, { id: 'RW_TEST_AAA' } as CampaignSummary, { missionType: '', notes: '', team: '', members: [], rosterMembers: ['aaaaaaaaaaaaaaaa', 'bbbbbbbbbbbbbbbb'] })
+    expect(result).toEqual({ ok: true })
+    expect(asked).toEqual({ members: ['aaaaaaaaaaaaaaaa', 'bbbbbbbbbbbbbbbb'], teams: 'first' })
+    expect(party).toEqual({ team: 1, people: [1, 2] })
   })
 })
 

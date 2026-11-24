@@ -34,7 +34,13 @@ export interface FieldDef {
   list?: boolean
   // Only for entities of these kinds: left empty, and off the form, for any other.
   kinds?: readonly string[]
+  // Kept by the app itself (the roster's links, docs/ROSTER_PROPOSAL.md): never on a form or in a list, and refused
+  // from a person's edit (world:apply). Only the roster service writes it.
+  app?: true
 }
+
+// The fields of a table a person may see and edit.
+export const editableFields = (table: WorldTable): FieldDef[] => WORLD[table].fields.filter((f) => !f.app)
 
 export interface TableDef {
   label: string
@@ -119,7 +125,8 @@ export const WORLD: Record<WorldTable, TableDef> = {
     fields: [
       NAME,
       { key: 'status', label: 'Status', type: 'choice', choices: ['active', 'standing down', 'disbanded'], required: true, list: true },
-      { key: 'notes', label: 'Notes', type: 'long' }
+      { key: 'notes', label: 'Notes', type: 'long' },
+      { key: 'rosterTeam', label: 'Roster team', type: 'text', app: true }
     ]
   },
   person: {
@@ -131,7 +138,8 @@ export const WORLD: Record<WorldTable, TableDef> = {
       { key: 'role', label: 'Role', type: 'text', list: true },
       { key: 'team', label: 'Team', type: 'ref', ref: 'team', list: true },
       { key: 'status', label: 'Status', type: 'choice', choices: ['active', 'wounded', 'KIA', 'MIA', 'rotated out'], required: true, list: true },
-      { key: 'notes', label: 'Notes', type: 'long' }
+      { key: 'notes', label: 'Notes', type: 'long' },
+      { key: 'member', label: 'Roster member', type: 'text', app: true }
     ]
   },
   knowledge: {

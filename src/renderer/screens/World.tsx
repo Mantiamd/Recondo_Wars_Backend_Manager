@@ -6,6 +6,7 @@ import type { CampaignProfile } from '../../shared/profiles'
 import { BELIEF_STATUS_CHOICES, BELIEF_STATUS_HELP, BELIEF_STATUS_LABELS, find, nameOf, SALUTE, scopeToTheater, visibleTo, WORLD, type FieldValue, type WorldEvent, type WorldState } from '../../shared/world'
 import type { Mode } from '../navigation'
 import { useWorld, WorldRecords, type FieldText } from '../WorldRecords'
+import { RosterInCampaign } from '../RosterInCampaign'
 
 // The screens where the campaign's world is built and edited by hand. Each is a set of record lists over the same
 // world; what differs is which records they show. Player mode only ever shows BLUFOR's own picture and the common
@@ -129,8 +130,16 @@ export function TaskOrganizationScreen({ campaign, profile }: Props & { profile:
   if (!view) return <div className="panel">Loading…</div>
   return (
     <>
+      <RosterInCampaign campaign={campaign} world={view} onView={setView} />
       <WorldRecords campaign={campaign} view={view} onView={setView} table="team" title={profile.terms.teamPlural} />
-      <WorldRecords campaign={campaign} view={view} onView={setView} table="person" title="People" intro="Everyone on your side, counted exactly. Add or change a name at any time." />
+      <WorldRecords
+        campaign={campaign}
+        view={view}
+        onView={setView}
+        table="person"
+        title="People"
+        intro="Everyone on your side, counted exactly. A name or team changed here, for someone on the roster, changes on the roster and in every campaign they are in; status and rank are this campaign's own."
+      />
       <WorldRecords
         campaign={campaign}
         view={view}

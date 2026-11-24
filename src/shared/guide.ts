@@ -68,6 +68,7 @@ export interface GuideInput {
 export const BUTTONS = {
   settings: 'Open Settings',
   roster: 'Add person',
+  bringIn: 'Bring in from the roster',
   world: 'Build the campaign world',
   folder: 'Choose folder…',
   mission: (briefer: string) => `Report to the ${briefer} for the next mission`,
@@ -106,7 +107,7 @@ export function guideSteps(input: GuideInput): GuideStep[] {
       id: 'roster',
       phase: 'Set up the campaign',
       title: 'Add your team',
-      detail: 'Add the team and the people going out, so the order can name them and the debrief can record who came back. You can change it at any time under Team Room → Task Organization.',
+      detail: 'Bring your team in from the roster (Bring in from the roster), or add the team and its people by hand, so the order can name them and the debrief can record who came back. You can change it at any time under Team Room → Task Organization.',
       screen: 'setup',
       press: BUTTONS.roster,
       optional: true,

@@ -1,5 +1,6 @@
 import type { DebriefAnswers, DebriefQuestion } from './debrief'
 import type { ConnectionsView } from './connections'
+import type { LinkPlan, LinkResult, Roster, RosterResult, RosterView } from './roster'
 import type { AccessMode, AccessResult, CampaignAccess, TransferResult } from './access'
 import type { AfterActionReport } from './afterAction'
 import type { AiView } from './aiJobs'
@@ -259,5 +260,15 @@ export interface RwbmApi {
   // The Connections card: whether each part of Player Access works (connections.ts). Either mode; checking reads only.
   connections: (campaignId: string) => Promise<ConnectionsView | undefined>
   checkConnections: (campaignId: string) => Promise<ConnectionsView | undefined>
+  // The roster (docs/ROSTER_PROPOSAL.md): one list of teams and members for every campaign, on the main menu.
+  roster: () => Promise<RosterView>
+  saveRosterTeam: (team: { id?: string; name: string; notes?: string; active?: boolean }) => Promise<RosterResult>
+  saveRosterMember: (member: { id?: string; name: string; team?: string | null; notes?: string; inGroup?: boolean }) => Promise<RosterResult>
+  removeRosterTeam: (id: string) => Promise<RosterResult>
+  removeRosterMember: (id: string) => Promise<RosterResult>
+  rosterLinkPlan: (campaignId: string) => Promise<(LinkPlan & { roster: Roster }) | undefined>
+  linkToRoster: (campaignId: string, answers: { teams?: Record<string, string>; people?: Record<string, string> }) => Promise<LinkResult>
+  // teams: all (each one's own team), first (the first one's only: a single mission) or none (straphangers).
+  addFromRoster: (campaignId: string, members: string[], teams?: 'all' | 'first' | 'none') => Promise<LinkResult>
   setSchedule: (campaignId: string, on: boolean) => Promise<{ ok: true; message: string; schedule: ScheduleStatus } | { ok: false; message: string }>
 }

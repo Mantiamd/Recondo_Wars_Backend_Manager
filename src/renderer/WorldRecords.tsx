@@ -164,7 +164,8 @@ export function WorldRecords({
   formHead?: ReactNode
 }) {
   const def = WORLD[table]
-  const fields = def.fields.filter((f) => !(f.key in fixed))
+  // The roster's links are the app's own (world.ts `app`): never on the form, never sent from it.
+  const fields = def.fields.filter((f) => !f.app && !(f.key in fixed))
   const records = view.state[table].filter((r) => Object.entries(fixed).every(([key, value]) => r.values[key] === value))
   const [selected, setSelected] = useState<number | 'new'>()
   const [draft, setDraft] = useState<Record<string, FieldValue>>({})
@@ -202,7 +203,7 @@ export function WorldRecords({
   }
 
   const save = async () => {
-    const values = Object.fromEntries(def.fields.map((f) => [f.key, f.key in fixed ? fixed[f.key] : (draft[f.key] ?? null)]))
+    const values = Object.fromEntries(def.fields.filter((f) => !f.app).map((f) => [f.key, f.key in fixed ? fixed[f.key] : (draft[f.key] ?? null)]))
     if (selected === 'new') {
       done(await window.rwbm.changeWorld(campaign.id, { op: 'create', table, values }, reason), () => setSelected(undefined))
     } else if (current) {

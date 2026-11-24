@@ -14,11 +14,13 @@ const formatDate = (iso: string): string => new Date(iso).toLocaleString(undefin
 export function CampaignSelection({
   onOpen,
   onNew,
-  onNewSingle
+  onNewSingle,
+  onRoster
 }: {
   onOpen: (campaign: CampaignSummary, mode: Mode) => void
   onNew: () => void
   onNewSingle: () => void
+  onRoster: () => void
 }) {
   const [campaigns, setCampaigns] = useState<CampaignSummary[]>()
   const [selectedId, setSelectedId] = useState<string>()
@@ -261,6 +263,12 @@ export function CampaignSelection({
         </section>
 
         <section className="panel">
+          <h1>Roster</h1>
+          <p>Your group&apos;s teams and players, entered once and used by every campaign and single mission.</p>
+          <button className="secondary" onClick={onRoster}>
+            Roster ▶
+          </button>
+
           <h1>New campaign</h1>
           <p>The Campaign Creation Wizard walks through the name, BLUFOR profile, Aggressor profile and AO.</p>
           <button onClick={onNew}>New campaign ▶</button>
