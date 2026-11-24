@@ -121,42 +121,42 @@ describe('intel reports', () => {
 
 describe('leads and taskings', () => {
   it('issues a SEAL lead that stays open for the guidance lifetime', () => {
-    const checked = prepareMission(mission({ missionType: 'ambush' }), campaign('seal', 4), [])
+    const checked = prepareMission(mission({ missionType: 'ambush' }), campaign('seal', 4), [], 4)
     expect(checked).toMatchObject({ value: { kind: 'leads', status: 'open', expiresCycle: 6 } })
   })
 
   it('issues a SOG tasking with no expiry, and only one at a time', () => {
     const c = campaign('sog')
-    const first = prepareMission(mission(), c, [])
+    const first = prepareMission(mission(), c, [], 0)
     expect(first).toMatchObject({ value: { kind: 'tasking', expiresCycle: undefined } })
     const existing = [asItem((first as { value: Omit<MissionItem, 'id'> }).value)]
-    expect(issueBlocked(c, existing)).toMatch(/Ops Officer has a tasking in hand/)
-    expect(prepareMission(mission(), c, existing)).toHaveProperty('problem')
+    expect(issueBlocked(c, existing, undefined, 0)).toMatch(/Ops Officer has a tasking in hand/)
+    expect(prepareMission(mission(), c, existing, 0)).toHaveProperty('problem')
     // Once it is closed the next one can be issued.
-    expect(issueBlocked(c, [{ ...existing[0]!, status: 'complete' }])).toBeUndefined()
+    expect(issueBlocked(c, [{ ...existing[0]!, status: 'complete' }], undefined, 0)).toBeUndefined()
   })
 
   it('caps SEAL leads at the guidance limit, not counting stale ones', () => {
     const c = campaign('seal', 0)
-    const lead = asItem((prepareMission(mission({ missionType: 'raid' }), c, []) as { value: Omit<MissionItem, 'id'> }).value)
+    const lead = asItem((prepareMission(mission({ missionType: 'raid' }), c, [], 0) as { value: Omit<MissionItem, 'id'> }).value)
     const five = Array.from({ length: 5 }, (_, i) => ({ ...lead, id: i + 1 }))
-    expect(issueBlocked(c, five)).toMatch(/5 active leads/)
-    expect(issueBlocked(campaign('seal', 3), five)).toBeUndefined()
+    expect(issueBlocked(c, five, undefined, 0)).toMatch(/5 active leads/)
+    expect(issueBlocked(campaign('seal', 3), five, undefined, 3)).toBeUndefined()
     // A passed lead frees its slot, but a pushed-back SOG tasking still waits on the Ops Officer.
-    expect(issueBlocked(c, five.map((l, i) => (i === 0 ? { ...l, status: 'declined' as const } : l)))).toBeUndefined()
-    const tasking = asItem((prepareMission(mission(), campaign('sog'), []) as { value: Omit<MissionItem, 'id'> }).value)
-    expect(issueBlocked(campaign('sog'), [{ ...tasking, status: 'declined' }])).toBeDefined()
+    expect(issueBlocked(c, five.map((l, i) => (i === 0 ? { ...l, status: 'declined' as const } : l)), undefined, 0)).toBeUndefined()
+    const tasking = asItem((prepareMission(mission(), campaign('sog'), [], 0) as { value: Omit<MissionItem, 'id'> }).value)
+    expect(issueBlocked(campaign('sog'), [{ ...tasking, status: 'declined' }], undefined, 0)).toBeDefined()
   })
 
   it('rejects a mission type from the other profile and an expiry in the past', () => {
-    expect(prepareMission(mission({ missionType: 'ambush' }), campaign('sog'), [])).toHaveProperty('problem')
-    const past = prepareMission(mission({ missionType: 'raid', expiresCycle: 1 }), campaign('seal', 2), [])
+    expect(prepareMission(mission({ missionType: 'ambush' }), campaign('sog'), [], 0)).toHaveProperty('problem')
+    const past = prepareMission(mission({ missionType: 'raid', expiresCycle: 1 }), campaign('seal', 2), [], 2)
     expect('problem' in past && past.problem).toMatch(/cycle 2 or later/)
   })
 
   it('follows the response rules and needs a reason to pass or push back', () => {
     const c = campaign('sog')
-    const item = asItem((prepareMission(mission(), c, []) as { value: Omit<MissionItem, 'id'> }).value)
+    const item = asItem((prepareMission(mission(), c, [], 0) as { value: Omit<MissionItem, 'id'> }).value)
     expect(allowedResponses(item, 0)).toEqual(['accepted', 'declined', 'cancelled'])
     expect(prepareResponse(item, 'declined', '', 0)).toMatchObject({ problem: /reason for the pushback/ })
     expect(prepareResponse(item, 'declined', 'Too hot after last insert', 0)).toMatchObject({ value: { status: 'declined', response: 'Too hot after last insert' } })
@@ -165,7 +165,7 @@ describe('leads and taskings', () => {
   })
 
   it('shows an untaken lead as stale after its cycle and only lets it be withdrawn', () => {
-    const lead = asItem((prepareMission(mission({ missionType: 'raid' }), campaign('seal', 0), []) as { value: Omit<MissionItem, 'id'> }).value)
+    const lead = asItem((prepareMission(mission({ missionType: 'raid' }), campaign('seal', 0), [], 0) as { value: Omit<MissionItem, 'id'> }).value)
     expect(isStale(lead, 2)).toBe(false)
     expect(isStale(lead, 3)).toBe(true)
     expect(statusLabel(lead, 3)).toBe('Stale')
@@ -187,6 +187,7 @@ describe('briefing storage and API', () => {
     api = briefingApi({
       campaign: (cid) => campaigns.get(cid),
       get: (cid) => store.get(cid),
+      leadCycle: (cid) => campaigns.get(cid)?.cycle ?? 0,
       addReport: (cid, r) => store.addReport(cid, r),
       addMission: (cid, m) => store.addMission(cid, m),
       updateMission: (cid, mid, change) => store.updateMission(cid, mid, change),

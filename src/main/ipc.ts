@@ -27,7 +27,8 @@ function isExpectation(v: unknown): v is ExportExpectationInput {
 const failure = (message: string): CampaignResult => ({ ok: false, message })
 
 // workingTeam says which team the user is working as in a campaign, so a tasking typed in by hand is for that team.
-export function registerIpc(campaigns: CampaignStore, workingTeam: (campaignId: string) => number | undefined): AccessService {
+// leadCycle is the cycle that team's leads are judged at (MissionService.leadCycle).
+export function registerIpc(campaigns: CampaignStore, workingTeam: (campaignId: string) => number | undefined, leadCycle: (campaignId: string) => number): AccessService {
   ipcMain.handle('app:version', () => app.getVersion())
 
   ipcMain.handle('campaigns:list', () => campaigns.list())
@@ -170,6 +171,7 @@ export function registerIpc(campaigns: CampaignStore, workingTeam: (campaignId: 
   const briefing = briefingApi({
     campaign: (id) => campaigns.get(id),
     get: (id) => store.get(id),
+    leadCycle,
     addReport: (id, report) => store.addReport(id, report),
     addMission: (id, item) => store.addMission(id, item),
     updateMission: (id, itemId, change) => store.updateMission(id, itemId, change),

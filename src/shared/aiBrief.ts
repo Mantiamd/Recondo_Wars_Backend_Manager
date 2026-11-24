@@ -5,7 +5,7 @@ import { isActive, type IntelReport, type MissionItem } from './briefing'
 import { choiceLabel, type BriefingGuidance, type OrderFormat } from './guidance'
 import { mapLabel } from './maps'
 import catalog from './missionCatalog.json'
-import { formatGameTime, operatingArea, type Mission, type MissionBrief } from './mission'
+import { firstCycleOf, formatGameTime, operatingArea, type Mission, type MissionBrief } from './mission'
 
 export { operatingArea }
 import type { CampaignProfile } from './profiles'
@@ -63,7 +63,8 @@ function orderSchema(order: OrderFormat): Record<string, unknown> {
 export function writeOpordRequest(input: BriefInput): AiRequest {
   const { mission, state, profile, guidance } = input
   const onMap = (map: unknown) => typeof map === 'string' && (map === '' || map.toLowerCase() === mission.map.toLowerCase())
-  const open = input.items.filter((m) => isActive(m, input.campaign.cycle))
+  // Judged at the mission's first cycle, as the planner judged them (see isStale in briefing.ts).
+  const open = input.items.filter((m) => isActive(m, firstCycleOf(mission)))
   const weather = mission.sections.weather
   const view = {
     unit: { name: profile.terms.force, team: profile.terms.team, base: profile.terms.base, briefingOfficer: profile.briefer.fullTitle },

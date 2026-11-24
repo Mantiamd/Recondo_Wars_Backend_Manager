@@ -2,7 +2,7 @@ import { MAP_TOOLS } from './aiDraft'
 import { EVALUATION_SCHEMA, storyView, type AiRequest, type EvaluationReply, type GmStory, type OpforStory } from './aiJobs'
 import { assetsFor } from './assets'
 import type { CampaignAssets } from './assets/campaign'
-import { CREDIBILITY, RELIABILITY, type MissionItem, type IntelReport, type NewIntelReport, type NewMissionItem } from './briefing'
+import { CREDIBILITY, isStale, RELIABILITY, type MissionItem, type IntelReport, type NewIntelReport, type NewMissionItem } from './briefing'
 import type { BriefingGuidance } from './guidance'
 import type { BrieferRole, ProfileId } from './profiles'
 import prompts from './prompts.json'
@@ -199,6 +199,9 @@ export interface OpportunitiesInput extends WorldInput {
   items: MissionItem[]
   // How many more leads or taskings the briefing officer may have open.
   room: number
+  // The cycle leads are judged at (isStale in briefing.ts): a lead stale there is shown to the model as stale, not
+  // open, or it would take the team to have it still and offer nothing new. The campaign's cycle when not given.
+  leadCycle?: number
   // What the last mission left unfinished, for a follow-up.
   unfinished?: { cycle: number; unfinished: string[] }
   // The team these are for, and where the unit's other teams are working or tasked.
@@ -269,7 +272,17 @@ export function findOpportunitiesRequest(input: OpportunitiesInput): AiRequest {
     whatThePlayersAlreadyHave: {
       beliefs: current(state, 'blufor').map((k) => ({ belief: k.values.belief, status: k.values.status, source: k.values.source })),
       recentReports: input.reports.slice(-12).map((r) => ({ cycle: r.cycle, subject: r.subject, grade: `${r.reliability}-${r.credibility}`, grid: r.grid })),
-      [briefer.itemPlural]: input.items.map((m) => ({ cycle: m.cycle, type: m.missionType, target: m.target, status: m.status, ...(m.response ? { outcome: m.response } : {}) }))
+      [briefer.itemPlural]: input.items.map((m) => {
+        const stale = isStale(m, input.leadCycle ?? input.campaign.cycle)
+        return {
+          cycle: m.cycle,
+          type: m.missionType,
+          target: m.target,
+          status: stale ? 'stale: expired untaken, no longer on offer' : m.status,
+          ...(!stale && m.status === 'open' && m.expiresCycle !== undefined ? { openUntilCycle: m.expiresCycle } : {}),
+          ...(m.response ? { outcome: m.response } : {})
+        }
+      })
     },
     theTrueWorld: {
       areas: areasOf(state),

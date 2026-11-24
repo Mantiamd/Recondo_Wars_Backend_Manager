@@ -26,6 +26,8 @@ import {
   type MissionContext
 } from '../src/shared/mission'
 import { readImport, writeImport } from '../src/shared/rw2/importDocument'
+import { briefingApi } from '../src/shared/briefingService'
+import { isActive } from '../src/shared/briefing'
 
 const assets = startingCampaignAssets('nva_vc')
 const ctx: MissionContext = { campaign: { id: 'RW_TEST_ABC', maps: ['rtbf_tien_giang'] }, assets, worldSizes: { rtbf_tien_giang: 10240 } }
@@ -329,6 +331,54 @@ describe('the manual loop', () => {
       // Closed, so it no longer takes up the briefing officer's room for a new one.
       expect(item()).toMatchObject({ status: 'cancelled', response: 'Not finished in cycle 1: Find and destroy the target at 04600880: not done. The NILO will follow up.' })
       expect(service.lastUnfinished(id)).toEqual({ cycle: 1, unfinished: ['Find and destroy the target at 04600880: not done.'] })
+    })
+
+    // A lead is judged at the first cycle of the team's mission in hand, so issuing the mission, its next day, or
+    // another team's mission (each takes a cycle of its own) never makes a lead the plan was built to go stale before
+    // the team can select it.
+    it('a lead live when the mission is planned can still be selected after it is issued and on its next day', async () => {
+      const store = new BriefingStore(campaigns)
+      const api = briefingApi({
+        campaign: (cid) => campaigns.get(cid),
+        get: (cid) => store.get(cid),
+        leadCycle: (cid) => service.leadCycle(cid),
+        addReport: (cid, r) => store.addReport(cid, r),
+        addMission: (cid, m) => store.addMission(cid, m),
+        updateMission: (cid, mid, change) => store.updateMission(cid, mid, change),
+        remove: (cid, kind, mid) => store.remove(cid, kind, mid)
+      })
+      // Two cycles have gone by (a mission with a night out), so the next mission is cycle 3.
+      campaigns.withDb(id, (db) => db.prepare('UPDATE campaign SET cycle = 2').run())
+      const now = at(0).toISOString()
+      const lead = (target: string, cycle: number, expiresCycle: number) => store.addMission(id, { kind: 'leads', cycle, missionType: 'raid', target, summary: 'x', expiresCycle, status: 'open', createdAt: now, updatedAt: now })
+      lead('Old lead', 0, 2)
+      lead('Last cycle', 1, 3)
+      expect(service.leadCycle(id)).toBe(3)
+      // The old one would end before this mission goes out, so it is already stale; the other is offered.
+      const offered = async () => {
+        const b = await api.getBriefing(id)
+        return b.ok ? b.briefing.missions.filter((m) => isActive(m, b.briefing.leadCycle)).map((m) => m.target) : []
+      }
+      {
+        expect(await offered()).toEqual(['Last cycle'])
+        // Issued: the campaign moves on to cycle 3. Then a night out: day 2 is cycle 4. The lead is still live.
+        const mission = service.view(id)!.mission
+        mission.instructions.push({ ...newInstruction('destroy', mission, campaigns.assets(id)!, 'vc', 'localForce')!, label: 'Canal cache', grid: '0460 0880' })
+        service.saveDraft(id, mission, at(1))
+        service.setFolder(id, 'rtbf_tien_giang', folder)
+        expect(service.issue(id, at(2))).toMatchObject({ ok: true, mission: { cycle: 3 }, campaign: { cycle: 3 } })
+        expect(service.leadCycle(id)).toBe(3)
+        expect(await offered()).toEqual(['Last cycle'])
+        service.acceptExport(id, exportText(3, destroyResult('spawned', '[0,1]')).replace('destroy_1_1', 'destroy_3_1'), at(3))
+        expect(service.remainOvernight(id, { people: [], hours: 12 }, at(4))).toMatchObject({ ok: true, mission: { cycle: 4, firstCycle: 3 } })
+        expect(service.issue(id, at(5))).toMatchObject({ ok: true, campaign: { cycle: 4 } })
+        const picked = store.get(id).missions.find((m) => m.target === 'Last cycle')!
+        expect(await api.respondToMission(id, picked.id, 'accepted')).toMatchObject({ ok: true })
+        // Once the mission closes, the next one is judged at its own cycle, where the lead would have gone stale.
+        service.acceptExport(id, exportText(4, destroyResult('spawned', '[0,1]')).replace('destroy_1_1', 'destroy_3_1'), at(6))
+        service.close(id, debrief, at(7))
+        expect(service.leadCycle(id)).toBe(5)
+      }
     })
 
     it('is unfinished when no results came back at all', () => {

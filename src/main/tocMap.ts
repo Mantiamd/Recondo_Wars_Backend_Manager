@@ -16,7 +16,7 @@ const DEFAULT_WORLD_SIZE = 20480
 
 // The Tactical Operations Map over the campaign file. The rules are in shared/tocMap.ts and the checks in
 // shared/tocMapService.ts; this gathers the players' own records for them and stores what people pin and draw.
-export function tocMapRepo(campaigns: CampaignStore, maps: Pick<MapStore, 'get'>, missions: Pick<MissionService, 'operations' | 'workingTeamOf'>, isGm: (campaignId: string) => boolean): TocMapRepo {
+export function tocMapRepo(campaigns: CampaignStore, maps: Pick<MapStore, 'get'>, missions: Pick<MissionService, 'operations' | 'workingTeamOf' | 'leadCycle'>, isGm: (campaignId: string) => boolean): TocMapRepo {
   const world = new WorldStore(campaigns)
   const briefing = new BriefingStore(campaigns)
   const store = new TocMapStore(campaigns)
@@ -26,7 +26,7 @@ export function tocMapRepo(campaigns: CampaignStore, maps: Pick<MapStore, 'get'>
       const state = campaign && world.state(id)
       if (!campaign || !state) return undefined
       const { reports, missions: items } = briefing.get(id)
-      return { campaign, profile: getProfile(campaign.profileId), guidance: getGuidance(campaign.profileId), state, reports, items, operations: missions.operations(id), workingTeam: missions.workingTeamOf(id) }
+      return { campaign, profile: getProfile(campaign.profileId), guidance: getGuidance(campaign.profileId), state, reports, items, operations: missions.operations(id), workingTeam: missions.workingTeamOf(id), leadCycle: missions.leadCycle(id) }
     },
     maps: (id) => (campaigns.get(id)?.maps ?? []).map((worldName) => ({ worldName, label: mapLabel(worldName), worldSize: maps.get(worldName)?.worldSize ?? DEFAULT_WORLD_SIZE })),
     isGm,

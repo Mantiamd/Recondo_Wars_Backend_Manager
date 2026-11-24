@@ -8,7 +8,7 @@ import {
   LIMITS,
   RELIABILITY,
   statusLabel,
-  type BriefingData,
+  type BriefingView,
   type BriefingResult,
   type Credibility,
   type MissionItem,
@@ -49,7 +49,7 @@ function OnMap({ grid, noteKey, onShowOnMap }: { grid?: string; noteKey: string;
 }
 
 function useBriefing(campaignId: string) {
-  const [briefing, setBriefing] = useState<BriefingData>({ reports: [], missions: [] })
+  const [briefing, setBriefing] = useState<BriefingView>({ reports: [], missions: [], leadCycle: 0 })
   const [message, setMessage] = useState<string>()
   const apply = (result: BriefingResult): boolean => {
     if (result.ok) {
@@ -230,13 +230,14 @@ const ACTION_LABELS: Record<'leads' | 'tasking', Partial<Record<MissionStatus, s
 // The team answers; the briefer (Dev mode) reissues, closes or cancels.
 const PLAYER_ACTIONS: MissionStatus[] = ['accepted', 'declined']
 
-function MissionCard({ item, campaign, guidance, mode, teamName, mine, onRespond, onDelete, onShowOnMap }: {
+function MissionCard({ item, leadCycle, guidance, mode, teamName, mine, onRespond, onDelete, onShowOnMap }: {
   onShowOnMap?: (noteKey: string) => void
+  // The cycle a lead is judged at (see isStale in briefing.ts).
+  leadCycle: number
   // The team it is for, when there is more than one; and whether that is the team being worked as.
   teamName?: string
   mine: boolean
   item: MissionItem
-  campaign: CampaignSummary
   guidance: BriefingGuidance
   mode: Mode
   onRespond: (status: MissionStatus, note: string) => Promise<boolean>
@@ -245,8 +246,8 @@ function MissionCard({ item, campaign, guidance, mode, teamName, mine, onRespond
   const [noteFor, setNoteFor] = useState<MissionStatus>()
   const [note, setNote] = useState('')
   // Only the team it is for answers it.
-  const actions = mine ? allowedResponses(item, campaign.cycle).filter((s) => mode === 'dev' || PLAYER_ACTIONS.includes(s)) : []
-  const status = statusLabel(item, campaign.cycle)
+  const actions = mine ? allowedResponses(item, leadCycle).filter((s) => mode === 'dev' || PLAYER_ACTIONS.includes(s)) : []
+  const status = statusLabel(item, leadCycle)
   const closed = item.status === 'complete' || item.status === 'cancelled' || status === 'Stale'
 
   const act = async (s: MissionStatus) => {
@@ -328,7 +329,7 @@ export function BriefingMissions({ campaign, profile, mode, title, onShowOnMap }
       setWorking(view?.workingTeam)
     })
   }, [campaign.id])
-  const blocked = issueBlocked(campaign, briefing.missions, working)
+  const blocked = issueBlocked(campaign, briefing.missions, working, briefing.leadCycle)
   const itemTitle = `${briefer.item[0]!.toUpperCase()}${briefer.item.slice(1)}`
 
   const issue = async () => {
@@ -360,7 +361,7 @@ export function BriefingMissions({ campaign, profile, mode, title, onShowOnMap }
             onShowOnMap={onShowOnMap}
             key={item.id}
             item={item}
-            campaign={campaign}
+            leadCycle={briefing.leadCycle}
             guidance={guidance}
             mode={mode}
             teamName={teams.length > 1 && item.team !== undefined ? teams.find((t) => t.id === item.team)?.name : undefined}

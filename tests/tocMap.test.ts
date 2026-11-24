@@ -103,7 +103,7 @@ describe('the operations map of a campaign', () => {
     const report = prepareReport({ source: 'agent-net', reliability: 'B', credibility: 3, map: MAP, grid: '0500 0600', subject: 'Sampans at night', body: 'Three sampans seen unloading.' }, campaign)
     if ('problem' in report) throw new Error(report.problem)
     briefing.addReport(id, report.value)
-    const lead = prepareMission({ missionType: 'ambush', target: 'Canal junction', map: MAP, grid: '0510 0610', summary: 'Tax collectors use the junction.' }, campaign, [])
+    const lead = prepareMission({ missionType: 'ambush', target: 'Canal junction', map: MAP, grid: '0510 0610', summary: 'Tax collectors use the junction.' }, campaign, [], campaign.cycle)
     if ('problem' in lead) throw new Error(lead.problem)
     briefing.addMission(id, lead.value)
 

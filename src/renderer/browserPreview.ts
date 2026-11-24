@@ -43,6 +43,8 @@ export function installBrowserPreview(): void {
   const briefing = briefingApi({
     campaign: (id) => campaigns.find((c) => c.id === id),
     get: snapshot,
+    // The preview has no missions of its own to judge leads by.
+    leadCycle: (id) => campaigns.find((c) => c.id === id)?.cycle ?? 0,
     addReport: (id, report) => {
       briefingOf(id).reports.unshift({ ...report, id: nextId++ })
       return snapshot(id)

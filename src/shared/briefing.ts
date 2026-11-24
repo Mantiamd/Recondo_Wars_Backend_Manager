@@ -78,7 +78,11 @@ export interface BriefingData {
   reports: IntelReport[]
   missions: MissionItem[]
 }
-export type BriefingResult = { ok: true; briefing: BriefingData } | { ok: false; message: string }
+// What the briefing screens are given: the items, and the cycle a lead is judged at (see isStale).
+export interface BriefingView extends BriefingData {
+  leadCycle: number
+}
+export type BriefingResult = { ok: true; briefing: BriefingView } | { ok: false; message: string }
 
 type Checked<T> = { value: T } | { problem: string }
 
@@ -87,6 +91,11 @@ const STATUS_LABELS: Record<BrieferRole['flow'], Record<MissionStatus, string>> 
   tasking: { open: 'Issued', accepted: 'Accepted', declined: 'Pushback', complete: 'Complete', cancelled: 'Cancelled' }
 }
 
+// Whether a lead has gone stale, judged at `cycle`. Pass the lead cycle: the first cycle of the mission the team has
+// in hand (`firstCycleOf`, `MissionService.leadCycle`), never the campaign's cycle. Issuing a mission moves the
+// campaign's cycle, and each day of a mission and every other team's mission takes a cycle of its own, so a lead judged
+// by the campaign's cycle could be live when the mission was planned to it and stale when the team came to select it.
+// The lead cycle stays the same from planning to close.
 export function isStale(item: MissionItem, cycle: number): boolean {
   return item.status === 'open' && item.expiresCycle !== undefined && cycle > item.expiresCycle
 }
@@ -161,11 +170,11 @@ export function prepareReport(value: unknown, campaign: CampaignSummary, now = n
 }
 
 // Why the briefer cannot issue another lead or tasking right now, or undefined if they can.
-// The limit is counted for each team on its own.
-export function issueBlocked(campaign: CampaignSummary, existing: MissionItem[], team?: number): string | undefined {
+// The limit is counted for each team on its own. `cycle` is the lead cycle (see isStale).
+export function issueBlocked(campaign: CampaignSummary, existing: MissionItem[], team: number | undefined, cycle: number): string | undefined {
   const { briefer } = getProfile(campaign.profileId)
   const { rules } = getGuidance(campaign.profileId)
-  const active = existing.filter((m) => isActive(m, campaign.cycle) && forTeam(m, team)).length
+  const active = existing.filter((m) => isActive(m, cycle) && forTeam(m, team)).length
   if (active < rules.maxActive) return undefined
   return rules.maxActive === 1
     ? `The ${briefer.title} has a ${briefer.item} in hand${team === undefined ? '' : ' for this team'}. Close or cancel it before issuing another.`
@@ -180,6 +189,8 @@ export function prepareMission(
   value: unknown,
   campaign: CampaignSummary,
   existing: MissionItem[],
+  // The lead cycle of the team it is for (see isStale).
+  leadCycle: number,
   now = new Date()
 ): Checked<Omit<MissionItem, 'id'>> {
   const input = record(value)
@@ -187,7 +198,7 @@ export function prepareMission(
   const { briefer } = getProfile(campaign.profileId)
   const guidance = getGuidance(campaign.profileId)
   const team = typeof input.team === 'number' && Number.isInteger(input.team) && input.team > 0 ? input.team : undefined
-  const blocked = issueBlocked(campaign, existing, team)
+  const blocked = issueBlocked(campaign, existing, team, leadCycle)
   if (blocked) return { problem: blocked }
   if (!guidance.missionTypes.some((t) => t.id === input.missionType)) return { problem: 'Choose a mission type from the guidance list.' }
   const target = text(input.target, 'Target area', LIMITS.target, true)
@@ -198,10 +209,13 @@ export function prepareMission(
   if ('problem' in where) return where
   let expiresCycle: number | undefined
   if (briefer.flow === 'leads') {
-    const raw = input.expiresCycle ?? defaultExpiry(guidance, campaign.cycle)
+    // A lead must at least be live for the mission in hand, so it is never stale the moment it is offered.
+    const floor = Math.max(campaign.cycle, leadCycle)
+    const lifetime = defaultExpiry(guidance, campaign.cycle)
+    const raw = input.expiresCycle ?? (lifetime === undefined ? undefined : Math.max(lifetime, floor))
     if (raw !== undefined) {
-      if (typeof raw !== 'number' || !Number.isInteger(raw) || raw < campaign.cycle) {
-        return { problem: `A lead must stay open until cycle ${campaign.cycle} or later.` }
+      if (typeof raw !== 'number' || !Number.isInteger(raw) || raw < floor) {
+        return { problem: `A lead must stay open until cycle ${floor} or later.` }
       }
       expiresCycle = raw
     }

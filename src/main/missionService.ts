@@ -191,6 +191,15 @@ export class MissionService {
     })
   }
 
+  // The cycle leads and taskings are judged at for the team the user is working as: the first cycle of its mission in
+  // hand. It stays the same from planning to close, whatever issuing or other teams do to the campaign's cycle (see
+  // isStale in briefing.ts).
+  leadCycle(campaignId: string): number {
+    const campaign = this.campaigns.get(campaignId)
+    if (!campaign) return 0
+    return this.campaigns.withDb(campaignId, (db) => firstCycleOf(this.load(db, campaign)))
+  }
+
   // The team the user is working as, for the other services.
   workingTeamOf(campaignId: string): number | undefined {
     return this.campaigns.withDb(campaignId, (db) => this.workingTeam(db, campaignId))
@@ -341,7 +350,7 @@ export class MissionService {
           const where = !theirs ? 'at base' : theirs.status === 'draft' ? (dayOf(theirs) > 1 ? `in the field, day ${dayOf(theirs)} ready` : 'at base, mission being readied') : `out, day ${dayOf(theirs)}`
           return { id: t.id, name: nameOf('team', t.values), where }
         }),
-      activeItems: briefing.missions.filter((m) => isActive(m, campaign.cycle) && (workingTeam === undefined || m.team === undefined || m.team === workingTeam)).length,
+      activeItems: briefing.missions.filter((m) => isActive(m, firstCycleOf(mission)) && (workingTeam === undefined || m.team === undefined || m.team === workingTeam)).length,
       issues,
       folder,
       folderProblem: folder === undefined ? undefined : this.io.folderProblem(folder),

@@ -81,6 +81,13 @@ describe('what each role is shown', () => {
     const request = findOpportunitiesRequest({ ...input(0), guidance: getGuidance('sog'), briefer: getProfile('sog').briefer, reports: [], items: [], room: 1 })
     expect(request.user).not.toContain('unfinishedFromTheLastMission')
     expect(request.job).toBe('findOpportunities')
+    // A lead stale at the lead cycle is shown as stale, so the staff do not take the team to have it still.
+    const lead = (target: string, expiresCycle: number) => ({ id: expiresCycle, kind: 'leads' as const, cycle: 0, missionType: 'raid', target, summary: 'x', expiresCycle, status: 'open' as const, createdAt: '', updatedAt: '' })
+    const leads = JSON.parse(findOpportunitiesRequest({ ...input(0), guidance: getGuidance('seal'), briefer: getProfile('seal').briefer, reports: [], items: [lead('Old', 2), lead('Fresh', 4)], room: 3, leadCycle: 3 }).user.replace(/^[^{]*/, ''))
+    expect(leads.whatThePlayersAlreadyHave.leads).toEqual([
+      { cycle: 0, type: 'raid', target: 'Old', status: 'stale: expired untaken, no longer on offer' },
+      { cycle: 0, type: 'raid', target: 'Fresh', status: 'open', openUntilCycle: 4 }
+    ])
     expect(request.user).toContain('"taskings": 1')
     expect(request.user).toContain('cooking smoke')
     expect(request.user).toContain('K-25 trail patrol')

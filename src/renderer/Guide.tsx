@@ -66,7 +66,7 @@ export function useGuide(campaign: CampaignSummary | undefined, profile: Campaig
           folderReady: mission.folder !== undefined && !mission.folderProblem && !mission.campaignIdProblem,
           results: mission.results.length
         },
-        openItems: briefing.ok ? briefing.briefing.missions.filter((item) => item.status === 'open' && !isStale(item, campaign.cycle) && forTeam(item, mission.workingTeam)).length : 0,
+        openItems: briefing.ok ? briefing.briefing.missions.filter((item) => item.status === 'open' && !isStale(item, briefing.briefing.leadCycle) && forTeam(item, mission.workingTeam)).length : 0,
         briefer: profile.briefer.title,
         flow: profile.briefer.flow === 'leads' ? 'leads' : 'tasking',
         item: profile.briefer.item,

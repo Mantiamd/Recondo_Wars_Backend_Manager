@@ -382,8 +382,10 @@ export class AiService {
     const team = this.missions.workingTeamOf(campaignId)
     const state = this.world.state(campaignId, now)!
     const nameOfTeam = (id: number) => { const t = state.team.find((x) => x.id === id); return t ? nameOf('team', t.values) : `team ${id}` }
-    const room = Math.max(0, guidance.rules.maxActive - have.missions.filter((m) => isActive(m, campaign.cycle) && forTeam(m, team)).length)
-    const tasked = have.missions.filter((m) => isActive(m, campaign.cycle) && m.team !== undefined && m.team !== team)
+    // Leads are judged at the first cycle of the team's mission in hand, as the team will see them (see isStale).
+    const leadCycle = this.missions.leadCycle(campaignId)
+    const room = Math.max(0, guidance.rules.maxActive - have.missions.filter((m) => isActive(m, leadCycle) && forTeam(m, team)).length)
+    const tasked = have.missions.filter((m) => isActive(m, leadCycle) && m.team !== undefined && m.team !== team)
     const out = this.missions.otherTeams(campaignId)
     const otherTeams = [...new Set([...tasked.map((m) => m.team!), ...out.map((m) => m.team)])].map((id) => ({
       team: nameOfTeam(id),
@@ -396,7 +398,7 @@ export class AiService {
     this.running.add(campaignId)
     try {
       const unfinished = this.missions.lastUnfinished(campaignId)
-      const request = findOpportunitiesRequest({ ...this.worldInput(campaign, 0, now), guidance, briefer, reports: have.reports, items: have.missions.filter((m) => forTeam(m, team)), room, unfinished, team: team === undefined ? undefined : nameOfTeam(team), otherTeams, recent: this.missions.recentFor(campaignId) })
+      const request = findOpportunitiesRequest({ ...this.worldInput(campaign, 0, now), guidance, briefer, reports: have.reports, items: have.missions.filter((m) => forTeam(m, team)), room, leadCycle, unfinished, team: team === undefined ? undefined : nameOfTeam(team), otherTeams, recent: this.missions.recentFor(campaignId) })
       const asked = await this.ask(campaign, request, readOpportunities, (v) => `${v.reports.length} reports and ${v.items.length} ${briefer.itemPlural} proposed.`, now)
       if (!asked.ok) return fail(asked.message)
 
@@ -409,7 +411,7 @@ export class AiService {
         }),
         ...asked.value.items.map((i, index) => {
           const item = { ...toItem(i, mapName), ...(team !== undefined ? { team } : {}) }
-          const checked = prepareMission(item, campaign, have.missions, now)
+          const checked = prepareMission(item, campaign, have.missions, leadCycle, now)
           const close = tooCloseToOtherTeams(item.grid, otherGrids, campaign.profileId, 'bluforToc')
           const problem =
             'problem' in checked
@@ -608,7 +610,8 @@ export class AiService {
     const mission = this.missions.view(campaignId)!.mission
     if (mission.status !== 'draft') return fail('The mission has already been issued. Take it back to a draft before asking for a new one.')
     const briefing = this.briefing.get(campaignId)
-    const openItems = briefing.missions.filter((m) => isActive(m, campaign.cycle) && forTeam(m, mission.team))
+    // Judged at the mission's own first cycle, so a lead the plan is built to is still live when the team selects it.
+    const openItems = briefing.missions.filter((m) => isActive(m, firstCycleOf(mission)) && forTeam(m, mission.team))
     const map = this.maps.get(mission.map)
     if (!map) return fail(`The AI places things from map data, and ${mission.map} is not in the Map Library yet. Import its Map Index first.`)
     const before = this.view(campaignId)!
@@ -937,7 +940,7 @@ export class AiService {
           if ('problem' in checked) return fail(checked.problem)
           this.briefing.addReport(campaignId, checked.value)
         } else {
-          const checked = prepareMission(change.item, campaign, this.briefing.get(campaignId).missions, now)
+          const checked = prepareMission(change.item, campaign, this.briefing.get(campaignId).missions, this.missions.leadCycle(campaignId), now)
           if ('problem' in checked) return fail(checked.problem)
           this.briefing.addMission(campaignId, checked.value)
         }

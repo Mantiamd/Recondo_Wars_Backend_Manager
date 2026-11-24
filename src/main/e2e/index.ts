@@ -1,0 +1,971 @@
+// End-to-end campaign test (docs/E2E_TESTS.md). Started by `npm run e2e`; runs in Electron with no window.
+// It plays a whole campaign through the app's own API, the same calls the player's screens make: the campaign is
+// created, the world laid out, missions planned and their orders written by the AI, each day's rw_import.txt written
+// and played, by RW_2's unattended runner in Arma (--game rw2) or by a stand-in (--game simulated), the export read
+// back, and the debrief, the overnight stop (RON) and the close of each mission run. It checks the exchange at
+// every step and writes a report to e2e-runs/<runId>/.
+//
+// It never writes inside RW_2: rw_import.txt and the directives go to the run folder here, and RW_2's runner copies
+// them into its own temporary mission copy.
+
+import { spawn, spawnSync } from 'node:child_process'
+import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs'
+import { join, resolve } from 'node:path'
+import { app, ipcMain, safeStorage } from 'electron'
+import { registerAiIpc, registerAiJobsIpc } from '../ai/ipc'
+import { KeyStore } from '../ai/keyStore'
+import { AiSettingsStore } from '../ai/settingsStore'
+import { registerIpc } from '../ipc'
+import { registerMapIpc, seedBundledMaps } from '../mapLibrary'
+import { registerMissionIpc } from '../missions'
+import { registerTocMapIpc } from '../tocMap'
+import { CampaignStore } from '../storage/campaignStore'
+import { MapStore } from '../storage/mapStore'
+import { makeApi, type Invoke } from '../../shared/apiChannels'
+import type { RwbmApi } from '../../shared/api'
+import { startingCampaignAssets } from '../../shared/assets/campaign'
+import type { AggressorId } from '../../shared/aggressors'
+import { getGuidance } from '../../shared/guidance'
+import { isStale } from '../../shared/briefing'
+import { getProfile, type ProfileId } from '../../shared/profiles'
+import { firstCycleOf, startingGameTime, type Mission } from '../../shared/mission'
+import { buildWorld, closeCycle, prepareMission, remainOvernight, type RunResult, type Words } from '../../shared/runThrough'
+import { readImport, validateImport } from '../../shared/rw2/importDocument'
+import { checkExport, readExport } from '../../shared/rw2/exportDocument'
+import { FIXED_RESULT_IDS } from '../../shared/rw2/contract'
+import { systemFor } from '../../shared/rw2/registry'
+import { directivesFor, EXIT_CODES, expectedAfter, NO_RESULT, parseRpt, resultsFromRpt, runFolderOf, simulateGame, writeDirectives, type Directive, type HarnessResults, type RptRun } from '../../shared/e2e/harness'
+import { filesOf, packPbo } from './pbo'
+import { checkServer, CONFIG_FILE, connectFiles, loadServerConfig, playOnServer, type Sealer, type ServerConfig } from './server'
+
+// ---- Options
+
+interface Options {
+  // rw2: RW_2's runner in Arma on this PC; rw2-server: the same mission played on a dedicated server (server.ts).
+  game: 'simulated' | 'rw2' | 'rw2-server'
+  rw2: string
+  map: string
+  profile: ProfileId
+  aggressor: AggressorId
+  missions: number
+  ron: boolean
+  cap: number
+  cycleLimit: number
+  name: string
+  guidance: string
+  preset?: string
+  noBuild: boolean
+  resume?: string
+  // Stop once each day's rw_import.txt is written, for someone else to run the game (the first joint run with RW_2).
+  handoff: boolean
+  // A finished RW_2 run folder to take the game's results from, for the mission now in play.
+  take?: string
+  // Only check that the dedicated server can be reached (SFTP and RCon), then stop. Costs nothing.
+  serverCheck: boolean
+}
+
+function options(argv: string[]): Options {
+  const arg = (name: string): string | undefined => {
+    const i = argv.indexOf(`--${name}`)
+    return i >= 0 ? argv[i + 1] : undefined
+  }
+  const flag = (name: string) => argv.includes(`--${name}`)
+  const given = arg('game')
+  const game = given === 'rw2' || given === 'rw2-server' ? given : 'simulated'
+  return {
+    game,
+    rw2: resolve(arg('rw2') ?? process.env.RW2_PATH ?? join(process.cwd(), '..', 'RW_2')),
+    map: arg('map') ?? 'rtbf_tien_giang',
+    profile: (arg('profile') ?? 'seal') as ProfileId,
+    aggressor: (arg('aggressor') ?? 'vc') as AggressorId,
+    missions: Math.max(1, Number(arg('missions') ?? 2)),
+    ron: !flag('no-ron'),
+    cap: Number(arg('cap') ?? 20),
+    cycleLimit: Number(arg('cycle-limit') ?? 8),
+    name: arg('name') ?? '',
+    guidance:
+      arg('guidance') ??
+      'Automated end-to-end test campaign. Lay out a modest, believable starting picture so missions can be planned at once.',
+    preset: arg('preset'),
+    // The runner rebuilds the mod unless told not to; the default is not to, so the build in Finished\RW_2 is used.
+    noBuild: !flag('build'),
+    resume: arg('resume'),
+    handoff: flag('handoff'),
+    take: arg('take'),
+    serverCheck: flag('server-check')
+  }
+}
+
+// ---- Report
+
+type Level = 'pass' | 'fail' | 'warn' | 'info'
+interface Check {
+  level: Level
+  what: string
+  detail?: string
+}
+
+interface Session {
+  n: number
+  missionNo: number
+  day: number
+  cycle: number
+  lastDay: boolean
+  folder: string
+  importFile?: string
+  directivesFile?: string
+  // The game's results have been taken in.
+  played?: boolean
+  // The lead or tasking accepted before playing (day 1).
+  accepted?: string
+  instructions: { id: string; type: string; label: string }[]
+  directives: Directive[]
+  gameExit?: number
+  gameOutcome?: string
+  rpt?: RptRun
+  checks: Check[]
+}
+
+interface Report {
+  runId: string
+  started: string
+  finished?: string
+  options: Options
+  campaignId?: string
+  campaignName?: string
+  stages: { stage: string; ok: boolean; message: string; cost: number; seconds: number }[]
+  setup: Check[]
+  sessions: Session[]
+  after: { missionNo: number; checks: Check[] }[]
+  totalCost: number
+  stopped?: string
+  orders: { missionNo: number; title: string; text: string }[]
+  tasking: string[]
+  journal: string[]
+  record: string[]
+  teamId?: number
+  party?: number[]
+  // Wreck sites standing when each mission began, by mission number.
+  wrecksBefore: Record<number, number>
+}
+
+const icon: Record<Level, string> = { pass: 'PASS', fail: 'FAIL', warn: 'WARN', info: 'INFO' }
+
+function markdown(r: Report): string {
+  const all = [...r.setup, ...r.sessions.flatMap((s) => s.checks), ...r.after.flatMap((a) => a.checks)]
+  const count = (l: Level) => all.filter((c) => c.level === l).length
+  const lines: string[] = []
+  const checkLines = (checks: Check[]) => checks.forEach((c) => lines.push(`- **${icon[c.level]}** ${c.what}${c.detail ? `  \n  ${c.detail.replace(/\n/g, '\n  ')}` : ''}`))
+  lines.push(`# End-to-end campaign test ${r.runId}`, '')
+  const gameName: Record<string, string> = { rw2: 'RW_2 in Arma (test-run.ps1 -Mode import)', 'rw2-server': 'RW_2 on the dedicated server (test-run.ps1 -PrepareOnly, SFTP and RCon)', simulated: 'simulated (no Arma)' }
+  lines.push(`- Game: **${gameName[r.options.game] ?? r.options.game}**`)
+  lines.push(`- Campaign: ${r.campaignName ?? '-'} (${r.campaignId ?? '-'}), ${r.options.profile} vs ${r.options.aggressor} on ${r.options.map}`)
+  lines.push(`- Started ${r.started}, finished ${r.finished ?? '-'}`)
+  lines.push(`- AI cost: $${r.totalCost.toFixed(2)} (cap $${r.options.cap})`)
+  lines.push(`- Checks: ${count('pass')} pass, ${count('fail')} fail, ${count('warn')} warn, ${count('info')} info`)
+  if (r.stopped) lines.push('', `**The run stopped early:** ${r.stopped}`)
+  lines.push('', '## AI stages', '', '| Stage | OK | Cost | Time | Message |', '|---|---|---|---|---|')
+  r.stages.forEach((s) => lines.push(`| ${s.stage} | ${s.ok ? 'yes' : '**no**'} | $${s.cost.toFixed(2)} | ${Math.round(s.seconds)} s | ${s.message.replace(/\|/g, '/').replace(/\n/g, ' ')} |`))
+  lines.push('', '## Setup', '')
+  checkLines(r.setup)
+  for (const s of r.sessions) {
+    lines.push('', `## Session ${s.n}: mission ${s.missionNo}, day ${s.day}, cycle ${s.cycle}${s.lastDay ? ' (last day)' : ' (RON follows)'}`, '')
+    lines.push(`Folder: \`${s.folder}\``, '')
+    lines.push(`Instructions (${s.instructions.length}): ${s.instructions.map((i) => `\`${i.id}\``).join(', ')}`, '')
+    if (s.accepted) lines.push(`Briefing: ${s.accepted}`, '')
+    lines.push(`Directives: ${s.directives.length ? s.directives.map(([v, t]) => `${v} \`${t}\``).join(', ') : 'none'}`, '')
+    if (s.gameExit !== undefined) lines.push(`Game: exit ${s.gameExit} (${EXIT_CODES[s.gameExit] ?? 'unknown'}), ${s.gameOutcome ?? ''}`, '')
+    checkLines(s.checks)
+  }
+  for (const a of r.after) {
+    lines.push('', `## After mission ${a.missionNo}`, '')
+    checkLines(a.checks)
+  }
+  lines.push('', '## How it reads', '', 'For judging whether the campaign comes off naturally.', '')
+  if (r.tasking.length) lines.push('### Taskings and leads', '', ...r.tasking.map((t) => `- ${t}`), '')
+  for (const o of r.orders) lines.push(`### Order, mission ${o.missionNo}: ${o.title.split('\n')[0]}`, '', o.text, '')
+  if (r.journal.length) lines.push('### Unit Journal', '', ...r.journal, '')
+  if (r.record.length) lines.push('### Campaign Record (game master)', '', ...r.record, '')
+  return lines.join('\n')
+}
+
+// ---- The run
+
+async function main(): Promise<number> {
+  const opt = options(process.argv)
+  const root = process.cwd()
+  const serverFile = join(app.getPath('userData'), CONFIG_FILE)
+  const sealer: Sealer = {
+    available: () => safeStorage.isEncryptionAvailable(),
+    seal: (plain) => safeStorage.encryptString(plain).toString('base64'),
+    open: (sealed) => safeStorage.decryptString(Buffer.from(sealed, 'base64'))
+  }
+  if (opt.serverCheck || process.argv.includes("--upload-mission")) {
+    const loaded = loadServerConfig(serverFile, sealer)
+    if ('problem' in loaded) {
+      console.log(loaded.problem)
+      return 1
+    }
+    console.log(`Server details: ${serverFile}`)
+    const f = loaded.config.files
+    let files: Awaited<ReturnType<typeof connectFiles>>
+    try {
+      files = await connectFiles(f)
+      console.log(`OK  ${f.protocol.toUpperCase()}: logged in to ${f.host}:${f.port}.`)
+    } catch (e) {
+      console.log(`BAD ${f.protocol.toUpperCase()}: cannot log in to ${f.host}:${f.port}: ${(e as Error).message}`)
+      return 1
+    }
+    try {
+      // --upload-mission <folder>: pack a mission folder and put it into the server's mpmissions as <name>.pbo.
+      const upload = process.argv[process.argv.indexOf('--upload-mission') + 1]
+      if (process.argv.includes('--upload-mission')) {
+        const local = resolve(upload ?? '')
+        const name = local.split(/[\\/]/).pop() ?? ''
+        if (!upload || !existsSync(local) || !statSync(local).isDirectory()) return (console.log(`No mission folder at ${local}.`), 1)
+        if (!/^[^.]+\.[A-Za-z0-9_]+$/.test(name)) return (console.log(`${name} is not a mission folder name (<name>.<world>).`), 1)
+        // A copy with the test's flag would start a test run as soon as the server loaded it.
+        if (existsSync(join(local, 'rwt', 'autorun.txt'))) return (console.log(`${local} holds rwt\\autorun.txt, which would start a test run on load; not uploaded.`), 1)
+        // Packed: the Host Havoc panel lists only .pbo missions. An unpacked folder of the same name is removed, so the
+        // server never sees the mission twice.
+        const dir = loaded.config.missionsDir
+        await files.removeDir(`${dir}/${name}`).catch(() => undefined)
+        const pbo = packPbo(filesOf(local))
+        await files.putFile(pbo, `${dir}/${name}.pbo`)
+        const there = (await files.list(dir)).find((e) => e.name === `${name}.pbo`)
+        console.log(`Uploaded ${name}.pbo (${pbo.length} bytes) to ${dir}; the server lists it at ${there?.size ?? '?'} bytes.`)
+        return 0
+      }
+      return (await checkServer(loaded.config, files, (l) => console.log(l))) ? 0 : 1
+    } finally {
+      files.close()
+    }
+  }
+  // --resume <runId> carries on a run that stopped (or handed a game over) where it left off: its campaign, its
+  // report and its options stand, so nothing already paid for is paid for again.
+  const runId = opt.resume ?? new Date().toISOString().replace(/[-:]/g, '').replace('T', '_').slice(0, 15)
+  const runDir = join(root, 'e2e-runs', runId)
+  if (opt.resume && !existsSync(join(runDir, 'report.json'))) {
+    console.error(`No run ${opt.resume} to resume in ${join(root, 'e2e-runs')}.`)
+    return 1
+  }
+  mkdirSync(runDir, { recursive: true })
+  const logFile = join(runDir, 'log.txt')
+  const log = (line: string) => {
+    const stamped = `[${new Date().toLocaleTimeString()}] ${line}`
+    console.log(stamped)
+    writeFileSync(logFile, stamped + '\n', { flag: 'a' })
+  }
+  const report: Report = opt.resume
+    ? (JSON.parse(readFileSync(join(runDir, 'report.json'), 'utf8')) as Report)
+    : { runId, started: new Date().toISOString(), options: opt, stages: [], setup: [], sessions: [], after: [], totalCost: 0, orders: [], tasking: [], journal: [], record: [], wrecksBefore: {} }
+  if (opt.resume) {
+    // The campaign's shape comes from the run being resumed; how this sitting runs (game, handoff, take) from now.
+    // Only what is given on this command line changes; the rest (the game above all) stays as the run was started.
+    const given = (name: string) => process.argv.includes(`--${name}`)
+    report.options = {
+      ...report.options,
+      take: opt.take,
+      ...(given('game') ? { game: opt.game } : {}),
+      ...(given('handoff') ? { handoff: true } : {}),
+      ...(given('cap') ? { cap: opt.cap } : {}),
+      ...(given('rw2') ? { rw2: opt.rw2 } : {}),
+      ...(given('build') ? { noBuild: false } : {}),
+      ...(given('preset') ? { preset: opt.preset } : {})
+    }
+    Object.assign(opt, report.options)
+    delete report.stopped
+    delete report.finished
+  }
+  const save = () => {
+    writeFileSync(join(runDir, 'report.json'), JSON.stringify(report, null, 2))
+    writeFileSync(join(runDir, 'report.md'), markdown(report))
+  }
+  log(`End-to-end run ${runId}${opt.resume ? ' (resumed)' : ''}: game ${opt.game}${opt.handoff ? ' (hand-off)' : ''}, ${opt.missions} mission(s)${opt.ron ? ', first with a RON' : ''}, cap $${opt.cap}. Report: ${runDir}`)
+
+  // The app's main process, as index.ts sets it up, with every IPC handler kept so the driver can call it.
+  const handlers = new Map<string, (event: unknown, ...args: unknown[]) => unknown>()
+  const handle = ipcMain.handle.bind(ipcMain)
+  ipcMain.handle = ((channel: string, fn: (event: unknown, ...args: unknown[]) => unknown) => {
+    handlers.set(channel, fn)
+    handle(channel, fn as Parameters<typeof handle>[1])
+  }) as typeof ipcMain.handle
+  const dataDir = app.getPath('userData')
+  const campaigns = new CampaignStore(join(dataDir, 'campaigns'))
+  const maps = new MapStore(join(dataDir, 'maps'))
+  registerMapIpc(maps)
+  const missions = registerMissionIpc(campaigns, maps, join(dataDir, 'snapshots'))
+  const access = registerIpc(campaigns, (id) => missions.workingTeamOf(id), (id) => missions.leadCycle(id))
+  registerTocMapIpc(campaigns, maps, missions, access)
+  await seedBundledMaps(maps, join(root, 'resources', 'maps'))
+  const keys = new KeyStore(join(dataDir, 'ai', 'api-key.bin'), {
+    isAvailable: () => safeStorage.isEncryptionAvailable(),
+    encrypt: (plain) => safeStorage.encryptString(plain),
+    decrypt: (encrypted) => safeStorage.decryptString(encrypted)
+  })
+  const aiSettings = new AiSettingsStore(join(dataDir, 'ai', 'settings.json'))
+  registerAiIpc(keys, aiSettings)
+  registerAiJobsIpc(campaigns, missions, keys, aiSettings, maps)
+  const invoke: Invoke = async (channel, ...args) => {
+    const fn = handlers.get(channel)
+    if (!fn) throw new Error(`No handler for ${channel}`)
+    return fn({ sender: undefined }, ...args)
+  }
+  const api: RwbmApi = makeApi(invoke)
+
+  // ---- Before anything is paid for: can the game side run at all?
+  const runner = join(opt.rw2, 'tools', 'test-run.ps1')
+  const staticCheck = join(opt.rw2, 'tools', 'static_check.py')
+  if (opt.game === 'rw2' && !opt.handoff && !opt.take) {
+    if (!existsSync(runner)) return stop(`RW_2's runner was not found at ${runner}.`)
+    if (!/ImportFile/.test(readFileSync(runner, 'utf8'))) return stop("RW_2's runner has no import mode yet (test-run.ps1 takes no -ImportFile). Run with --game simulated, or --handoff, until it does.")
+    if (armaRunning()) return stop('Arma 3 is already running. Close it first.')
+  }
+  let server: ServerConfig | undefined
+  if (opt.game === 'rw2-server' && !opt.handoff && !opt.take) {
+    if (!existsSync(runner)) return stop(`RW_2's runner was not found at ${runner}.`)
+    if (!/PrepareOnly/.test(readFileSync(runner, 'utf8'))) return stop("RW_2's runner cannot prepare a mission for a server yet (test-run.ps1 takes no -PrepareOnly; see docs/RW2_SERVER_RUNNER_REQUEST.md).")
+    const loaded = loadServerConfig(serverFile, sealer)
+    if ('problem' in loaded) return stop(loaded.problem)
+    server = loaded.config
+    try {
+      const files = await connectFiles(server.files)
+      const reachable = await checkServer(server, files, (l) => log(`  ${l}`))
+      files.close()
+      if (!reachable) return stop('The server check failed (see the log); nothing was paid for.')
+    } catch (e) {
+      return stop(`Cannot log in to the server's files (${server.files.protocol}): ${(e as Error).message}`)
+    }
+  }
+  const python = findPython()
+  const canStaticCheck = existsSync(staticCheck) && /--import/.test(readFileSync(staticCheck, 'utf8')) && python !== undefined
+  if (!opt.resume) report.setup.push({ level: 'info', what: canStaticCheck ? `RW_2's static check will check each import (${python}).` : "RW_2's static check cannot check a single import yet (no --import option, or no Python); skipped." })
+
+  const ai = await api.aiStatus()
+  if (!ai.hasKey || !ai.settings.enabled) return stop('The AI is not set up: save a key and switch AI on in Settings first.')
+  // The key is saved encrypted for the app; this proves it can be read and used from here before anything is made.
+  const connection = await api.testAiConnection()
+  if (!connection.ok) return stop(`The AI connection test failed: ${connection.message}`)
+  if (!opt.resume) report.setup.push({ level: 'pass', what: `AI connected: ${ai.settings.model}, effort ${ai.settings.effort}.` })
+
+  function stop(message: string): number {
+    report.stopped = message
+    log(`STOPPED: ${message}`)
+    report.finished = new Date().toISOString()
+    save()
+    return 1
+  }
+
+  // ---- The campaign, made once
+  const profile = getProfile(opt.profile)
+  const words: Words = { briefer: profile.briefer.title, order: getGuidance(opt.profile).order.document }
+  if (!report.campaignId) {
+    const name = opt.name || `E2E ${runId}`
+    const created = await api.createCampaign({
+      name,
+      profileId: opt.profile,
+      aggressorId: opt.aggressor,
+      maps: [opt.map],
+      assets: startingCampaignAssets(opt.aggressor),
+      gameTime: startingGameTime(profile.period.start)
+    })
+    if (!created.ok) return stop(`The campaign could not be created: ${created.message}`)
+    report.campaignId = created.campaign.id
+    report.campaignName = name
+    report.setup.push({ level: 'pass', what: `Campaign created: ${name} (${created.campaign.id}).` })
+    save()
+  }
+  const id = report.campaignId
+  await api.enterCampaign(id, 'dev')
+  if (!(await api.world(id))) return stop(`Campaign ${id} was not found.`)
+  if (report.teamId === undefined) {
+    const team = await api.changeWorld(id, { op: 'create', table: 'team', values: { name: 'RT Test', status: 'active' } }, 'E2E test team')
+    if (!team.ok) return stop(`The team could not be created: ${team.message}`)
+    const newTeam = Math.max(...team.state.team.map((t) => t.id))
+    const people: number[] = []
+    for (const person of ['One-Zero Test', 'One-One Test', 'One-Two Test', 'Point Test']) {
+      const made = await api.changeWorld(id, { op: 'create', table: 'person', values: { name: person, team: newTeam, status: 'active' } }, 'E2E test team')
+      if (!made.ok) return stop(`A team member could not be created: ${made.message}`)
+      people.push(Math.max(...made.state.person.map((p) => p.id)))
+    }
+    report.teamId = newTeam
+    report.party = people
+    report.setup.push({ level: 'pass', what: `Team "RT Test" and ${people.length} people created.` })
+    save()
+  }
+  const teamId = report.teamId
+  const party = report.party ?? []
+  // The per-cycle limit is a safety net under the run's own cap: setup and the first mission share cycle 1.
+  await api.aiSetCycleLimit(id, opt.cycleLimit > 0 ? opt.cycleLimit : null)
+
+  const spent = async () => Math.round(((await api.aiView(id))?.runs ?? []).reduce((s, r) => s + r.cost, 0) * 100) / 100
+  const capReached = async () => {
+    report.totalCost = await spent()
+    return report.totalCost >= opt.cap
+  }
+  const stage = async (label: string, fn: (say: (l: string) => void) => Promise<RunResult>): Promise<RunResult> => {
+    log(`AI: ${label}`)
+    const t = Date.now()
+    let result: RunResult
+    try {
+      result = await fn((l) => log(`  ${l}`))
+    } catch (e) {
+      result = { ok: false, message: `Threw: ${(e as Error).stack ?? e}`, cost: 0 }
+    }
+    report.stages.push({ stage: label, ok: result.ok, message: result.message, cost: result.cost, seconds: (Date.now() - t) / 1000 })
+    report.totalCost = await spent()
+    log(`  -> ${result.ok ? 'ok' : 'FAILED'}: ${result.message} ($${result.cost.toFixed(2)}, total $${report.totalCost.toFixed(2)})`)
+    save()
+    return result
+  }
+  const cap = () => stop(`The spending cap of $${opt.cap} was reached ($${report.totalCost.toFixed(2)}).`)
+
+  // ---- The world, laid out once
+  const enemiesNow = async () => (await api.world(id))!.state.entity.filter((e) => e.values.side === 'opfor').length
+  if ((await enemiesNow()) === 0) {
+    if (await capReached()) return cap()
+    const world = await stage('Lay out the world and write the background', (say) => buildWorld(api, id, opt.map, opt.guidance, say))
+    if (!world.ok) return stop(`The world could not be laid out: ${world.message}`)
+    const state = (await api.world(id))!.state
+    const enemies = state.entity.filter((e) => e.values.side === 'opfor').length
+    report.setup.push({ level: state.area.length > 0 && enemies > 0 ? 'pass' : 'fail', what: `World laid out: ${state.area.length} areas, ${enemies} enemy entities, ${state.entity.length} entities in all.` })
+    save()
+  }
+
+  // ---- The missions, as a loop over the mission's own state, so a run picks up wherever it stopped.
+  let take = opt.take
+  for (let guard = 0; guard < 50; guard++) {
+    const view = (await api.mission(id))!
+    const m = view.mission
+    const missionNo = report.after.length + 1
+    const day = m.day ?? 1
+    const lastDay = !(opt.ron && missionNo === 1 && day === 1)
+    const current = report.sessions.at(-1)
+
+    if (m.status === 'draft') {
+      if (missionNo > opt.missions) break
+      if (await capReached()) return cap()
+      if (day === 1 && (m.instructions.length === 0 || !m.brief)) {
+        // The S-3 Shop has the team and its people chosen before the mission is asked for, so the order is
+        // written for the team that goes.
+        if (m.team !== teamId || (m.party ?? []).length === 0) {
+          const partySet = await api.setMissionParty(id, teamId, party)
+          if (!partySet.ok) return stop(`The party could not be set: ${partySet.message}`)
+        }
+        report.wrecksBefore[missionNo] = (await api.world(id))!.state.entity.filter((e) => e.values.kind === 'wreck').length
+        let prepared = await stage(`Mission ${missionNo}: reports, tasking, plan and order`, (say) => prepareMission(api, id, words, say))
+        // The planner now and then answers with an empty plan; the player's way out is "Try again", so once here too.
+        if (!prepared.ok && /No mission could be planned/.test(prepared.message)) {
+          report.setup.push({ level: 'warn', what: `Mission ${missionNo}: the planner returned an empty plan; tried again.` })
+          prepared = await stage(`Mission ${missionNo}: plan again after an empty plan`, (say) => prepareMission(api, id, words, say))
+        }
+        if (!prepared.ok) return stop(`Mission ${missionNo} could not be prepared: ${prepared.message}`)
+        continue
+      }
+      const session = await issueSession(report.sessions.length + 1, missionNo, day, lastDay, current)
+      save()
+      const blocked = session.checks.find((c) => c.what.startsWith('STOP'))
+      if (blocked) return stop(`Session ${session.n}: ${blocked.what.replace(/^STOP: /, '')}`)
+      continue
+    }
+
+    if (m.status === 'issued') {
+      if (!current || current.cycle !== m.cycle || !current.importFile) return stop(`Cycle ${m.cycle} is in play but this run has no record of issuing it.`)
+      // The guide's next step: read the lead or tasking and accept it (select it, for leads) before playing.
+      if (day === 1 && current.accepted === undefined) {
+        current.accepted = await acceptItems(current, m, profile.briefer.flow)
+        save()
+      }
+      if (opt.handoff && !take) {
+        const lines = [
+          `Session ${current.n} (mission ${missionNo}, day ${day}, cycle ${m.cycle}) is ready for the game.`,
+          `  Import:     ${current.importFile}`,
+          `  Directives: ${current.directivesFile ?? '(none)'}`,
+          `  Run RW_2's runner on it, then continue with:`,
+          `  npm run e2e -- --resume ${runId} --take <the runner's run folder>`
+        ]
+        lines.forEach(log)
+        writeFileSync(join(runDir, 'HANDOFF.txt'), lines.join('\n') + '\n')
+        report.stopped = `Handed over for the game: session ${current.n}, cycle ${m.cycle}. See HANDOFF.txt.`
+        save()
+        return 0
+      }
+      await playIssued(current, take)
+      take = undefined
+      save()
+      const blocked = current.checks.find((c) => c.what.startsWith('STOP'))
+      if (blocked) return stop(`Session ${current.n}: ${blocked.what.replace(/^STOP: /, '')}`)
+      continue
+    }
+
+    if (m.status === 'results') {
+      if (await capReached()) return cap()
+      if (!lastDay) {
+        const night = await stage(`Mission ${missionNo}: remain overnight after day ${day}`, (say) => remainOvernight(api, id, { people: party.map((p) => ({ id: p, status: 'active' })), hours: 24 }, say))
+        if (!night.ok) return stop(`The RON failed: ${night.message}`)
+      } else {
+        const answers = view.debrief?.prefill
+        const closed = await stage(`Mission ${missionNo}: debrief and close`, (say) =>
+          closeCycle(api, id, { notes: 'E2E test debrief.', people: party.map((p) => ({ id: p, status: 'active' })), entities: [], hours: 24, ...(answers ? { answers } : {}) }, say)
+        )
+        if (!closed.ok) return stop(`The mission could not be closed: ${closed.message}`)
+        report.after.push({ missionNo, checks: await afterChecks(missionNo, current!, report.wrecksBefore[missionNo] ?? 0) })
+        save()
+      }
+      continue
+    }
+    return stop(`The mission is ${m.status}; the run cannot go on from there.`)
+  }
+
+  await readsLike()
+  report.totalCost = await spent()
+  report.finished = new Date().toISOString()
+  save()
+  const failed = [...report.setup, ...report.sessions.flatMap((s) => s.checks), ...report.after.flatMap((a) => a.checks)].filter((c) => c.level === 'fail').length
+  log(`Done: ${failed} failed check(s), $${report.totalCost.toFixed(2)}. Report: ${join(runDir, 'report.md')}`)
+  return failed > 0 ? 1 : 0
+
+  // ---- One play session, first half: one day of a mission checked and written to rw_import.txt, with its directives.
+  async function issueSession(n: number, missionNo: number, day: number, lastDay: boolean, before: Session | undefined): Promise<Session> {
+    const view = (await api.mission(id))!
+    const mission: Mission = view.mission
+    const folder = join(runDir, `session-${n}-cycle-${mission.cycle}`)
+    mkdirSync(folder, { recursive: true })
+    const s: Session = {
+      n,
+      missionNo,
+      day,
+      cycle: mission.cycle,
+      lastDay,
+      folder,
+      instructions: mission.instructions.map((i) => ({ id: i.id, type: i.type, label: i.label })),
+      directives: [],
+      checks: []
+    }
+    report.sessions.push(s)
+    const check = (level: Level, what: string, detail?: string) => {
+      s.checks.push({ level, what, ...(detail ? { detail } : {}) })
+      log(`  ${icon[level]} ${what}${detail && level !== 'pass' ? ` -- ${detail.split('\n')[0]}` : ''}`)
+    }
+    log(`Session ${n}: mission ${missionNo}, day ${day}, cycle ${mission.cycle}, ${mission.instructions.length} instructions`)
+
+    // What the night carried over from the day before.
+    if (before && day > 1) {
+      for (const [verb, target] of before.directives) {
+        const ok = before.rpt?.directives.find((d) => d.target === target && d.verb === verb)?.ok
+        if (!ok) continue
+        const now = mission.instructions.find((i) => i.id === target)
+        if (verb === 'kill') check(now ? 'fail' : 'pass', `Group ${target}, wiped out on day ${day - 1}, is ${now ? 'still sent' : 'left off'} on day ${day}.`)
+        if (verb === 'destroy') {
+          const takesStatus = systemFor('instruction', before.instructions.find((i) => i.id === target)?.type ?? '')?.settings.some((x) => x.key === 'status')
+          if (!now) check('fail', `Objective ${target}, destroyed on day ${day - 1}, is missing on day ${day}.`)
+          else if (!takesStatus) check('info', `Objective ${target} was destroyed on day ${day - 1}; its system has no status setting, so nothing can be carried.`)
+          else check(now.overrides.status === 'destroyed' ? 'pass' : 'fail', `Objective ${target}, destroyed on day ${day - 1}, is sent as ${String(now.overrides.status ?? 'its default status')} on day ${day}.`)
+        }
+      }
+      const kept = before.instructions.filter((i) => !before.directives.some(([v, t]) => v === 'kill' && t === i.id)).map((i) => i.id)
+      const lost = kept.filter((k) => !mission.instructions.some((i) => i.id === k))
+      check(lost.length === 0 ? 'pass' : 'warn', lost.length === 0 ? `Day ${day} keeps every instruction of day ${day - 1} under the same ID.` : `Day ${day} dropped instructions: ${lost.join(', ')}.`)
+      const added = mission.instructions.filter((i) => !before.instructions.some((b) => b.id === i.id))
+      check('info', added.length ? `The enemy's reaction added ${added.length} instruction(s) overnight: ${added.map((i) => `${i.id} (${i.type})`).join(', ')}.` : 'Nothing was added overnight.')
+    }
+
+    const errors = view.issues.filter((i) => i.level === 'error')
+    if (errors.length) {
+      check('fail', `STOP: the mission check has ${errors.length} error(s).`, errors.map((e) => e.message).join('\n'))
+      return s
+    }
+    const warnings = view.issues.filter((i) => i.level === 'warning')
+    if (warnings.length) check('warn', `The mission check has ${warnings.length} warning(s).`, warnings.map((e) => e.message).join('\n'))
+    const spaced = mission.instructions.filter((i) => /\s/.test(i.id))
+    if (spaced.length) {
+      check('fail', `STOP: instruction IDs with spaces: ${spaced.map((i) => `"${i.id}"`).join(', ')}.`)
+      return s
+    }
+
+    // Issue: write rw_import.txt to this session's folder.
+    const target = join(folder, 'rw_import.txt')
+    const issued = missions.issue(id, new Date(), target)
+    if (!issued.ok) {
+      check('fail', `STOP: the mission could not be issued: ${issued.message}`)
+      return s
+    }
+    const importText = readFileSync(target, 'utf8')
+    const read = readImport(importText)
+    const importIssues = [...read.issues, ...(read.doc ? validateImport(read.doc, { campaignId: id, map: mission.map, cycle: mission.cycle }) : [])]
+    const importErrors = importIssues.filter((i) => i.level === 'error')
+    check(importErrors.length ? 'fail' : 'pass', `rw_import.txt written (${importText.length} chars) and reads back${importErrors.length ? ' with errors' : ' cleanly'}.`, importIssues.map((i) => `${i.level}: ${i.message}`).join('\n') || undefined)
+
+    // Scripted outcomes for the day.
+    s.directives = directivesFor(
+      mission.instructions.map((i) => ({ id: i.id, type: i.type, scenery: i.scenery, status: typeof i.overrides.status === 'string' ? i.overrides.status : undefined })),
+      lastDay
+    )
+    const directivesFile = join(folder, 'directives.txt')
+    if (s.directives.length) {
+      writeFileSync(directivesFile, writeDirectives(s.directives), 'utf8')
+      s.directivesFile = directivesFile
+    }
+    s.importFile = target
+
+    // RW_2's offline check of the file.
+    if (canStaticCheck) {
+      const r = spawnSync(python!, [staticCheck, '--import', target], { encoding: 'utf8', cwd: opt.rw2 })
+      writeFileSync(join(folder, 'static_check.txt'), `${r.stdout ?? ''}\n${r.stderr ?? ''}`)
+      const fails = (r.stdout ?? '').split(/\r?\n/).filter((l) => /^\s*FAIL/.test(l))
+      check(r.status === 0 ? 'pass' : 'fail', `RW_2 static check of the import: exit ${r.status}.`, fails.join('\n') || undefined)
+      if (r.status !== 0) {
+        check('fail', 'STOP: the import failed RW_2\'s static check, so it was not sent to Arma.')
+        return s
+      }
+    }
+
+    return s
+  }
+
+  // ---- Second half: the day played (simulated, by RW_2's runner, or taken from a run folder someone else ran) and its
+  // export checked and brought back into the campaign.
+  async function playIssued(s: Session, take?: string): Promise<void> {
+    const mission = (await api.mission(id))!.mission
+    const { folder, n } = s
+    const target = s.importFile!
+    const directivesFile = s.directivesFile
+    const importText = readFileSync(target, 'utf8')
+    const sentIds = readImport(importText).doc?.instructions.map((i) => i.id) ?? []
+    const check = (level: Level, what: string, detail?: string) => {
+      s.checks.push({ level, what, ...(detail ? { detail } : {}) })
+      log(`  ${icon[level]} ${what}${detail && level !== 'pass' ? ` -- ${detail.split('\n')[0]}` : ''}`)
+    }
+    log(`Session ${n}: playing cycle ${mission.cycle}${take ? ` from ${take}` : ` (${opt.game})`}`)
+
+    // Play it.
+    let results: HarnessResults | undefined
+    let rptText = ''
+    let fileExport: string | undefined
+    if (take) {
+      const taken = takeRunFolder(take)
+      if ('problem' in taken) {
+        check('fail', `STOP: ${taken.problem}`)
+        return
+      }
+      results = taken.results
+      rptText = taken.rpt
+      fileExport = taken.export
+    } else if (opt.game === 'simulated') {
+      const sim = simulateGame(importText, s.directives, `${runId}_s${n}`)
+      const game = join(folder, 'game')
+      mkdirSync(game, { recursive: true })
+      writeFileSync(join(game, 'arma.rpt'), sim.rpt)
+      writeFileSync(join(game, 'results.json'), JSON.stringify(sim.results, null, 2))
+      if (sim.export) writeFileSync(join(game, 'rw_export.txt'), sim.export)
+      results = sim.results
+      rptText = sim.rpt
+      fileExport = sim.export || undefined
+    } else if (opt.game === 'rw2-server') {
+      const played = await runOnServer(target, directivesFile, `${runId}_s${n}`, folder, sentIds.length, mission.map)
+      if ('problem' in played) {
+        check('fail', `STOP: ${played.problem}`)
+        return
+      }
+      results = played.results
+      rptText = played.rpt
+    } else {
+      const played = await runRw2(target, directivesFile, `${runId}_s${n}`, folder, sentIds.length)
+      if ('problem' in played) {
+        check('fail', `STOP: ${played.problem}`)
+        return
+      }
+      results = played.results
+      rptText = played.rpt
+      fileExport = played.export
+    }
+    s.gameExit = results?.exitCode
+    s.gameOutcome = results?.outcome
+    const rpt = parseRpt(rptText)
+    s.rpt = rpt
+
+    // What the game did with it.
+    check(rpt.started && rpt.done ? 'pass' : 'fail', `The game run ${rpt.done ? 'finished' : 'did not finish'} (exit ${results?.exitCode ?? '?'}: ${EXIT_CODES[results?.exitCode ?? -1] ?? results?.outcome ?? 'unknown'}).`)
+    if (rpt.testPlayer) check('info', `The server run used ${rpt.testPlayer} as the test player.`)
+    if (rpt.importErrors.some((e) => /no player connected/.test(e))) check('fail', 'Nobody joined a BLUFOR slot on the server within 600 s, so nothing was visited. Someone must be connected for a server run.')
+    else if (rpt.importErrors.length) check('fail', 'The game rejected the import.', rpt.importErrors.join('\n'))
+    if (!rpt.loaded) check('fail', 'The game never logged that it loaded the import.')
+    else {
+      check(rpt.loaded.campaignId === id && rpt.loaded.cycle === mission.cycle ? 'pass' : 'fail', `The game loaded campaign ${rpt.loaded.campaignId}, cycle ${rpt.loaded.cycle}, ${rpt.loaded.count} instructions.`)
+      if (rpt.loaded.count !== sentIds.length) check('fail', `The game loaded ${rpt.loaded.count} instructions; ${sentIds.length} were sent.`)
+    }
+    const reported = new Set(rpt.instructions.map((i) => i.id))
+    const unreported = sentIds.filter((i) => !reported.has(i))
+    if (unreported.length) check('fail', `No PASS/WARN/ERROR/SKIP line for: ${unreported.join(', ')}.`)
+    for (const i of rpt.instructions) {
+      if (i.status === 'WARN') check('fail', `RW_2 warned about ${i.id} (${i.type}).`, i.warnings.join('\n'))
+      else if (i.status === 'ERROR') check('fail', `RW_2 reported an error for ${i.id} (${i.type}).`, i.detail)
+      else if (i.status === 'SKIP') check('info', `RW_2 skipped ${i.id} (${i.type}): ${i.detail}`)
+    }
+    const passed = rpt.instructions.filter((i) => i.status === 'PASS').length
+    if (passed) check('pass', `${passed} of ${sentIds.length} instructions spawned with no warning.`)
+    const globalWarnings = rpt.globalWarnings.length ? rpt.globalWarnings : (results?.globalWarnings ?? [])
+    if (globalWarnings.length) check('warn', `RW_2 raised ${globalWarnings.length} warning(s) that name no instruction.`, globalWarnings.join('\n'))
+    for (const label of new Set(rpt.knownErrors)) check('info', `Known script error, ${rpt.knownErrors.filter((k) => k === label).length} time(s): ${label}.`)
+    if (rpt.scriptErrors) check('fail', `${rpt.scriptErrors} script error(s) in the RPT.`, rpt.scriptErrorLines.join('\n'))
+    for (const [verb, t] of s.directives) {
+      const d = rpt.directives.find((x) => x.verb === verb && x.target === t)
+      check(d?.ok ? 'pass' : 'fail', `Directive ${verb} ${t}: ${d ? (d.ok ? 'applied' : `failed: ${d.detail}`) : 'never logged'}.`)
+    }
+    if (results && results.instructions.length !== rpt.instructions.length) check('warn', `results.json lists ${results.instructions.length} instructions, the RPT ${rpt.instructions.length}.`)
+
+    // The export, rebuilt from the RPT, against the runner's rw_export.txt.
+    if (rpt.exportProblems.length) check('fail', 'The export in the RPT could not be rebuilt exactly.', rpt.exportProblems.join('\n'))
+    const exportText = rpt.export ?? fileExport
+    if (!exportText) {
+      check('fail', 'STOP: the run produced no export.')
+      return
+    }
+    if (rpt.export !== undefined && fileExport !== undefined) check(rpt.export === fileExport ? 'pass' : 'fail', `The export rebuilt from the RPT ${rpt.export === fileExport ? 'matches' : 'differs from'} the runner's rw_export.txt.`)
+    writeFileSync(join(folder, 'rw_export.txt'), exportText)
+    const exp = readExport(exportText)
+    if (!exp.doc) {
+      check('fail', 'STOP: the export does not read.', exp.issues.map((i) => i.message).join('\n'))
+      return
+    }
+    const exportCheck = checkExport(exp.doc, { campaignId: id, map: mission.map, cycle: mission.cycle, instructionIds: sentIds })
+    const expErrors = [...exp.issues, ...exportCheck.issues]
+    check(expErrors.some((i) => i.level === 'error') ? 'fail' : 'pass', `The export reads and matches the cycle: ${exp.doc.results.size} results.`, expErrors.map((i) => `${i.level}: ${i.message}`).join('\n') || undefined)
+    const fixed = new Set<string>(FIXED_RESULT_IDS)
+    const silent = new Set(s.instructions.filter((i) => (NO_RESULT as readonly string[]).includes(i.type)).map((i) => i.id))
+    const missing = sentIds.filter((i) => !exp.doc!.results.has(i) && !silent.has(i))
+    check(missing.length ? 'warn' : 'pass', missing.length ? `${missing.length} instruction(s) have no result in the export: ${missing.join(', ')}.` : 'Every instruction sent has a result in the export.')
+    if (exportCheck.unexpected.filter((u) => !fixed.has(u)).length) check('warn', `Results the import never asked for: ${exportCheck.unexpected.join(', ')}.`)
+    for (const [verb, t] of s.directives) {
+      const type = s.instructions.find((i) => i.id === t)?.type ?? ''
+      const e = expectedAfter(verb, type, exp.doc.results.get(t))
+      if (e) check(e.ok ? 'pass' : 'fail', `After "${verb}", the export reports ${t}: ${e.saw} (expected ${e.want}).`)
+    }
+
+    // Back into the campaign.
+    const pasted = await api.pasteExport(id, exportText)
+    if (!pasted.ok) {
+      check('fail', `STOP: the app refused the export: ${pasted.message}`)
+      return
+    }
+    check(pasted.results.length > 0 ? 'pass' : 'fail', `The app took the export: ${pasted.results.length} result rows, mission status ${pasted.mission.status}.`)
+    const notMatched = pasted.results.filter((r) => !r.known && !fixed.has(r.id))
+    if (notMatched.length) check('warn', `${notMatched.length} result row(s) matched no instruction: ${notMatched.map((r) => r.id).join(", ")}.`)
+    s.played = true
+  }
+
+  // ---- Accepting the tasking (every open one for the team) or selecting the lead the mission was planned to (the open
+  // lead nearest the mission's grids), as the player does on the briefing screen before playing.
+  async function acceptItems(s: Session, mission: Mission, flow: 'leads' | 'tasking'): Promise<string> {
+    const check = (level: Level, what: string) => {
+      s.checks.push({ level, what })
+      log(`  ${icon[level]} ${what}`)
+    }
+    const briefing = await api.getBriefing(id)
+    if (!briefing.ok) return `briefing not read: ${briefing.message}`
+    // Judged at the lead cycle the app gives the screens, as the player sees them.
+    const cycle = briefing.briefing.leadCycle
+    const open = briefing.briefing.missions.filter((i) => i.status === 'open' && (i.team === undefined || i.team === teamId))
+    const live = open.filter((i) => !isStale(i, cycle))
+    if (live.length === 0) {
+      check(open.length === 0 ? 'warn' : 'fail', open.length === 0 ? 'There was no open lead or tasking to accept before playing.' : `All ${open.length} open item(s) were stale at cycle ${cycle}, so the team had nothing to accept.`)
+      return open.length === 0 ? 'none open' : `none live (${open.length} stale)`
+    }
+    const pos = (grid: string | undefined) => {
+      const g = (grid ?? '').replace(/\s/g, '')
+      return /^\d{8}$/.test(g) ? [Number(g.slice(0, 4)), Number(g.slice(4))] : undefined
+    }
+    const spots = mission.instructions.map((i) => pos(i.grid)).filter((p): p is number[] => p !== undefined)
+    const distance = (grid: string | undefined) => {
+      const p = pos(grid)
+      if (!p || spots.length === 0) return Infinity
+      return Math.min(...spots.map((sp) => Math.hypot(sp[0]! - p[0]!, sp[1]! - p[1]!)))
+    }
+    // The lead the mission was planned to is taken to be the live one nearest its grids (the planner is shown only
+    // live ones). A stale lead nearer still is reported, since the plan may have been drawn to it.
+    const byDistance = (items: typeof open) => items.slice().sort((x, y) => distance(x.grid) - distance(y.grid))
+    const nearest = byDistance(live)[0]!
+    const nearestOpen = byDistance(open)[0]!
+    if (flow === 'leads' && nearestOpen !== nearest && distance(nearestOpen.grid) < distance(nearest.grid)) {
+      check('warn', `A stale lead (#${nearestOpen.id} ${nearestOpen.missionType}, "${nearestOpen.target}", open to cycle ${nearestOpen.expiresCycle}) lies nearer the mission than the lead selected, #${nearest.id}.`)
+    }
+    const chosen = flow === 'tasking' ? live : [nearest]
+    const done: string[] = []
+    for (const item of chosen) {
+      const r = await api.respondToMission(id, item.id, 'accepted', 'E2E test: accepted before playing.')
+      if (!r.ok) check('fail', `Accepting #${item.id} was refused: ${r.message}`)
+      done.push(`#${item.id} ${item.missionType}${r.ok ? '' : ' (refused)'}`)
+    }
+    if (flow === 'tasking' && live.length < open.length) check('warn', `${open.length - live.length} tasking(s) had gone stale before they could be accepted.`)
+    const text = `${flow === 'leads' ? 'Selected lead' : 'Accepted tasking'} ${done.join(', ') || 'none'} of ${open.length} open.`
+    log(`  ${text}`)
+    return text
+  }
+
+  // ---- After a mission closes: what the campaign made of it.
+  async function afterChecks(missionNo: number, last: Session, wrecksBefore: number): Promise<Check[]> {
+    const checks: Check[] = []
+    const view = (await api.mission(id))!
+    const st = (await api.world(id))!.state
+    const wrecks = st.entity.filter((e) => e.values.kind === 'wreck').length
+    const destroyed = report.sessions.filter((s) => s.missionNo === missionNo).flatMap((s) => (s.rpt?.directives ?? []).filter((d) => d.verb === 'destroy' && d.ok).map((d) => d.target))
+    checks.push({ level: destroyed.length === 0 || wrecks > wrecksBefore ? 'pass' : 'fail', what: `Wreck sites: ${wrecks - wrecksBefore} new, for ${destroyed.length} objective(s) destroyed.` })
+    const aar = view.afterAction
+    checks.push({ level: aar ? 'pass' : 'fail', what: aar ? `After action report for cycle ${aar.cycle}: ${aar.report.tasks.length} task(s), ${aar.days} day(s), ${aar.party.length} on the party.` : 'No after action report.' })
+    if (aar) aar.report.tasks.forEach((t) => checks.push({ level: 'info', what: `Task: ${JSON.stringify(t)}` }))
+    const briefing = await api.getBriefing(id)
+    if (briefing.ok) {
+      const items = briefing.briefing.missions
+      const closedItems = items.filter((i) => i.status === 'complete' || i.status === 'cancelled')
+      checks.push({ level: closedItems.length ? 'pass' : 'warn', what: `Taskings/leads: ${items.map((i) => `#${i.id} ${i.missionType} ${i.status}`).join(', ') || 'none'}.` })
+    }
+    const journal = await api.journal(id)
+    checks.push({ level: (journal?.entries.length ?? 0) >= missionNo ? 'pass' : 'warn', what: `Unit Journal: ${journal?.entries.length ?? 0} entr(ies), background ${journal?.background ? 'written' : 'missing'}.` })
+    const aiv = await api.aiView(id)
+    const byStatus = (aiv?.proposals ?? []).reduce<Record<string, number>>((m, p) => ((m[p.status] = (m[p.status] ?? 0) + 1), m), {})
+    checks.push({ level: 'info', what: `AI proposals so far: ${JSON.stringify(byStatus)}.` })
+    const failedRuns = (aiv?.runs ?? []).filter((r) => r.status !== 'ok')
+    if (failedRuns.length) checks.push({ level: 'warn', what: `${failedRuns.length} AI run(s) did not finish ok: ${failedRuns.map((r) => `${r.job} (${r.status})`).join(', ')}.` })
+    checks.push({ level: 'info', what: `Campaign clock: ${view.campaign.gameTime}, next cycle ${view.mission.cycle}. Last session cycle ${last.cycle}.` })
+    return checks
+  }
+
+  // ---- The words the players and the game master were given, for reading.
+  async function readsLike(): Promise<void> {
+    report.orders = []
+    report.journal = []
+    report.record = []
+    const briefing = await api.getBriefing(id)
+    if (briefing.ok) report.tasking = briefing.briefing.missions.map((m) => `#${m.id} (cycle ${m.cycle}, ${m.kind}, ${m.status}) ${m.missionType}: ${m.target} - ${m.summary}${m.response ? ` [${m.response}]` : ''}`)
+    const days = missions.operations(id)
+    // A mission of several days keeps its order on each day's record; take it once per mission.
+    const seen = new Set<number>()
+    let n = 0
+    for (const op of [...days].sort((a, b) => firstCycleOf(a.mission) - firstCycleOf(b.mission))) {
+      if (op.mission.brief && !seen.has(firstCycleOf(op.mission))) {
+        seen.add(firstCycleOf(op.mission))
+        n++
+        report.orders.push({ missionNo: n, title: op.mission.brief.title, text: op.mission.brief.sections.map((x) => `**${x.heading}**\n\n${x.body}`).join('\n\n') })
+      }
+    }
+    const journal = await api.journal(id)
+    if (journal?.background) report.journal.push(`**${journal.background.title}**`, '', journal.background.text, '')
+    journal?.entries.forEach((e) => report.journal.push(`**${e.title}** (cycle ${e.cycle})`, '', e.text, ''))
+    const record = await api.campaignRecord(id)
+    if (record?.campaignSoFar) report.record.push(`**${record.campaignSoFar.title}**`, '', record.campaignSoFar.text, '')
+    record?.missions.forEach((e) => report.record.push(`**${e.title}** (cycle ${e.cycle})`, '', e.text, ''))
+    if (record?.enemyPlan) report.record.push(`**Enemy commander's plan: ${record.enemyPlan.title}**`, '', record.enemyPlan.text, '')
+  }
+
+  // ---- RW_2's runner
+  async function runRw2(importFile: string, directivesFile: string | undefined, rid: string, folder: string, count: number): Promise<{ results?: HarnessResults; rpt: string; export?: string } | { problem: string }> {
+    if (armaRunning()) return { problem: 'Arma 3 is already running; the runner would refuse.' }
+    const args = ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', runner, '-Mode', 'import', '-ImportFile', importFile, '-RunId', rid]
+    if (directivesFile) args.push('-DirectivesFile', directivesFile)
+    if (opt.noBuild) args.push('-NoBuild')
+    if (opt.preset) args.push('-Preset', opt.preset)
+    log(`  Starting RW_2's runner (about ${Math.round(3 + 0.5 * count)} min or more): ${rid}`)
+    const out = await new Promise<{ code: number; stdout: string }>((done) => {
+      const child = spawn('powershell.exe', args, { cwd: opt.rw2, windowsHide: true })
+      let stdout = ''
+      child.stdout.on('data', (b: Buffer) => {
+        const text = b.toString()
+        stdout += text
+        text.split(/\r?\n/).filter((l) => l.trim()).forEach((l) => log(`    rw2> ${l}`))
+      })
+      child.stderr.on('data', (b: Buffer) => b.toString().split(/\r?\n/).filter((l) => l.trim()).forEach((l) => log(`    rw2! ${l}`)))
+      child.on('close', (code) => done({ code: code ?? -1, stdout }))
+    })
+    writeFileSync(join(folder, 'runner_stdout.txt'), out.stdout)
+    const runFolder = runFolderOf(out.stdout)
+    if (!runFolder || !existsSync(runFolder)) return { problem: `The runner exited ${out.code} (${EXIT_CODES[out.code] ?? 'unknown'}) and named no run folder.` }
+    const taken = takeRunFolder(runFolder, folder)
+    if ('problem' in taken) return taken
+    if (taken.results.exitCode !== out.code) log(`  results.json says exit ${taken.results.exitCode}, the process exited ${out.code}.`)
+    return taken
+  }
+
+  // ---- The dedicated server: RW_2's runner prepares the mission copy, server.ts plays it there and reads the RPT.
+  async function runOnServer(importFile: string, directivesFile: string | undefined, rid: string, folder: string, count: number, world: string): Promise<{ results: HarnessResults; rpt: string } | { problem: string }> {
+    if (!server) return { problem: 'No server details were loaded.' }
+    const args = ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', runner, '-Mode', 'import', '-PrepareOnly', '-ImportFile', importFile, '-RunId', rid]
+    if (directivesFile) args.push('-DirectivesFile', directivesFile)
+    if (opt.noBuild) args.push('-NoBuild')
+    const prepared = spawnSync('powershell.exe', args, { cwd: opt.rw2, encoding: 'utf8', windowsHide: true })
+    writeFileSync(join(folder, 'runner_stdout.txt'), `${prepared.stdout ?? ''}\n${prepared.stderr ?? ''}`)
+    const runFolder = runFolderOf(prepared.stdout ?? '')
+    if (prepared.status !== 0 || !runFolder || !existsSync(runFolder)) return { problem: `RW_2's runner could not prepare the mission (exit ${prepared.status}). See runner_stdout.txt.` }
+    const missionName = readdirSync(runFolder).find((n) => n.toLowerCase().endsWith(`.${world.toLowerCase()}`) && statSync(join(runFolder, n)).isDirectory())
+    if (!missionName) return { problem: `The prepared run folder ${runFolder} holds no mission folder for ${world}.` }
+    writeFileSync(join(folder, 'run_folder.txt'), runFolder)
+    // The runner's own time, plus RW_2's wait of up to 600 s for a BLUFOR player to connect (TEST_HARNESS.md section 9).
+    const runMinutes = 10 + Math.ceil(0.5 * count) + 10
+    log(`  Playing on the server (up to ${server.loadMinutes + runMinutes} min): ${rid}`)
+    let files: Awaited<ReturnType<typeof connectFiles>>
+    try {
+      files = await connectFiles(server.files)
+    } catch (e) {
+      return { problem: `Cannot log in to the server's files (${server.files.protocol}): ${(e as Error).message}` }
+    }
+    try {
+      const played = await playOnServer({ files, config: server, missionDir: join(runFolder, missionName), worldName: world, runId: rid, tag: Date.now().toString(36), runMinutes, log })
+      const game = join(folder, 'game')
+      mkdirSync(game, { recursive: true })
+      writeFileSync(join(game, 'arma.rpt'), played.rpt)
+      const results = resultsFromRpt(parseRpt(played.rpt), rid, played.timedOut)
+      writeFileSync(join(game, 'results.json'), JSON.stringify(results, null, 2))
+      if (!played.rpt) return { problem: `The run never started on the server within ${server.loadMinutes + runMinutes} min (no "RWT RUN ID ${rid}" line in any RPT in ${server.rptDir}).` }
+      if (played.rptFile) log(`  Read from the server's ${played.rptFile}${played.timedOut ? ' (timed out before RWT AUTO done)' : ''}.`)
+      return { results, rpt: played.rpt }
+    } catch (e) {
+      return { problem: `The server run failed: ${(e as Error).message}` }
+    } finally {
+      files.close()
+    }
+  }
+
+  // A finished run folder of RW_2's runner: results.json, the RPT copy and rw_export.txt.
+  function takeRunFolder(runFolder: string, copyTo?: string): { results: HarnessResults; rpt: string; export?: string } | { problem: string } {
+    if (!existsSync(runFolder)) return { problem: `The run folder ${runFolder} does not exist.` }
+    const file = (n: string) => (existsSync(join(runFolder, n)) ? readFileSync(join(runFolder, n), 'utf8') : undefined)
+    let results: HarnessResults | undefined
+    try {
+      results = JSON.parse(file('results.json') ?? 'null') ?? undefined
+    } catch {
+      results = undefined
+    }
+    const rpt = file('arma.rpt') ?? ''
+    if (!results && !rpt) return { problem: `The run folder ${runFolder} has neither results.json nor arma.rpt.` }
+    results ??= { runId: '', exitCode: -1, outcome: 'no results.json', loaded: false, instructions: [], directives: [], scriptErrors: 0 }
+    const keep = copyTo ?? report.sessions.at(-1)?.folder
+    if (keep && rpt) writeFileSync(join(keep, 'arma_rwt.txt'), rpt.split(/\r?\n/).filter((l) => l.includes('RWT ') || l.includes('Error')).join('\n'))
+    if (keep) writeFileSync(join(keep, 'run_folder.txt'), runFolder)
+    return { results, rpt, export: file('rw_export.txt') }
+  }
+}
+
+function armaRunning(): boolean {
+  const r = spawnSync('tasklist', ['/FI', 'IMAGENAME eq arma3_x64.exe', '/NH'], { encoding: 'utf8' })
+  return (r.stdout ?? '').toLowerCase().includes('arma3_x64.exe')
+}
+
+function findPython(): string | undefined {
+  for (const cmd of ['python', 'py']) {
+    const r = spawnSync(cmd, ['--version'], { encoding: 'utf8' })
+    if (r.status === 0 && /Python 3/.test(`${r.stdout}${r.stderr}`)) return cmd
+  }
+  return undefined
+}
+
+// The same data folder as the app, so the saved AI key (encrypted for this Windows user and app) can be read.
+app.setPath('userData', join(app.getPath('appData'), 'recondo-wars-backend-manager'))
+app.on('window-all-closed', () => {})
+app.whenReady().then(async () => {
+  let code = 1
+  try {
+    code = await main()
+  } catch (e) {
+    console.error(e)
+  }
+  app.exit(code)
+})

@@ -37,7 +37,7 @@ app.whenReady().then(() => {
   const maps = new MapStore(join(dataDir, 'maps'))
   registerMapIpc(maps)
   const missions = registerMissionIpc(campaigns, maps, join(dataDir, 'snapshots'))
-  const access = registerIpc(campaigns, (id) => missions.workingTeamOf(id))
+  const access = registerIpc(campaigns, (id) => missions.workingTeamOf(id), (id) => missions.leadCycle(id))
   registerTocMapIpc(campaigns, maps, missions, access)
   void seedBundledMaps(maps, join(app.getAppPath(), 'resources', 'maps'))
   const keys = new KeyStore(join(dataDir, 'ai', 'api-key.bin'), {

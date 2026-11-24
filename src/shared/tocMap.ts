@@ -172,6 +172,8 @@ export interface TocSources {
   pins: PinnedNote[]
   // The team the user is working as, if one is chosen.
   workingTeam?: number
+  // The cycle leads are judged at (MissionService.leadCycle); the campaign's cycle when not given.
+  leadCycle?: number
 }
 
 // An 8-digit grid names a 10 m square; its centre is the position.
@@ -294,12 +296,13 @@ export function tocNotes(input: TocSources): { notes: TocNote[]; unplaced: numbe
     }
   }
 
-  // Leads or taskings from the briefing officer.
+  // Leads or taskings from the briefing officer, judged at the lead cycle (see isStale in briefing.ts).
+  const leadCycle = input.leadCycle ?? campaign.cycle
   for (const item of input.items) {
     const at = place(item.map, item.grid)
     if (!at) continue
     const type = choiceLabel(guidance.missionTypes, item.missionType)
-    const stale = isStale(item, campaign.cycle)
+    const stale = isStale(item, leadCycle)
     const team = teamName(item.team)
     notes.push({
       key: `item:${item.id}`,
@@ -307,13 +310,13 @@ export function tocNotes(input: TocSources): { notes: TocNote[]; unplaced: numbe
       ...at,
       paper: 'orange',
       title: item.target,
-      stamp: stale ? 'STALE' : item.status === 'complete' ? 'COMPLETE' : item.status === 'cancelled' ? statusLabel(item, campaign.cycle).toUpperCase() : undefined,
-      old: !isActive(item, campaign.cycle),
+      stamp: stale ? 'STALE' : item.status === 'complete' ? 'COMPLETE' : item.status === 'cancelled' ? statusLabel(item, leadCycle).toUpperCase() : undefined,
+      old: !isActive(item, leadCycle),
       who: `${profile.briefer.fullTitle}${team ? `, for ${team}` : ''}`,
       what: `${type}: ${item.target}`,
       when: `Issued cycle ${item.cycle}${item.expiresCycle !== undefined ? `, good until cycle ${item.expiresCycle}` : ''}`,
       text: item.summary,
-      facts: [{ label: 'Status', value: statusLabel(item, campaign.cycle) }, ...(item.response ? [{ label: 'Response', value: item.response }] : [])],
+      facts: [{ label: 'Status', value: statusLabel(item, leadCycle) }, ...(item.response ? [{ label: 'Response', value: item.response }] : [])],
       screen: 'blufor-briefer'
     })
   }

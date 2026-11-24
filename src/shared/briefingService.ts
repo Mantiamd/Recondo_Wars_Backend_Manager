@@ -8,6 +8,8 @@ import { isCampaignId, type CampaignSummary } from './campaign'
 export interface BriefingRepo {
   campaign(id: string): CampaignSummary | undefined
   get(campaignId: string): BriefingData
+  // The cycle a lead is judged at for the team the user is working as (see isStale in briefing.ts).
+  leadCycle(campaignId: string): number
   addReport(campaignId: string, report: Omit<IntelReport, 'id'>): BriefingData
   addMission(campaignId: string, item: Omit<MissionItem, 'id'>): BriefingData
   updateMission(campaignId: string, id: number, change: Pick<MissionItem, 'status' | 'response' | 'updatedAt'>): BriefingData
@@ -29,35 +31,35 @@ export function briefingApi(repo: BriefingRepo): BriefingApi {
       return fail(`Could not read or save the campaign: ${(e as Error).message}`)
     }
   }
-  const ok = (briefing: BriefingData): BriefingResult => ({ ok: true, briefing })
+  const ok = (campaignId: string, briefing: BriefingData): BriefingResult => ({ ok: true, briefing: { ...briefing, leadCycle: repo.leadCycle(campaignId) } })
 
   return {
-    getBriefing: (id) => withCampaign(id, (c) => ok(repo.get(c.id))),
+    getBriefing: (id) => withCampaign(id, (c) => ok(c.id, repo.get(c.id))),
 
     addIntelReport: (id, report) =>
       withCampaign(id, (c) => {
         const checked = prepareReport(report, c)
-        return 'problem' in checked ? fail(checked.problem) : ok(repo.addReport(c.id, checked.value))
+        return 'problem' in checked ? fail(checked.problem) : ok(c.id, repo.addReport(c.id, checked.value))
       }),
 
     addMissionItem: (id, item) =>
       withCampaign(id, (c) => {
-        const checked = prepareMission(item, c, repo.get(c.id).missions)
-        return 'problem' in checked ? fail(checked.problem) : ok(repo.addMission(c.id, checked.value))
+        const checked = prepareMission(item, c, repo.get(c.id).missions, repo.leadCycle(c.id))
+        return 'problem' in checked ? fail(checked.problem) : ok(c.id, repo.addMission(c.id, checked.value))
       }),
 
     respondToMission: (id, itemId, status, note) =>
       withCampaign(id, (c) => {
         const item = repo.get(c.id).missions.find((m) => m.id === itemId)
         if (!item) return fail('That item no longer exists.')
-        const checked = prepareResponse(item, status, note, c.cycle)
-        return 'problem' in checked ? fail(checked.problem) : ok(repo.updateMission(c.id, item.id, checked.value))
+        const checked = prepareResponse(item, status, note, repo.leadCycle(c.id))
+        return 'problem' in checked ? fail(checked.problem) : ok(c.id, repo.updateMission(c.id, item.id, checked.value))
       }),
 
     removeBriefingItem: (id, kind, itemId) =>
       withCampaign(id, (c) => {
         if ((kind !== 'report' && kind !== 'mission') || !Number.isInteger(itemId)) return fail('Nothing to remove.')
-        return ok(repo.remove(c.id, kind, itemId))
+        return ok(c.id, repo.remove(c.id, kind, itemId))
       })
   }
 }
