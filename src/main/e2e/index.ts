@@ -298,7 +298,11 @@ async function main(): Promise<number> {
   const missions = registerMissionIpc(campaigns, maps, join(dataDir, 'snapshots'))
   const access = registerIpc(campaigns, (id) => missions.workingTeamOf(id), (id) => missions.leadCycle(id))
   registerTocMapIpc(campaigns, maps, missions, access)
-  registerPlayerAccessIpc(campaigns, maps, missions, access)
+  // Never a real GitHub token: a test run must not be able to publish a campaign.
+  registerPlayerAccessIpc(campaigns, maps, missions, access, {
+    webDir: join(root, 'out', 'web'),
+    tokenStore: new KeyStore(join(runDir, 'no-github-token.bin'), { isAvailable: () => false, encrypt: () => Buffer.alloc(0), decrypt: () => '' })
+  })
   await seedBundledMaps(maps, join(root, 'resources', 'maps'))
   const keys = new KeyStore(join(dataDir, 'ai', 'api-key.bin'), {
     isAvailable: () => safeStorage.isEncryptionAvailable(),

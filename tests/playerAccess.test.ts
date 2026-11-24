@@ -1,7 +1,8 @@
-import { mkdtempSync, rmSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { KeyStore } from '../src/main/ai/keyStore'
 import { MissionService } from '../src/main/missionService'
 import { missionIo } from '../src/main/missions'
 import { PlayerAccessService } from '../src/main/playerAccess'
@@ -10,6 +11,7 @@ import { MapStore } from '../src/main/storage/mapStore'
 import { WorldStore } from '../src/main/storage/worldStore'
 import { SCREENS } from '../src/renderer/navigation'
 import type { TeamBoard } from '../src/shared/board'
+import { FakeGitHub } from './fakeGitHub'
 import { deriveKeys, INDEX_FILE, newCode, newSalt, normalizeCode, openSite, sealSite, type SiteIndex } from '../src/shared/boardCrypto'
 
 // Few rounds keep the tests quick; the app uses DEFAULT_ITERATIONS.
@@ -22,6 +24,7 @@ const boardFor = (id: number, name: string): TeamBoard => ({
   campaign: { name: 'Game Warden', profile: 'SEAL Teams' },
   team: { id, name },
   gameTime: '1968-03-01T06:00',
+  gameTimeText: '0600 1 March 1968',
   roster: [{ rank: 'PO2', name: `${name} man`, role: '', status: 'active' }],
   items: [],
   reports: [],
@@ -31,6 +34,8 @@ const boardFor = (id: number, name: string): TeamBoard => ({
 })
 
 const reader = (files: Record<string, string>) => async (path: string) => files[path]
+// A token store whose "encryption" is plain, for tests.
+const tokenStore = (dir: string) => new KeyStore(join(dir, 'github', 'token.bin'), { isAvailable: () => true, encrypt: (plain) => Buffer.from(plain), decrypt: (b) => b.toString() })
 
 describe('player codes', () => {
   it('are 12 letters and digits in three groups, read however they are typed', () => {
@@ -130,7 +135,7 @@ describe('the Player Access service', () => {
     const maps = new MapStore(join(dir, 'maps'))
     const missions = new MissionService(campaigns, world, maps, missionIo(join(dir, 'snapshots')))
     gm = true
-    service = new PlayerAccessService(campaigns, maps, missions, () => gm, ROUNDS)
+    service = new PlayerAccessService(campaigns, maps, missions, () => gm, { webDir: join(dir, 'web'), tokenStore: tokenStore(dir), iterations: ROUNDS })
     id = campaigns.create({ name: 'Game Warden', profileId: 'seal', aggressorId: 'vc', maps: ['rtbf_tien_giang'] }).id
     const human = { actor: 'human' as const }
     world.apply(id, { op: 'create', table: 'team', values: { name: 'Alpha Squad', status: 'active' } }, human)
@@ -199,5 +204,116 @@ describe('the Player Access service', () => {
     expect(await service.issue(id, 1)).toEqual({ ok: false, message: 'Player codes can only be issued in Dev mode.' })
     expect(service.revoke(id, 1)).toEqual({ ok: false, message: 'Player codes can only be revoked in Dev mode.' })
     expect(await service.issue('nope', 1)).toEqual({ ok: false, message: 'That campaign was not found.' })
+  })
+})
+
+describe('publishing the boards', () => {
+  let dir: string
+  let campaigns: CampaignStore
+  let service: PlayerAccessService
+  let gh: FakeGitHub
+  let id: string
+  let gm = true
+
+  beforeEach(() => {
+    dir = mkdtempSync(join(tmpdir(), 'rwbm-publish-'))
+    campaigns = new CampaignStore(join(dir, 'campaigns'))
+    const world = new WorldStore(campaigns)
+    const maps = new MapStore(join(dir, 'maps'))
+    const missions = new MissionService(campaigns, world, maps, missionIo(join(dir, 'snapshots')))
+    gm = true
+    gh = new FakeGitHub()
+    const webDir = join(dir, 'web')
+    mkdirSync(join(webDir, 'assets'), { recursive: true })
+    writeFileSync(join(webDir, 'index.html'), '<title>Team Board</title>')
+    writeFileSync(join(webDir, 'assets', 'page.js'), 'console.log(1)')
+    service = new PlayerAccessService(campaigns, maps, missions, () => gm, { webDir, tokenStore: tokenStore(dir), fetch: gh.fetch, iterations: ROUNDS })
+    id = campaigns.create({ name: 'Game Warden', profileId: 'seal', aggressorId: 'vc', maps: ['rtbf_tien_giang'] }).id
+    const human = { actor: 'human' as const }
+    world.apply(id, { op: 'create', table: 'team', values: { name: 'Alpha Squad', status: 'active' } }, human)
+    world.apply(id, { op: 'create', table: 'person', values: { name: 'Miller', rank: 'PO2', team: 1, status: 'active' } }, human)
+  })
+  afterEach(() => rmSync(dir, { recursive: true, force: true }))
+
+  const setUp = () => {
+    expect(service.setToken(id, gh.token)).toMatchObject({ ok: true, github: { hasToken: true, hint: `…${gh.token.slice(-4)}` } })
+    expect(service.setRepo(id, 'https://github.com/me/team-boards')).toMatchObject({ ok: true, view: { repo: 'me/team-boards', url: 'https://me.github.io/team-boards/' } })
+  }
+  const issue = async (person: number): Promise<string> => {
+    const result = await service.issue(id, person)
+    if (!result.ok || !result.code) throw new Error(result.ok ? 'no code' : result.message)
+    return result.code
+  }
+  const onGitHub = () => reader(gh.files())
+
+  it('puts the page and the encrypted boards on gh-pages, and the code opens them there', async () => {
+    setUp()
+    const code = await issue(1)
+    expect(await service.checkRepo(id)).toMatchObject({ ok: true, message: expect.stringContaining('Nothing is published there yet') })
+    const result = await service.publish(id)
+    expect(result).toMatchObject({ ok: true, message: expect.stringContaining('Published version 1'), view: { version: 1, lastPublish: { ok: true, version: 1 } } })
+    expect(Object.keys(gh.files())).toEqual(expect.arrayContaining(['index.html', 'assets/page.js', 'keys.json', '.nojekyll', 'rwbm-site.json']))
+    expect(await openSite(code, onGitHub())).toMatchObject({ ok: true, board: { team: { name: 'Alpha Squad' } }, version: 1 })
+    expect(await service.checkRepo(id)).toMatchObject({ ok: true, message: expect.stringContaining('This campaign’s boards are there') })
+  })
+
+  it('sends nothing in the clear: no campaign, names, codes, keys or token', async () => {
+    setUp()
+    const code = await issue(1)
+    await service.publish(id)
+    const sent = gh.requests.map((r) => `${r.path} ${r.body ?? ''}`).join(' ')
+    const stored = [...gh.blobs.values()].map((b) => new TextDecoder().decode(b)).join(' ')
+    for (const word of ['Game Warden', id, 'Alpha Squad', 'Miller', code, code.replace(/-/g, ''), gh.token]) {
+      expect(sent, word).not.toContain(word)
+      expect(stored, word).not.toContain(word)
+    }
+  })
+
+  it('counts only a Publish that reached GitHub, and says why one failed', async () => {
+    setUp()
+    await issue(1)
+    gh.status = { empty: true }
+    expect(await service.publish(id)).toMatchObject({ ok: false, message: expect.stringContaining('is empty') })
+    expect(service.view(id)).toMatchObject({ version: 0, lastPublish: { ok: false, message: expect.stringContaining('is empty') } })
+    gh.status = {}
+    expect(await service.publish(id)).toMatchObject({ ok: true, view: { version: 1 } })
+    expect(await service.publish(id)).toMatchObject({ ok: true, view: { version: 2 } })
+  })
+
+  it('asks before writing over a gh-pages branch it did not make', async () => {
+    setUp()
+    await issue(1)
+    gh.seedForeign()
+    expect(await service.publish(id)).toEqual({ ok: false, overwrite: true, message: expect.stringContaining('did not publish') })
+    expect(service.view(id)!.version).toBe(0)
+    expect(await service.publish(id, true)).toMatchObject({ ok: true })
+  })
+
+  it('publishes an empty index once nobody holds a code, so the old codes open nothing', async () => {
+    setUp()
+    const code = await issue(1)
+    await service.publish(id)
+    service.revoke(id, 1)
+    expect(await service.publish(id)).toMatchObject({ ok: true })
+    expect(JSON.parse(gh.files()['keys.json']!)).toMatchObject({ entries: [] })
+    expect(await openSite(code, onGitHub())).toMatchObject({ ok: false })
+  })
+
+  it('publishes only in Dev mode, with a token, a repository and the page built', async () => {
+    expect(await service.publish(id)).toEqual({ ok: false, message: 'Name the GitHub repository first.' })
+    service.setRepo(id, 'me/team-boards')
+    expect(await service.publish(id)).toEqual({ ok: false, message: 'Paste a GitHub token first.' })
+    expect(service.setToken(id, 'hunter2')).toEqual({ ok: false, message: expect.stringContaining('does not look like a GitHub token') })
+    expect(service.setRepo(id, 'nonsense')).toMatchObject({ ok: false })
+    setUp()
+    rmSync(join(dir, 'web'), { recursive: true })
+    expect(await service.publish(id)).toEqual({ ok: false, message: expect.stringContaining('npm run build:web') })
+    // The token is the app's: it is in no campaign file.
+    const settings = campaigns.withDb(id, (db) => (db.prepare('SELECT value FROM setting').all() as { value: string }[]).map((r) => r.value).join(' '))
+    expect(settings).not.toContain(gh.token)
+    gm = false
+    expect(await service.publish(id)).toEqual({ ok: false, message: 'Publishing is done in Dev mode.' })
+    expect(service.setToken(id, gh.token)).toEqual({ ok: false, message: 'The GitHub token can only be changed in Dev mode.' })
+    expect(service.setRepo(id, 'me/x')).toEqual({ ok: false, message: 'The repository can only be changed in Dev mode.' })
   })
 })

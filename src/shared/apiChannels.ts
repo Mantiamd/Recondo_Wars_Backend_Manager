@@ -84,6 +84,11 @@ export function makeApi(invoke: Invoke): RwbmApi {
     playerAccess: (campaignId) => invoke('players:view', campaignId),
     issuePlayerCode: (campaignId, person) => invoke('players:issue', campaignId, person),
     revokePlayerCode: (campaignId, person) => invoke('players:revoke', campaignId, person),
-    previewBoards: (campaignId) => invoke('players:preview', campaignId)
+    previewBoards: (campaignId) => invoke('players:preview', campaignId),
+    githubStatus: () => invoke('players:github'),
+    setGithubToken: (campaignId, token) => invoke('players:setToken', campaignId, token),
+    setPublishRepo: (campaignId, repo) => invoke('players:setRepo', campaignId, repo),
+    checkPublishing: (campaignId) => invoke('players:check', campaignId),
+    publishBoards: (campaignId, overwrite) => invoke('players:publish', campaignId, overwrite === true)
   }
 }

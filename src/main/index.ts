@@ -40,7 +40,14 @@ app.whenReady().then(() => {
   const missions = registerMissionIpc(campaigns, maps, join(dataDir, 'snapshots'))
   const access = registerIpc(campaigns, (id) => missions.workingTeamOf(id), (id) => missions.leadCycle(id))
   registerTocMapIpc(campaigns, maps, missions, access)
-  registerPlayerAccessIpc(campaigns, maps, missions, access)
+  registerPlayerAccessIpc(campaigns, maps, missions, access, {
+    webDir: join(app.getAppPath(), 'out', 'web'),
+    tokenStore: new KeyStore(join(dataDir, 'github', 'token.bin'), {
+      isAvailable: () => safeStorage.isEncryptionAvailable(),
+      encrypt: (plain) => safeStorage.encryptString(plain),
+      decrypt: (encrypted) => safeStorage.decryptString(encrypted)
+    })
+  })
   void seedBundledMaps(maps, join(app.getAppPath(), 'resources', 'maps'))
   const keys = new KeyStore(join(dataDir, 'ai', 'api-key.bin'), {
     isAvailable: () => safeStorage.isEncryptionAvailable(),

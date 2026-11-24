@@ -111,6 +111,7 @@ Each player can send answers to the same questions. On After Action (panel 3), t
 
 - A separate Vite entry in this repo (`src/web/`), built with the app. It reuses the renderer's player screens read-only: the TOC Map drawing, the report and order views, the journal. No Game Master screen is in its bundle (a build check fails if one is imported).
 - Publish pushes the built site, the boards and the key files to a **public** GitHub repository's `gh-pages` branch through GitHub's REST API (no git install needed), with a fine-grained token limited to that one repository and kept with `safeStorage`. GitHub Pages serves it in about a minute.
+- Built (step 3, first half): the page is `src/web/` (`npm run build:web` → `out/web`, built by `npm run dev` and `npm run build`), showing the board with `src/renderer/BoardView.tsx`, the same component as the try-out. It may import only the board's types, `boardCrypto`, `BoardView` and the map sheets; `tests/webBundle.test.ts` checks the imports and the built code. `src/main/github.ts` publishes: one root commit replacing `gh-pages`, unchanged files not sent again, only `api.github.com` and only that branch. The branch carries `rwbm-site.json` with the campaign's random site id; a `gh-pages` without it, or with another id, is never written over without the Game Master's yes. The token needs **Contents: read and write** only; the Game Master switches Pages on by hand once after the first Publish (Settings → Pages → Deploy from a branch → `gh-pages`, root). The repository must not be empty (GitHub cannot make a branch in an empty one), so it is made with "Add a README". The version counts only a Publish that reached GitHub; with nobody holding a code the index is published empty. The commit message, file names and page title carry nothing of the campaign.
 - GitHub Pages is public even from a private repository on a paid plan, which is why everything about a team is encrypted (§5). The site's code is public; that is fine.
 - The map sheets (the 4096 px copies) are part of the site, published as they are. They show terrain only, and the terrains' author, who advises on this project, has cleared it (§15).
 - Works on a phone: a player can read the board on a second screen during a session.
@@ -189,7 +190,7 @@ Setting it up: the app deploys the Worker itself through Cloudflare's API with a
 
 1. `board.ts` and its tests: a team's board from the existing views, nothing enemy in it.
 2. Codes and encryption: Player Access screen, wrapped keys, a try-out in the app that opens a board with a code. (Built.)
-3. Publish to GitHub Pages: the site, the token, the orphan commit; automatic Publish (§10.1).
+3. Publish to GitHub Pages: the site, the token, the orphan commit (built); then automatic Publish (§10.1), the Dashboard button and the guide step, only once a real Publish has worked.
 4. The Worker and spot reports: the app deploys it, collects the inbox on its own, intake as proposals, the Player reports responsibility.
 5. Announcements, and the Worker's receipts in Discord.
 6. Map pins, lines and strings from players.
@@ -209,3 +210,4 @@ Setting it up: the app deploys the Worker itself through Cloudflare's API with a
 - A team leader's code unlocks the same board as the rest of the team. (2026-11-24)
 - Step 1 built: the team board (`board.ts`). (2026-11-24)
 - Step 2 built: codes of 12 letters and digits, one salt per campaign, keys kept instead of codes, the Player Access screen and its try-out. (2026-11-24)
+- Step 3 split in two: manual Publish first; automatic Publish only after the first real Publish works. The token is limited to Contents; Pages is switched on by hand. (2026-11-24)

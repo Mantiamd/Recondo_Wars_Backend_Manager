@@ -2,16 +2,13 @@ import { useEffect, useState } from 'react'
 import type { TeamBoard } from '../../shared/board'
 import { openSite } from '../../shared/boardCrypto'
 import type { CampaignSummary } from '../../shared/campaign'
-import { formatGameTime } from '../../shared/mission'
-import type { PlayerAccessView } from '../../shared/playerAccess'
+import type { GitHubStatus, PlayerAccessView } from '../../shared/playerAccess'
+import { BoardView, boardTime } from '../BoardView'
 import { Busy } from '../Hourglass'
 
 // Player Access (docs/PLAYER_ACCESS_PROPOSAL.md): the Game Master issues each player a personal code that opens
-// their team's board in a browser. Nothing is published yet (step 3); the try-out below builds and encrypts every
-// board exactly as a Publish would, and opens one with a code the same way the players' page will, so the whole
-// path can be checked on this PC.
-
-const when = (iso: string) => new Date(iso).toLocaleString(undefined, { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' })
+// their team's board in a browser, and publishes the boards to a GitHub Pages site. The try-out builds and
+// encrypts every board exactly as a Publish would, and opens one with a code the same way the players' page does.
 
 function Codes({ campaign, view, onView }: { campaign: CampaignSummary; view: PlayerAccessView; onView: (v: PlayerAccessView) => void }) {
   const [issued, setIssued] = useState<{ name: string; code: string }>()
@@ -76,7 +73,7 @@ function Codes({ campaign, view, onView }: { campaign: CampaignSummary; view: Pl
                 <td>{p.name}</td>
                 <td>{p.teamName ?? <span className="muted">No team</span>}</td>
                 <td>{p.status}</td>
-                <td>{p.issuedAt ? `Issued ${when(p.issuedAt)}` : <span className="muted">None</span>}</td>
+                <td>{p.issuedAt ? `Issued ${boardTime(p.issuedAt)}` : <span className="muted">None</span>}</td>
                 <td>
                   <div className="button-row">
                     <button className="secondary" disabled={busy || p.team === undefined} onClick={() => void issue(p.id, p.name)}>
@@ -100,73 +97,137 @@ function Codes({ campaign, view, onView }: { campaign: CampaignSummary; view: Pl
   )
 }
 
-function BoardView({ board, publishedAt }: { board: TeamBoard; publishedAt: string }) {
+function Publishing({ campaign, view, onView }: { campaign: CampaignSummary; view: PlayerAccessView; onView: (v: PlayerAccessView) => void }) {
+  const [github, setGithub] = useState<GitHubStatus>()
+  const [token, setToken] = useState('')
+  const [repo, setRepo] = useState(view.repo ?? '')
+  const [message, setMessage] = useState<{ ok: boolean; text: string }>()
+  const [busy, setBusy] = useState<string>()
+
+  useEffect(() => {
+    void window.rwbm.githubStatus().then(setGithub)
+  }, [])
+
+  const saveToken = async (value: string | null) => {
+    const result = await window.rwbm.setGithubToken(campaign.id, value)
+    if (!result.ok) return setMessage({ ok: false, text: result.message })
+    setGithub(result.github)
+    setToken('')
+    setMessage({ ok: true, text: value === null ? 'Token removed.' : 'Token saved, encrypted on this PC.' })
+  }
+  const saveRepo = async () => {
+    const result = await window.rwbm.setPublishRepo(campaign.id, repo)
+    if (!result.ok) return setMessage({ ok: false, text: result.message })
+    onView(result.view)
+    setRepo(result.view.repo ?? '')
+    setMessage({ ok: true, text: 'Repository saved.' })
+  }
+  const check = async () => {
+    setBusy('Asking GitHub…')
+    setMessage(undefined)
+    const result = await window.rwbm.checkPublishing(campaign.id)
+    setBusy(undefined)
+    setMessage({ ok: result.ok, text: result.message })
+  }
+  const publish = async (overwrite = false) => {
+    setBusy('Building, encrypting and sending the boards…')
+    setMessage(undefined)
+    const result = await window.rwbm.publishBoards(campaign.id, overwrite)
+    setBusy(undefined)
+    if (!result.ok && result.overwrite) {
+      if (window.confirm(`${result.message}\n\nPublish anyway?`)) return publish(true)
+      return setMessage({ ok: false, text: 'Not published.' })
+    }
+    if (result.ok) onView(result.view)
+    setMessage({ ok: result.ok, text: result.message })
+  }
+
+  const ready = github?.hasToken === true && view.repo !== undefined
+
   return (
-    <div className="result">
-      <h2>
-        {board.team.name}: {board.campaign.name}
-      </h2>
+    <section className="panel">
+      <h2>Publish to the web</h2>
       <p className="muted">
-        Board as of {when(publishedAt)} (version {board.version}). Game time {formatGameTime(board.gameTime)}.
+        The boards go to a GitHub Pages site: a free web page on GitHub. Everything about your campaign on it is encrypted; only your players&apos; codes open
+        it. The page&apos;s own code and the map sheets are public.
       </p>
-      <h3>Roster</h3>
-      <ul>
-        {board.roster.map((p, i) => (
-          <li key={i}>
-            {[p.rank, p.name].filter(Boolean).join(' ')}
-            {p.role ? `, ${p.role}` : ''} ({p.status})
+      <details>
+        <summary>Setting up, once (about ten minutes)</summary>
+        <ol>
+          <li>
+            Make a free account at <strong>github.com</strong> if you have none.
           </li>
-        ))}
-      </ul>
-      {board.order && (
-        <>
-          <h3>Order: {board.order.title}</h3>
-          {board.order.sections.map((s, i) => (
-            <p key={i}>
-              <strong>{s.heading}</strong> {s.body}
-            </p>
-          ))}
-        </>
+          <li>
+            Make a new <strong>public</strong> repository (the + at the top right, then New repository), for example <code>team-boards</code>. Tick{' '}
+            <strong>Add a README file</strong>: GitHub cannot publish to an empty repository.
+          </li>
+          <li>
+            Make a token: your picture at the top right → Settings → Developer settings → Personal access tokens → <strong>Fine-grained tokens</strong> →
+            Generate new token. Give it a name, an expiry (up to a year), <strong>Only select repositories</strong> with your new repository, and under
+            Repository permissions set <strong>Contents</strong> to <strong>Read and write</strong>. Nothing else. Generate it and copy it.
+          </li>
+          <li>Paste the token below and name the repository as owner/name, then press Check.</li>
+          <li>Press Publish.</li>
+          <li>
+            Once, after the first Publish: in the repository, Settings → Pages → Build and deployment → <strong>Deploy from a branch</strong>, branch{' '}
+            <strong>gh-pages</strong>, folder <strong>/ (root)</strong>, Save. The site is up about a minute later at the address shown here.
+          </li>
+        </ol>
+      </details>
+
+      <h3>GitHub token: {github ? (github.hasToken ? `saved (${github.hint})` : 'none') : '…'}</h3>
+      <p className="muted">Kept encrypted on this PC for every campaign, never in a campaign file. The app uses it only to publish.</p>
+      <div className="field-row">
+        <label className="field">
+          {github?.hasToken ? 'New token' : 'Token'}
+          <input type="password" autoComplete="off" value={token} placeholder="github_pat_…" onChange={(e) => setToken(e.target.value)} />
+        </label>
+        <div className="button-row">
+          <button onClick={() => void saveToken(token)} disabled={token.trim() === ''}>
+            Save token
+          </button>
+          {github?.hasToken && (
+            <button className="danger" onClick={() => window.confirm('Remove the GitHub token from this PC?') && void saveToken(null)}>
+              Remove
+            </button>
+          )}
+        </div>
+      </div>
+
+      <h3>Repository</h3>
+      <div className="field-row">
+        <label className="field">
+          owner/name
+          <input value={repo} placeholder="myname/team-boards" onChange={(e) => setRepo(e.target.value)} />
+        </label>
+        <div className="button-row">
+          <button className="secondary" onClick={() => void saveRepo()} disabled={repo.trim() === '' || repo.trim() === view.repo}>
+            Save
+          </button>
+        </div>
+      </div>
+      {view.url && (
+        <p>
+          Players open: <strong>{view.url}</strong>
+        </p>
       )}
-      <h3>Leads and taskings ({board.items.length})</h3>
-      <ul>
-        {board.items.map((item) => (
-          <li key={item.id}>
-            {item.type}: {item.target} ({item.status})
-          </li>
-        ))}
-      </ul>
-      <h3>Intel reports ({board.reports.length}) and spot reports ({board.spotReports.length})</h3>
-      <ul>
-        {board.reports.map((r) => (
-          <li key={`r${r.id}`}>
-            {r.subject} ({r.source}, {r.grade})
-          </li>
-        ))}
-        {board.spotReports.map((s) => (
-          <li key={`s${s.id}`}>
-            {s.belief} ({s.status})
-          </li>
-        ))}
-      </ul>
-      {board.afterAction && (
-        <>
-          <h3>After action report: {board.afterAction.title}</h3>
-          <ul>
-            {board.afterAction.report.tasks.map((t, i) => (
-              <li key={i}>
-                {t.name || t.task}: {t.outcomeText}
-              </li>
-            ))}
-          </ul>
-        </>
+
+      <div className="button-row">
+        <button className="secondary" onClick={() => void check()} disabled={!ready || busy !== undefined}>
+          Check
+        </button>
+        <button onClick={() => void publish()} disabled={!ready || busy !== undefined}>
+          Publish
+        </button>
+      </div>
+      {busy && <Busy>{busy}</Busy>}
+      {message && <p className={message.ok ? 'ok' : 'issues error'}>{message.ok ? '✓' : '✗'} {message.text}</p>}
+      {view.lastPublish && (
+        <p className="muted">
+          Last Publish {boardTime(view.lastPublish.at)} to {view.lastPublish.repo}: {view.lastPublish.ok ? view.lastPublish.message : `failed. ${view.lastPublish.message}`}
+        </p>
       )}
-      {board.debrief && <p>Debrief open for {board.debrief.title}: {board.debrief.questions.length} questions.</p>}
-      <p className="muted">
-        Operations Map: {board.map.notes.length} notes, {board.map.strokes.length} pencil lines, {board.map.strings.length} strings. Unit Journal:{' '}
-        {board.journal.entries.length} entries{board.journal.background ? ' and the background' : ''}.
-      </p>
-    </div>
+    </section>
   )
 }
 
@@ -174,7 +235,7 @@ function TryCode({ campaign }: { campaign: CampaignSummary }) {
   const [files, setFiles] = useState<Record<string, string>>()
   const [summary, setSummary] = useState<string>()
   const [code, setCode] = useState('')
-  const [opened, setOpened] = useState<{ board: TeamBoard; publishedAt: string }>()
+  const [opened, setOpened] = useState<TeamBoard>()
   const [message, setMessage] = useState<string>()
   const [busy, setBusy] = useState<string>()
 
@@ -197,39 +258,46 @@ function TryCode({ campaign }: { campaign: CampaignSummary }) {
     const result = await openSite(code, async (path) => files[path])
     setBusy(undefined)
     if (!result.ok) return setMessage(result.message)
-    setOpened({ board: result.board, publishedAt: result.publishedAt })
+    setOpened(result.board)
   }
 
   return (
-    <section className="panel">
-      <h2>Try a code</h2>
-      <p className="muted">
-        Builds every team&apos;s board and encrypts it exactly as a Publish would, without sending anything anywhere. Then type a code to open a board the way a
-        player&apos;s browser will. Use it to check what a team will see before you publish.
-      </p>
-      <div className="button-row">
-        <button onClick={() => void build()} disabled={busy !== undefined}>
-          {files ? 'Build the boards again' : 'Build the boards'}
-        </button>
-        {summary && <span className="ok">✓ {summary}</span>}
-      </div>
-      {files && (
-        <div className="field-row">
-          <label className="field">
-            Code
-            <input value={code} placeholder="XXXX-XXXX-XXXX" onChange={(e) => setCode(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && void open()} />
-          </label>
-          <div className="button-row">
-            <button onClick={() => void open()} disabled={busy !== undefined || code.trim() === ''}>
-              Open board
-            </button>
-          </div>
+    <>
+      <section className="panel">
+        <h2>Try a code</h2>
+        <p className="muted">
+          Builds every team&apos;s board and encrypts it exactly as a Publish would, without sending anything anywhere. Then type a code to open a board the way a
+          player&apos;s browser will, and see below exactly what that player gets.
+        </p>
+        <div className="button-row">
+          <button onClick={() => void build()} disabled={busy !== undefined}>
+            {files ? 'Build the boards again' : 'Build the boards'}
+          </button>
+          {summary && <span className="ok">✓ {summary}</span>}
         </div>
-      )}
-      {busy && <Busy>{busy}</Busy>}
-      {message && <p className="issues error">✗ {message}</p>}
-      {opened && <BoardView board={opened.board} publishedAt={opened.publishedAt} />}
-    </section>
+        {files && (
+          <div className="field-row">
+            <label className="field">
+              Code
+              <input value={code} placeholder="XXXX-XXXX-XXXX" onChange={(e) => setCode(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && void open()} />
+            </label>
+            <div className="button-row">
+              <button onClick={() => void open()} disabled={busy !== undefined || code.trim() === ''}>
+                Open board
+              </button>
+              {opened && (
+                <button className="secondary" onClick={() => setOpened(undefined)}>
+                  Close board
+                </button>
+              )}
+            </div>
+          </div>
+        )}
+        {busy && <Busy>{busy}</Busy>}
+        {message && <p className="issues error">✗ {message}</p>}
+      </section>
+      {opened && <BoardView board={opened} />}
+    </>
   )
 }
 
@@ -245,12 +313,19 @@ export function PlayerAccess({ campaign }: { campaign: CampaignSummary }) {
       <section className="panel">
         <h1>Player Access</h1>
         <p className="muted">
-          Your players will read their own team&apos;s board in a web browser: the order, leads or taskings, reports, the Operations Map, the after action report
-          and the journal, and nothing of the enemy. Each board is encrypted, and only that team&apos;s codes open it. Publishing to the web comes next; for now you
-          can issue codes and try them here.
+          Your players read their own team&apos;s board in a web browser: the order, leads or taskings, reports, the Operations Map, the after action report and the
+          journal, and nothing of the enemy. Each board is encrypted, and only that team&apos;s codes open it. Publish after anything players should see has
+          changed.
         </p>
       </section>
-      {view ? <Codes campaign={campaign} view={view} onView={setView} /> : <section className="panel">Loading…</section>}
+      {view ? (
+        <>
+          <Codes campaign={campaign} view={view} onView={setView} />
+          <Publishing campaign={campaign} view={view} onView={setView} />
+        </>
+      ) : (
+        <section className="panel">Loading…</section>
+      )}
       <TryCode campaign={campaign} />
     </>
   )

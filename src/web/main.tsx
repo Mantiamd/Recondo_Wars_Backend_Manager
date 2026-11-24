@@ -1,0 +1,125 @@
+import { StrictMode, useEffect, useState } from 'react'
+import { createRoot } from 'react-dom/client'
+import type { TeamBoard } from '../shared/board'
+import { openSite } from '../shared/boardCrypto'
+import { BoardView } from '../renderer/BoardView'
+import '../renderer/styles.css'
+
+// The players' page (docs/PLAYER_ACCESS_PROPOSAL.md section 9), published to GitHub Pages beside the encrypted
+// boards. A player types their code; the page opens their team's board in the browser. Nothing is sent anywhere.
+//
+// This file and everything it imports are published in the clear, so it may import only the board's types,
+// boardCrypto and BoardView. tests/webBundle.test.ts checks this.
+
+const REMEMBER = 'rwbm-code'
+
+const remembered = (): string => {
+  try {
+    return localStorage.getItem(REMEMBER) ?? ''
+  } catch {
+    return ''
+  }
+}
+const remember = (code: string | undefined) => {
+  try {
+    if (code) localStorage.setItem(REMEMBER, code)
+    else localStorage.removeItem(REMEMBER)
+  } catch {
+    // Private windows may refuse storage; signing in still works.
+  }
+}
+
+// A published file, never from the browser's cache: board files are renamed at every Publish.
+const read = async (path: string): Promise<string | undefined> => {
+  try {
+    const response = await fetch(path, { cache: 'no-store' })
+    return response.ok ? await response.text() : undefined
+  } catch {
+    return undefined
+  }
+}
+
+function Page() {
+  const [code, setCode] = useState(remembered)
+  const [keep, setKeep] = useState(remembered() !== '')
+  const [board, setBoard] = useState<TeamBoard>()
+  const [message, setMessage] = useState<string>()
+  const [busy, setBusy] = useState(false)
+  const supported = typeof globalThis.crypto?.subtle !== 'undefined'
+
+  const signIn = async (typed: string) => {
+    setBusy(true)
+    setMessage(undefined)
+    let result = await openSite(typed, read)
+    // A Publish may have landed between reading the index and the board: read both again once.
+    if (!result.ok && result.message.includes('missing')) result = await openSite(typed, read)
+    setBusy(false)
+    if (!result.ok) return setMessage(result.message)
+    remember(keep ? typed : undefined)
+    setBoard(result.board)
+  }
+
+  useEffect(() => {
+    if (supported && code !== '') void signIn(code)
+    // Only on first load, with a remembered code.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
+
+  if (!supported) {
+    return (
+      <section className="panel">
+        <h1>Team Board</h1>
+        <p>This browser cannot open the board. Use a current version of Chrome, Edge, Firefox or Safari.</p>
+      </section>
+    )
+  }
+  if (board) {
+    return (
+      <main style={{ maxWidth: 1100, margin: '0 auto', padding: 16 }}>
+        <div className="button-row">
+          <button className="secondary" onClick={() => void signIn(code)} disabled={busy}>
+            Check for a newer board
+          </button>
+          <button
+            className="secondary"
+            onClick={() => {
+              remember(undefined)
+              setBoard(undefined)
+              setCode('')
+            }}
+          >
+            Sign out
+          </button>
+        </div>
+        <BoardView board={board} />
+      </main>
+    )
+  }
+  return (
+    <main style={{ maxWidth: 520, margin: '10vh auto', padding: 16 }}>
+      <section className="panel">
+        <h1>Team Board</h1>
+        <p className="muted">Enter the code your Game Master gave you.</p>
+        <label className="field">
+          Code
+          <input value={code} autoComplete="off" placeholder="XXXX-XXXX-XXXX" onChange={(e) => setCode(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && !busy && void signIn(code)} />
+        </label>
+        <label>
+          <input type="checkbox" checked={keep} onChange={(e) => setKeep(e.target.checked)} /> Remember me on this device
+        </label>
+        <div className="button-row">
+          <button onClick={() => void signIn(code)} disabled={busy || code.trim() === ''}>
+            {busy ? 'Opening…' : 'Open board'}
+          </button>
+        </div>
+        {message && <p className="issues error">✗ {message}</p>}
+      </section>
+    </main>
+  )
+}
+
+createRoot(document.getElementById('root')!).render(
+  <StrictMode>
+    <Page />
+  </StrictMode>
+)

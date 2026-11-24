@@ -14,7 +14,7 @@ import type { MapImportResult, MapLayers, MapProbe, MapResult, MapSummary, NewMa
 import type { Point } from './mapSearch'
 import type { ResultSummary } from './rw2/exportDocument'
 import type { Issue } from './rw2/issues'
-import type { PlayerAccessResult, PlayerAccessView, PreviewSiteResult } from './playerAccess'
+import type { GitHubStatus, GitHubTokenResult, PlayerAccessResult, PlayerAccessView, PreviewSiteResult, PublishResult } from './playerAccess'
 import type { NewMapString, NewPinnedNote, NewStroke, PinnedNoteChange, TocMapResult, TocMapView, TocStringResult, TocStrokeResult } from './tocMap'
 
 export type CampaignResult = { ok: true; campaign: CampaignSummary } | { ok: false; message: string }
@@ -230,4 +230,11 @@ export interface RwbmApi {
   revokePlayerCode: (campaignId: string, person: number) => Promise<PlayerAccessResult>
   // Every team's board, encrypted exactly as a Publish would make it, for trying a code on this PC.
   previewBoards: (campaignId: string) => Promise<PreviewSiteResult>
+  // Publishing to GitHub Pages. The token is the app's and never comes back to the window, only whether there is
+  // one. Setting it, the repository and publishing work only in Dev mode. checkPublishing only reads.
+  githubStatus: () => Promise<GitHubStatus>
+  setGithubToken: (campaignId: string, token: string | null) => Promise<GitHubTokenResult>
+  setPublishRepo: (campaignId: string, repo: string) => Promise<PlayerAccessResult>
+  checkPublishing: (campaignId: string) => Promise<PublishResult>
+  publishBoards: (campaignId: string, overwrite?: boolean) => Promise<PublishResult>
 }

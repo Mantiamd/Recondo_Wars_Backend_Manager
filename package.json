@@ -5,13 +5,14 @@
   "private": true,
   "main": "out/main/index.js",
   "scripts": {
-    "dev": "electron-vite dev",
-    "build": "electron-vite build",
+    "dev": "npm run build:web && electron-vite dev",
+    "build": "electron-vite build && npm run build:web",
     "start": "electron-vite preview",
     "typecheck": "tsc --noEmit -p tsconfig.json",
     "test": "vitest run",
     "registry": "vitest run tests/registry.test.ts -u",
-    "e2e": "electron-vite build && node scripts/e2e.cjs"
+    "e2e": "npm run build && node scripts/e2e.cjs",
+    "build:web": "vite build -c vite.web.config.ts"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^1.9.0",

@@ -4,7 +4,7 @@ import { forTeam, grade, isActive, statusLabel, type IntelReport, type MissionIt
 import type { CampaignSummary } from './campaign'
 import { questionsFor, type DebriefQuestion } from './debrief'
 import { choiceLabel, type BriefingGuidance } from './guidance'
-import { dayOf, firstCycleOf, type Mission } from './mission'
+import { dayOf, firstCycleOf, formatGameTime, type Mission } from './mission'
 import type { CampaignProfile } from './profiles'
 import { missionIsKnown, missionSheet, STANDING_SHEET, tocNotes, tocSheets, type MapString, type PinnedNote, type Stroke, type TocMapInfo, type TocNote, type TocOperation, type TocSheet } from './tocMap'
 import { BELIEF_STATUS_LABELS, nameOf, type FieldValue, type WorldState } from './world'
@@ -126,8 +126,10 @@ export interface TeamBoard {
   publishedAt: string
   campaign: { name: string; profile: string }
   team: { id: number; name: string }
-  // The team's own clock: its mission's game time when it has one, otherwise the campaign's.
+  // The team's own clock: its mission's game time when it has one, otherwise the campaign's. gameTimeText is it in
+  // words, so the players' page needs none of the app's code to show it.
   gameTime: string
+  gameTimeText: string
   roster: BoardPerson[]
   items: BoardItem[]
   reports: BoardReport[]
@@ -199,6 +201,7 @@ export function teamBoard(sources: BoardSources, team: number, stamp: BoardStamp
     campaign: { name: campaign.name, profile: profile.label },
     team: { id: team, name: nameOf('team', record.values) },
     gameTime: inHand?.time ?? campaign.gameTime,
+    gameTimeText: formatGameTime(inHand?.time ?? campaign.gameTime),
     roster: state.person
       .filter((p) => p.values.team === team)
       .map((p) => ({ rank: text(p.values.rank), name: nameOf('person', p.values), role: text(p.values.role), status: text(p.values.status) })),
