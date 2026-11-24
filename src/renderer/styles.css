@@ -1723,3 +1723,14 @@ input.short {
   display: block;
   margin: 0.25rem 0;
 }
+
+/* The board's map (BoardView.tsx): a note not sent yet, and notes dimmed while a tool is in hand, as on the TOC Map. */
+.toc-note.draft {
+  outline: 2px dashed #1c2750;
+  outline-offset: 2px;
+  opacity: 0.9;
+  cursor: default;
+}
+.toc-note.in-the-way {
+  opacity: 0.55;
+}

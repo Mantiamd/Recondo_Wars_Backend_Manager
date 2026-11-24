@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type PointerEvent } from 'react'
+import { useEffect, useRef, useState, type CSSProperties, type PointerEvent, type ReactNode } from 'react'
 import type { TeamBoard } from '../shared/board'
 import { MARK_LIMITS, MARK_PAPERS, MARK_PENS, markLength, thinLine, type MapMark, type MarkPoint } from '../shared/mapMark'
 import { mapSheet } from './mapImages'
@@ -102,7 +102,49 @@ function zoomAbout(view: View, factor: number, cx: number, cy: number, size: num
   return clampView({ zoom, x: cx - (cx - view.x) * k, y: cy - (cy - view.y) * k }, size)
 }
 
-const lengthText = (metres: number) => (metres >= 1000 ? `${(metres / 1000).toFixed(2)} km` : `${Math.round(metres)} m`)
+// Distances, bearings and grids as the in-app Operations Map writes them (TocMap.tsx, gridOf and bearing in
+// mapSearch.ts), so a string reads the same in both. Copied rather than imported: the page may not import app code.
+const lengthText = (m: number) => (m >= 1000 ? `${(m / 1000).toFixed(m >= 10000 ? 1 : 2)} km` : `${Math.round(m)} m`)
+const degrees = (d: number) => `${String(d).padStart(3, '0')}°`
+const bearingOf = (a: MarkPoint, b: MarkPoint) => (Math.round((Math.atan2(b[0] - a[0], b[1] - a[1]) * 180) / Math.PI) + 360) % 360
+const gridText = ([x, y]: MarkPoint) => {
+  const part = (v: number) => String(Math.max(0, Math.floor(v / 10))).padStart(4, '0')
+  return `${part(x)} ${part(y)}`
+}
+// A note's tilt, the same for the same note every time (as the in-app map, tiltOf in TocMap.tsx).
+function tiltOf(key: string): number {
+  let h = 0
+  for (const c of key) h = (h * 31 + c.charCodeAt(0)) | 0
+  return ((Math.abs(h) % 90) - 45) / 10
+}
+const spacedGrid = (grid: string) => (/^\d{8}$/.test(grid) ? `${grid.slice(0, 4)} ${grid.slice(4)}` : grid)
+
+// A paper note hanging from its push pin, as on the in-app map (the toc-note styles). It is drawn at screen size
+// whatever the zoom: the wrapper sits at the grid and undoes the map's zoom.
+function PaperNote({ at, zoom, size, paper, tilt, className, title, children, onClick }: {
+  at: { left: string; top: string }
+  zoom: number
+  size: number
+  paper: string
+  tilt: number
+  className?: string
+  title: string
+  children: ReactNode
+  onClick?: () => void
+}) {
+  const wrap = { position: 'absolute', ...at, width: 0, height: 0, transformOrigin: '0 0', transform: `scale(${1 / zoom})`, '--note': `${size}px` } as CSSProperties
+  const style = { left: 0, top: 0, '--tilt': `${tilt}deg` } as CSSProperties
+  return (
+    <div style={wrap}>
+      <button type="button" className={['toc-note', `paper-${paper}`, className].filter(Boolean).join(' ')} style={style} title={title} onClick={onClick}>
+        <span className="toc-pin" />
+        {children}
+      </button>
+    </div>
+  )
+}
+
+const legsOf = (points: MarkPoint[]) => points.slice(1).map((to, i) => ({ from: points[i]!, to, distance: Math.hypot(to[0] - points[i]![0], to[1] - points[i]![1]), bearing: bearingOf(points[i]!, to) }))
 
 function BoardMap({ board, onMark }: { board: TeamBoard; onMark?: SendMark }) {
   const [mapName, setMapName] = useState(board.map.maps[0]?.worldName)
@@ -123,6 +165,8 @@ function BoardMap({ board, onMark }: { board: TeamBoard; onMark?: SendMark }) {
   const [sending, setSending] = useState(false)
   // Zoom and pan: pinch with two fingers (or the mouse wheel, or the buttons); in Look one finger drags once zoomed.
   const [view, setView] = useState<View>({ zoom: 1, x: 0, y: 0 })
+  // The string whose tag is open, showing its legs.
+  const [openTag, setOpenTag] = useState<string>()
   const frameRef = useRef<HTMLDivElement>(null)
   const sheetRef = useRef<HTMLDivElement>(null)
   const fingers = useRef(new Map<number, { x: number; y: number }>())
@@ -245,8 +289,18 @@ function BoardMap({ board, onMark }: { board: TeamBoard; onMark?: SendMark }) {
     const size = sizeOf()
     setView((v) => zoomAbout(v, factor, size / 2, size / 2, size))
   }
-  // Pins and lines keep their size on screen as the sheet is zoomed.
-  const pinR = 0.004 / view.zoom
+  // Notes are small on the whole sheet and grow as the map is zoomed in, as on the in-app map.
+  const noteSize = Math.round(42 + 50 * Math.min(1, Math.log(view.zoom) / Math.log(4)))
+  const stacks = new Map<string, typeof notes>()
+  for (const n of notes) if (!n.area) stacks.set(n.grid, [...(stacks.get(n.grid) ?? []), n])
+  // Where a point of the map sits on the sheet, as CSS.
+  const at = ([x, y]: MarkPoint) => ({ left: `${fx(x) * 100}%`, top: `${fy(y) * 100}%` })
+  // The strings on this map: those up on the board, those waiting to be sent, and the one being run now.
+  const shownStrings: { key: string; points: MarkPoint[]; draft: boolean }[] = [
+    ...board.map.strings.filter((str) => str.map === map.worldName).map((str) => ({ key: `s${str.id}`, points: str.points as MarkPoint[], draft: false })),
+    ...strings.filter((str) => str.map === map.worldName).map((str, i) => ({ key: `d${i}`, points: str.points, draft: true })),
+    ...(pins.length > 0 ? [{ key: 'hand', points: pins, draft: true }] : [])
+  ]
   // The string being run now counts as waiting once it has two pins.
   const allStrings = [...strings, ...(pins.length >= 2 ? [{ map: map.worldName, points: pins }] : [])]
   const waiting = [draftNotes.length ? count(draftNotes.length, 'note') : '', lines.length ? count(lines.length, 'line') : '', allStrings.length ? count(allStrings.length, 'string') : '']
@@ -361,80 +415,115 @@ function BoardMap({ board, onMark }: { board: TeamBoard; onMark?: SendMark }) {
             .map((s) => (
               <polyline key={s.id} points={s.points.map(([x, y]) => `${fx(x)},${fy(y)}`).join(' ')} fill="none" stroke={PEN_COLOURS[s.pen] ?? '#000'} strokeWidth={2} vectorEffect="non-scaling-stroke" />
             ))}
-          {board.map.strings
-            .filter((s) => s.map === map.worldName)
-            .map((s) => (
-              <polyline key={`s${s.id}`} points={s.points.map(([x, y]) => `${fx(x)},${fy(y)}`).join(' ')} fill="none" stroke="#7a1f1f" strokeWidth={1.5} strokeDasharray="4 3" vectorEffect="non-scaling-stroke" />
-            ))}
           {/* What the player has drawn but not sent yet. */}
           {[...lines.filter((l) => l.map === map.worldName), ...(drawing ? [{ pen, points: drawing }] : [])].map((l, i) => (
             <polyline key={`new${i}`} points={line(l.points)} fill="none" stroke={PEN_COLOURS[l.pen] ?? '#000'} strokeWidth={2.5} strokeOpacity={0.75} vectorEffect="non-scaling-stroke" />
           ))}
-          {[...strings.filter((str) => str.map === map.worldName).map((str) => str.points), pins].map((points, i) =>
-            points.length > 1 ? <polyline key={`str${i}`} points={line(points)} fill="none" stroke="#7a1f1f" strokeWidth={2} strokeDasharray="4 3" vectorEffect="non-scaling-stroke" /> : null
-          )}
-          {[...strings.filter((str) => str.map === map.worldName).flatMap((str) => str.points), ...pins, ...(pinAt ? [pinAt] : [])].map(([x, y], i) => (
-            <circle key={`pin${i}`} cx={fx(x)} cy={fy(y)} r={pinR} fill="#b3261e" stroke="#fff" strokeWidth={1} vectorEffect="non-scaling-stroke" />
-          ))}
-          {notes
-            .filter((n) => n.area)
-            .map((n) => (
-              <rect key={n.key} x={fx(n.area!.sw[0])} y={fy(n.area!.ne[1])} width={fx(n.area!.ne[0]) - fx(n.area!.sw[0])} height={fy(n.area!.sw[1]) - fy(n.area!.ne[1])} fill="none" stroke="#b8860b" strokeWidth={2} strokeDasharray="6 4" vectorEffect="non-scaling-stroke" />
-            ))}
         </svg>
         {notes
-          .filter((n) => !n.area)
+          .filter((n) => n.area)
           .map((n) => (
-            <button
-              key={n.key}
-              title={n.title}
-              onClick={() => setOpen(n.key)}
+            <div
+              key={`area-${n.key}`}
+              className={['toc-area', `paper-${n.paper}`, n.old && 'old'].filter(Boolean).join(' ')}
               style={{
-                position: 'absolute',
-                left: `${fx(n.pos[0]) * 100}%`,
-                top: `${fy(n.pos[1]) * 100}%`,
-                transform: 'translate(-50%, -100%)',
-                padding: `${2 / view.zoom}px ${6 / view.zoom}px`,
-                fontSize: 11 / view.zoom,
-                maxWidth: 140 / view.zoom,
-                whiteSpace: 'nowrap',
-                overflow: 'hidden',
-                textOverflow: 'ellipsis',
-                background: PAPER_COLOURS[n.paper] ?? '#fff',
-                color: '#1d1d1b',
-                border: `${1 / view.zoom}px solid #00000055`,
-                opacity: n.old ? 0.6 : 1
+                left: `${fx(n.area!.sw[0]) * 100}%`,
+                top: `${fy(n.area!.ne[1]) * 100}%`,
+                width: `${(fx(n.area!.ne[0]) - fx(n.area!.sw[0])) * 100}%`,
+                height: `${(fy(n.area!.sw[1]) - fy(n.area!.ne[1])) * 100}%`,
+                borderWidth: 2 / view.zoom
               }}
-            >
-              {n.stamp ? `${n.stamp}: ` : ''}
-              {n.title}
-            </button>
+            />
           ))}
+        {/* Strings as on the in-app map: twine with a twist, a steel push pin at every turn, a tag with the length. */}
+        <svg className="toc-string" viewBox="0 0 1 1" preserveAspectRatio="none" style={{ position: 'absolute', inset: 0, width: '100%', height: '100%', overflow: 'visible', pointerEvents: 'none' }}>
+          {shownStrings.map((str) =>
+            str.points.length > 1 ? (
+              <g key={str.key}>
+                <polyline className="twine" points={line(str.points)} vectorEffect="non-scaling-stroke" />
+                <polyline className="twist" points={line(str.points)} vectorEffect="non-scaling-stroke" />
+              </g>
+            ) : null
+          )}
+        </svg>
+        {shownStrings.map((str) => {
+          const legs = legsOf(str.points)
+          const isOpen = openTag === str.key
+          const end = str.points[str.points.length - 1]!
+          const total = `${lengthText(legs.reduce((sum, leg) => sum + leg.distance, 0))}${legs.length === 1 ? ` at ${degrees(legs[0]!.bearing)}` : ''}`
+          return (
+            <div key={str.key}>
+              {str.points.map((pt, i) => (
+                <span key={i} className="toc-pin string-pin" style={{ ...at(pt), transform: `scale(${1 / view.zoom})` }} onClick={() => setOpenTag(isOpen ? undefined : str.key)} />
+              ))}
+              {isOpen &&
+                legs.length > 1 &&
+                legs.map((leg, i) => (
+                  <span key={i} className="toc-leg" style={{ ...at([(leg.from[0] + leg.to[0]) / 2, (leg.from[1] + leg.to[1]) / 2]), transformOrigin: '0 0', transform: `scale(${1 / view.zoom}) translate(-50%, -50%)` }}>
+                    {lengthText(leg.distance)}
+                  </span>
+                ))}
+              {legs.length > 0 && (
+                <button
+                  type="button"
+                  className={`toc-ruler-tag${isOpen ? ' open' : ''}`}
+                  style={{ ...at(end), transformOrigin: '-12px -10px', transform: `scale(${1 / view.zoom})`, ...(str.draft ? { opacity: 0.85, borderStyle: 'dashed' } : {}) }}
+                  onClick={() => setOpenTag(isOpen ? undefined : str.key)}
+                >
+                  {total}
+                  {isOpen && (
+                    <small>
+                      {legs.length > 1 ? (
+                        legs.map((leg, i) => (
+                          <span key={i}>
+                            Leg {i + 1}: {lengthText(leg.distance)} at {degrees(leg.bearing)}
+                          </span>
+                        ))
+                      ) : (
+                        <span>
+                          from {gridText(legs[0]!.from)} to {gridText(legs[0]!.to)}
+                        </span>
+                      )}
+                      {str.draft && <span>Not sent yet</span>}
+                    </small>
+                  )}
+                </button>
+              )}
+            </div>
+          )
+        })}
+        {pinAt && <span className="toc-pin ghost" style={{ ...at(pinAt), transform: `scale(${1 / view.zoom})` }} />}
+        {/* The notes: paper hanging from a push pin, as on the in-app map. Notes at one grid share the pin and fan out. */}
+        {notes
+          .filter((n) => !n.area)
+          .map((n) => {
+            const stack = stacks.get(n.grid) ?? [n]
+            const fan = stack.length > 1 ? (stack.indexOf(n) - (stack.length - 1) / 2) * Math.min(26, 70 / (stack.length - 1)) : 0
+            return (
+              <PaperNote
+                key={n.key}
+                at={at(n.pos as MarkPoint)}
+                zoom={view.zoom}
+                size={noteSize}
+                paper={n.paper}
+                tilt={tiltOf(n.key) + fan}
+                className={[n.old && 'old', n.key === open && 'selected', onMark && tool !== 'look' && 'in-the-way'].filter(Boolean).join(' ')}
+                title={`${n.title} · grid ${spacedGrid(n.grid)}`}
+                onClick={() => setOpen(n.key)}
+              >
+                <span className="toc-note-text">{n.title}</span>
+                <span className="toc-note-grid">{spacedGrid(n.grid)}</span>
+                {n.stamp && <span className="toc-stamp">{n.stamp}</span>}
+              </PaperNote>
+            )
+          })}
         {draftNotes
           .filter((n) => n.map === map.worldName)
           .map((n, i) => (
-            <div
-              key={`draft${i}`}
-              title={`${n.title} (not sent yet)`}
-              style={{
-                position: 'absolute',
-                left: `${fx(n.pos[0]) * 100}%`,
-                top: `${fy(n.pos[1]) * 100}%`,
-                transform: 'translate(-50%, -100%)',
-                padding: `${2 / view.zoom}px ${6 / view.zoom}px`,
-                fontSize: 11 / view.zoom,
-                maxWidth: 140 / view.zoom,
-                whiteSpace: 'nowrap',
-                overflow: 'hidden',
-                textOverflow: 'ellipsis',
-                background: PAPER_COLOURS[n.paper] ?? '#fff',
-                color: '#1d1d1b',
-                border: `${1 / view.zoom}px dashed #1d1d1b`,
-                opacity: 0.85
-              }}
-            >
-              {n.title}
-            </div>
+            <PaperNote key={`draft${i}`} at={at(n.pos)} zoom={view.zoom} size={noteSize} paper={n.paper} tilt={tiltOf(`draft${i}${n.title}`)} className="draft" title={`${n.title} (not sent yet)`}>
+              <span className="toc-note-text">{n.title}</span>
+              <span className="toc-note-grid">{gridText(n.pos)}</span>
+            </PaperNote>
           ))}
         {/* With a tool in hand, the notes on the map are not buttons: a tap on one places a pin there instead. */}
         {onMark && tool !== 'look' && <div style={{ position: 'absolute', inset: 0 }} />}
