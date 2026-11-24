@@ -9,6 +9,7 @@ import { ConnectionsCard } from '../Connections'
 import { PlayerDiscord } from './PlayerDiscord'
 import { PlayerSchedule } from './PlayerSchedule'
 import { PlayerInbox } from './PlayerInbox'
+import { LEVELS, SETUP_LEVELS, type SetupLevel, type SetupStepView, type SetupView, type StepState } from '../../shared/playerSetup'
 
 // Player Access (docs/PLAYER_ACCESS_PROPOSAL.md): the Game Master issues each player a personal code that opens
 // their team's board in a browser, and publishes the boards to a GitHub Pages site. The try-out builds and
@@ -421,6 +422,211 @@ function TryCode({ campaign }: { campaign: CampaignSummary }) {
   )
 }
 
+const MARK: Record<StepState, string> = { done: '✓', next: '▶', later: '·', optional: '○', attention: '✗' }
+const STATE_WORD: Record<StepState, string> = { done: 'Done', next: 'Next', later: '', optional: 'Optional', attention: 'Needs attention' }
+
+// What a step holds when it is open: its instructions and the panel that does it.
+function StepBody({ step, campaign, view, onView, onSetup }: { step: SetupStepView; campaign: CampaignSummary; view: PlayerAccessView; onView: (v: PlayerAccessView) => void; onSetup: (s: SetupView) => void }) {
+  const [message, setMessage] = useState<{ ok: boolean; text: string }>()
+  const [busy, setBusy] = useState(false)
+  const act = async (call: () => Promise<{ ok: boolean; message: string }>) => {
+    setBusy(true)
+    setMessage(undefined)
+    const result = await call()
+    setBusy(false)
+    setMessage({ ok: result.ok, text: result.message })
+    const fresh = await window.rwbm.playerAccess(campaign.id)
+    if (fresh) onView(fresh)
+  }
+  const said = message && <p className={message.ok ? 'ok' : 'issues error'}>{message.ok ? '✓' : '✗'} {message.text}</p>
+  switch (step.id) {
+    case 'site':
+      return (
+        <>
+          <ol>
+            <li>
+              Make a free account at <strong>github.com</strong> if you have none.
+            </li>
+            <li>
+              Make the site&apos;s repository: open <code style={{ userSelect: 'all' }}>https://github.com/new?name=team-boards&amp;visibility=public</code> in your browser,
+              tick <strong>Add a README file</strong>, and press <strong>Create repository</strong>.
+            </li>
+            <li>
+              Make a token for it: open <code style={{ userSelect: 'all' }}>https://github.com/settings/personal-access-tokens/new</code>, name it, choose{' '}
+              <strong>Only select repositories</strong> and your new repository, give it <strong>Contents: Read and write</strong>, and press{' '}
+              <strong>Generate token</strong>. Copy it.
+            </li>
+            <li>Paste the token and the repository (your-name/team-boards) below, press Check, then Publish.</li>
+          </ol>
+          <Publishing campaign={campaign} view={view} onView={onView} />
+        </>
+      )
+    case 'codes':
+      return (
+        <>
+          <p className="muted">
+            Send invites gives each player a code with the board&apos;s address. Players paired with their Discord account (Roster on the main menu → Discord) get
+            it in a direct message; for the rest it is shown here once, to hand over.
+          </p>
+          <Codes campaign={campaign} view={view} onView={onView} />
+        </>
+      )
+    case 'seen':
+      return (
+        <>
+          <ol>
+            <li>Give yourself a code: Send invite on your own row in step 2, if you have none.</li>
+            <li>Wait about ten minutes after the last Publish (GitHub keeps the old site that long).</li>
+            <li>
+              On your phone, open {view.url ? <strong>{view.url}</strong> : 'the site'} and sign in with your code. Tick Remember me.
+            </li>
+          </ol>
+          <p className="muted">
+            {view.inbox ? 'This ticks itself once a board has been opened and the app has collected the inbox (every five minutes, or Check inbox).' : 'Once you have seen your board, press the button.'}
+          </p>
+          <div className="button-row">
+            <button className={view.inbox ? 'secondary' : ''} disabled={busy} onClick={() => void window.rwbm.confirmSeen(campaign.id).then((r) => 'steps' in r && onSetup(r))}>
+              I saw my board
+            </button>
+            {view.inbox && (
+              <button className="secondary" disabled={busy} onClick={() => void act(() => window.rwbm.collectInbox(campaign.id))}>
+                Check inbox
+              </button>
+            )}
+          </div>
+          {said}
+        </>
+      )
+    case 'inbox':
+      return (
+        <>
+          <PlayerInbox campaign={campaign} view={view} onView={onView} />
+          <p className="muted">After setting it up, the boards are published on their own within a few minutes so they carry the inbox&apos;s address.</p>
+        </>
+      )
+    case 'report':
+      return (
+        <>
+          <ol>
+            <li>Wait about ten minutes after the inbox was set up, then press Check for a newer board on your phone.</li>
+            <li>Under the board, fill in Send a spot report (at least what you saw) and send it.</li>
+            <li>Press Check inbox here. The report is then in the S-2 Shop, sent by you.</li>
+          </ol>
+          <div className="button-row">
+            <button disabled={busy} onClick={() => void act(() => window.rwbm.collectInbox(campaign.id))}>
+              Check inbox
+            </button>
+          </div>
+          {said}
+        </>
+      )
+    case 'channels':
+    case 'commands':
+      return (
+        <>
+          <PlayerDiscord campaign={campaign} view={view} onView={onView} />
+          {step.id === 'commands' && (
+            <div className="button-row">
+              <button className="secondary" disabled={busy} onClick={() => void window.rwbm.checkConnections(campaign.id).then(() => window.rwbm.playerSetup(campaign.id)).then((r) => r && onSetup(r))}>
+                Check it works
+              </button>
+            </div>
+          )}
+        </>
+      )
+    case 'schedule':
+      return <PlayerSchedule campaign={campaign} />
+  }
+}
+
+// The setup wizard (docs/PLAYER_ACCESS_SETUP_PROPOSAL.md section 3): choose how much the group wants, then numbered
+// steps, each ticked only when the app has checked it works. One is open at a time.
+function SetupWizard({ campaign, view, onView }: { campaign: CampaignSummary; view: PlayerAccessView; onView: (v: PlayerAccessView) => void }) {
+  const [setup, setSetup] = useState<SetupView>()
+  const [open, setOpen] = useState<string>()
+  const [choosing, setChoosing] = useState(false)
+  const load = () => void window.rwbm.playerSetup(campaign.id).then(setSetup)
+  useEffect(() => {
+    load()
+    window.addEventListener('focus', load)
+    return () => window.removeEventListener('focus', load)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [campaign.id, view])
+  if (!setup) return null
+
+  const choose = async (level: SetupLevel) => {
+    const result = await window.rwbm.setSetupLevel(campaign.id, level)
+    if ('steps' in result) setSetup(result)
+    setChoosing(false)
+  }
+  if (!setup.level || choosing) {
+    return (
+      <section className="panel">
+        <h2>Set up Player Access</h2>
+        <p className="muted">How much does your group want? You can change this later; nothing set up is lost by lowering it.</p>
+        <div className="columns">
+          {SETUP_LEVELS.map((level) => (
+            <div key={level} className="brief-card">
+              <h3>{LEVELS[level].label}</h3>
+              <p>{LEVELS[level].what}</p>
+              <p className="muted">
+                Needs: {LEVELS[level].accounts}. About {LEVELS[level].minutes} minutes, once.
+              </p>
+              <button className={setup.level === level ? '' : 'secondary'} onClick={() => void choose(level)}>
+                {setup.level === level ? 'Keep ' : 'Choose '}
+                {LEVELS[level].label}
+              </button>
+            </div>
+          ))}
+        </div>
+      </section>
+    )
+  }
+
+  // The step open: the one asked for, else one needing attention, else the next.
+  const current = setup.steps.find((s) => s.id === open) ?? setup.steps.find((s) => s.state === 'attention') ?? setup.steps.find((s) => s.state === 'next')
+  return (
+    <section className="panel">
+      <h2>
+        Setup: {LEVELS[setup.level].label}
+        {setup.complete ? ' ✓ complete' : ''}
+      </h2>
+      <p className="muted">
+        {setup.complete
+          ? 'Everything for this level works. The Team boards card above shows if anything stops working.'
+          : 'Each step ticks itself once the app has checked it works.'}{' '}
+        <button className="link" onClick={() => setChoosing(true)}>
+          Change level
+        </button>
+      </p>
+      <ol style={{ listStyle: 'none', padding: 0 }}>
+        {setup.steps.map((step) => {
+          const isOpen = current?.id === step.id && (!setup.complete || open === step.id)
+          return (
+            <li key={step.id} style={{ borderTop: '1px solid var(--line)', padding: '6px 0' }}>
+              <button className="link" onClick={() => setOpen(isOpen ? '' : step.id)} style={{ textAlign: 'left' }}>
+                <strong>
+                  {MARK[step.state]} {step.n}. {step.title}
+                </strong>
+                {STATE_WORD[step.state] && <span className={step.state === 'attention' ? 'warning-text' : 'muted'}> · {STATE_WORD[step.state]}</span>}
+              </button>
+              {step.problem && <p className="warning-text">{step.problem}</p>}
+              {isOpen && (
+                <div>
+                  <p className="muted">
+                    {step.why} Done when {step.doneWhen}.
+                  </p>
+                  <StepBody step={step} campaign={campaign} view={view} onView={onView} onSetup={setSetup} />
+                </div>
+              )}
+            </li>
+          )
+        })}
+      </ol>
+    </section>
+  )
+}
+
 export function PlayerAccess({ campaign }: { campaign: CampaignSummary }) {
   const [view, setView] = useState<PlayerAccessView>()
 
@@ -434,23 +640,28 @@ export function PlayerAccess({ campaign }: { campaign: CampaignSummary }) {
         <h1>Player Access</h1>
         <p className="muted">
           Your players read their own team&apos;s board in a web browser: the order, leads or taskings, reports, the Operations Map, the after action report and the
-          journal, and nothing of the enemy. Each board is encrypted, and only that team&apos;s codes open it. Publish after anything players should see has
-          changed.
+          journal, and nothing of the enemy. Each board is encrypted, and only that team&apos;s codes open it.
         </p>
       </section>
       {view ? (
         <>
           <ConnectionsCard campaign={campaign} mode="dev" />
-          <Codes campaign={campaign} view={view} onView={setView} />
-          <Publishing campaign={campaign} view={view} onView={setView} />
-          <PlayerInbox campaign={campaign} view={view} onView={setView} />
-          <PlayerDiscord campaign={campaign} view={view} onView={setView} />
-          <PlayerSchedule campaign={campaign} />
+          <SetupWizard campaign={campaign} view={view} onView={setView} />
+          <details className="panel">
+            <summary>
+              <strong>Advanced: every setting</strong> <span className="muted">(codes one by one, publishing, the inbox, Discord, the hourly run, and a try-out)</span>
+            </summary>
+            <Codes campaign={campaign} view={view} onView={setView} />
+            <Publishing campaign={campaign} view={view} onView={setView} />
+            <PlayerInbox campaign={campaign} view={view} onView={setView} />
+            <PlayerDiscord campaign={campaign} view={view} onView={setView} />
+            <PlayerSchedule campaign={campaign} />
+            <TryCode campaign={campaign} />
+          </details>
         </>
       ) : (
         <section className="panel">Loading…</section>
       )}
-      <TryCode campaign={campaign} />
     </>
   )
 }

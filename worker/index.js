@@ -64,7 +64,7 @@ async function waitingFor(env, config, team) {
   let cursor
   for (let page = 0; page < 5; page++) {
     const listed = await env.INBOX.list({ prefix: 'msg:', limit: 1000, ...(cursor ? { cursor } : {}) })
-    for (const k of listed.keys) if (k.metadata && lookups[k.metadata.lookup] === team) count++
+    for (const k of listed.keys) if (k.metadata && k.metadata.kind !== 'opened' && lookups[k.metadata.lookup] === team) count++
     if (listed.list_complete) break
     cursor = listed.cursor
   }
@@ -98,6 +98,8 @@ async function answer(env, config, interaction) {
 // The receipt for a stored report, or nothing when the app gave no channel for that sign-in.
 async function receipt(env, message, now, post) {
   const config = await readConfig(env)
+  // A board opened is not a report: no receipt.
+  if (message.kind === 'opened') return
   const to = config && config.receipts && typeof message.lookup === 'string' ? config.receipts[message.lookup] : undefined
   if (!to || typeof to.hook !== 'string' || !WEBHOOK.test(to.hook)) return
   if (now - (lastReceipt.get(message.lookup) || 0) < RECEIPT_GAP) return
@@ -145,7 +147,7 @@ export default {
       arrivals = (arrivals + 1) % 1e9
       const key = `msg:${String(Date.now()).padStart(15, '0')}:${String(arrivals).padStart(9, '0')}:${crypto.randomUUID()}`
       const lookup = typeof m.lookup === 'string' ? m.lookup.slice(0, 100) : ''
-      await env.INBOX.put(key, text, { expirationTtl: KEEP_SECONDS, metadata: { lookup } })
+      await env.INBOX.put(key, text, { expirationTtl: KEEP_SECONDS, metadata: { lookup, kind: typeof m.kind === 'string' ? m.kind.slice(0, 20) : '' } })
       const sent = receipt(env, m, Date.now(), post)
       if (ctx && typeof ctx.waitUntil === 'function') ctx.waitUntil(sent)
       else await sent

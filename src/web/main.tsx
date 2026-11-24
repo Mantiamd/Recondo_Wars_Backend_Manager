@@ -63,6 +63,19 @@ function Page() {
     remember(keep ? typed : undefined)
     setBoard(result.board)
     setKeys(result.keys)
+    // Once per sign-in on this browser: tells the Game Master's app a board was opened (the setup wizard's "see it
+    // work"). It carries nothing but the signature.
+    if (result.board.inbox) {
+      const key = `rwbm-opened-${result.board.team.id}-${result.board.version}`
+      let told = false
+      try {
+        told = sessionStorage.getItem(key) !== null
+        sessionStorage.setItem(key, '1')
+      } catch {
+        // No storage: tell it anyway.
+      }
+      if (!told) void sendToInbox(result.board, result.keys, 'opened', {}).catch(() => undefined)
+    }
   }
 
   useEffect(() => {

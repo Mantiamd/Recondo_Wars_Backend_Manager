@@ -1,5 +1,6 @@
 import type { DebriefAnswers, DebriefQuestion } from './debrief'
 import type { ConnectionsView } from './connections'
+import type { SetupLevel, SetupView } from './playerSetup'
 import type { DiscordPerson, DiscordStatus, LinkPlan, LinkResult, Roster, RosterResult, RosterView } from './roster'
 import type { AccessMode, AccessResult, CampaignAccess, TransferResult } from './access'
 import type { AfterActionReport } from './afterAction'
@@ -277,6 +278,11 @@ export interface RwbmApi {
   matchDiscord: (matches: Record<string, { id: string; username: string } | null>) => Promise<RosterResult>
   // A new code for each player, sent by Discord direct message; those it cannot reach are listed once to hand over.
   sendInvites: (campaignId: string, everyone: boolean) => Promise<InvitesResult>
+  // The setup wizard (docs/PLAYER_ACCESS_SETUP_PROPOSAL.md section 3): its steps, the level chosen, and the Game
+  // Master saying they saw the board work (when there is no inbox to say so).
+  playerSetup: (campaignId: string) => Promise<SetupView | undefined>
+  setSetupLevel: (campaignId: string, level: SetupLevel) => Promise<SetupView | { ok: false; message: string }>
+  confirmSeen: (campaignId: string) => Promise<SetupView | { ok: false; message: string }>
   // One person's new invite (a new code), by Discord direct message or to hand over.
   sendInvite: (campaignId: string, person: number) => Promise<InvitesResult>
   setSchedule: (campaignId: string, on: boolean) => Promise<{ ok: true; message: string; schedule: ScheduleStatus } | { ok: false; message: string }>

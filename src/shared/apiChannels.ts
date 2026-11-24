@@ -117,6 +117,9 @@ export function makeApi(invoke: Invoke): RwbmApi {
     discordMembers: (server) => invoke('roster:discordMembers', server),
     matchDiscord: (matches) => invoke('roster:matchDiscord', matches),
     sendInvites: (campaignId, everyone) => invoke('players:sendInvites', campaignId, everyone),
+    playerSetup: (campaignId) => invoke('players:setup', campaignId),
+    setSetupLevel: (campaignId, level) => invoke('players:setupLevel', campaignId, level),
+    confirmSeen: (campaignId) => invoke('players:confirmSeen', campaignId),
     sendInvite: (campaignId, person) => invoke('players:sendInvite', campaignId, person),
     setSchedule: (campaignId, on) => invoke('players:setSchedule', campaignId, on === true)
   }

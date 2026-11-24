@@ -15,6 +15,7 @@ import { inviteText } from '../shared/playerAccess'
 import { cleanSpot, spotText } from '../shared/spotReport'
 import { ackInbox, CloudflareWorkers, configureInbox, inboxAnswers, readInbox, verifyCloudflareToken, type CfFetch, type InboxFetch, type InboxSettings, type ReceiptConfig } from './cloudflare'
 import { connectionLines, worstOf, type CheckResult, type ConnectionChecks, type ConnectionsView } from '../shared/connections'
+import { SETUP_LEVELS, setupSteps, type SetupLevel, type SetupView } from '../shared/playerSetup'
 import { identifyOnce, sendDirect, type OpenSocket } from './discord'
 import { cleanWebhook, commandsHealth, installUrl, isAppId, isBotToken, isPublicKey, postWebhook, registerCommands, webhookAlive, webhookHint, webhookPlace, type DiscordFetch } from './discord'
 import { nameOf, type Change } from '../shared/world'
@@ -50,6 +51,7 @@ import { WorldStore } from './storage/worldStore'
 //   players:announced    per team, the keys of what its channel has been told about (announce.ts)
 //   players:lastAnnounce when the app last posted headlines, and how that went
 //   players:publishedAt  when a Publish last reached GitHub, for the inbox's /status
+//   players:level        the setup wizard's level (basic, standard, full); players:seenAt when a board was first opened
 //   players:connections  the last outside checks of the Connections card (connections.ts)
 //   players:debriefs     per mission (its first cycle), each player's debrief answers sent from the board
 //   players:receiptsSent a fingerprint of where receipts go, as last given to the inbox; players:lastReceipts how it went
@@ -80,6 +82,8 @@ const BROUGHT = 'players:lastBrought'
 // How often the inbox is collected while the app is open, and how many message ids are remembered against replays.
 const DEBRIEFS = 'players:debriefs'
 const CONNECTIONS = 'players:connections'
+const LEVEL = 'players:level'
+const SEEN_BOARD = 'players:seenAt'
 // How often the outside checks of the Connections card run on their own.
 export const CHECK_MINUTES = 60
 const PUBLISHED_AT = 'players:publishedAt'
@@ -545,6 +549,11 @@ export class PlayerAccessService {
         }
         seen.add(signed.id)
         const person = people.find((p) => p.id === code.person)
+        // A board opened: kept once for the setup wizard, and not counted as anything taken in.
+        if (signed.kind === 'opened') {
+          if (person) this.campaigns.withDb(id, (db) => get(db, SEEN_BOARD) ?? put(db, SEEN_BOARD, JSON.stringify({ at: now.toISOString(), by: person.name })))
+          continue
+        }
         if (signed.kind === 'debrief') {
           if (person && this.takeDebrief(id, signed.payload, person, signed.sentAt, now) === undefined) {
             counts.taken++
@@ -912,6 +921,39 @@ export class PlayerAccessService {
     })
   }
 
+  // --- The setup wizard (docs/PLAYER_ACCESS_SETUP_PROPOSAL.md section 3) ---------------------------------------------
+
+  async setup(campaignId: unknown): Promise<SetupView | undefined> {
+    if (!isCampaignId(campaignId)) return undefined
+    const boards = this.status(campaignId)
+    const view = this.view(campaignId)
+    if (!boards || !view) return undefined
+    const { level, seen, checks } = this.campaigns.withDb(campaignId, (db) => ({ level: get(db, LEVEL), seen: get(db, SEEN_BOARD), checks: get(db, CONNECTIONS) }))
+    if (!SETUP_LEVELS.includes(level as SetupLevel)) return { steps: [], complete: false }
+    return setupSteps({
+      level: level as SetupLevel,
+      boards,
+      view,
+      schedule: await this.schedule(),
+      ...(checks ? { checks: JSON.parse(checks) as ConnectionChecks } : {}),
+      ...(seen ? { seenAt: (JSON.parse(seen) as { at: string }).at } : {})
+    })
+  }
+
+  async setSetupLevel(campaignId: unknown, level: unknown): Promise<SetupView | { ok: false; message: string }> {
+    if (!isCampaignId(campaignId) || !this.isGm(campaignId)) return { ok: false, message: 'Player Access is set up in Dev mode.' }
+    if (!SETUP_LEVELS.includes(level as SetupLevel)) return { ok: false, message: 'Choose Basic, Standard or Full.' }
+    this.campaigns.withDb(campaignId, (db) => put(db, LEVEL, level as string))
+    return (await this.setup(campaignId))!
+  }
+
+  // The Game Master saw the board on their phone, where no inbox is there to say so (Basic).
+  async confirmSeen(campaignId: unknown, now = new Date()): Promise<SetupView | { ok: false; message: string }> {
+    if (!isCampaignId(campaignId) || !this.isGm(campaignId)) return { ok: false, message: 'Player Access is set up in Dev mode.' }
+    this.campaigns.withDb(campaignId, (db) => put(db, SEEN_BOARD, JSON.stringify({ at: now.toISOString(), by: 'the Game Master' })))
+    return (await this.setup(campaignId))!
+  }
+
   // --- Invites (docs/ROSTER_PROPOSAL.md section 5.3) ----------------------------------------------------------------
 
   // Gives each player who can play (in an active team, active or wounded) a new code and sends it to them in a Discord
@@ -1185,6 +1227,9 @@ export function registerPlayerAccessIpc(campaigns: CampaignStore, maps: MapStore
   ipcMain.handle('players:debriefs', (_e, id, mission) => service.playerDebriefs(id, mission))
   ipcMain.handle('players:setupCommands', (_e, id, given) => service.setupCommands(id, given))
   ipcMain.handle('players:schedule', () => service.schedule())
+  ipcMain.handle('players:setup', (_e, id) => service.setup(id))
+  ipcMain.handle('players:setupLevel', (_e, id, level) => service.setSetupLevel(id, level))
+  ipcMain.handle('players:confirmSeen', (_e, id) => service.confirmSeen(id))
   ipcMain.handle('players:sendInvites', (_e, id, everyone) => service.sendInvites(id, everyone === true))
   ipcMain.handle('players:sendInvite', (_e, id, person) => service.sendInvites(id, true, new Date(), person))
   ipcMain.handle('players:connections', (_e, id) => service.connections(id))
