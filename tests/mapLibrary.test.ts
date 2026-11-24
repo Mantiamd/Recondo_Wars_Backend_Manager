@@ -252,7 +252,7 @@ describe('bundled maps', () => {
   it('every file shipped in resources/maps loads and is a map in the catalogue', async () => {
     const shipped = fileURLToPath(new URL('../resources/maps/', import.meta.url))
     const loaded = await seedBundledMaps(store, shipped)
-    expect(loaded).toContain('rtbf_tien_giang')
+    expect([...loaded].sort()).toEqual(MAPS.map((m) => m.worldName).sort())
     for (const worldName of loaded) expect(MAPS.map((m) => m.worldName)).toContain(worldName)
   })
 })

@@ -68,7 +68,7 @@ export function MapLibrary({ campaign }: { campaign: CampaignSummary }) {
         <h1>Map Library</h1>
         <p className="muted">
           Terrain data comes from RW_2&apos;s Map Index export: roads and trails, water, buildings and villages, fields and
-          flat ground. Oscar Eight and Tien Giang ship with the app; import a file to add another map or newer data. Importing a map again replaces its data and keeps your notes.
+          flat ground. Oscar Eight, Tien Giang, U Minh Forest and November Seven ship with the app; import a file to add another map or newer data. Importing a map again replaces its data and keeps your notes.
         </p>
         <div className="button-row">
           <button onClick={() => void importFile()} disabled={busy}>

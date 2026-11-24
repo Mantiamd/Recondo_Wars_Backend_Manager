@@ -209,10 +209,12 @@ describe('the official maps', () => {
   })
   afterAll(() => rmSync(dir, { recursive: true, force: true }))
 
-  it('both load', () => {
+  it('all load', () => {
     expect(store.list().map((m) => [m.worldName, m.worldSize])).toEqual([
+      ['rtbf_november_seven', 10240],
       ['rtbf_oscar_eight', 20480],
-      ['rtbf_tien_giang', 10240]
+      ['rtbf_tien_giang', 10240],
+      ['rtbf_u_minh_forest', 10240]
     ])
   })
 

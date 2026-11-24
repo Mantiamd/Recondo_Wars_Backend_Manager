@@ -10,5 +10,17 @@
     "label": "Tien Giang",
     "description": "Mekong Delta: rivers, canals and paddies. Suited to riverine operations.",
     "verified": true
+  },
+  {
+    "worldName": "rtbf_u_minh_forest",
+    "label": "U Minh Forest",
+    "description": "Mekong Delta: mangrove forest and swamp cut by canals, between two wide rivers, with a firebase and a P.R.U. camp in the north-east.",
+    "verified": true
+  },
+  {
+    "worldName": "rtbf_november_seven",
+    "label": "November Seven",
+    "description": "Laos: steep jungle hills either side of a long open valley, with FOB Soapbox in the south-east. No rivers.",
+    "verified": true
   }
 ]
