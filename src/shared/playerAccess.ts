@@ -66,6 +66,9 @@ export interface PlayerAccessView {
   lastPublish?: LastPublish
   // The inbox Worker's address, once set up, and the last time it was collected.
   inbox?: string
+  // Set once this campaign's Player Access has moved to another campaign (Use … setup): it no longer publishes or
+  // collects.
+  handedOver?: { to: string; name: string; at: string }
   lastCollect?: LastCollect
   // The last collection that brought anything in, kept when later ones find nothing, so who sent it stays readable.
   lastBrought?: LastCollect
@@ -147,3 +150,15 @@ export interface HandOver {
 
 // What Send invites did: who got a Discord message, and whose invite is to be handed over by hand (shown once).
 export type InvitesResult = { ok: true; message: string; sent: string[]; handOver: HandOver[]; view: PlayerAccessView } | { ok: false; message: string }
+
+// Another campaign whose Player Access setup this one can take over (docs/PLAYER_ACCESS_SETUP_PROPOSAL.md 5.2).
+export interface SetupSource {
+  id: string
+  name: string
+  repo: string
+  inbox: boolean
+  channels: number
+  commands: boolean
+}
+
+export type TakeOverResult = { ok: true; message: string; view: PlayerAccessView; unmatched: string[] } | { ok: false; message: string }

@@ -17,7 +17,7 @@ import type { MapImportResult, MapLayers, MapProbe, MapResult, MapSummary, NewMa
 import type { Point } from './mapSearch'
 import type { ResultSummary } from './rw2/exportDocument'
 import type { Issue } from './rw2/issues'
-import type { BoardsStatus, CloudflareStatus, CloudflareTokenResult, CollectResult, DiscordResult, GitHubStatus, GitHubTokenResult, PlayerAccessResult, PlayerAccessView, PlayerDebriefsView, PreviewSiteResult, PublishResult, ScheduleStatus, InvitesResult } from './playerAccess'
+import type { BoardsStatus, CloudflareStatus, CloudflareTokenResult, CollectResult, DiscordResult, GitHubStatus, GitHubTokenResult, PlayerAccessResult, PlayerAccessView, PlayerDebriefsView, PreviewSiteResult, PublishResult, ScheduleStatus, InvitesResult, SetupSource, TakeOverResult } from './playerAccess'
 import type { NewMapString, NewPinnedNote, NewStroke, PinnedNoteChange, TocMapResult, TocMapView, TocStringResult, TocStrokeResult } from './tocMap'
 
 export type CampaignResult = { ok: true; campaign: CampaignSummary } | { ok: false; message: string }
@@ -281,6 +281,9 @@ export interface RwbmApi {
   // The setup wizard (docs/PLAYER_ACCESS_SETUP_PROPOSAL.md section 3): its steps, the level chosen, and the Game
   // Master saying they saw the board work (when there is no inbox to say so).
   playerSetup: (campaignId: string) => Promise<SetupView | undefined>
+  // Moving another campaign's setup here (docs/PLAYER_ACCESS_SETUP_PROPOSAL.md 5.2).
+  setupSources: (campaignId: string) => Promise<SetupSource[]>
+  takeOverSetup: (campaignId: string, from: string) => Promise<TakeOverResult>
   setSetupLevel: (campaignId: string, level: SetupLevel) => Promise<SetupView | { ok: false; message: string }>
   confirmSeen: (campaignId: string) => Promise<SetupView | { ok: false; message: string }>
   // One person's new invite (a new code), by Discord direct message or to hand over.

@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 import type { TeamBoard } from '../../shared/board'
 import { openSite } from '../../shared/boardCrypto'
 import type { CampaignSummary } from '../../shared/campaign'
-import type { BoardsStatus, GitHubStatus, PlayerAccessView, InvitesResult } from '../../shared/playerAccess'
+import type { BoardsStatus, GitHubStatus, PlayerAccessView, InvitesResult, SetupSource } from '../../shared/playerAccess'
 import { BoardView, boardTime } from '../BoardView'
 import { Busy } from '../Hourglass'
 import { ConnectionsCard } from '../Connections'
@@ -440,7 +440,9 @@ function StepBody({ step, campaign, view, onView, onSetup }: { step: SetupStepVi
   }
   const said = message && <p className={message.ok ? 'ok' : 'issues error'}>{message.ok ? '✓' : '✗'} {message.text}</p>
   switch (step.id) {
-    case 'site':
+    case 'site': {
+      // A repository of its own for each campaign, so two can run side by side.
+      const repoName = `${campaign.name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 60) || 'team'}-boards`
       return (
         <>
           <ol>
@@ -448,19 +450,23 @@ function StepBody({ step, campaign, view, onView, onSetup }: { step: SetupStepVi
               Make a free account at <strong>github.com</strong> if you have none.
             </li>
             <li>
-              Make the site&apos;s repository: open <code style={{ userSelect: 'all' }}>https://github.com/new?name=team-boards&amp;visibility=public</code> in your browser,
-              tick <strong>Add a README file</strong>, and press <strong>Create repository</strong>.
+              Make the site&apos;s repository: open <code style={{ userSelect: 'all' }}>{`https://github.com/new?name=${repoName}&visibility=public`}</code> in your
+              browser, tick <strong>Add a README file</strong>, and press <strong>Create repository</strong>. Each campaign has its own.
             </li>
             <li>
               Make a token for it: open <code style={{ userSelect: 'all' }}>https://github.com/settings/personal-access-tokens/new</code>, name it, choose{' '}
               <strong>Only select repositories</strong> and your new repository, give it <strong>Contents: Read and write</strong>, and press{' '}
               <strong>Generate token</strong>. Copy it.
             </li>
-            <li>Paste the token and the repository (your-name/team-boards) below, press Check, then Publish.</li>
+            <li>
+              Paste the token and the repository (your-name/{repoName}) below, press Check, then Publish. A token you made for another campaign can be edited on
+              GitHub to include this repository too.
+            </li>
           </ol>
           <Publishing campaign={campaign} view={view} onView={onView} />
         </>
       )
+    }
     case 'codes':
       return (
         <>
@@ -526,6 +532,11 @@ function StepBody({ step, campaign, view, onView, onSetup }: { step: SetupStepVi
         <>
           <PlayerDiscord campaign={campaign} view={view} onView={onView} />
           {step.id === 'commands' && (
+            <p className="muted">
+              One Discord application answers the slash commands for one campaign at a time. For a second campaign running alongside, make another application.
+            </p>
+          )}
+          {step.id === 'commands' && (
             <div className="button-row">
               <button className="secondary" disabled={busy} onClick={() => void window.rwbm.checkConnections(campaign.id).then(() => window.rwbm.playerSetup(campaign.id)).then((r) => r && onSetup(r))}>
                 Check it works
@@ -537,6 +548,58 @@ function StepBody({ step, campaign, view, onView, onSetup }: { step: SetupStepVi
     case 'schedule':
       return <PlayerSchedule campaign={campaign} />
   }
+}
+
+// Another campaign's setup, moved here (docs/PLAYER_ACCESS_SETUP_PROPOSAL.md section 5.2): its site, inbox, Discord
+// channels and slash commands. The other campaign stops publishing; players need new codes for this one.
+function UseSetup({ campaign, onView, onDone }: { campaign: CampaignSummary; onView: (v: PlayerAccessView) => void; onDone: () => void }) {
+  const [sources, setSources] = useState<SetupSource[]>()
+  const [message, setMessage] = useState<{ ok: boolean; text: string }>()
+  const [busy, setBusy] = useState(false)
+  useEffect(() => {
+    void window.rwbm.setupSources(campaign.id).then(setSources)
+  }, [campaign.id])
+  if (!sources || sources.length === 0) return message ? <p className={message.ok ? 'ok' : 'issues error'}>{message.ok ? '✓' : '✗'} {message.text}</p> : null
+  const take = async (source: SetupSource) => {
+    if (
+      !window.confirm(
+        `Move ${source.name}'s team boards to ${campaign.name}?\n\nIts site, ${source.inbox ? 'inbox, ' : ''}${source.channels > 0 ? 'Discord channels, ' : ''}${source.commands ? 'slash commands ' : ''}come here, and ${source.name} stops publishing. Players then need new codes: send invites next.`
+      )
+    )
+      return
+    setBusy(true)
+    const result = await window.rwbm.takeOverSetup(campaign.id, source.id)
+    setBusy(false)
+    setMessage({ ok: result.ok, text: result.message })
+    if (result.ok) {
+      onView(result.view)
+      setSources([])
+      onDone()
+    }
+  }
+  return (
+    <div className="brief-card">
+      <h3>Use another campaign&apos;s setup</h3>
+      <p className="muted">
+        Starting this campaign in place of another? Move that campaign&apos;s team boards here in one step, rather than setting them up again. To run both at once,
+        set this one up fresh below instead.
+      </p>
+      {sources.map((source) => (
+        <div key={source.id} className="button-row">
+          <button disabled={busy} onClick={() => void take(source)}>
+            Use {source.name}&apos;s setup
+          </button>
+          <span className="muted">
+            {source.repo}
+            {source.inbox ? ', inbox' : ''}
+            {source.channels > 0 ? `, ${source.channels} Discord ${source.channels === 1 ? 'channel' : 'channels'}` : ''}
+            {source.commands ? ', slash commands' : ''}
+          </span>
+        </div>
+      ))}
+      {message && <p className={message.ok ? 'ok' : 'issues error'}>{message.ok ? '✓' : '✗'} {message.text}</p>}
+    </div>
+  )
 }
 
 // The setup wizard (docs/PLAYER_ACCESS_SETUP_PROPOSAL.md section 3): choose how much the group wants, then numbered
@@ -562,6 +625,7 @@ function SetupWizard({ campaign, view, onView }: { campaign: CampaignSummary; vi
   if (!setup.level || choosing) {
     return (
       <section className="panel">
+        {!view.repo && <UseSetup campaign={campaign} onView={onView} onDone={load} />}
         <h2>Set up Player Access</h2>
         <p className="muted">How much does your group want? You can change this later; nothing set up is lost by lowering it.</p>
         <div className="columns">
@@ -643,10 +707,18 @@ export function PlayerAccess({ campaign }: { campaign: CampaignSummary }) {
           journal, and nothing of the enemy. Each board is encrypted, and only that team&apos;s codes open it.
         </p>
       </section>
+      {view?.handedOver && (
+        <section className="panel">
+          <p className="warning-text">
+            This campaign&apos;s team boards moved to <strong>{view.handedOver.name}</strong> on {boardTime(view.handedOver.at)}. Nothing here publishes or collects
+            any more. To give it boards again, set it up fresh under Advanced.
+          </p>
+        </section>
+      )}
       {view ? (
         <>
           <ConnectionsCard campaign={campaign} mode="dev" />
-          <SetupWizard campaign={campaign} view={view} onView={setView} />
+          {!view.handedOver && <SetupWizard campaign={campaign} view={view} onView={setView} />}
           <details className="panel">
             <summary>
               <strong>Advanced: every setting</strong> <span className="muted">(codes one by one, publishing, the inbox, Discord, the hourly run, and a try-out)</span>

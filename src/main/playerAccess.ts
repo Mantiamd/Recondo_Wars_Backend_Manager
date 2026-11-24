@@ -10,7 +10,7 @@ import { cleanAnswers, questionsFor } from '../shared/debrief'
 import { mergeDebriefs, type PlayerDebrief } from '../shared/debriefMerge'
 import { DEFAULT_ITERATIONS, deriveKeys, newCode, newSalt, sealSite, toBase64, verifySubmission, type PlayerKeys, type SitePlayer } from '../shared/boardCrypto'
 import { isCampaignId } from '../shared/campaign'
-import type { BoardsStatus, CloudflareStatus, CollectResult, DiscordResult, DiscordView, GitHubStatus, LastCollect, LastNotice, LastPublish, PlayerAccessPerson, PlayerAccessResult, PlayerAccessView, PlayerDebriefsView, PreviewSiteResult, PublishResult, ScheduleStatus, InvitesResult, HandOver } from '../shared/playerAccess'
+import type { BoardsStatus, CloudflareStatus, CollectResult, DiscordResult, DiscordView, GitHubStatus, LastCollect, LastNotice, LastPublish, PlayerAccessPerson, PlayerAccessResult, PlayerAccessView, PlayerDebriefsView, PreviewSiteResult, PublishResult, ScheduleStatus, InvitesResult, HandOver, SetupSource, TakeOverResult } from '../shared/playerAccess'
 import { inviteText } from '../shared/playerAccess'
 import { cleanSpot, spotText } from '../shared/spotReport'
 import { ackInbox, CloudflareWorkers, configureInbox, inboxAnswers, readInbox, verifyCloudflareToken, type CfFetch, type InboxFetch, type InboxSettings, type ReceiptConfig } from './cloudflare'
@@ -51,6 +51,7 @@ import { WorldStore } from './storage/worldStore'
 //   players:announced    per team, the keys of what its channel has been told about (announce.ts)
 //   players:lastAnnounce when the app last posted headlines, and how that went
 //   players:publishedAt  when a Publish last reached GitHub, for the inbox's /status
+//   players:handedOver   set once this campaign's setup moved to another: where, and when
 //   players:level        the setup wizard's level (basic, standard, full); players:seenAt when a board was first opened
 //   players:connections  the last outside checks of the Connections card (connections.ts)
 //   players:debriefs     per mission (its first cycle), each player's debrief answers sent from the board
@@ -83,6 +84,7 @@ const BROUGHT = 'players:lastBrought'
 const DEBRIEFS = 'players:debriefs'
 const CONNECTIONS = 'players:connections'
 const LEVEL = 'players:level'
+const HANDED_OVER = 'players:handedOver'
 const SEEN_BOARD = 'players:seenAt'
 // How often the outside checks of the Connections card run on their own.
 export const CHECK_MINUTES = 60
@@ -216,6 +218,7 @@ export class PlayerAccessService {
         ...(last ? { lastPublish: JSON.parse(last) as PlayerAccessView['lastPublish'] } : {}),
         ...(get(db, INBOX) ? { inbox: (JSON.parse(get(db, INBOX)!) as InboxSettings).url } : {}),
         ...(get(db, COLLECTED) ? { lastCollect: JSON.parse(get(db, COLLECTED)!) as LastCollect } : {}),
+        ...(get(db, HANDED_OVER) ? { handedOver: JSON.parse(get(db, HANDED_OVER)!) as NonNullable<PlayerAccessView['handedOver']> } : {}),
         ...(get(db, BROUGHT) ? { lastBrought: JSON.parse(get(db, BROUGHT)!) as LastCollect } : {}),
         discord: this.discordView(
           db,
@@ -322,7 +325,11 @@ export class PlayerAccessService {
     if (!this.isGm(id)) return { ok: false, message: 'The repository can only be changed in Dev mode.' }
     const clean = cleanRepo(repo)
     if (!clean) return { ok: false, message: 'Give the repository as owner/name, for example myname/team-boards.' }
-    this.campaigns.withDb(id, (db) => put(db, REPO, clean))
+    this.campaigns.withDb(id, (db) => {
+      put(db, REPO, clean)
+      // A campaign whose boards moved elsewhere has them again once it is given a site of its own.
+      db.prepare('DELETE FROM setting WHERE key = ?').run(HANDED_OVER)
+    })
     return { ok: true, view: this.view(id)! }
   }
 
@@ -331,6 +338,7 @@ export class PlayerAccessService {
     if (!view) return { message: 'That campaign was not found.' }
     const id = campaignId as string
     if (asGm && !this.isGm(id)) return { message: 'Publishing is done in Dev mode.' }
+    if (view.handedOver) return { message: `This campaign’s team boards moved to ${view.handedOver.name}.` }
     if (!view.repo) return { message: 'Name the GitHub repository first.' }
     const token = this.options.tokenStore.load()
     if (!token) return { message: 'Paste a GitHub token first.' }
@@ -954,6 +962,87 @@ export class PlayerAccessService {
     return (await this.setup(campaignId))!
   }
 
+  // --- Moving setup to another campaign (docs/PLAYER_ACCESS_SETUP_PROPOSAL.md section 5.2) ---------------------------
+
+  // The other campaigns whose setup this one could take over: those publishing, and not handed over already.
+  setupSources(campaignId: unknown): SetupSource[] {
+    if (!isCampaignId(campaignId)) return []
+    return this.campaigns
+      .list()
+      .filter((c) => c.id !== campaignId && c.kind !== 'single')
+      .flatMap((c) => {
+        const found = this.campaigns.withDb(c.id, (db) => ({ repo: get(db, REPO), inbox: get(db, INBOX), handed: get(db, HANDED_OVER), discord: this.discordOf(db) }))
+        if (!found.repo || found.handed) return []
+        return [{ id: c.id, name: c.name, repo: found.repo, inbox: found.inbox !== undefined, channels: Object.keys(found.discord.webhooks).length, commands: found.discord.app !== undefined }]
+      })
+  }
+
+  // Moves another campaign's Player Access to this one: its site (and the site's id, so Publish writes over it without
+  // asking), its inbox (collected first, so nothing waiting is lost), each team's Discord channel (matched to this
+  // campaign's teams by roster link, then by name), the slash commands, the level and automatic Publish. The other
+  // campaign is marked as handed over and stops publishing and collecting. Codes do not move: each campaign has its
+  // own; the next step is Send invites.
+  async takeOver(campaignId: unknown, fromId: unknown, now = new Date()): Promise<TakeOverResult> {
+    const view = this.view(campaignId)
+    if (!view) return { ok: false, message: 'That campaign was not found.' }
+    const id = campaignId as string
+    if (!this.isGm(id)) return { ok: false, message: 'Player Access is set up in Dev mode.' }
+    if (view.repo) return { ok: false, message: 'This campaign is set up already. Its own setup would be replaced; remove it first.' }
+    const source = this.setupSources(id).find((s) => s.id === fromId)
+    if (!source) return { ok: false, message: 'That campaign has no setup to move.' }
+    const from = source.id
+
+    // Anything players sent the old campaign is taken in there before its inbox moves.
+    if (source.inbox) await this.collect(from, false, now)
+
+    const old = this.campaigns.withDb(from, (db) => ({
+      repo: get(db, REPO)!,
+      siteId: get(db, SITE_ID),
+      inbox: get(db, INBOX),
+      discord: this.discordOf(db),
+      level: get(db, LEVEL),
+      auto: get(db, AUTO)
+    }))
+    const oldTeams = this.world.state(from)?.team ?? []
+    const newTeams = (this.world.state(id)?.team ?? []).filter((t) => t.values.status === 'active')
+    // Each old team's channel goes to the team here that is the same roster team, or has the same name.
+    const webhooks: Record<string, string> = {}
+    const places: DiscordSettings['places'] = {}
+    const unmatched: string[] = []
+    for (const [teamId, hook] of Object.entries(old.discord.webhooks)) {
+      const was = oldTeams.find((t) => String(t.id) === teamId)
+      const link = was?.values.rosterTeam
+      const match = newTeams.find((t) => link && t.values.rosterTeam === link) ?? newTeams.find((t) => was && String(t.values.name).trim().toLowerCase() === String(was.values.name).trim().toLowerCase())
+      if (!match) {
+        unmatched.push(was ? String(was.values.name) : `team ${teamId}`)
+        continue
+      }
+      webhooks[String(match.id)] = hook
+      const place = old.discord.places[teamId]
+      if (place) places[String(match.id)] = place
+    }
+    const campaign = this.campaigns.get(id)!
+    this.campaigns.withDb(id, (db) => {
+      put(db, REPO, old.repo)
+      if (old.siteId) put(db, SITE_ID, old.siteId)
+      if (old.inbox) put(db, INBOX, old.inbox)
+      put(db, DISCORD, JSON.stringify({ ...old.discord, webhooks, places }))
+      if (old.level) put(db, LEVEL, old.level)
+      put(db, AUTO, old.auto === 'off' ? 'off' : 'on')
+      for (const key of [RECEIPTS_SENT, ANNOUNCED, CONNECTIONS, PRINT]) db.prepare('DELETE FROM setting WHERE key = ?').run(key)
+    })
+    this.campaigns.withDb(from, (db) => {
+      for (const key of [REPO, SITE_ID, INBOX, DISCORD, RECEIPTS_SENT, CONNECTIONS, PRINT]) db.prepare('DELETE FROM setting WHERE key = ?').run(key)
+      put(db, AUTO, 'off')
+      put(db, HANDED_OVER, JSON.stringify({ to: id, name: campaign.name, at: now.toISOString() }))
+    })
+    // The inbox is told this campaign's codes and channels (there are no codes yet: invites come next).
+    await this.sendReceipts(id, now)
+    const moved = [`the site (${old.repo})`, ...(old.inbox ? ['the inbox'] : []), ...(Object.keys(webhooks).length > 0 ? [`${Object.keys(webhooks).length} Discord ${Object.keys(webhooks).length === 1 ? 'channel' : 'channels'}`] : []), ...(old.discord.app ? ['the slash commands'] : [])]
+    const message = `Moved from ${source.name}: ${moved.join(', ')}. ${source.name} no longer publishes. Next, send invites: players need codes for this campaign, and their old ones stop at its first Publish.${unmatched.length > 0 ? ` No team here for ${unmatched.join(', ')}: give it its channel under Discord.` : ''}`
+    return { ok: true, message, view: this.view(id)!, unmatched }
+  }
+
   // --- Invites (docs/ROSTER_PROPOSAL.md section 5.3) ----------------------------------------------------------------
 
   // Gives each player who can play (in an active team, active or wounded) a new code and sends it to them in a Discord
@@ -1228,6 +1317,8 @@ export function registerPlayerAccessIpc(campaigns: CampaignStore, maps: MapStore
   ipcMain.handle('players:setupCommands', (_e, id, given) => service.setupCommands(id, given))
   ipcMain.handle('players:schedule', () => service.schedule())
   ipcMain.handle('players:setup', (_e, id) => service.setup(id))
+  ipcMain.handle('players:setupSources', (_e, id) => service.setupSources(id))
+  ipcMain.handle('players:takeOver', (_e, id, from) => service.takeOver(id, from))
   ipcMain.handle('players:setupLevel', (_e, id, level) => service.setSetupLevel(id, level))
   ipcMain.handle('players:confirmSeen', (_e, id) => service.confirmSeen(id))
   ipcMain.handle('players:sendInvites', (_e, id, everyone) => service.sendInvites(id, everyone === true))

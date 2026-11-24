@@ -118,6 +118,8 @@ export function makeApi(invoke: Invoke): RwbmApi {
     matchDiscord: (matches) => invoke('roster:matchDiscord', matches),
     sendInvites: (campaignId, everyone) => invoke('players:sendInvites', campaignId, everyone),
     playerSetup: (campaignId) => invoke('players:setup', campaignId),
+    setupSources: (campaignId) => invoke('players:setupSources', campaignId),
+    takeOverSetup: (campaignId, from) => invoke('players:takeOver', campaignId, from),
     setSetupLevel: (campaignId, level) => invoke('players:setupLevel', campaignId, level),
     confirmSeen: (campaignId) => invoke('players:confirmSeen', campaignId),
     sendInvite: (campaignId, person) => invoke('players:sendInvite', campaignId, person),

@@ -458,6 +458,8 @@ export function installBrowserPreview(): void {
     matchDiscord: async () => ({ ok: false, message: unavailable.message }),
     sendInvites: async () => ({ ok: false, message: unavailable.message }),
     playerSetup: async () => undefined,
+    setupSources: async () => [],
+    takeOverSetup: async () => ({ ok: false, message: unavailable.message }),
     setSetupLevel: async () => ({ ok: false, message: unavailable.message }),
     confirmSeen: async () => ({ ok: false, message: unavailable.message }),
     sendInvite: async () => ({ ok: false, message: unavailable.message }),
