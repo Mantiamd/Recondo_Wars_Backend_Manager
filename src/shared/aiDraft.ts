@@ -12,6 +12,7 @@ import { cardView, compositionById, compositionFields, compositionsIn, fitsSyste
 import catalog from './missionCatalog.json'
 import type { ProfileId } from './profiles'
 import { forbiddenSystems, isObjective, type RuleHistory } from './rules'
+import { baseProblem, insideBase, keptFromBases, outOfBases, spreadOf } from './homeBases'
 import { newInstruction, type Mission } from './mission'
 import { ideasView } from './ideas'
 import prompts from './prompts.json'
@@ -425,6 +426,8 @@ export interface DraftOptions {
   // The composition each world entity was last given (variety.ts), for the wreckage of a destroyed entity that has
   // no wreck site of its own.
   sites?: Record<number, string>
+  // The map's size in metres, so a site moved out of a base stays on it.
+  worldSize?: number
 }
 
 export function draftToMission(reply: DraftReply, current: Mission, assets: CampaignAssets, state: WorldState, profileId?: ProfileId, history?: RuleHistory, options: DraftOptions = {}): { mission: Mission; dropped: string[] } {
@@ -441,6 +444,8 @@ export function draftToMission(reply: DraftReply, current: Mission, assets: Camp
     ? { ...current, concept: reply.concept.trim(), instructions: [...current.instructions] }
     : withWeather({ ...current, title: reply.title.trim().slice(0, 120), concept: reply.concept.trim(), instructions: [], ...(forecast ? { forecast } : {}) })
   const dropped: string[] = []
+  // The players' bases on this map: nothing of the enemy is placed within the rule's distance (homeBases.ts).
+  const bases = history?.bases ?? []
   for (const drafted of reply.instructions) {
     const name = drafted.name?.trim() || drafted.system
     if (!allowed.some((s) => s.id === drafted.system)) {
@@ -503,7 +508,9 @@ export function draftToMission(reply: DraftReply, current: Mission, assets: Camp
     }
     // Static Defense: one site per gun, each gun chosen by the app. No composition: the mod's own gun pit is used.
     if (type === STATIC_DEFENSE) {
-      const asked = Array.isArray(drafted.sites) && drafted.sites.length > 0 ? drafted.sites : [drafted.grid]
+      const wanted = Array.isArray(drafted.sites) && drafted.sites.length > 0 ? drafted.sites : [drafted.grid]
+      const asked = wanted.filter((g) => !insideBase(g, bases))
+      if (asked.length < wanted.length) dropped.push(`${name}: ${wanted.length - asked.length} gun site(s) inside the ground kept clear around a base were left out.`)
       const { sites, kept } = gunSites(asked, aaGunsOf(assets, made.faction, made.tier), profileId, random)
       if (kept.length === 0) {
         dropped.push(`${name}: no gun was given a grid.`)
@@ -540,6 +547,18 @@ export function draftToMission(reply: DraftReply, current: Mission, assets: Camp
     const standing = fits ? withPartialWrecks(site, partialWrecksOf(state, standsFor?.id, site.id), now) : undefined
     const placed = standing ? compositionFields(standing, type, drafted.compositionTarget) : undefined
     let grid = normalizeGrid(drafted.grid) ?? drafted.grid
+    // A site inside a base is moved straight out to beyond its edge, before it is kept off roads and water.
+    // It keeps the distance plus how far it reaches: its cleared ground, or the patrols it puts round it.
+    const reach = Math.max(placed ? site!.radius : 0, spreadOf({ type, overrides: { ...made.overrides, ...authorSettings(type, profileId), ...(placed?.overrides ?? {}) } }))
+    if (bases.length > 0 && keptFromBases({ type, scenery }) && !catalog.onRoutes.includes(type)) {
+      const out = outOfBases(grid, bases, reach, options.worldSize)
+      if (out === undefined) {
+        dropped.push(`${name}: left out, because ${grid} is too near a base of the players and no spot clear of it is on the map.`)
+        continue
+      }
+      if (out !== grid) dropped.push(`${name}: moved from ${grid} to ${out}, so it and its men keep clear of the players' base${bases.length > 1 ? 's' : ''}.`)
+      grid = out
+    }
     // No composition stands on a road, a trail or a waterway; trucks are hidden under the trees beside a road. The
     // app, not the planner, works out where: the planner gives the place, the app the exact spot.
     // The mod's own site of an objective is kept off roads and water too, by the ground it clears.
@@ -568,6 +587,12 @@ export function draftToMission(reply: DraftReply, current: Mission, assets: Camp
     }
     dropped.push(...answered.problems.map((p) => `${name}: ${p}.`))
     if (answered.informant) informants.set(made.id, answered.informant)
+    // Anything still starting inside a base (a route's start or stop, or a site moved back in) is left out.
+    const inBase = baseProblem({ type, scenery, grid, extra: answered.extra, overrides: answered.overrides }, bases)
+    if (inBase) {
+      dropped.push(`${name}: left out, because ${inBase}.`)
+      continue
+    }
     mission.instructions.push({
       ...made,
       extra: { ...made.extra, ...(placed?.extra ?? {}), ...answered.extra },

@@ -110,7 +110,9 @@ export function checkExport(doc: ExportDocument, expect: ExportExpectations): Ex
   const known = new Set(expect.instructionIds ?? [])
   const matched: string[] = []
   const unexpected: string[] = []
-  for (const id of doc.results.keys()) {
+  for (const [id, fields] of doc.results) {
+    // The players' own Home Base modules (placed in the editor, never sent by the app) report on every export.
+    if (!known.has(id) && fields.get('type') === 'homeBase') continue
     if (fixed.has(id) || known.has(id)) matched.push(id)
     else unexpected.push(id)
   }

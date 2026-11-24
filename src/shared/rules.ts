@@ -1,5 +1,6 @@
 import type { ProfileId } from './profiles'
 import type { ExportDocument } from './rw2/exportDocument'
+import { baseProblem, type BaseZone } from './homeBases'
 import { normalizeGrid } from './rw2/contract'
 import { parseSqf } from './sqf/codec'
 import { warning, type Issue } from './rw2/issues'
@@ -48,6 +49,8 @@ export interface Rule {
     onlyAfterDetected?: string[]
     // The least distance between this team's objectives, or its tasking, and where another team is working.
     apart?: { minMetres: number }
+    // No system within this distance of a base of the players (homeBases.ts), except these systems and categories.
+    clearOfBases?: { minMetres: number; exceptSystems: string[]; exceptCategories: string[] }
   }
 }
 
@@ -58,6 +61,8 @@ export interface RuleHistory {
   playersDetected: boolean
   // Where other teams are working: the objective grids of their missions and the grids of their taskings.
   otherTeams?: string[]
+  // The players' bases on the mission's map (homeBases.ts), which the enemy keeps away from.
+  bases?: BaseZone[]
 }
 
 // How close a grid is to where another team is working, when that is closer than the author's rules allow.
@@ -154,6 +159,12 @@ export function ruleIssues(instructions: RuledInstruction[], profileId: ProfileI
       for (const o of objectives) {
         const close = tooCloseToOtherTeams(o.grid, history.otherTeams, profileId, 'gameMaster')
         if (close) issues.push(warning(`${name(o)}: it is ${close.metres} m from where another team is working. Rule: "${rule.text}"`))
+      }
+    }
+    if (rule.enforce?.clearOfBases && history?.bases) {
+      for (const i of instructions) {
+        const problem = baseProblem(i, history.bases)
+        if (problem) issues.push(warning(`${name(i)}: ${problem}. Rule: "${rule.text}"`))
       }
     }
     const cover = rule.enforce?.cover

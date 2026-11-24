@@ -14,6 +14,7 @@ export function makeApi(invoke: Invoke): RwbmApi {
     world: (id) => invoke('world:state', id),
     changeWorld: (id, change, reason) => invoke('world:apply', id, change, reason),
     correctWorld: (id, eventId, reason) => invoke('world:correct', id, eventId, reason),
+    takeHomeBases: (id, text) => invoke('world:homeBases', id, text),
     mission: (id) => invoke('missions:view', id),
     saveMission: (id, mission) => invoke('missions:save', id, mission),
     chooseMissionFolder: (id, map) => invoke('missions:folder', id, map),

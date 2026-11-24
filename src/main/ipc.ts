@@ -1,8 +1,9 @@
 import { app, BrowserWindow, dialog, ipcMain, shell } from 'electron'
-import type { AssetsResult, CampaignResult, DeleteResult, ExportExpectationInput, WorldResult, WorldView } from '../shared/api'
+import type { AssetsResult, CampaignResult, DeleteResult, ExportExpectationInput, HomeBasesResult, WorldResult, WorldView } from '../shared/api'
+import { takeHomeBases } from '../shared/homeBases'
 import { join } from 'node:path'
 import type { TransferResult } from '../shared/access'
-import type { Change, ChangeMeta } from '../shared/world'
+import type { Change, ChangeMeta, WorldState } from '../shared/world'
 import { AccessService } from './access'
 import { insideRw2 } from './missions'
 import { cleanCampaignAssets } from '../shared/assets/campaign'
@@ -85,6 +86,23 @@ export function registerIpc(campaigns: CampaignStore, workingTeam: (campaignId: 
     if (!isCampaignId(id) || typeof eventId !== 'number') return { ok: false, message: 'That event could not be found.' }
     const result = world.correct(id, eventId, { actor: 'human', reason: asReason(reason) })
     return result.ok ? { ok: true, state: result.state, events: world.events(id) } : result
+  })
+
+  // The players' bases from the base mission's export. Each change goes through the change service.
+  ipcMain.handle('world:homeBases', (_event, id: unknown, text: unknown): HomeBasesResult => {
+    const campaign = isCampaignId(id) ? campaigns.get(id) : undefined
+    const state = campaign && world.state(campaign.id)
+    if (!campaign || !state) return { ok: false, message: 'That campaign was not found.' }
+    const taken = takeHomeBases(typeof text === 'string' ? text : '', campaign.maps, state)
+    if ('problem' in taken) return { ok: false, message: taken.problem }
+    const meta: ChangeMeta = { actor: 'human', reason: `Home Bases from the base mission's #rwexport on ${taken.map}.` }
+    let last: WorldState = state
+    for (const change of taken.changes) {
+      const applied = world.apply(campaign.id, change, meta)
+      if (!applied.ok) return applied
+      last = applied.state
+    }
+    return { ok: true, map: taken.map, bases: taken.bases.length, changed: taken.changes.length, state: last, events: world.events(campaign.id) }
   })
 
   ipcMain.handle('campaigns:open', (_event, id: unknown): CampaignResult => {

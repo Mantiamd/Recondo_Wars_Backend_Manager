@@ -8,6 +8,7 @@ import { formatGameTime, MAX_GUIDANCE, WEATHER_LABELS, weatherOn } from '../../s
 import type { CampaignProfile } from '../../shared/profiles'
 import { generateSingle } from '../../shared/runThrough'
 import { nameOf } from '../../shared/world'
+import { HomeBasesPanel } from '../HomeBases'
 import { logoFor } from '../logos'
 import { useWorld } from '../WorldRecords'
 import { BriefBody, CopyButton } from './Brief'
@@ -42,7 +43,7 @@ const REVEAL_QUESTION = 'This shows where the enemy is and what the mission hold
 
 function MissionTab({ campaign, profile, onCampaign, onTab }: { campaign: CampaignSummary; profile: CampaignProfile; onCampaign: (campaign: CampaignSummary) => void; onTab: (tab: TabId) => void }) {
   const { mission, ai, reload } = usePlay(campaign)
-  const [world] = useWorld(campaign)
+  const [world, setWorld] = useWorld(campaign)
   const { busy, note, setNote, run } = useRun()
   const [type, setType] = useState<string>()
   const [notes, setNotes] = useState<string>()
@@ -240,6 +241,8 @@ function MissionTab({ campaign, profile, onCampaign, onTab }: { campaign: Campai
           </div>
         </section>
       )}
+
+      {world && <HomeBasesPanel campaign={campaign} view={world} onView={setWorld} />}
     </>
   )
 }

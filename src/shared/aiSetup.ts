@@ -4,6 +4,7 @@ import type { AiRequest, ProposalChange } from './aiJobs'
 import { assetsFor } from './assets'
 import type { CampaignAssets } from './assets/campaign'
 import type { ProfileId } from './profiles'
+import { entityBaseProblem } from './homeBases'
 import { ideasView } from './ideas'
 import prompts from './prompts.json'
 import { gmSystemsView } from './systemGuidance'
@@ -168,7 +169,8 @@ export function checkSetup(reply: SetupReply, data: WorldData, campaign: { maps:
       values: defined({ name: e.name, kind: e.kind, side: 'opfor', theater, map, grid: e.grid, status: 'active', strength: e.strength, number: e.number, faction: e.faction, tier: e.tier, description: e.description })
     }
     const tried = attempt(change, `New world entity "${e.name}"`)
-    return { change: e.areaName ? { ...change, areaName: e.areaName.trim() } : change, summary: tried.summary, reason: e.reason.trim(), problem: tried.problem }
+    const problem = tried.problem ?? entityBaseProblem(change.values, data.state, campaign.maps.length)
+    return { change: e.areaName ? { ...change, areaName: e.areaName.trim() } : change, summary: tried.summary, reason: e.reason.trim(), problem }
   })
   return [...areas, ...entities]
 }

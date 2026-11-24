@@ -7,6 +7,7 @@ import { BELIEF_STATUS_CHOICES, BELIEF_STATUS_HELP, BELIEF_STATUS_LABELS, find, 
 import type { Mode } from '../navigation'
 import { useWorld, WorldRecords, type FieldText } from '../WorldRecords'
 import { RosterInCampaign } from '../RosterInCampaign'
+import { HomeBasesPanel } from '../HomeBases'
 
 // The screens where the campaign's world is built and edited by hand. Each is a set of record lists over the same
 // world; what differs is which records they show. Player mode only ever shows BLUFOR's own picture and the common
@@ -80,6 +81,7 @@ export function TheatersScreen({ campaign, mode }: Props) {
   return (
     <>
       <TheaterOverview state={view.state} campaign={campaign} />
+      {mode === 'dev' && <HomeBasesPanel campaign={campaign} view={view} onView={setView} />}
       <WorldRecords
         campaign={campaign}
         view={view}

@@ -12,6 +12,7 @@ import { getProfile, PROFILES, type ProfileId } from '../../shared/profiles'
 import { AssetEditor, badClassnames } from '../AssetEditor'
 import { logoFor } from '../logos'
 import { Matchup } from '../Matchup'
+import { HomeBaseStep, keepPastedBases, type PastedBases } from '../HomeBases'
 import type { Mode } from '../navigation'
 
 // Wireframe W2, first version: the Campaign Creation Wizard. It collects the campaign name, the BLUFOR profile,
@@ -22,8 +23,8 @@ import type { Mode } from '../navigation'
 // With `single` it is the Single Mission generator's wizard (shared/single.ts): the same steps with one map in
 // place of the AO, and one more step for the mission itself: its type, the team and when it is set.
 
-const CAMPAIGN_STEPS = ['Name', 'BLUFOR profile', 'Aggressor profile', 'Enemy assets', 'Area of operations', 'Review'] as const
-const SINGLE_STEPS = ['Name', 'BLUFOR profile', 'Aggressor profile', 'Enemy assets', 'Map', 'Mission', 'Review'] as const
+const CAMPAIGN_STEPS = ['Name', 'BLUFOR profile', 'Aggressor profile', 'Enemy assets', 'Area of operations', 'Home bases', 'Review'] as const
+const SINGLE_STEPS = ['Name', 'BLUFOR profile', 'Aggressor profile', 'Enemy assets', 'Map', 'Home bases', 'Mission', 'Review'] as const
 
 export function CampaignWizard({
   single = false,
@@ -59,6 +60,8 @@ export function CampaignWizard({
   // Once the user picks maps themselves, changing the BLUFOR profile no longer replaces their choice.
   const [mapsTouched, setMapsTouched] = useState(false)
   const [customMap, setCustomMap] = useState('')
+  // The players' bases, read from the base mission's export; kept once the campaign exists.
+  const [bases, setBases] = useState<PastedBases>({})
   const [mode, setMode] = useState<Mode>('dev')
   const [message, setMessage] = useState<string>()
   const [busy, setBusy] = useState(false)
@@ -124,10 +127,12 @@ export function CampaignWizard({
     // A single mission has no Player mode. Its team and what was asked for are put into it before it opens.
     const openAs: Mode = single ? 'dev' : mode
     const filled = single ? await setUpSingle(window.rwbm, result.campaign, setup) : { ok: true as const }
+    const basesProblem = await keepPastedBases(result.campaign.id, bases, result.campaign.maps)
     // A new campaign has no passwords yet; this tells the app which mode it is open in.
     await window.rwbm.enterCampaign(result.campaign.id, openAs)
     setBusy(false)
     if (!filled.ok) window.alert(`The mission was created, but not everything you entered could be saved: ${filled.message}`)
+    if (basesProblem) window.alert(`The ${what} was created, but its home bases could not be saved: ${basesProblem}`)
     onCreated(result.campaign, openAs)
   }
 
@@ -291,6 +296,8 @@ export function CampaignWizard({
             </>
           )}
 
+          {at === 'Home bases' && <HomeBaseStep maps={maps} pasted={bases} onChange={setBases} single={single} />}
+
           {at === 'Mission' && (
             <>
               <h1>The mission</h1>
@@ -397,6 +404,15 @@ export function CampaignWizard({
                   <tr>
                     <th>{single ? 'Map' : 'AO'}</th>
                     <td>{maps.map(mapLabel).join(', ')}</td>
+                  </tr>
+                  <tr>
+                    <th>Home bases</th>
+                    <td>
+                      {Object.entries(bases)
+                        .filter(([m]) => maps.includes(m))
+                        .map(([m, b]) => `${mapLabel(m)}: ${b.bases.length}`)
+                        .join(', ') || 'None yet'}
+                    </td>
                   </tr>
                   {!single && (
                     <tr>

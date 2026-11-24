@@ -2,6 +2,7 @@ import type { AiModelId } from './ai'
 import type { Autonomy } from './autonomy'
 import type { NewIntelReport, NewMissionItem } from './briefing'
 import type { Mission, ResultRow } from './mission'
+import { entityBaseProblem } from './homeBases'
 import { ideasView } from './ideas'
 import prompts from './prompts.json'
 import { APP_ENTITY_KINDS, applyChange, ChangeRefused, find, nameOf, STRENGTHS, WORLD, type Change, type FieldValue, type WorldData, type WorldState } from './world'
@@ -392,6 +393,8 @@ export function checkProposal(
       const allowed = Math.max(1, Math.floor(hours / 24))
       if (bands.includes(proposed.strength) && moved > allowed) problem = `It moves strength ${moved} bands in ${hours} hours; one band a day is the most.`
     }
+    // Nothing of the enemy moves into one of the players' bases.
+    if (entity && proposed.grid) problem ??= entityBaseProblem({ side: entity.values.side, map: change.values.map ?? entity.values.map, grid: proposed.grid }, state, campaign.maps.length)
   } else if (proposed.action === 'add_entity') {
     const theater = find(state, 'area', proposed.areaId)?.values.theater ?? state.theater[0]?.id ?? null
     change = {
@@ -400,6 +403,7 @@ export function checkProposal(
       values: defined({ name: proposed.name, kind: proposed.kind, side: 'opfor', theater, area: proposed.areaId, map, grid: proposed.grid, status: proposed.status ?? 'active', strength: proposed.strength, number: proposed.number, description: proposed.description, instructionId: proposed.resultId && resultIds.includes(proposed.resultId) ? proposed.resultId : null })
     }
     if (proposed.kind && APP_ENTITY_KINDS.includes(proposed.kind)) problem = 'Wreck sites are kept by the app from the results, never proposed.'
+    problem ??= entityBaseProblem(change.values, state, campaign.maps.length)
   } else if (proposed.action === 'add_belief') {
     change = {
       op: 'create',

@@ -1,4 +1,5 @@
 import { nameOf } from '../shared/world'
+import { baseZones } from '../shared/homeBases'
 import { operationsOf } from '../shared/tocMap'
 import { playersDetectedIn, type RuleHistory } from '../shared/rules'
 import { entitySites, recentMissions, type PastMission } from '../shared/variety'
@@ -225,19 +226,25 @@ export class MissionService {
   }
 
   // What earlier missions showed: whether any of their results reported a player team spotted.
-  private history(db: DatabaseSync, cycle: number): RuleHistory {
+  private history(db: DatabaseSync, cycle: number, map: string): RuleHistory {
     const exports = db.prepare("SELECT text FROM exchange_log WHERE direction = 'export' AND cycle < ?").all(cycle) as { text: string }[]
-    const mine = this.workingTeam(db, this.campaignOf(db))
+    const campaignId = this.campaignOf(db)
+    const mine = this.workingTeam(db, campaignId)
+    const state = this.world.state(campaignId)
+    const bases = state ? baseZones(state, map, this.campaigns.get(campaignId)?.maps.length ?? 1) : []
     const others = this.all(db)
       .filter((m) => m.status !== 'closed' && m.status !== 'void' && m.team !== undefined && m.team !== mine)
       .flatMap((m) => m.instructions.filter((i) => isObjective(taskType(i)) && i.grid).map((i) => i.grid))
-    return { playersDetected: exports.some((e) => { const doc = readExport(e.text).doc; return doc !== undefined && playersDetectedIn(doc) }), otherTeams: others }
+    return { playersDetected: exports.some((e) => { const doc = readExport(e.text).doc; return doc !== undefined && playersDetectedIn(doc) }), otherTeams: others, bases }
   }
 
   // The history for the mission in hand, for the AI's draft.
   historyFor(campaignId: string): RuleHistory | undefined {
     const campaign = this.campaigns.get(campaignId)
-    return campaign && this.campaigns.withDb(campaignId, (db) => this.history(db, this.load(db, campaign).cycle))
+    return campaign && this.campaigns.withDb(campaignId, (db) => {
+      const mission = this.load(db, campaign)
+      return this.history(db, mission.cycle, mission.map)
+    })
   }
 
   // The unit's last finished missions, for the AI's variety memory. Not the mission in hand, nor any still under way.
@@ -331,7 +338,7 @@ export class MissionService {
   }
 
   private viewOf(db: DatabaseSync, campaign: CampaignSummary, mission: Mission): MissionView {
-    const issues = mission.status === 'draft' ? checkImport(mission, this.context(campaign, this.history(db, mission.cycle))) : []
+    const issues = mission.status === 'draft' ? checkImport(mission, this.context(campaign, this.history(db, mission.cycle, mission.map))) : []
     const folder = this.folderOf(db, mission.map, mission.team)
     const { rows, pastedAt, pastes } = this.results(db, campaign, mission)
     const state = this.world.state(campaign.id)
@@ -490,7 +497,7 @@ export class MissionService {
     let issued: Mission | undefined
     const result = this.step(campaignId, (db, campaign, mission) => {
       if (mission.status !== 'draft') return 'This mission has already been issued.'
-      const issues: Issue[] = checkImport(mission, this.context(campaign, this.history(db, mission.cycle)))
+      const issues: Issue[] = checkImport(mission, this.context(campaign, this.history(db, mission.cycle, mission.map)))
       if (hasErrors(issues)) return `The mission has problems to fix first: ${issues.find((i) => i.level === 'error')!.message}`
       const folder = target === undefined ? this.folderOf(db, mission.map, mission.team) : undefined
       if (target === undefined) {

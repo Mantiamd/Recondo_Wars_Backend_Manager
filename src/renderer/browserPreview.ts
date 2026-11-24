@@ -15,6 +15,7 @@ import { cleanNewCampaign, deleteConfirmed, makeCampaignId, type CampaignSummary
 import { error } from '../shared/rw2/issues'
 import { getGuidance } from '../shared/guidance'
 import { mapLabel } from '../shared/maps'
+import { takeHomeBases } from '../shared/homeBases'
 import { operationsOf, type MapString, type PinnedNote, type Stroke } from '../shared/tocMap'
 import { tocMapApi } from '../shared/tocMapService'
 
@@ -203,6 +204,20 @@ export function installBrowserPreview(): void {
       return campaign && view(worldOf(campaign))
     },
     changeWorld: async (id, change, reason) => changeWorldOf(id, (data, campaign) => applyChange(data, campaign, change, { actor: 'human', reason }, new Date())),
+    takeHomeBases: async (id, text) => {
+      const campaign = campaigns.find((c) => c.id === id)
+      if (!campaign) return { ok: false, message: 'Not found.' }
+      let data = worldOf(campaign)
+      const taken = takeHomeBases(text, campaign.maps, data.state)
+      if ('problem' in taken) return { ok: false, message: taken.problem }
+      try {
+        for (const change of taken.changes) data = applyChange(data, campaign, change, { actor: 'human', reason: 'Home Bases from the base mission.' }, new Date()).data
+      } catch (e) {
+        return { ok: false, message: (e as Error).message }
+      }
+      worlds.set(id, data)
+      return { ok: true, map: taken.map, bases: taken.bases.length, changed: taken.changes.length, ...view(data) }
+    },
     correctWorld: async (id, eventId, reason) => changeWorldOf(id, (data, campaign) => applyCorrection(data, campaign, eventId, { actor: 'human', reason }, new Date())),
     mission: async (id) => missionView(id),
     saveMission: async (id, mission) =>

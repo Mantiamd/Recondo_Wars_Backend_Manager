@@ -60,6 +60,10 @@ export interface WorldView {
 
 export type WorldResult = ({ ok: true } & WorldView) | { ok: false; message: string }
 
+// The players' bases taken from the base mission's #rwexport (homeBases.ts): the map, how many Home Bases it
+// reported and how many records that changed.
+export type HomeBasesResult = ({ ok: true; map: string; bases: number; changed: number } & WorldView) | { ok: false; message: string }
+
 // The mission in hand and everything the Operations screen shows about it.
 export interface MissionView {
   // The campaign as it now stands: its cycle and game time move as the loop goes round.
@@ -110,6 +114,9 @@ export interface RwbmApi {
   world: (id: string) => Promise<WorldView | undefined>
   changeWorld: (id: string, change: Change, reason?: string) => Promise<WorldResult>
   correctWorld: (id: string, eventId: number, reason: string) => Promise<WorldResult>
+  // The players' bases from the base mission's #rwexport text: kept as BLUFOR base entities, which the enemy keeps
+  // away from.
+  takeHomeBases: (id: string, exportText: string) => Promise<HomeBasesResult>
   // The manual loop: build a mission, write rw_import.txt, paste the export back, debrief and close the cycle.
   mission: (id: string) => Promise<MissionView | undefined>
   saveMission: (id: string, mission: Mission) => Promise<MissionResult>

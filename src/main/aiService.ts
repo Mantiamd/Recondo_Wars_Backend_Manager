@@ -683,7 +683,8 @@ export class AiService {
         clearSpot: lookups.clearSpot,
         now: mission.time ?? this.clock(campaignId, campaign),
         roadside: (losses, how, stage, seed) => this.mapTools.roadside(mission.map, losses, how, stage, seed),
-        sites: this.missions.sitesFor(campaignId)
+        sites: this.missions.sitesFor(campaignId),
+        worldSize: map.worldSize
       })
       const saved = this.missions.saveDraft(campaignId, drafted, now)
       if (!saved.ok) return fail(`The AI's draft could not be saved: ${saved.message}`)

@@ -632,7 +632,7 @@ describe('the manual loop', () => {
       expect(world.events(id).at(-1)!.summary).toMatch(/^Day 1 of the mission ended \(cycle 1\); the team remains overnight\. 24 hours pass/)
       // It is a mission the game would load, and the day before counts as a detection for the rules.
       expect(service.view(id)!.issues.filter((i) => i.level === 'error')).toEqual([])
-      expect(service.historyFor(id)).toEqual({ playersDetected: true, otherTeams: [] })
+      expect(service.historyFor(id)).toEqual({ playersDetected: true, otherTeams: [], bases: [] })
     })
 
     it('the team comes home on day 2: one after action report over both days, and the lead is judged on both', () => {
