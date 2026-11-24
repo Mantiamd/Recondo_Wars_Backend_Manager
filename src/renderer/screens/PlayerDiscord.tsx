@@ -43,7 +43,7 @@ export function PlayerDiscord({ campaign, view, onView }: { campaign: CampaignSu
         <ol>
           <li>In Discord, open the team&apos;s channel settings (the cog beside its name). You need Manage Webhooks on the server.</li>
           <li>
-            <strong>Integrations</strong> → <strong>Webhooks</strong> → <strong>New Webhook</strong>. Name it (for example TOC) and pick the channel.
+            <strong>Integrations</strong> → <strong>Webhooks</strong> → <strong>New Webhook</strong>. Name it (for example RW Backend) and pick the channel.
           </li>
           <li>
             <strong>Copy Webhook URL</strong>, paste it beside the team below and press Save. Then press Test to see it arrive.
@@ -111,7 +111,7 @@ export function PlayerDiscord({ campaign, view, onView }: { campaign: CampaignSu
         <ol>
           <li>Set up the inbox above and save a webhook for each team first.</li>
           <li>
-            Open <strong>discord.com/developers/applications</strong> → New Application. Name it (for example TOC).
+            Open <strong>discord.com/developers/applications</strong> → New Application. Name it (for example RW Backend).
           </li>
           <li>
             On <strong>General Information</strong>, copy the Application ID and the Public Key below.

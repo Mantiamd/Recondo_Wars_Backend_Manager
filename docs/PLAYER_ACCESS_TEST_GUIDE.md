@@ -123,7 +123,7 @@ The board must show **Send a spot report** (Part D done): the map tools appear o
 
 | # | Do | You should see |
 |---|---|---|
-| F1 | In Discord: the team's channel → the cog → **Integrations** → **Webhooks** → **New Webhook** → name it (for example TOC) → **Copy Webhook URL**. | A link starting `https://discord.com/api/webhooks/`. |
+| F1 | In Discord: the team's channel → the cog → **Integrations** → **Webhooks** → **New Webhook** → name it (for example RW Backend) → **Copy Webhook URL**. | A link starting `https://discord.com/api/webhooks/`. |
 | F2 | In the app: Player Access → **Discord** → paste it beside the team → **Save**. | ✓ The team's webhook is saved; the team shows "webhook saved (…1234)". |
 | F3 | Press **Test**. | In Discord: "Test from the Game Master's app: news of &lt;team&gt;'s board will be posted here." |
 | F4 | Add an intel report with a grid in the S-2 Shop, then press **Publish**. | The Publish message ends with "Posted to Discord for &lt;team&gt;." Discord shows **New on &lt;team&gt;'s board** with "New intel report (grid square ….)" and a **Team Boards** link. **No words of the report itself.** |
@@ -140,7 +140,7 @@ Parts D and F must be done first. If you set up the inbox before step 8 was buil
 
 | # | Do | You should see |
 |---|---|---|
-| G1 | Open **discord.com/developers/applications** → **New Application** → name it (for example TOC). | The application's **General Information** page. |
+| G1 | Open **discord.com/developers/applications** → **New Application** → name it (for example RW Backend). | The application's **General Information** page. |
 | G2 | Copy the **Application ID** and the **Public Key** into the app (Player Access → Discord → **Slash commands**). | An **Install link** appears under the fields. |
 | G3 | In the Developer Portal, open **Bot** → **Reset Token** → copy it into **Bot token** in the app. | |
 | G4 | Copy the install link into your browser, choose your server, and authorize. | The application is added to the server. |
