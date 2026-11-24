@@ -1,5 +1,5 @@
 import type { MissionView } from '../shared/api'
-import { ROW_FIELDS, type DebriefAnswer, type DebriefAnswers, type DebriefQuestion, type DebriefRow } from '../shared/debrief'
+import { ROW_FIELDS, type DebriefAnswer, type DebriefAnswers, type DebriefQuestion, type DebriefRow } from '../shared/debriefForm'
 
 // The team's debrief on return (docs/AFTERMATH_AND_DEBRIEF.md section 6): the questions, grouped by section, every
 // one optional. The questions and what the form starts from come from the main process (MissionView.debrief); the

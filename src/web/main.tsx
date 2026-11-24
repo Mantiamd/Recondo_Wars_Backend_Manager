@@ -4,6 +4,7 @@ import type { TeamBoard } from '../shared/board'
 import type { MapMark } from '../shared/mapMark'
 import { openSite, type SignInKeys } from '../shared/boardCrypto'
 import { BoardView } from '../renderer/BoardView'
+import { DebriefSend } from './DebriefSend'
 import { SpotReportForm } from './SpotReportForm'
 import { sendToInbox } from './send'
 import '../renderer/styles.css'
@@ -112,6 +113,7 @@ function Page() {
             : {})}
         />
         {keys && <SpotReportForm board={board} keys={keys} />}
+        {keys && <DebriefSend board={board} keys={keys} />}
       </main>
     )
   }

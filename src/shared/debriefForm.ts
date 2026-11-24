@@ -1,0 +1,54 @@
+// The debrief's questions and answers as the form holds them (debrief.ts has the rules). Kept apart and importing
+// nothing, because the players' page shows the same form (DebriefForm.tsx) and is published in the clear.
+
+export type QuestionKind = 'text' | 'choice' | 'counts' | 'sightings' | 'places' | 'destroyed'
+
+export interface DebriefQuestion {
+  id: string
+  section: string
+  question: string
+  kind: QuestionKind
+  choices?: string[]
+  counts?: { id: string; label: string }[]
+  placeholder?: string
+  // Told to the game master's evaluation only, not written into the unit journal.
+  gameMasterOnly?: boolean
+  // What the app fills in from the game's results: broughtBack, enemyKilled, destroyedTasks.
+  prefill?: 'broughtBack' | 'enemyKilled' | 'destroyedTasks'
+}
+
+// A row of a repeatable answer. sightings: size, activity, grid, unit, time, equipment. places: what, grid, note.
+// destroyed: what (a wreck table key), count, grid, how, note.
+export type DebriefRow = Record<string, string | number>
+
+export interface DebriefAnswer {
+  text?: string
+  choice?: string
+  counts?: Record<string, number>
+  rows?: DebriefRow[]
+}
+
+export type DebriefAnswers = Record<string, DebriefAnswer>
+
+export const ROW_FIELDS: Record<'sightings' | 'places' | 'destroyed', { key: string; label: string; number?: boolean }[]> = {
+  sightings: [
+    { key: 'size', label: 'Size' },
+    { key: 'activity', label: 'Activity' },
+    { key: 'grid', label: 'Location (grid)' },
+    { key: 'unit', label: 'Unit or uniform' },
+    { key: 'time', label: 'Time' },
+    { key: 'equipment', label: 'Equipment' }
+  ],
+  places: [
+    { key: 'what', label: 'What' },
+    { key: 'grid', label: 'Grid' },
+    { key: 'note', label: 'Notes' }
+  ],
+  destroyed: [
+    { key: 'what', label: 'What' },
+    { key: 'count', label: 'How many', number: true },
+    { key: 'grid', label: 'Grid' },
+    { key: 'how', label: 'How' },
+    { key: 'note', label: 'Notes' }
+  ]
+}

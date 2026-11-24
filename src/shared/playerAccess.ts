@@ -1,4 +1,5 @@
 import type { AnnounceKind } from './announce'
+import type { DebriefMerge, PlayerDebrief } from './debriefMerge'
 
 // Player Access (docs/PLAYER_ACCESS_PROPOSAL.md): what the Game Master's screen shows and gets back. The codes and
 // the keys derived from them, and the GitHub token, stay in the main process; the window sees only who has a code
@@ -104,3 +105,9 @@ export type CloudflareTokenResult = { ok: true; cloudflare: CloudflareStatus } |
 export type CollectResult = { ok: true; message: string; taken: number; held: number; dropped: number } | { ok: false; message: string }
 
 export type DiscordResult = { ok: true; message: string; view: PlayerAccessView } | { ok: false; message: string }
+
+// The debrief answers players sent from their boards for one mission, and what they agree on (debriefMerge.ts).
+export interface PlayerDebriefsView {
+  players: PlayerDebrief[]
+  merge: DebriefMerge
+}

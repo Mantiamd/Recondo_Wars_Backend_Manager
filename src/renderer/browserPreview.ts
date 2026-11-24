@@ -439,6 +439,7 @@ export function installBrowserPreview(): void {
     setWebhook: async () => ({ ok: false, message: unavailable.message }),
     testWebhook: async () => ({ ok: false, message: unavailable.message }),
     setAnnounce: async () => ({ ok: false, message: unavailable.message }),
+    playerDebriefs: async () => undefined,
     mapLayers: async () => undefined,
     probeMap: async () => undefined,
     routeOnMap: async () => ({ ok: false, message: unavailable.message }),

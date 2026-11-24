@@ -2,7 +2,7 @@ import type { AfterActionReport } from './afterAction'
 import { journalOf, type StoryEntry } from './aiStory'
 import { forTeam, grade, isActive, statusLabel, type IntelReport, type MissionItem } from './briefing'
 import type { CampaignSummary } from './campaign'
-import { questionsFor, type DebriefQuestion } from './debrief'
+import { DESTROYED_THINGS, HOW_WORDS, questionsFor, type DebriefQuestion } from './debrief'
 import { choiceLabel, type BriefingGuidance } from './guidance'
 import { dayOf, firstCycleOf, formatGameTime, type Mission } from './mission'
 import type { CampaignProfile } from './profiles'
@@ -120,6 +120,9 @@ export interface BoardDebrief {
   mission: number
   title: string
   questions: DebriefQuestion[]
+  // The words for what a team can say it destroyed, and how: the same lists as the debrief on After Action.
+  things: { id: string; label: string }[]
+  hows: { id: string; label: string }[]
 }
 
 export interface TeamBoard {
@@ -278,7 +281,7 @@ export function teamBoard(sources: BoardSources, team: number, stamp: BoardStamp
       entries: journal.entries.map((e) => ({ cycle: e.cycle, title: e.title, text: e.text, gameTime: e.gameTime }))
     },
     ...(stamp.inbox ? { inbox: stamp.inbox } : {}),
-    ...(toDebrief ? { debrief: { mission: firstCycleOf(toDebrief), title: missionTitle(toDebrief), questions: questionsFor(campaign.profileId).filter((q) => !q.gameMasterOnly) } } : {})
+    ...(toDebrief ? { debrief: { mission: firstCycleOf(toDebrief), title: missionTitle(toDebrief), questions: questionsFor(campaign.profileId).filter((q) => !q.gameMasterOnly), things: DESTROYED_THINGS, hows: Object.entries(HOW_WORDS).map(([id, label]) => ({ id, label })) } } : {})
   }
 }
 

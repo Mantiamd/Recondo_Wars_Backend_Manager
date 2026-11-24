@@ -102,6 +102,8 @@ Either way the inbox address sits in the page (inside the encrypted board), so a
 
 Each player can send answers to the same questions. On After Action (panel 3), the Game Master sees them side by side under each question, with the app's prefill, and picks or merges them into the one answer that `MissionService.close` stores. Answers to `gameMasterOnly` questions are never sent to a board, so players never see them. Counts and sightings that disagree are shown, never summed on their own.
 
+Built (step 7): the players' page shows **Your debrief** while the team's mission is out or its results are in, with the same form as After Action (`DebriefForm.tsx`, which now takes its types from the import-free `src/shared/debriefForm.ts`; the board carries the lists of things and hows). A draft is kept on the device; sending again replaces that player's answers. The app takes kind `debrief` only for the mission the player's own board has open, cleans it to the board's questions (`cleanAnswers`) and keeps it per mission and person (`players:debriefs`). `src/shared/debriefMerge.ts` (`mergeDebriefs`) decides: one answer, or all the same (ignoring case and spaces, and the order of rows), is agreed; free text is kept from everyone, each with their name; differing choices, counts and rows are left to choose. On After Action, **From the team boards** (`TeamDebriefs.tsx`) puts what is agreed into any question still empty in the form, and shows each differing answer with **Use this**. Nothing is taken without that person pressing Return to base, as before.
+
 ## 8. Announcements on Discord
 
 - Each team has a normal channel and an **announce webhook** for it, kept in the campaign's settings. A unit-wide channel is optional.
@@ -201,7 +203,7 @@ Setting it up: the app deploys the Worker itself through Cloudflare's API with a
 4. The Worker and spot reports: the app deploys it, collects the inbox on its own, intake as proposals, the Player reports responsibility. (Built.)
 5. Announcements, and the Worker's receipts in Discord. (Built.)
 6. Map pins, lines and strings from players. (Built.)
-7. Debrief answers from several players, taken on their own when they agree.
+7. Debrief answers from several players, taken on their own when they agree. (Built.)
 8. Slash commands; the scheduled task (§10.2).
 
 ## 15. Decisions so far
@@ -219,6 +221,7 @@ Setting it up: the app deploys the Worker itself through Cloudflare's API with a
 - Step 2 built: codes of 12 letters and digits, one salt per campaign, keys kept instead of codes, the Player Access screen and its try-out. (2026-11-24)
 - Step 3 split in two: manual Publish first; automatic Publish only after the first real Publish works. The token is limited to Contents; Pages is switched on by hand. (2026-11-24)
 - First real Publish worked; GitHub switched Pages on by itself when the `gh-pages` branch appeared. Step 3 finished with automatic Publish, on by default once a Publish has worked. (2026-11-24)
+- Step 7 built: each player sends their own debrief from the board; agreed answers fill the After Action form, differing ones are shown side by side to choose; free text from everyone is kept with names. (2026-11-24)
 - Step 6 built: players pin notes, draw lines and run strings from the board; they go straight onto the Operations Map (not held), and players can add but not take down. (2026-11-24)
 - Step 5 built: one Discord webhook per team, kept in the campaign; headlines name the kind and the 1 km square only, posted after each Publish; the Worker posts receipts. (2026-11-24)
 - Step 4 built: the Worker is the inbox (not a Discord channel); the app deploys it with a token from Cloudflare's "Edit Cloudflare Workers" template; the account's workers.dev name is chosen by the Game Master in Cloudflare's dashboard, never by the app. (2026-11-24)

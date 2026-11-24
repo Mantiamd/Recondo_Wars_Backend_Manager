@@ -11,6 +11,7 @@ import { normalizeGrid } from './rw2/contract'
 import type { ExportDocument } from './rw2/exportDocument'
 import { systemFor } from './rw2/registry'
 import { HOWS, theaterOfMap, type WorldRecord, type WorldState } from './world'
+import { ROW_FIELDS, type DebriefAnswer, type DebriefAnswers, type DebriefQuestion, type DebriefRow, type QuestionKind } from './debriefForm'
 
 // The team's debrief on return (docs/AFTERMATH_AND_DEBRIEF.md section 6): a short structured interview, the kind a
 // recon team or SEAL platoon gave the S-2, followed by free notes. The questions are data (guidance/debrief.json and
@@ -19,34 +20,7 @@ import { HOWS, theaterOfMap, type WorldRecord, type WorldState } from './world'
 // happened in the game. Nothing here may show the players anything of the enemy's side: the pre-fill is made only
 // from the tasks the team was given and what the after action report holds.
 
-export type QuestionKind = 'text' | 'choice' | 'counts' | 'sightings' | 'places' | 'destroyed'
-
-export interface DebriefQuestion {
-  id: string
-  section: string
-  question: string
-  kind: QuestionKind
-  choices?: string[]
-  counts?: { id: string; label: string }[]
-  placeholder?: string
-  // Told to the game master's evaluation only, not written into the unit journal.
-  gameMasterOnly?: boolean
-  // What the app fills in from the game's results: broughtBack, enemyKilled, destroyedTasks.
-  prefill?: 'broughtBack' | 'enemyKilled' | 'destroyedTasks'
-}
-
-// A row of a repeatable answer. sightings: size, activity, grid, unit, time, equipment. places: what, grid, note.
-// destroyed: what (a wreck table key), count, grid, how, note.
-export type DebriefRow = Record<string, string | number>
-
-export interface DebriefAnswer {
-  text?: string
-  choice?: string
-  counts?: Record<string, number>
-  rows?: DebriefRow[]
-}
-
-export type DebriefAnswers = Record<string, DebriefAnswer>
+export { ROW_FIELDS, type DebriefAnswer, type DebriefAnswers, type DebriefQuestion, type DebriefRow, type QuestionKind } from './debriefForm'
 
 // One answered question as it is kept on the closed mission and given to the AI: the question and the answer in
 // plain words.
@@ -58,28 +32,6 @@ export interface AnsweredQuestion {
   gameMasterOnly?: boolean
 }
 
-export const ROW_FIELDS: Record<'sightings' | 'places' | 'destroyed', { key: string; label: string; number?: boolean }[]> = {
-  sightings: [
-    { key: 'size', label: 'Size' },
-    { key: 'activity', label: 'Activity' },
-    { key: 'grid', label: 'Location (grid)' },
-    { key: 'unit', label: 'Unit or uniform' },
-    { key: 'time', label: 'Time' },
-    { key: 'equipment', label: 'Equipment' }
-  ],
-  places: [
-    { key: 'what', label: 'What' },
-    { key: 'grid', label: 'Grid' },
-    { key: 'note', label: 'Notes' }
-  ],
-  destroyed: [
-    { key: 'what', label: 'What' },
-    { key: 'count', label: 'How many', number: true },
-    { key: 'grid', label: 'Grid' },
-    { key: 'how', label: 'How' },
-    { key: 'note', label: 'Notes' }
-  ]
-}
 
 // The things a team can say it destroyed: the wreck table's, in its words, and "something else".
 export const DESTROYED_THINGS: { id: string; label: string }[] = [...Object.entries(WRECKS.things).map(([id, t]) => ({ id, label: t.label })), { id: UNKNOWN, label: 'something else' }]

@@ -6,9 +6,11 @@ import { ipcMain } from 'electron'
 import { announcement, ANNOUNCE_KINDS, boardMarks, headlines, type AnnounceKind } from '../shared/announce'
 import { teamBoard, teamBoards, type TeamBoard } from '../shared/board'
 import { cleanNewNote, cleanStrokes, cleanString, LIMITS } from '../shared/tocMap'
+import { cleanAnswers, questionsFor } from '../shared/debrief'
+import { mergeDebriefs, type PlayerDebrief } from '../shared/debriefMerge'
 import { DEFAULT_ITERATIONS, deriveKeys, newCode, newSalt, sealSite, toBase64, verifySubmission, type PlayerKeys, type SitePlayer } from '../shared/boardCrypto'
 import { isCampaignId } from '../shared/campaign'
-import type { BoardsStatus, CloudflareStatus, CollectResult, DiscordResult, DiscordView, GitHubStatus, LastCollect, LastNotice, LastPublish, PlayerAccessPerson, PlayerAccessResult, PlayerAccessView, PreviewSiteResult, PublishResult } from '../shared/playerAccess'
+import type { BoardsStatus, CloudflareStatus, CollectResult, DiscordResult, DiscordView, GitHubStatus, LastCollect, LastNotice, LastPublish, PlayerAccessPerson, PlayerAccessResult, PlayerAccessView, PlayerDebriefsView, PreviewSiteResult, PublishResult } from '../shared/playerAccess'
 import { cleanSpot, spotText } from '../shared/spotReport'
 import { ackInbox, CloudflareWorkers, configureInbox, readInbox, type CfFetch, type InboxFetch, type InboxSettings, type ReceiptConfig } from './cloudflare'
 import { cleanWebhook, postWebhook, webhookHint, type DiscordFetch } from './discord'
@@ -41,6 +43,7 @@ import { WorldStore } from './storage/worldStore'
 //   players:discord      each team's Discord webhook, the kinds of headline switched off, and whether receipts are on
 //   players:announced    per team, the keys of what its channel has been told about (announce.ts)
 //   players:lastAnnounce when the app last posted headlines, and how that went
+//   players:debriefs     per mission (its first cycle), each player's debrief answers sent from the board
 //   players:receiptsSent a fingerprint of where receipts go, as last given to the inbox; players:lastReceipts how it went
 // A code is shown once, when it is issued, and cannot be read back. Issuing again replaces it; revoking removes it,
 // and the next Publish leaves the person out with a new key for the team.
@@ -66,6 +69,7 @@ const INBOX = 'players:inbox'
 const SEEN = 'players:seen'
 const COLLECTED = 'players:lastCollect'
 // How often the inbox is collected while the app is open, and how many message ids are remembered against replays.
+const DEBRIEFS = 'players:debriefs'
 const DISCORD = 'players:discord'
 const ANNOUNCED = 'players:announced'
 const LAST_ANNOUNCE = 'players:lastAnnounce'
@@ -474,10 +478,10 @@ export class PlayerAccessService {
     const inbox = this.inboxOf(id)
     if (!inbox) return { ok: false, message: 'Set up the inbox first.' }
     const reports = this.options.reports
-    if (!reports) return { ok: false, message: 'Not available here.' }
     const campaign = this.campaigns.get(id)!
     const counts = { taken: 0, held: 0, dropped: 0 }
     let marks = 0
+    let debriefs = 0
     for (let round = 0; round < 5; round++) {
       const read = await readInbox(inbox, this.options.inboxFetch)
       if (!read.ok) {
@@ -504,6 +508,13 @@ export class PlayerAccessService {
         }
         seen.add(signed.id)
         const person = people.find((p) => p.id === code.person)
+        if (signed.kind === 'debrief') {
+          if (person && this.takeDebrief(id, signed.payload, person, now) === undefined) {
+            counts.taken++
+            debriefs++
+          } else counts.dropped++
+          continue
+        }
         if (signed.kind === 'map') {
           if (person && this.takeMark(id, signed.payload, person, now) === undefined) {
             counts.taken++
@@ -530,7 +541,7 @@ export class PlayerAccessService {
             ...(grid ? { grid, ...(spot.value.map ? { map: spot.value.map } : {}) } : {})
           }
         }
-        const outcome = reports.take(id, change, `Spot report from ${who}: ${text.slice(0, 120)}`, `Spot report from ${who}, sent from the team board ${signed.sentAt}.`, now)
+        const outcome = reports?.take(id, change, `Spot report from ${who}: ${text.slice(0, 120)}`, `Spot report from ${who}, sent from the team board ${signed.sentAt}.`, now)
         if (outcome?.outcome === 'applied') counts.taken++
         else if (outcome?.outcome === 'held') counts.held++
         else counts.dropped++
@@ -540,10 +551,11 @@ export class PlayerAccessService {
       if (!read.more) break
     }
     const total = counts.taken + counts.held + counts.dropped
-    const spots = counts.taken - marks
+    const spots = counts.taken - marks - debriefs
     const parts = [
-      spots > 0 || (marks === 0 && counts.held === 0) ? `${spots} ${spots === 1 ? 'report' : 'reports'} taken in` : '',
+      spots > 0 || (marks === 0 && debriefs === 0 && counts.held === 0) ? `${spots} ${spots === 1 ? 'report' : 'reports'} taken in` : '',
       marks > 0 ? `${marks} ${marks === 1 ? 'mark' : 'marks'} put on the Operations Map` : '',
+      debriefs > 0 ? `${debriefs} ${debriefs === 1 ? 'debrief' : 'debriefs'} for After Action` : '',
       counts.held > 0 ? `${counts.held} waiting under Approvals` : '',
       counts.dropped > 0 ? `${counts.dropped} dropped (unsigned, repeated or not readable)` : ''
     ].filter(Boolean)
@@ -590,6 +602,37 @@ export class PlayerAccessService {
       return undefined
     }
     return 'unknown'
+  }
+
+  // A player's debrief answers (proposal section 7), for the mission their own board has open for debrief, cleaned to
+  // the questions their board shows. A player who sends again replaces their earlier answers. They wait on After
+  // Action, where whoever fills in the debrief takes what the players agree on and chooses where they differ.
+  private takeDebrief(id: string, payload: unknown, person: PlayerAccessPerson, now: Date): string | undefined {
+    const sources = boardSources(this.campaigns, this.maps, this.missions, id)
+    if (!sources || person.team === undefined || typeof payload !== 'object' || payload === null) return 'unreadable'
+    const input = payload as { mission?: unknown; answers?: unknown }
+    const open = teamBoard(sources, person.team, { version: 0, publishedAt: '' })?.debrief
+    if (!open || open.mission !== input.mission) return 'That mission is not open for debrief.'
+    const answers = cleanAnswers(input.answers, open.questions)
+    if (Object.keys(answers).length === 0) return 'empty'
+    this.campaigns.withDb(id, (db) => {
+      const all = JSON.parse(get(db, DEBRIEFS) ?? '{}') as Record<string, PlayerDebrief[]>
+      const key = String(open.mission)
+      all[key] = [...(all[key] ?? []).filter((d) => d.person !== person.id), { person: person.id, name: person.name, at: now.toISOString(), answers }]
+      put(db, DEBRIEFS, JSON.stringify(all))
+    })
+    return undefined
+  }
+
+  // The answers players sent for a mission (its first cycle), and what they agree on. Shown on After Action in
+  // either mode: it is the team's own account.
+  playerDebriefs(campaignId: unknown, mission: unknown): PlayerDebriefsView | undefined {
+    if (!isCampaignId(campaignId) || !Number.isInteger(mission)) return undefined
+    const campaign = this.campaigns.get(campaignId)
+    if (!campaign) return undefined
+    const players = this.campaigns.withDb(campaignId, (db) => (JSON.parse(get(db, DEBRIEFS) ?? '{}') as Record<string, PlayerDebrief[]>)[String(mission)] ?? [])
+    const questions = questionsFor(campaign.profileId).filter((q) => !q.gameMasterOnly)
+    return { players, merge: mergeDebriefs(questions, players) }
   }
 
   // --- Discord (proposal section 8, and the receipts of section 10.3) -------------------------------------------------
@@ -821,5 +864,6 @@ export function registerPlayerAccessIpc(campaigns: CampaignStore, maps: MapStore
   ipcMain.handle('players:setWebhook', (_e, id, team, url) => service.setWebhook(id, team, url))
   ipcMain.handle('players:testWebhook', (_e, id, team) => service.testWebhook(id, team))
   ipcMain.handle('players:setAnnounce', (_e, id, choice) => service.setAnnounce(id, choice))
+  ipcMain.handle('players:debriefs', (_e, id, mission) => service.playerDebriefs(id, mission))
   return service
 }

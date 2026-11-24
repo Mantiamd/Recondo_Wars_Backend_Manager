@@ -187,8 +187,9 @@ export async function openSite(code: unknown, read: (path: string) => Promise<st
 
 // --- What players send back (proposal section 6.2) -----------------------------------------------------------------
 
-// What a player sends: a spot report (spotReport.ts) or a mark on the Operations Map (mapMark.ts).
-export const SUBMISSION_KINDS = ['spot', 'map'] as const
+// What a player sends: a spot report (spotReport.ts), a mark on the Operations Map (mapMark.ts) or their debrief
+// answers (debriefForm.ts).
+export const SUBMISSION_KINDS = ['spot', 'map', 'debrief'] as const
 export type SubmissionKind = (typeof SUBMISSION_KINDS)[number]
 
 // One message from a team board. `lookup` says whose code signed it; `sig` is an HMAC-SHA-256 over everything else,

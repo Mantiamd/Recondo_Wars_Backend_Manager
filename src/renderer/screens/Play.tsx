@@ -8,12 +8,13 @@ import type { CampaignSummary } from '../../shared/campaign'
 import { BUTTONS } from '../../shared/guide'
 import { getGuidance } from '../../shared/guidance'
 import { mapLabel } from '../../shared/maps'
-import { dayOf, DEFAULT_HOURS, formatGameTime, partyOf, RON_HOURS, WEATHER_LABELS, weatherOn } from '../../shared/mission'
+import { dayOf, DEFAULT_HOURS, firstCycleOf, formatGameTime, partyOf, RON_HOURS, WEATHER_LABELS, weatherOn } from '../../shared/mission'
 import { getProfile, type CampaignProfile } from '../../shared/profiles'
 import { buildWorld, closeCycle, prepareMission, remainOvernight, type RunResult } from '../../shared/runThrough'
 import { nameOf, theaterOfMap, WORLD } from '../../shared/world'
 import { campaignChanged } from '../Guide'
 import { DebriefForm } from '../DebriefForm'
+import { TeamDebriefs } from '../TeamDebriefs'
 import type { DebriefAnswers } from '../../shared/debrief'
 import { useWorld, WorldRecords } from '../WorldRecords'
 import { BriefBody, CopyButton } from './Brief'
@@ -875,6 +876,7 @@ export function AfterAction({ campaign, onCampaign, onGo }: Props) {
             reports on the S-2 Shop, and what you destroyed is remembered: its wreckage is there when anyone passes that way again. The game master reads all of
             it with the results.{mission.results.length > 0 ? ' What the game confirmed of your own tasks is filled in already; change it if it is wrong.' : ''}
           </p>
+          <TeamDebriefs campaignId={campaign.id} mission={firstCycleOf(m)} questions={mission.debrief.questions} value={answers} onChange={setAnswers} />
           <DebriefForm form={mission.debrief} value={answers} onChange={setAnswers} />
         </section>
       )}
