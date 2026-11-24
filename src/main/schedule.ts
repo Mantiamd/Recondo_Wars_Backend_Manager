@@ -40,6 +40,17 @@ export class TaskScheduler {
     return (await this.run('schtasks', ['/Query', '/TN', TASK_NAME])).code === 0
   }
 
+  // When the task last ran and how it ended, read from Task Scheduler. The labels are Windows' English ones; on
+  // Windows in another language the details are left out rather than guessed.
+  async details(): Promise<{ lastRun?: string; result?: number } | undefined> {
+    if (this.platform !== 'win32') return undefined
+    const out = await this.run('schtasks', ['/Query', '/TN', TASK_NAME, '/V', '/FO', 'LIST'])
+    if (out.code !== 0) return undefined
+    const lastRun = out.stdout.match(/^Last Run Time:\s*(.+)$/m)?.[1]?.trim()
+    const result = out.stdout.match(/^Last Result:\s*(-?\d+)/m)?.[1]
+    return { ...(lastRun ? { lastRun } : {}), ...(result !== undefined ? { result: Number(result) } : {}) }
+  }
+
   async set(on: boolean): Promise<{ ok: true; on: boolean; message: string } | { ok: false; message: string }> {
     if (this.platform !== 'win32') return { ok: false, message: 'The scheduled run is for Windows only.' }
     if (!on) {

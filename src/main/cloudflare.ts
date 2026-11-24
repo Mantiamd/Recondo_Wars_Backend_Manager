@@ -148,3 +148,27 @@ export async function configureInbox(inbox: InboxSettings, receipts: ReceiptConf
     return { ok: false, message: `Could not reach the inbox: ${error instanceof Error ? error.message : String(error)}` }
   }
 }
+
+// Whether the Cloudflare token still works, and when it expires (most never do). Reads only.
+export async function verifyCloudflareToken(token: string, fetchImpl: CfFetch = fetch as unknown as CfFetch): Promise<{ ok: boolean; message: string; expires?: string } | undefined> {
+  try {
+    const response = await fetchImpl(`${CF_API}/user/tokens/verify`, { headers: { Authorization: `Bearer ${token}` } })
+    const data = (await response.json().catch(() => ({}))) as { success?: boolean; result?: { status?: string; expires_on?: string } }
+    if (response.status === 401 || response.status === 403 || data.success === false) return { ok: false, message: 'Cloudflare no longer accepts the token' }
+    if (data.result?.status && data.result.status !== 'active') return { ok: false, message: `the token is ${data.result.status}` }
+    return { ok: true, message: 'working', ...(data.result?.expires_on ? { expires: new Date(data.result.expires_on).toISOString() } : {}) }
+  } catch {
+    // Cloudflare out of reach says nothing about the token.
+    return undefined
+  }
+}
+
+// Whether the inbox answers. Reads only.
+export async function inboxAnswers(inbox: InboxSettings, fetchImpl: InboxFetch = fetch as unknown as InboxFetch): Promise<{ ok: boolean; message: string }> {
+  try {
+    const response = await fetchImpl(`${inbox.url}/`)
+    return response.status === 200 ? { ok: true, message: 'answering' } : { ok: false, message: `the inbox answered ${response.status}: set it up again` }
+  } catch (error) {
+    return { ok: false, message: `cannot reach the inbox (${error instanceof Error ? error.message : String(error)})` }
+  }
+}

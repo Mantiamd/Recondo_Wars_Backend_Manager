@@ -12,8 +12,9 @@ import { DEFAULT_ITERATIONS, deriveKeys, newCode, newSalt, sealSite, toBase64, v
 import { isCampaignId } from '../shared/campaign'
 import type { BoardsStatus, CloudflareStatus, CollectResult, DiscordResult, DiscordView, GitHubStatus, LastCollect, LastNotice, LastPublish, PlayerAccessPerson, PlayerAccessResult, PlayerAccessView, PlayerDebriefsView, PreviewSiteResult, PublishResult, ScheduleStatus } from '../shared/playerAccess'
 import { cleanSpot, spotText } from '../shared/spotReport'
-import { ackInbox, CloudflareWorkers, configureInbox, readInbox, type CfFetch, type InboxFetch, type InboxSettings, type ReceiptConfig } from './cloudflare'
-import { cleanWebhook, installUrl, isAppId, isBotToken, isPublicKey, postWebhook, registerCommands, webhookHint, webhookPlace, type DiscordFetch } from './discord'
+import { ackInbox, CloudflareWorkers, configureInbox, inboxAnswers, readInbox, verifyCloudflareToken, type CfFetch, type InboxFetch, type InboxSettings, type ReceiptConfig } from './cloudflare'
+import { connectionLines, worstOf, type CheckResult, type ConnectionChecks, type ConnectionsView } from '../shared/connections'
+import { cleanWebhook, commandsHealth, installUrl, isAppId, isBotToken, isPublicKey, postWebhook, registerCommands, webhookAlive, webhookHint, webhookPlace, type DiscordFetch } from './discord'
 import { nameOf, type Change } from '../shared/world'
 import type { AccessService } from './access'
 import type { KeyStore } from './ai/keyStore'
@@ -46,6 +47,7 @@ import { WorldStore } from './storage/worldStore'
 //   players:announced    per team, the keys of what its channel has been told about (announce.ts)
 //   players:lastAnnounce when the app last posted headlines, and how that went
 //   players:publishedAt  when a Publish last reached GitHub, for the inbox's /status
+//   players:connections  the last outside checks of the Connections card (connections.ts)
 //   players:debriefs     per mission (its first cycle), each player's debrief answers sent from the board
 //   players:receiptsSent a fingerprint of where receipts go, as last given to the inbox; players:lastReceipts how it went
 // A code is shown once, when it is issued, and cannot be read back. Issuing again replaces it; revoking removes it,
@@ -74,6 +76,9 @@ const COLLECTED = 'players:lastCollect'
 const BROUGHT = 'players:lastBrought'
 // How often the inbox is collected while the app is open, and how many message ids are remembered against replays.
 const DEBRIEFS = 'players:debriefs'
+const CONNECTIONS = 'players:connections'
+// How often the outside checks of the Connections card run on their own.
+export const CHECK_MINUTES = 60
 const PUBLISHED_AT = 'players:publishedAt'
 const DISCORD = 'players:discord'
 const ANNOUNCED = 'players:announced'
@@ -135,7 +140,7 @@ export interface PlayerAccessOptions {
   // The Discord bot token's encrypted store: used only to register the slash commands.
   discordBotStore?: KeyStore
   // The Windows scheduled task (src/main/schedule.ts). Left out by the e2e runner and the tests.
-  scheduler?: Pick<TaskScheduler, 'isOn' | 'set' | 'commandLine'>
+  scheduler?: Pick<TaskScheduler, 'isOn' | 'set' | 'commandLine' | 'details'>
   // Turns a player's report into a proposal and applies it, or holds it (AiService.takePlayerReport).
   reports?: { take(campaignId: string, change: Change, summary: string, reason: string, now: Date): { outcome: 'applied' | 'held' | 'setAside'; message?: string } | undefined }
 }
@@ -899,6 +904,92 @@ export class PlayerAccessService {
     })
   }
 
+  // --- The Connections card (docs/PLAYER_ACCESS_SETUP_PROPOSAL.md section 4) ------------------------------------------
+
+  // The card as it stands: built from what the app keeps and the last outside checks. When those are an hour old or
+  // missing, a check starts in the background and the card is drawn again when the window asks next.
+  async connections(campaignId: unknown, now = new Date()): Promise<ConnectionsView | undefined> {
+    if (!isCampaignId(campaignId)) return undefined
+    const boards = this.status(campaignId)
+    const view = this.view(campaignId)
+    if (!boards || !view) return undefined
+    const checks = this.campaigns.withDb(campaignId, (db) => {
+      const text = get(db, CONNECTIONS)
+      return text ? (JSON.parse(text) as ConnectionChecks) : undefined
+    })
+    if (boards.configured && (!checks || now.getTime() - Date.parse(checks.at) >= CHECK_MINUTES * 60_000) && !this.checking.has(campaignId)) void this.checkConnections(campaignId, now).catch(() => undefined)
+    const lines = connectionLines({ now, boards, view, schedule: await this.schedule(), ...(checks ? { checks } : {}) })
+    return { lines, ...(worstOf(lines) ? { worst: worstOf(lines)! } : {}), ...(checks ? { checkedAt: checks.at } : {}) }
+  }
+
+  // The outside checks: each reads only, and posts nothing anyone sees. A part that cannot be reached is left as it
+  // was rather than turned red, since an unreachable service says nothing about the setup.
+  async checkConnections(campaignId: unknown, now = new Date()): Promise<ConnectionsView | undefined> {
+    if (!isCampaignId(campaignId) || !this.campaigns.get(campaignId)) return undefined
+    const id = campaignId
+    const running = this.checking.get(id)
+    if (running) return running
+    const work = (async () => {
+      this.checked.set(id, now.getTime())
+      const before = this.campaigns.withDb(id, (db) => {
+        const text = get(db, CONNECTIONS)
+        return text ? (JSON.parse(text) as ConnectionChecks) : undefined
+      })
+      const checks: ConnectionChecks = { at: now.toISOString() }
+      const view = this.view(id)
+      const token = this.options.tokenStore.load()
+      if (view?.repo && token) {
+        const pages = new GitHubPages(token, this.options.fetch)
+        const siteId = this.campaigns.withDb(id, (db) => this.siteId(db))
+        const check = await pages.check(view.repo, siteId)
+        const expires = await pages.expiry()
+        checks.github = !check.ok
+          ? { ok: false, message: check.message }
+          : check.hasBranch && check.ours === false
+            ? { ok: false, message: `the site on ${view.repo} now holds another campaign's boards` }
+            : { ok: true, message: 'GitHub takes the token', ...(expires ? { expires } : {}) }
+      }
+      const inbox = this.inboxOf(id)
+      if (inbox) {
+        checks.inbox = await inboxAnswers(inbox, this.options.inboxFetch)
+        const cfToken = this.options.cfTokenStore?.load()
+        const cf = cfToken ? await verifyCloudflareToken(cfToken, this.options.cfFetch) : undefined
+        if (cf) checks.cloudflare = cf
+        else if (before?.cloudflare) checks.cloudflare = before.cloudflare
+      }
+      const settings = this.campaigns.withDb(id, (db) => this.discordOf(db))
+      const hooks = Object.entries(settings.webhooks)
+      if (hooks.length > 0) {
+        checks.webhooks = {}
+        for (const [team, hook] of hooks) {
+          const alive = await webhookAlive(hook, this.options.discordFetch)
+          const kept = alive ?? before?.webhooks?.[team]
+          if (kept) checks.webhooks[team] = kept
+        }
+      }
+      const bot = this.options.discordBotStore?.load()
+      if (settings.app && inbox && bot) {
+        const guilds = [...new Set(Object.values(settings.places).map((p) => p.guild))]
+        const health = await commandsHealth(settings.app.id, guilds, bot, `${inbox.url}/interactions`, this.options.discordFetch)
+        const kept: CheckResult | undefined = health ?? before?.commands
+        if (kept) checks.commands = kept
+      }
+      const scheduler = this.options.scheduler
+      if (scheduler && (await scheduler.isOn())) {
+        const details = await scheduler.details()
+        if (details) checks.schedule = scheduleResult(details)
+      }
+      this.campaigns.withDb(id, (db) => put(db, CONNECTIONS, JSON.stringify(checks)))
+      return this.connections(id, now)
+    })()
+    this.checking.set(id, work)
+    try {
+      return await work
+    } finally {
+      this.checking.delete(id)
+    }
+  }
+
   // --- Automatic Publish (proposal section 10.1) ---------------------------------------------------------------------
 
   // The fingerprint each campaign had at the last check, to wait until changes have stopped for a minute.
@@ -906,6 +997,9 @@ export class PlayerAccessService {
   private ticking = false
   // When each campaign's inbox was last collected, in this run of the app.
   private readonly collected = new Map<string, number>()
+  // When each campaign's connections were last checked, in this run of the app, and the checks under way.
+  private readonly checked = new Map<string, number>()
+  private readonly checking = new Map<string, Promise<ConnectionsView | undefined>>()
 
   // Run once a minute while the app is open (src/main/index.ts, never the e2e runner). For every campaign set up to
   // publish, with automatic Publish on: publishes when what players would see has changed, has stayed the same
@@ -945,6 +1039,8 @@ export class PlayerAccessService {
       for (const campaign of this.campaigns.list()) {
         if (campaign.kind === 'single') continue
         const id = campaign.id
+        // The Connections card's outside checks, every hour (and on the scheduled run).
+        if (once || now.getTime() - (this.checked.get(id) ?? 0) >= CHECK_MINUTES * 60_000) await this.checkConnections(id, now).catch(() => undefined)
         // The inbox is told where receipts go whenever that changes (a code issued or revoked, a webhook changed).
         if (this.inboxOf(id)) await this.sendReceipts(id, now)
         // The inbox is collected every few minutes, whether or not automatic Publish is on.
@@ -1003,6 +1099,18 @@ export function registerPlayerAccessIpc(campaigns: CampaignStore, maps: MapStore
   ipcMain.handle('players:debriefs', (_e, id, mission) => service.playerDebriefs(id, mission))
   ipcMain.handle('players:setupCommands', (_e, id, given) => service.setupCommands(id, given))
   ipcMain.handle('players:schedule', () => service.schedule())
+  ipcMain.handle('players:connections', (_e, id) => service.connections(id))
+  ipcMain.handle('players:checkConnections', (_e, id) => service.checkConnections(id))
   ipcMain.handle('players:setSchedule', (_e, id, on) => service.setSchedule(id, on))
   return service
+}
+
+// Task Scheduler's last result, in words. 0 is success; 267009 is running now; 267011 is not run yet (Windows shows
+// its last run as 1999 then).
+export function scheduleResult(details: { lastRun?: string; result?: number }): CheckResult & { lastRun?: string } {
+  const lastRun = details.lastRun && !/1999/.test(details.lastRun) ? details.lastRun : undefined
+  if (details.result === undefined || details.result === 267011 || !lastRun) return { ok: true, message: 'on; not run yet' }
+  if (details.result === 0) return { ok: true, message: `last ran ${lastRun}, completed`, lastRun }
+  if (details.result === 267009) return { ok: true, message: 'running now', lastRun }
+  return { ok: false, message: `last run ${lastRun} ended with code 0x${(details.result >>> 0).toString(16)}`, lastRun }
 }

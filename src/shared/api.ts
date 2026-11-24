@@ -1,4 +1,5 @@
 import type { DebriefAnswers, DebriefQuestion } from './debrief'
+import type { ConnectionsView } from './connections'
 import type { AccessMode, AccessResult, CampaignAccess, TransferResult } from './access'
 import type { AfterActionReport } from './afterAction'
 import type { AiView } from './aiJobs'
@@ -255,5 +256,8 @@ export interface RwbmApi {
   setupCommands: (campaignId: string, given: { appId: string; publicKey: string; botToken: string }) => Promise<DiscordResult>
   // The scheduled run while the app is closed: whether it is on, and turning it on or off (Dev mode).
   schedule: () => Promise<ScheduleStatus>
+  // The Connections card: whether each part of Player Access works (connections.ts). Either mode; checking reads only.
+  connections: (campaignId: string) => Promise<ConnectionsView | undefined>
+  checkConnections: (campaignId: string) => Promise<ConnectionsView | undefined>
   setSchedule: (campaignId: string, on: boolean) => Promise<{ ok: true; message: string; schedule: ScheduleStatus } | { ok: false; message: string }>
 }

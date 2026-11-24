@@ -175,7 +175,7 @@ With automatic Publish, collection every five minutes and the hourly run, the Ga
 
 ## 7. Build order
 
-1. **Connections card and `checkConnections`** (Idea 2). The most use for the least change, and the wizard's "done" depends on its checks.
+1. **Connections card and `checkConnections`** (Idea 2). The most use for the least change, and the wizard's "done" depends on its checks. (Built: `src/shared/connections.ts` (`connectionLines`), `PlayerAccessService.connections` / `checkConnections` (`players:connections`, every hour from the once-a-minute tick and on the scheduled run, and when the card finds the last check over an hour old), `src/renderer/Connections.tsx` on the Dashboard in place of the Team boards panel and at the top of Player Access, a guide step when a line is red, and ⚠ / • beside Player Access in the sidebar. The inbox now keeps arrival order for reports stored in the same millisecond.)
 2. **Invites and Issue codes for everyone** (Idea 3.3).
 3. **The wizard** (Idea 1), with levels, built from today's panels; Advanced.
 4. **Repository from the wizard** (Idea 3.1, option B).

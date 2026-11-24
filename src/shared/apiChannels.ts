@@ -102,6 +102,8 @@ export function makeApi(invoke: Invoke): RwbmApi {
     playerDebriefs: (campaignId, mission) => invoke('players:debriefs', campaignId, mission),
     setupCommands: (campaignId, given) => invoke('players:setupCommands', campaignId, given),
     schedule: () => invoke('players:schedule'),
+    connections: (campaignId) => invoke('players:connections', campaignId),
+    checkConnections: (campaignId) => invoke('players:checkConnections', campaignId),
     setSchedule: (campaignId, on) => invoke('players:setSchedule', campaignId, on === true)
   }
 }

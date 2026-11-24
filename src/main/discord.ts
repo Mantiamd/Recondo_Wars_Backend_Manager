@@ -81,3 +81,42 @@ export async function registerCommands(appId: string, guild: string, botToken: s
     return { ok: false, message: `Could not reach Discord: ${error instanceof Error ? error.message : String(error)}` }
   }
 }
+
+// Whether Discord still knows a webhook. Reads only: nothing is posted. undefined when Discord cannot be reached.
+export async function webhookAlive(url: string, fetchImpl: DiscordFetch = fetch as unknown as DiscordFetch): Promise<{ ok: boolean; message: string } | undefined> {
+  const clean = cleanWebhook(url)
+  if (!clean) return { ok: false, message: 'not a webhook address' }
+  try {
+    const response = await fetchImpl(clean, { method: 'GET', headers: {} })
+    if (response.status === 200) return { ok: true, message: 'known' }
+    if (response.status === 401 || response.status === 404) return { ok: false, message: 'webhook deleted in Discord' }
+    return undefined
+  } catch {
+    return undefined
+  }
+}
+
+// Whether the slash commands still work: the application's Interactions Endpoint URL is this inbox's, and the
+// commands are on each server. Reads only, with the bot token. undefined when Discord cannot be reached.
+export async function commandsHealth(appId: string, guilds: string[], botToken: string, endpoint: string, fetchImpl: DiscordFetch = fetch as unknown as DiscordFetch): Promise<{ ok: boolean; message: string } | undefined> {
+  const headers = { Authorization: `Bot ${botToken}` }
+  try {
+    const me = await fetchImpl('https://discord.com/api/v10/applications/@me', { method: 'GET', headers })
+    if (me.status === 401) return { ok: false, message: 'Discord no longer accepts the bot token' }
+    if (me.status !== 200) return undefined
+    const app = (await me.json()) as { id?: string; interactions_endpoint_url?: string | null }
+    if (app.id && app.id !== appId) return { ok: false, message: 'the bot token belongs to another application' }
+    if (!app.interactions_endpoint_url) return { ok: false, message: 'the Interactions Endpoint URL is not saved in the Developer Portal' }
+    if (app.interactions_endpoint_url.replace(/\/$/, '') !== endpoint) return { ok: false, message: 'the Interactions Endpoint URL points somewhere else' }
+    for (const guild of guilds) {
+      const listed = await fetchImpl(`https://discord.com/api/v10/applications/${appId}/guilds/${guild}/commands`, { method: 'GET', headers })
+      if (listed.status === 403 || listed.status === 404) return { ok: false, message: 'the application is no longer on a team’s server' }
+      if (listed.status !== 200) return undefined
+      const names = ((await listed.json()) as { name?: string }[]).map((c) => c.name)
+      if (!SLASH_COMMANDS.every((c) => names.includes(c.name))) return { ok: false, message: 'the commands are missing from a server: set them up again' }
+    }
+    return { ok: true, message: `on ${guilds.length === 1 ? 'the team’s server' : `${guilds.length} servers`}` }
+  } catch {
+    return undefined
+  }
+}

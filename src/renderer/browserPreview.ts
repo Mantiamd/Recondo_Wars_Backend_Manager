@@ -442,6 +442,8 @@ export function installBrowserPreview(): void {
     playerDebriefs: async () => undefined,
     setupCommands: async () => ({ ok: false, message: unavailable.message }),
     schedule: async () => ({ available: false, on: false }),
+    connections: async () => undefined,
+    checkConnections: async () => undefined,
     setSchedule: async () => ({ ok: false, message: unavailable.message }),
     mapLayers: async () => undefined,
     probeMap: async () => undefined,

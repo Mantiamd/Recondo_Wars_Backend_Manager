@@ -5,6 +5,7 @@ import type { CampaignSummary } from '../../shared/campaign'
 import type { BoardsStatus, GitHubStatus, PlayerAccessView } from '../../shared/playerAccess'
 import { BoardView, boardTime } from '../BoardView'
 import { Busy } from '../Hourglass'
+import { ConnectionsCard } from '../Connections'
 import { PlayerDiscord } from './PlayerDiscord'
 import { PlayerSchedule } from './PlayerSchedule'
 import { PlayerInbox } from './PlayerInbox'
@@ -341,6 +342,7 @@ export function PlayerAccess({ campaign }: { campaign: CampaignSummary }) {
       </section>
       {view ? (
         <>
+          <ConnectionsCard campaign={campaign} mode="dev" />
           <Codes campaign={campaign} view={view} onView={setView} />
           <Publishing campaign={campaign} view={view} onView={setView} />
           <PlayerInbox campaign={campaign} view={view} onView={setView} />

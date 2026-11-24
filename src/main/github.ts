@@ -29,7 +29,7 @@ export type PublishOutcome =
 
 export type CheckOutcome = { ok: true; url: string; hasBranch: boolean; ours: boolean | undefined } | { ok: false; message: string }
 
-export type Fetch = (url: string, init?: { method?: string; headers?: Record<string, string>; body?: string }) => Promise<{ status: number; json(): Promise<unknown> }>
+export type Fetch = (url: string, init?: { method?: string; headers?: Record<string, string>; body?: string }) => Promise<{ status: number; json(): Promise<unknown>; headers?: { get(name: string): string | null } }>
 
 // owner/name, as GitHub allows them.
 export function cleanRepo(value: unknown): string | undefined {
@@ -113,6 +113,23 @@ export class GitHubPages {
       return `GitHub refused: ${error.message}`
     }
     return `Could not reach GitHub: ${error instanceof Error ? error.message : String(error)}`
+  }
+
+  // When the token expires, as GitHub tells it with every answer to a fine-grained token ("2026-12-24 10:00:00 UTC").
+  // /rate_limit costs nothing against the limit. undefined when GitHub gives no date (a token without expiry) or
+  // cannot be reached.
+  async expiry(): Promise<string | undefined> {
+    try {
+      const response = await this.fetchImpl(`${API}/rate_limit`, {
+        headers: { Accept: 'application/vnd.github+json', Authorization: `Bearer ${this.token}`, 'X-GitHub-Api-Version': '2022-11-28', 'User-Agent': 'recondo-wars-backend-manager' }
+      })
+      const raw = response.headers?.get('github-authentication-token-expiration')
+      if (!raw) return undefined
+      const at = Date.parse(raw.replace(' UTC', 'Z').replace(' ', 'T'))
+      return Number.isFinite(at) ? new Date(at).toISOString() : undefined
+    } catch {
+      return undefined
+    }
   }
 
   // Reads only: that the repository is there, the token may write to it, and whose gh-pages is there now.

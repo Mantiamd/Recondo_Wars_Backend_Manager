@@ -28,6 +28,7 @@ const KINDS = { spot: 'Spot report', map: 'Map update', debrief: 'Debrief' }
 // junk under a lookup copied from the public keys.json to flood a channel.
 const RECEIPT_GAP = 20000
 const lastReceipt = new Map()
+let arrivals = 0
 
 const readConfig = async (env) => {
   try {
@@ -139,7 +140,10 @@ export default {
       } catch {
         return json({ ok: false, message: 'That is not a report.' }, 400, cors)
       }
-      const key = `msg:${String(Date.now()).padStart(15, '0')}:${crypto.randomUUID()}`
+      // Arrival order: the time, then a count kept by this copy of the Worker, so two reports in the same millisecond
+      // are collected in the order they came.
+      arrivals = (arrivals + 1) % 1e9
+      const key = `msg:${String(Date.now()).padStart(15, '0')}:${String(arrivals).padStart(9, '0')}:${crypto.randomUUID()}`
       const lookup = typeof m.lookup === 'string' ? m.lookup.slice(0, 100) : ''
       await env.INBOX.put(key, text, { expirationTtl: KEEP_SECONDS, metadata: { lookup } })
       const sent = receipt(env, m, Date.now(), post)

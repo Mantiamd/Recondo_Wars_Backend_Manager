@@ -60,6 +60,8 @@ export interface GuideInput {
   // Player Access: the team boards on the web, once publishing is set up (repository and token). auto: the app
   // publishes on its own; upToDate: nothing players would see has changed since the last Publish.
   boards?: { configured: boolean; upToDate: boolean; auto: boolean }
+  // The worst line of the Connections card (connections.ts): red adds a step pointing at the Dashboard's card.
+  connections?: 'ok' | 'warn' | 'bad'
 }
 
 // The words on the buttons the steps name. The screens use these same constants, so the two cannot drift apart.
@@ -76,7 +78,8 @@ export const BUTTONS = {
   results: 'Save results',
   ron: 'Remain overnight',
   close: (cycle: number) => `Close cycle ${cycle}`,
-  publish: 'Publish boards'
+  publish: 'Publish boards',
+  fix: 'Fix on Player Access'
 }
 
 export function guideSteps(input: GuideInput): GuideStep[] {
@@ -172,6 +175,22 @@ export function guideSteps(input: GuideInput): GuideStep[] {
             // Never holds the player up: the boards are for the other players.
             aside: true,
             done: input.boards.upToDate || input.boards.auto
+          }
+        ]
+      : []),
+    ...(input.connections === 'bad'
+      ? [
+          {
+            id: 'connections',
+            phase: 'The mission' as const,
+            title: 'Something on the team boards stopped working',
+            detail: `The Team boards card on the Dashboard shows what, in red, and what to do. Press ${BUTTONS.fix} there in Dev mode. The campaign carries on meanwhile.`,
+            screen: 'dashboard',
+            press: BUTTONS.fix,
+            optional: true,
+            // Never holds the player up.
+            aside: true,
+            done: false
           }
         ]
       : []),

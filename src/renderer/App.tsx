@@ -237,6 +237,7 @@ export function App() {
               >
                 {screenLabel(s, profile)}
                 {s.id === 'approvals' && mode === 'dev' && guide && guide.waiting > 0 ? ` (${guide.waiting})` : ''}
+                {s.id === 'players' && guide?.connections === 'bad' ? ' ⚠' : s.id === 'players' && guide?.connections === 'warn' ? ' •' : ''}
                 {mode === 'player' && s.devOnly ? ' 🔒' : ''}
               </button>
             ))}
