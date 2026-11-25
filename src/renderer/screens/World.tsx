@@ -7,7 +7,7 @@ import { BELIEF_STATUS_CHOICES, BELIEF_STATUS_HELP, BELIEF_STATUS_LABELS, find, 
 import type { Mode } from '../navigation'
 import { useWorld, WorldRecords, type FieldText } from '../WorldRecords'
 import { RosterInCampaign } from '../RosterInCampaign'
-import { usePatches } from '../TeamPatch'
+import { TeamPatch, usePatches } from '../TeamPatch'
 import { HomeBasesPanel } from '../HomeBases'
 
 // The screens where the campaign's world is built and edited by hand. Each is a set of record lists over the same
@@ -253,7 +253,16 @@ export function DutyLog({ campaign, mode }: Props) {
   const [selected, setSelected] = useState<number>()
   const [reason, setReason] = useState('')
   const [message, setMessage] = useState<string>()
+  const patches = usePatches(campaign.id, view)
   if (!view) return <div className="panel">Loading…</div>
+
+  // The team an event is about: the team itself, or a person's team (as it was after the change, or before a removal).
+  const teamOf = (e: WorldEvent): number | undefined => {
+    if (e.table === 'team') return e.recordId
+    const team = e.table === 'person' ? (e.after ?? e.before)?.team : undefined
+    return typeof team === 'number' ? team : undefined
+  }
+  const patchOf = (team: FieldValue | undefined) => (typeof team === 'number' ? <TeamPatch src={patches[team]} /> : null)
 
   const events = view.events.filter((e) => visibleTo(e.scope, mode === 'player' ? 'blufor' : undefined)).reverse()
   const event = events.find((e) => e.id === selected)
@@ -308,7 +317,8 @@ export function DutyLog({ campaign, mode }: Props) {
                   <td>
                     {e.corrects !== null && <span className="tag">correction</span>}
                     {e.correctedBy !== null && <span className="tag">corrected</span>}
-                    {e.needsReview && <span className="tag warn">check this</span>} {e.summary}
+                    {e.needsReview && <span className="tag warn">check this</span>} {patchOf(teamOf(e))}
+                    {e.summary}
                   </td>
                 </tr>
               ))}
@@ -320,7 +330,10 @@ export function DutyLog({ campaign, mode }: Props) {
       {event && (
         <section className="panel">
           <h1>Event {event.id}</h1>
-          <p>{event.summary}</p>
+          <p>
+            {patchOf(teamOf(event))}
+            {event.summary}
+          </p>
           <p className="muted">
             {new Date(event.at).toLocaleString()} · cycle {event.cycle} · by {ACTOR_LABELS[event.actor].toLowerCase()}
             {event.reason ? ` · reason: ${event.reason}` : ''}
@@ -344,8 +357,14 @@ export function DutyLog({ campaign, mode }: Props) {
                 .map((f) => (
                   <tr key={f.key}>
                     <td>{f.label}</td>
-                    <td>{event.before ? refName(event, f.key, event.before[f.key]) : ''}</td>
-                    <td>{event.after ? refName(event, f.key, event.after[f.key]) : ''}</td>
+                    <td>
+                      {f.type === 'ref' && f.ref === 'team' && patchOf(event.before?.[f.key])}
+                      {event.before ? refName(event, f.key, event.before[f.key]) : ''}
+                    </td>
+                    <td>
+                      {f.type === 'ref' && f.ref === 'team' && patchOf(event.after?.[f.key])}
+                      {event.after ? refName(event, f.key, event.after[f.key]) : ''}
+                    </td>
                   </tr>
                 ))}
             </tbody>
