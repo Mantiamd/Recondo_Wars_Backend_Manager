@@ -18,6 +18,7 @@ import { compositionById } from '../src/shared/compositions'
 import { checkMission, emptyMission } from '../src/shared/mission'
 import { systemFor } from '../src/shared/rw2/registry'
 import { emptyWorld } from '../src/shared/world'
+import { roadChain as chainOn } from '../src/shared/mapSearch'
 
 const assets = startingCampaignAssets('nva_vc')
 
@@ -124,17 +125,20 @@ describe('turning a draft into a mission', () => {
     const convoy = { system: 'convoy', name: 'Convoy', grid: '11000900', startGrid: '', endGrid: 'edge', waypoints: ['11500900', '12000900'] }
     const asked: unknown[] = []
     // The start and the second point lie on a piece of road that joins nothing; the end is a map edge it reaches.
-    const roadChain: NonNullable<Parameters<typeof draftToMission>[6]>['roadChain'] = (from, anchor, stops, to, kinds, snap) => {
-      asked.push({ from, anchor, stops, to, kinds, snap })
+    const roadChain: NonNullable<Parameters<typeof draftToMission>[6]>['roadChain'] = (from, anchor, stops, to, { kinds, snap, edgeEnd }) => {
+      asked.push({ from, anchor, stops, to, kinds, snap, edgeEnd })
       return {
         start: { pos: [11005, 9205], grid: '11000920', moved: 200 },
         stops: [{ pos: stops[0]!, grid: '11500900', moved: 0 }, { pos: [12005, 9205], grid: '12000920', moved: 200 }],
         end: 'edge',
-        pinnedEnd: false
+        startAt: [11005, 9205],
+        endAt: [20475, 9205],
+        startSide: 1,
+        endSide: 3
       }
     }
     const { mission, dropped } = draftToMission(reply([convoy]), current, assets, state, 'sog', undefined, { roadChain })
-    expect(asked).toEqual([{ from: [11005, 9005], anchor: [11005, 9005], stops: [[11505, 9005], [12005, 9005]], to: 'edge', kinds: ['MAIN ROAD', 'ROAD', 'TRACK', 'HIDE'], snap: 200 }])
+    expect(asked).toEqual([{ from: [11005, 9005], anchor: [11005, 9005], stops: [[11505, 9005], [12005, 9005]], to: 'edge', kinds: ['MAIN ROAD', 'ROAD', 'TRACK', 'HIDE'], snap: 200, edgeEnd: 'farthest' }])
     const made = mission.instructions[0]!
     expect(made.grid).toBe('11000900')
     expect(made.overrides.startGrid).toBe('11000920')
@@ -147,6 +151,24 @@ describe('turning a draft into a mission', () => {
     const none = draftToMission(reply([convoy]), current, assets, state, 'sog', undefined, { roadChain: () => 'no one stretch of road it may drive on comes within 1000 m of its start' })
     expect(none.mission.instructions).toEqual([])
     expect(none.dropped).toEqual(['Convoy: left out, because RW_2 would find no road route for it: no one stretch of road it may drive on comes within 1000 m of its start.'])
+  })
+
+  it('sends a supply line out by another side of the map, and leaves out one no road joins', () => {
+    const stages = [
+      { type: 'truck', from: 'edge', to: null, grid: null, waypoints: null, composition: null, waitSeconds: null },
+      { type: 'drop', from: null, to: null, grid: '11000900', waypoints: null, composition: null, waitSeconds: 90 },
+      { type: 'truck', from: null, to: 'edge', grid: null, waypoints: null, composition: null, waitSeconds: null }
+    ]
+    const line = { system: 'logisticsRoute', name: 'Supply line', grid: '11000900', stages }
+    // A road across the map at the drop's northing: in by the east edge, nearest the drop, and RW_2 would leave by it again.
+    const road = { id: '1', kind: 'ROAD', data: { startNode: 1, endNode: 2, points: [[0, 9005], [20480, 9005]] } }
+    const roadChain: NonNullable<Parameters<typeof draftToMission>[6]>['roadChain'] = (from, anchor, stops, to, o) => chainOn([road], from, anchor, stops, to, { ...o, worldSize: 20480 })
+    const { mission, dropped } = draftToMission(reply([line]), current, assets, state, 'sog', undefined, { roadChain })
+    expect(mission.instructions[0]!.extra.stages).toContain('00000900')
+    expect(dropped).toEqual(['Supply line: the truck leg at stage 3 leaves by the map edge road at 00000900, since a supply line must leave by another side of the map than it came in by.'])
+    const none = draftToMission(reply([line]), current, assets, state, 'sog', undefined, { roadChain: () => 'no stretch of road near its stops reaches the map edge' })
+    expect(none.mission.instructions).toEqual([])
+    expect(none.dropped).toEqual(['Supply line: left out, because RW_2 would find no road route for the truck leg at stage 1: no stretch of road near its stops reaches the map edge.'])
   })
 
   it('takes the five-day forecast and plays the first day in its weather', () => {

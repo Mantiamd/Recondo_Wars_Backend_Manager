@@ -5,7 +5,7 @@ import { assetsFor } from './assets'
 import type { CampaignAssets } from './assets/campaign'
 import { storyView, type AiRequest, type AiTool, type GmStory } from './aiJobs'
 import type { MapProbe } from './mapLibrary'
-import { alongPath, gridOf, type RoadChain, type ClearSpot, type FieldRow, type FlatSite, type OffRoadSpot, type Point, type Route, type SquareSummary } from './mapSearch'
+import { alongPath, gridOf, type ChainStop, type RoadChain, type RoadChainOptions, type ClearSpot, type FieldRow, type FlatSite, type OffRoadSpot, type Point, type Route, type SquareSummary } from './mapSearch'
 import type { IntelReport, MissionItem } from './briefing'
 import { choiceLabel, getGuidance } from './guidance'
 import { cardView, compositionById, compositionFields, compositionsIn, fitsSystem, GENERIC_COMPOSITION, SITE_GAP, usableBy } from './compositions'
@@ -20,7 +20,7 @@ import { normalizeGrid } from './rw2/contract'
 import { systemFor } from './rw2/registry'
 import { authorSettings, guidanceFor } from './systemGuidance'
 import { aaGunsOf, gunSites, STATIC_DEFENSE } from './staticDefense'
-import { answerSchema, answersOf, answersView, applyAnswers, conversationOf, type DraftedAnswers, type DraftedInformant } from './answers'
+import { answerSchema, answersOf, answersView, applyAnswers, conversationOf, type DraftedAnswers, type DraftedInformant, type DraftedStage } from './answers'
 import type { PastMission } from './variety'
 import { find, type WorldState } from './world'
 import { mainWreck } from './aftermath'
@@ -103,10 +103,13 @@ export function steeredAlong(start: string, waypoints: string[], haltAt: number[
 }
 
 // Checks a chain of stops RW_2 drives between on the roads (MapTools.roadChain); undefined when the map is not known.
-export type RoadChainLookup = (from: Point | 'edge', anchor: Point, stops: Point[], to: Point | 'edge', kinds: readonly string[], snap: number) => RoadChain | string | undefined
+export type RoadChainLookup = (from: Point | 'edge', anchor: Point, stops: Point[], to: Point | 'edge', options: Omit<RoadChainOptions, 'worldSize'>) => RoadChain | string | undefined
 
 // RW_2's road type words (RW_fnc_rnParseTypes) as the Map Index's kinds.
 const ROAD_KINDS: Record<string, string> = { trail: 'TRAIL', track: 'TRACK', road: 'ROAD', mainroad: 'MAIN ROAD', hidden: 'HIDE' }
+const kindsOf = (words: readonly string[]) => [...new Set(words.flatMap((w) => ROAD_KINDS[w.toLowerCase().replace(/\s/g, '')] ?? []))]
+const snapOf = (settings: Record<string, unknown>) => (typeof settings.snapRadius === 'number' ? Math.max(10, settings.snapRadius) : catalog.roadChain.defaultSnapRadius)
+const ONTO = 'onto the stretch of road its route runs on'
 
 // For a system RW_2 drives on the roads from a start through points to an end (missionCatalog roadChain, a Convoy):
 // the planner's start, points of interest and end, each moved where RW_2 would otherwise take a piece of road that
@@ -130,31 +133,134 @@ export function onRoadChain(drafted: DraftedAnswers, grid: string, settings: Rec
   // A start or end the mod cannot read is left to applyAnswers to report.
   if (!from || !to) return undefined
   const words = Array.isArray(settings.routeTypes) ? settings.routeTypes.filter((w): w is string => typeof w === 'string') : catalog.roadChain.defaultRouteTypes
-  const kinds = [...new Set(words.flatMap((w) => ROAD_KINDS[w.toLowerCase().replace(/\s/g, '')] ?? []))]
-  const snap = typeof settings.snapRadius === 'number' ? Math.max(10, settings.snapRadius) : catalog.roadChain.defaultSnapRadius
-  const found = chain(from, anchor, points.map((x) => x.p), to, kinds.length > 0 ? kinds : catalog.roadChain.defaultRouteTypes.map((w) => ROAD_KINDS[w]!), snap)
+  const kinds = kindsOf(words)
+  const found = chain(from, anchor, points.map((x) => x.p), to, { kinds: kinds.length > 0 ? kinds : kindsOf(catalog.roadChain.defaultRouteTypes), snap: snapOf(settings), edgeEnd: 'farthest' })
   if (found === undefined) return undefined
   if (typeof found === 'string') return { fatal: `RW_2 would find no road route for it: ${found}` }
   const notes: string[] = []
   const was = (text: string | null | undefined, empty: string) => normalizeGrid(text ?? '') ?? empty
   const answers: DraftedAnswers = { ...drafted }
-  if (found.start !== 'edge' && found.start.moved > 0) {
-    notes.push(`its start moved ${found.start.moved} m from ${was(drafted.startGrid, grid)} to ${found.start.grid}, onto the stretch of road its route runs on`)
+  if (found.pinnedStart) {
+    notes.push(`it starts from the map edge road at ${found.pinnedStart.grid}, since the one RW_2 would take joins nothing on its way`)
+    answers.startGrid = found.pinnedStart.grid
+  } else if (found.start !== 'edge' && found.start.moved > 0) {
+    notes.push(`its start moved ${found.start.moved} m from ${was(drafted.startGrid, grid)} to ${found.start.grid}, ${ONTO}`)
     answers.startGrid = found.start.grid
   }
   found.stops.forEach((stop, i) => {
-    if (stop.moved > 0) notes.push(`its point ${i + 1} moved ${stop.moved} m from ${points[i]!.grid} to ${stop.grid}, onto the stretch of road its route runs on`)
+    if (stop.moved > 0) notes.push(`its point ${i + 1} moved ${stop.moved} m from ${points[i]!.grid} to ${stop.grid}, ${ONTO}`)
   })
   if (found.stops.some((s) => s.moved > 0)) answers.waypoints = found.stops.map((s, i) => (s.moved > 0 ? s.grid : points[i]!.grid))
-  if (found.end !== 'edge' && (found.end.moved > 0 || found.pinnedEnd)) {
-    notes.push(
-      found.pinnedEnd
-        ? `its end set to the map edge road at ${found.end.grid}, the farthest one the roads from its start reach`
-        : `its end moved ${found.end.moved} m from ${was(drafted.endGrid, '')} to ${found.end.grid}, onto the stretch of road its route runs on`
-    )
+  if (found.pinnedEnd) {
+    notes.push(`its end set to the map edge road at ${found.pinnedEnd.grid}, the farthest one the roads from its start reach`)
+    answers.endGrid = found.pinnedEnd.grid
+  } else if (found.end !== 'edge' && found.end.moved > 0) {
+    notes.push(`its end moved ${found.end.moved} m from ${was(drafted.endGrid, '')} to ${found.end.grid}, ${ONTO}`)
     answers.endGrid = found.end.grid
   }
   return notes.length > 0 ? { answers, notes } : undefined
+}
+
+const LEG_TYPES = ['boat', 'truck', 'carry']
+
+// For a Logistics Route (missionCatalog roadChain stages): each truck leg checked the way RW_2 plans it (fn_lrPlan),
+// over the road types its trucks use, and the whole line made to leave by another side of the map than it came in by
+// when it starts and ends by truck (RW_2 cannot be followed on the water from here, so a boat end is not judged). A
+// leg's start or end at a drop or stash, a handoff grid and each waypoint are moved onto the stretch of road the leg
+// runs on; a map edge start or end RW_2 would take on other roads, or on the side it came in by, gets a waypoint on
+// the edge road to use (RW_2 comes in by the edge road nearest the first waypoint, and leaves by the one nearest the
+// last). A stop beside a boat leg is never moved off its water. Every leg is checked again once all are moved.
+export function stagesOnRoads(stages: DraftedStage[], settings: Record<string, unknown>, chain: RoadChainLookup): { stages: DraftedStage[]; notes: string[] } | { fatal: string } | undefined {
+  const out = stages.map((s) => ({ ...s, waypoints: s.waypoints ? [...s.waypoints] : s.waypoints }))
+  const isLeg = (s: DraftedStage | undefined) => s !== undefined && LEG_TYPES.includes(String(s.type))
+  if (!out.some((s) => s.type === 'truck')) return undefined
+  const options = { kinds: kindsOf(catalog.roadChain.truckRouteTypes), snap: snapOf(settings), edgeEnd: 'nearestToLast' as const }
+  const bothTruck = out[0]?.type === 'truck' && out.at(-1)?.type === 'truck' && out.length > 1
+  type End = { at: Point | 'edge'; point?: number; handoff?: 'from' | 'to' }
+  const endOf = (i: number, which: 'from' | 'to'): End | undefined => {
+    const text = (out[i]![which] ?? '').trim()
+    if (text.toLowerCase() === 'edge') return { at: 'edge' }
+    const n = which === 'from' ? i - 1 : i + 1
+    const neighbour = out[n]
+    if (neighbour && !isLeg(neighbour)) {
+      const p = gridToPoint(neighbour.grid ?? '')
+      return p ? { at: p, point: n } : undefined
+    }
+    // A handoff between two legs: this leg's own text, or the one the other leg gives.
+    const shared = text || ((neighbour?.[which === 'from' ? 'to' : 'from'] ?? '').trim())
+    const p = gridToPoint(shared)
+    return p ? { at: p, handoff: which } : undefined
+  }
+  const run = (i: number, endNotOnSide?: number) => {
+    const from = endOf(i, 'from')
+    const to = endOf(i, 'to')
+    if (!from || !to) return undefined
+    const way = (out[i]!.waypoints ?? []).flatMap((w) => {
+      const p = gridToPoint(w)
+      return p ? [{ grid: normalizeGrid(w)!, p }] : []
+    })
+    const anchor = way[0]?.p ?? (to.at !== 'edge' ? to.at : from.at !== 'edge' ? from.at : undefined)
+    if (!anchor) return undefined
+    return { from, to, way, found: chain(from.at, anchor, way.map((w) => w.p), to.at, { ...options, ...(endNotOnSide !== undefined ? { endNotOnSide } : {}) }) }
+  }
+  const lastTruck = out.length - 1
+  const notes: string[] = []
+  let entrySide: number | undefined
+  for (let i = 0; i < out.length; i++) {
+    if (out[i]!.type !== 'truck') continue
+    const ran = run(i, bothTruck && i === lastTruck ? entrySide : undefined)
+    if (!ran) continue
+    const { from, to, way, found } = ran
+    if (found === undefined) return undefined
+    const stage = `the truck leg at stage ${i + 1}`
+    if (typeof found === 'string') return { fatal: `RW_2 would find no road route for ${stage}: ${found}` }
+    if (i === 0) entrySide = found.startSide
+    // A drop, stash or handoff moved onto the road; never one a boat leg also uses.
+    const moveEnd = (end: End, stop: ChainStop | 'edge'): string | undefined => {
+      if (stop === 'edge' || stop.moved === 0) return undefined
+      if (end.point !== undefined) {
+        const other = out[end.point + (end.point < i ? -1 : 1)]
+        const was = normalizeGrid(out[end.point]!.grid ?? '')
+        if (other?.type === 'boat') return `the ${out[end.point]!.type} at stage ${end.point + 1} is on no road the trucks of ${stage} can drive to, and moving it would take it off the boat's water`
+        out[end.point] = { ...out[end.point]!, grid: stop.grid }
+        notes.push(`the ${out[end.point]!.type} at stage ${end.point + 1} moved ${stop.moved} m from ${was} to ${stop.grid}, onto the stretch of road ${stage} runs on`)
+      } else if (end.handoff) {
+        const n = end.handoff === 'from' ? i - 1 : i + 1
+        if (out[n]?.type === 'boat') return `the handoff of ${stage} is on no road its trucks can drive to, and moving it would take it off the boat's water`
+        out[i] = { ...out[i]!, [end.handoff]: stop.grid }
+        if (out[n]) out[n] = { ...out[n]!, [end.handoff === 'from' ? 'to' : 'from']: stop.grid }
+        notes.push(`the handoff of ${stage} moved ${stop.moved} m to ${stop.grid}, onto the stretch of road it runs on`)
+      }
+      return undefined
+    }
+    const bad = moveEnd(from, found.start) ?? moveEnd(to, found.end)
+    if (bad) return { fatal: bad }
+    let waypoints = found.stops.map((s, k) => (s.moved > 0 ? s.grid : way[k]!.grid))
+    found.stops.forEach((s, k) => {
+      if (s.moved > 0) notes.push(`waypoint ${k + 1} of ${stage} moved ${s.moved} m from ${way[k]!.grid} to ${s.grid}, onto the stretch of road it runs on`)
+    })
+    if (found.pinnedStart) {
+      waypoints = [found.pinnedStart.grid, ...waypoints]
+      notes.push(`${stage} comes in by the map edge road at ${found.pinnedStart.grid}, since the one RW_2 would take joins nothing on its way`)
+    }
+    if (found.pinnedEnd) {
+      waypoints = [...waypoints, found.pinnedEnd.grid]
+      const why = bothTruck && i === lastTruck && entrySide !== undefined ? 'a supply line must leave by another side of the map than it came in by' : 'the one RW_2 would take joins nothing on its way'
+      notes.push(`${stage} leaves by the map edge road at ${found.pinnedEnd.grid}, since ${why}`)
+    }
+    if (waypoints.length > 0 || (out[i]!.waypoints ?? []).length > 0) out[i] = { ...out[i]!, waypoints }
+  }
+  if (notes.length === 0) return undefined
+  // Once all are moved, every truck leg must be one RW_2 drives as it stands.
+  let side: number | undefined
+  for (let i = 0; i < out.length; i++) {
+    if (out[i]!.type !== 'truck') continue
+    const again = run(i, bothTruck && i === lastTruck ? side : undefined)?.found
+    if (i === 0 && again && typeof again === 'object') side = again.startSide
+    const still = !again || typeof again === 'string' || again.pinnedStart || again.pinnedEnd || [again.start, ...again.stops, again.end].some((s) => s !== 'edge' && s.moved > 0)
+    if (still) return { fatal: `its truck legs could not be put on roads that join up (the truck leg at stage ${i + 1})` }
+  }
+  return { stages: out, notes }
 }
 
 // The radius of the mod's own site for an objective with no composition from the library, or undefined for one
@@ -705,7 +811,14 @@ export function draftToMission(reply: DraftReply, current: Mission, assets: Camp
       continue
     }
     if (roads) dropped.push(...roads.notes.map((n) => `${name}: ${n}.`))
-    const answers = steered ? { ...drafted, waypoints: steered.waypoints, haltAt: steered.haltAt } : roads ? { ...drafted, ...roads.answers } : drafted
+    // A supply line's truck legs likewise, and out by another side of the map than it came in by.
+    const trucks = options.roadChain && catalog.roadChain.stages.includes(type) && (drafted.stages ?? []).length > 0 ? stagesOnRoads(drafted.stages ?? [], { ...made.overrides, ...authorSettings(type, profileId) }, options.roadChain) : undefined
+    if (trucks && 'fatal' in trucks) {
+      dropped.push(`${name}: left out, because ${trucks.fatal}.`)
+      continue
+    }
+    if (trucks) dropped.push(...trucks.notes.map((n) => `${name}: ${n}.`))
+    const answers = steered ? { ...drafted, waypoints: steered.waypoints, haltAt: steered.haltAt } : roads ? { ...drafted, ...roads.answers } : trucks ? { ...drafted, stages: trucks.stages } : drafted
     const answered = applyAnswers(type, answers, { profileId, grid, overrides: made.overrides, random, composition: compositionById, fields: options.fields })
     if (answered.fatal) {
       dropped.push(`${name}: ${answered.fatal}.`)

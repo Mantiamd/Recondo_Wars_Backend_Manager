@@ -550,8 +550,15 @@ export interface RoadChain {
   start: ChainStop | 'edge'
   stops: ChainStop[]
   end: ChainStop | 'edge'
-  // A map edge end RW_2 would not reach, pinned to the farthest map edge road the start's network has.
-  pinnedEnd: boolean
+  // A map edge start or end RW_2 would take on other roads: the edge road on the chain's own stretch to use instead.
+  pinnedStart?: ChainStop
+  pinnedEnd?: ChainStop
+  // Where the drive begins and ends on the roads (a map edge road, or the start or end stop).
+  startAt: Point
+  endAt: Point
+  // The sides of the map those are on (mapSide).
+  startSide: number
+  endSide: number
 }
 
 export interface RoadChainOptions {
@@ -562,16 +569,32 @@ export interface RoadChainOptions {
   snap?: number
   // How far the app may move a stop onto the network. Default 1000 m.
   maxMove?: number
+  // How RW_2 picks a map edge end among the edge roads more than 1 km from the start: the first of the five farthest
+  // from the start that it can reach (Convoy, fn_cvRoute), or the one nearest the last stop (a Logistics Route truck
+  // leg, fn_lrPlan). Default farthest.
+  edgeEnd?: 'farthest' | 'nearestToLast'
+  // A map edge end must not be on this side of the map (mapSide), as a Logistics Route must leave by another side.
+  endNotOnSide?: number
 }
 
-// Checks a chain of stops RW_2 drives between on the roads (a Convoy: start, points of interest, end) the way RW_2
-// plans it (fn_cvRoute): each stop goes to the road of an allowed kind nearest it within the snap radius, the map
-// edge start to the edge road nearest the anchor, the map edge end to one of the five edge roads farthest from the
-// start more than 1 km away, and every leg must be drivable, so all of them must lie on one connected part of the
-// network. Tien Giang's trails are in many pieces, and the nearest piece often joins nothing. Picks the part that
-// needs the least moving (none when RW_2's own choice already joins up), moves each stop not on it to its closest
-// point, and pins an edge end that would miss it. Returns why not when no one part comes within maxMove of every stop.
-export function roadChain(lines: MapFeature[], from: Point | 'edge', anchor: Point, stops: Point[], to: Point | 'edge', { kinds, worldSize, snap = 200, maxMove = 1000 }: RoadChainOptions): RoadChain | string {
+// RW_2's side of the map for a point (fn_lrPlan _fnc_side): the nearest edge, 0 south, 1 west, 2 north, 3 east.
+export function mapSide([x, y]: Point, worldSize: number): number {
+  const gaps = [y, x, worldSize - y, worldSize - x]
+  return gaps.indexOf(Math.min(...gaps))
+}
+
+// What pinning a map edge start or end counts for against metres of moving, when choosing the stretch of road.
+const PIN_COST = 500
+
+// Checks a chain of stops RW_2 drives between on the roads (a Convoy, or a Logistics Route truck leg: start, points,
+// end) the way RW_2 plans it: each stop goes to the road of an allowed kind nearest it within the snap radius, a map
+// edge start to the edge road nearest `anchor`, a map edge end by `edgeEnd`, and every leg must be drivable, so all of
+// them must lie on one connected part of the network. Tien Giang's trails are in many pieces, and the nearest piece
+// often joins nothing. Picks the part that needs the least moving (none when RW_2's own choice already joins up),
+// moves each stop not on it to its closest point, and pins a map edge start or end that would miss it to an edge road
+// on it. Returns why not when no one part comes within maxMove of every stop, or reaches the map edge it must.
+export function roadChain(lines: MapFeature[], from: Point | 'edge', anchor: Point, stops: Point[], to: Point | 'edge', options: RoadChainOptions): RoadChain | string {
+  const { kinds, worldSize, snap = 200, maxMove = 1000, edgeEnd = 'farthest', endNotOnSide } = options
   const edges = edgesOf(lines, (line) => line.kind !== undefined && kinds.includes(line.kind))
   if (edges.length === 0) return 'the map has no road it may drive on'
   const part = partsOf(edges)
@@ -591,34 +614,74 @@ export function roadChain(lines: MapFeature[], from: Point | 'edge', anchor: Poi
   const ends = edges.flatMap((edge) => [[edge.a, edge.points[0]!], [edge.b, edge.points.at(-1)!]] as [string, Point][]).filter(([, p]) => nearEdge(p))
   const dead = ends.filter(([node]) => (degree.get(node) ?? 0) <= 1)
   const entries = (dead.length > 0 ? dead : ends).map(([node, pos]) => ({ pos, key: part(node) }))
-  const byDistance = (at: Point) => [...entries].sort((a, b) => distance(b.pos, at) - distance(a.pos, at))
+  type Entry = (typeof entries)[number]
+  const nearestTo = (list: Entry[], at: Point) => list.reduce<Entry | undefined>((best, e) => (!best || distance(e.pos, at) < distance(best.pos, at) ? e : best), undefined)
+  const farthestFirst = (list: Entry[], at: Point) => [...list].sort((a, b) => distance(b.pos, at) - distance(a.pos, at))
+  // An edge road's end can lie on the border itself; its grid is kept on the map.
+  const inside = (v: number) => Math.min(Math.max(v, 0), worldSize - 1)
+  const asStop = (e: Entry): ChainStop => {
+    const pos: Point = [inside(e.pos[0]), inside(e.pos[1])]
+    return { pos, grid: gridOf(pos), moved: 0 }
+  }
+  if ((from === 'edge' || to === 'edge') && entries.length === 0) return 'no road it may drive on reaches the map edge'
 
-  const edgeStart = from === 'edge' ? byDistance(anchor).at(-1) : undefined
-  if (from === 'edge' && !edgeStart) return 'no road it may drive on reaches the map edge'
   const points = [...(from === 'edge' ? [] : [from]), ...stops, ...(to === 'edge' ? [] : [to])]
   const reach = points.map((p) => ({ p, own: snapped(p), parts: closestPerPart(edges, part, p, maxMove) }))
-  const candidates = new Set(edgeStart ? [edgeStart.key] : [...(reach[0]?.parts.keys() ?? edges.map((e) => part(e.a)))])
-  const ranked = [...candidates]
-    .filter((key) => reach.every((r) => r.parts.has(key)))
-    .map((key) => ({ key, cost: reach.reduce((sum, r) => sum + (r.own === key ? 0 : r.parts.get(key)!.distance), 0) }))
-    .sort((a, b) => a.cost - b.cost)
+  const keys = reach.length > 0 ? [...reach[0]!.parts.keys()] : [...new Set(entries.map((e) => e.key))]
+  const reaching = keys.filter((key) => reach.every((r) => r.parts.has(key)))
+  if (reaching.length === 0) return `no one stretch of road it may drive on comes within ${maxMove} m of its start, every point it must pass and its end`
   const stopOn = (r: (typeof reach)[number], key: string): ChainStop => {
     if (r.own === key) return { pos: r.p, grid: gridOf(r.p), moved: 0 }
     const at = r.parts.get(key)!.point
     return { pos: at, grid: gridOf(at), moved: Math.max(1, Math.round(distance(at, r.p))) }
   }
-  for (const { key } of ranked) {
-    const start = from === 'edge' ? 'edge' : stopOn(reach[0]!, key)
-    const startPos = start === 'edge' ? edgeStart!.pos : start.pos
-    const middle = reach.slice(from === 'edge' ? 0 : 1, (from === 'edge' ? 0 : 1) + stops.length).map((r) => stopOn(r, key))
-    if (to !== 'edge') return { start, stops: middle, end: stopOn(reach.at(-1)!, key), pinnedEnd: false }
-    const far = byDistance(startPos).filter((e) => distance(e.pos, startPos) > 1000)
-    if (far.slice(0, 5).some((e) => e.key === key)) return { start, stops: middle, end: 'edge', pinnedEnd: false }
-    const own = far.find((e) => e.key === key)
-    if (own) return { start, stops: middle, end: { pos: own.pos, grid: gridOf(own.pos), moved: 0 }, pinnedEnd: true }
+  const naturalStart = from === 'edge' ? nearestTo(entries, anchor) : undefined
+  const offset = from === 'edge' ? 0 : 1
+  const sideOk = (e: Entry) => endNotOnSide === undefined || mapSide(e.pos, worldSize) !== endNotOnSide
+  let best: { chain: RoadChain; cost: number } | undefined
+  for (const key of reaching) {
+    const start: ChainStop | 'edge' = from === 'edge' ? 'edge' : stopOn(reach[0]!, key)
+    const middle = reach.slice(offset, offset + stops.length).map((r) => stopOn(r, key))
+    let cost = [start, ...middle].reduce((sum, s) => sum + (s === 'edge' ? 0 : s.moved), 0)
+    let pinnedStart: ChainStop | undefined
+    let startAt: Point
+    if (start !== 'edge') startAt = start.pos
+    else if (naturalStart?.key === key) startAt = naturalStart.pos
+    else {
+      const own = nearestTo(entries.filter((e) => e.key === key), anchor)
+      if (!own) continue
+      pinnedStart = asStop(own)
+      startAt = own.pos
+      cost += PIN_COST
+    }
+    let end: ChainStop | 'edge' = 'edge'
+    let pinnedEnd: ChainStop | undefined
+    let endAt: Point
+    if (to !== 'edge') {
+      end = stopOn(reach.at(-1)!, key)
+      endAt = end.pos
+      cost += end.moved
+    } else {
+      const last = middle.at(-1)?.pos ?? startAt
+      const far = entries.filter((e) => distance(e.pos, startAt) > 1000)
+      // RW_2 tries the five farthest in turn and keeps the first it can drive to; a truck takes the nearest outright.
+      const natural = edgeEnd === 'farthest' ? farthestFirst(far, startAt).slice(0, 5).find((e) => e.key === key) : nearestTo(far, last)
+      if (natural && natural.key === key && sideOk(natural)) endAt = natural.pos
+      else {
+        const mine = far.filter((e) => e.key === key && sideOk(e))
+        const own = edgeEnd === 'farthest' ? farthestFirst(mine, startAt)[0] : nearestTo(mine, last)
+        if (!own) continue
+        pinnedEnd = asStop(own)
+        endAt = own.pos
+        cost += PIN_COST
+      }
+    }
+    if (!best || cost < best.cost) best = { cost, chain: { start, stops: middle, end, startAt, endAt, startSide: mapSide(startAt, worldSize), endSide: mapSide(endAt, worldSize), ...(pinnedStart ? { pinnedStart } : {}), ...(pinnedEnd ? { pinnedEnd } : {}) } }
+    if (cost === 0) break
   }
-  if (ranked.length === 0) return `no one stretch of road it may drive on comes within ${maxMove} m of its start, every point it must pass and its end`
-  return 'the roads its start lies on reach no map edge more than 1 km away'
+  if (best) return best.chain
+  if (to !== 'edge') return 'no stretch of road near its stops reaches the map edge'
+  return `the roads its stops lie on reach no map edge more than 1 km from its start${endNotOnSide !== undefined ? ' on another side of the map than it came in by' : ''}`
 }
 
 // --- Area summaries ---------------------------------------------------------------------------------------------

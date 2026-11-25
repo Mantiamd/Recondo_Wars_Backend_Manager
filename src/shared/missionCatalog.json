@@ -135,7 +135,7 @@
     },
     {
       "id": "logisticsRoute",
-      "placement": "A supply line that runs through the area at night: loads come in at one map edge, change hands along the way and go out at another. grid is only where its results are filed: put it on the route. stages are the legs and stops in order. A leg is boat, truck or carry (porters on foot), with from and to (a grid or \"edge\") and waypoints along the way. A stop is stash (a grid where the load waits; composition may name a stash composition from compositionLibrary) or drop (a grid where a load is handed over, and waitSeconds the truck waits). Rules: start with a boat or truck leg from \"edge\" and end with a boat or truck leg to \"edge\"; never two stops in a row; a boat leg starts and ends only at the edge or a stash; at least one drop. Put a drop within 100 m of a camp or a Destroy target to make it a delivery to that site. Check each leg with route.",
+      "placement": "A supply line that runs through the area at night: loads come in at one map edge, change hands along the way and go out at another. grid is only where its results are filed: put it on the route. stages are the legs and stops in order. A leg is boat, truck or carry (porters on foot), with from and to (a grid or \"edge\") and waypoints along the way. A stop is stash (a grid where the load waits; composition may name a stash composition from compositionLibrary) or drop (a grid where a load is handed over, and waitSeconds the truck waits). Rules: start with a boat or truck leg from \"edge\" and end with a boat or truck leg to \"edge\"; never two stops in a row; a boat leg starts and ends only at the edge or a stash; at least one drop. Put a drop within 100 m of a camp or a Destroy target to make it a delivery to that site. The line must go out by another side of the map than it came in by. A truck comes in by the map edge road nearest its leg's first waypoint and leaves by the one nearest its last, on roads that join up: check each truck leg with route in vehicle mode, and put a waypoint on the edge road you want. Check each leg with route.",
       "answers": [
         "stages"
       ]
@@ -193,10 +193,12 @@
     "systems": ["waterwayAmbience"],
     "stepMetres": 150
   },
-  "roadChainNote": "Systems RW_2 drives on the roads from a start through points of interest to an end (a Convoy): it takes the road nearest each within its snapRadius and needs all of them on one connected stretch of the road types it may use, or it skips the system. The app checks this the way RW_2 plans it and moves any start, point or end that would land on a piece of road that joins nothing onto the stretch that needs the least moving (up to 1 km); a map edge end RW_2 would not reach is pinned to the farthest edge road that stretch has. One no stretch reaches is left out.",
+  "roadChainNote": "Systems RW_2 drives on the roads from a start through points of interest to an end (a Convoy): it takes the road nearest each within its snapRadius and needs all of them on one connected stretch of the road types it may use, or it skips the system. The app checks this the way RW_2 plans it and moves any start, point or end that would land on a piece of road that joins nothing onto the stretch that needs the least moving (up to 1 km); a map edge end RW_2 would not reach is pinned to the farthest edge road that stretch has. One no stretch reaches is left out. A Logistics Route (stages) has each truck leg checked the same way over the road types its trucks use (RW_2 comes in by the map edge road nearest the leg's first waypoint and leaves by the one nearest its last), and when it both starts and ends by truck, it must leave by another side of the map than it came in by: a drop, stash or handoff beside a truck leg is moved onto the road (never one a boat leg uses), and a map edge road is chosen by a waypoint on it.",
   "roadChain": {
     "systems": ["convoy"],
+    "stages": ["logisticsRoute"],
     "defaultRouteTypes": ["mainroad", "road", "track", "hidden"],
+    "truckRouteTypes": ["mainroad", "road", "track", "hidden"],
     "defaultSnapRadius": 200
   },
   "staticDefenseGunsNote": "Which gun each Static Defense site gets. The app names a gun on every site the planner places: heavy (the faction's heavyAaGuns) with heavyPercent chance for the campaign's profile, otherwise light (staticGuns), then one at random from that list. The planner never chooses the gun. When one list is empty the other is used.",

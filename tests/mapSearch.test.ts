@@ -6,6 +6,8 @@ import { seedBundledMaps } from '../src/main/mapLibrary'
 import { MapTools } from '../src/main/mapTools'
 import { MapStore } from '../src/main/storage/mapStore'
 import { cleanPlace } from '../src/shared/mapLibrary'
+import { stagesOnRoads, type RoadChainLookup } from '../src/shared/aiDraft'
+import type { DraftedStage } from '../src/shared/answers'
 import { bearing, distance, distanceTo, findRoute, flatSitesNear, gridOf, nearest, nearestClearSpot, nearestFlatClearSpot, offRoadSpot, positionOf, roadChain, siteClearOf, summarizeArea, summarizeSquares, type Terrain } from '../src/shared/mapSearch'
 import type { MapFeature } from '../src/shared/rw2/mapIndex'
 
@@ -169,7 +171,8 @@ describe('road chains', () => {
 
   it('leaves a chain alone when RW_2 would already drive it', () => {
     const chain = roadChain(net, [2000, 2050], [2000, 2050], [[1200, 1990]], [500, 2010], opts)
-    expect(chain).toMatchObject({ start: { moved: 0 }, stops: [{ moved: 0 }], end: { moved: 0 }, pinnedEnd: false })
+    expect(chain).toMatchObject({ start: { moved: 0 }, stops: [{ moved: 0 }], end: { moved: 0 } })
+    expect(chain).not.toHaveProperty('pinnedEnd')
   })
 
   it('moves a start whose nearest road joins nothing onto the stretch the rest of the route runs on', () => {
@@ -184,11 +187,41 @@ describe('road chains', () => {
     // From 1500 m in, the five farthest edge roads are the east stubs; the road's own edge is the west one.
     const chain = roadChain(net, [1500, 2000], [1500, 2000], [], 'edge', opts)
     if (typeof chain === 'string') throw new Error(chain)
-    expect(chain.pinnedEnd).toBe(true)
-    expect(chain.end).toMatchObject({ grid: '00000200' })
+    expect(chain.pinnedEnd).toMatchObject({ grid: '00000200' })
+    expect(chain.endSide).toBe(1)
     // From 600 m in, the road's only edge is within 1 km, which RW_2 never takes.
     expect(roadChain(net, [600, 2000], [600, 2000], [], 'edge', opts)).toMatch(/no map edge/)
     expect(roadChain(net, [3000, 3500], [3000, 3500], [], [500, 2000], opts)).toMatch(/no one stretch of road/)
+  })
+})
+
+describe('supply lines on the roads', () => {
+  // A 4 km map: a road right across it, west edge to east edge, and a dead-end hidden road 300 m north that joins nothing.
+  const net = [line(10, 'ROAD', 10, 11, [[0, 2000], [4000, 2000]]), line(11, 'HIDE', 12, 13, [[1500, 2150], [1500, 2300]])]
+  const lookup: RoadChainLookup = (from, anchor, stops, to, options) => roadChain(net, from, anchor, stops, to, { ...options, worldSize: 4000 })
+  const leg = (type: string, from: string | null, to: string | null, waypoints: string[] | null = null): DraftedStage => ({ type, from, to, grid: null, waypoints, composition: null, waitSeconds: null })
+  const stop = (type: string, grid: string): DraftedStage => ({ type, from: null, to: null, grid, waypoints: null, composition: null, waitSeconds: null })
+
+  it('sends the trucks out by the far side when RW_2 would take them back the way they came', () => {
+    // From a drop 1.5 km in from the west edge, RW_2's nearest edge road more than 1 km away is the west one again.
+    const judged = stagesOnRoads([leg('truck', 'edge', null), stop('drop', '01500200'), leg('truck', null, 'edge')], {}, lookup)
+    if (!judged || 'fatal' in judged) throw new Error(JSON.stringify(judged))
+    expect(judged.stages[2]!.waypoints).toEqual(['03990200'])
+    expect(judged.notes).toEqual(['the truck leg at stage 3 leaves by the map edge road at 03990200, since a supply line must leave by another side of the map than it came in by'])
+  })
+
+  it('moves a drop off a piece of road that joins nothing, but never a stash a boat uses', () => {
+    const judged = stagesOnRoads([leg('truck', 'edge', null), stop('drop', '01500231'), leg('truck', null, 'edge', ['03800200'])], {}, lookup)
+    if (!judged || 'fatal' in judged) throw new Error(JSON.stringify(judged))
+    expect(judged.stages[1]!.grid).toBe('01500200')
+    expect(judged.notes[0]).toBe('the drop at stage 2 moved 315 m from 01500231 to 01500200, onto the stretch of road the truck leg at stage 1 runs on')
+    const boat = stagesOnRoads([leg('truck', 'edge', null), stop('drop', '00800200'), leg('truck', null, null), stop('stash', '01500231'), leg('boat', null, 'edge')], {}, lookup)
+    expect(boat).toEqual({ fatal: "the stash at stage 4 is on no road the trucks of the truck leg at stage 3 can drive to, and moving it would take it off the boat's water" })
+  })
+
+  it('leaves alone a line RW_2 already drives, and one with no truck', () => {
+    expect(stagesOnRoads([leg('truck', 'edge', null), stop('drop', '01500200'), leg('truck', null, 'edge', ['03800200'])], {}, lookup)).toBeUndefined()
+    expect(stagesOnRoads([leg('boat', 'edge', null), stop('stash', '01500200'), leg('boat', null, 'edge')], {}, lookup)).toBeUndefined()
   })
 })
 
@@ -360,7 +393,7 @@ describe('the official maps', () => {
     const at = (g: string) => centre(g)
     const skipped = ['06790540', '05530538', '05010543', '05240504']
     expect(drives(skipped)).toBe(false)
-    const chain = tools.roadChain('rtbf_tien_giang', at(skipped[0]!), at(skipped[0]!), [at(skipped[1]!), at(skipped[2]!)], at(skipped[3]!), kinds, 200)
+    const chain = tools.roadChain('rtbf_tien_giang', at(skipped[0]!), at(skipped[0]!), [at(skipped[1]!), at(skipped[2]!)], at(skipped[3]!), { kinds, snap: 200 })
     if (typeof chain !== 'object') throw new Error(String(chain))
     const grids = (c: typeof chain) => [c.start, ...c.stops, c.end].map((s) => (s === 'edge' ? '' : s.grid)).filter((g) => g !== '')
     expect(drives(grids(chain))).toBe(true)
@@ -370,12 +403,29 @@ describe('the official maps', () => {
     for (let i = 0; i < roads.length; i += step) {
       const p = (roads[i]!.data.points as [number, number][])[0]!
       const q: [number, number] = [p[0] + 1500 < terrain.worldSize ? p[0] + 1500 : p[0] - 1500, p[1]]
-      const c = tools.roadChain('rtbf_tien_giang', p, p, [], q, kinds, 200)
+      const c = tools.roadChain('rtbf_tien_giang', p, p, [], q, { kinds, snap: 200 })
       if (typeof c !== 'object') continue
       checked++
       expect(drives(grids(c))).toBe(true)
     }
     expect(checked).toBeGreaterThan(40)
+  })
+
+  it('Tien Giang: the three supply lines of the overnight runs are judged as RW_2 judged them', () => {
+    const lookup: RoadChainLookup = (from, anchor, stops, to, options) => tools.roadChain('rtbf_tien_giang', from, anchor, stops, to, options)
+    const line = (drop: string, exitVia: string[] = []) => [
+      { type: 'truck', from: 'edge', to: null, grid: null, waypoints: null, composition: null, waitSeconds: null },
+      { type: 'drop', from: null, to: null, grid: drop, waypoints: null, composition: null, waitSeconds: 90 },
+      { type: 'truck', from: null, to: 'edge', grid: null, waypoints: exitVia, composition: null, waitSeconds: null }
+    ]
+    // verify_roads2 drove this one: nothing to change.
+    expect(stagesOnRoads(line('01240955', ['00190932']), {}, lookup)).toBeUndefined()
+    // Run 5 entered and left on the same side; run 2 found no road for its first truck. Neither is sent as it was.
+    for (const drop of ['06400981', '08000680']) {
+      const judged = stagesOnRoads(line(drop), {}, lookup)
+      expect(judged).toBeDefined()
+      if (judged && 'stages' in judged) expect(stagesOnRoads(judged.stages, {}, lookup)).toBeUndefined()
+    }
   })
 
   it('never sets a site on a building', () => {

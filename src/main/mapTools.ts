@@ -18,6 +18,7 @@ import {
   positionOf,
   roadChain,
   type RoadChain,
+  type RoadChainOptions,
   summarizeArea,
   summarizeSquares,
   type Found,
@@ -175,10 +176,10 @@ export class MapTools {
 
   // A chain of stops RW_2 drives between on the roads (a Convoy), checked and moved onto one connected stretch of
   // road the way RW_2 plans it (roadChain in mapSearch.ts). Undefined when the terrain is not in the library.
-  roadChain(worldName: string, from: Point | 'edge', anchor: Point, stops: Point[], to: Point | 'edge', kinds: readonly string[], snap: number): RoadChain | string | undefined {
+  roadChain(worldName: string, from: Point | 'edge', anchor: Point, stops: Point[], to: Point | 'edge', options: Omit<RoadChainOptions, 'worldSize'>): RoadChain | string | undefined {
     const terrain = this.terrain(worldName)
     if (!terrain) return undefined
-    return roadChain(terrain.lists['roads.lines'] ?? [], from, anchor, stops, to, { kinds, snap, worldSize: terrain.worldSize })
+    return roadChain(terrain.lists['roads.lines'] ?? [], from, anchor, stops, to, { ...options, worldSize: terrain.worldSize })
   }
 
   // Flat ground near a point that fits at least the radius asked for, nearest first.
