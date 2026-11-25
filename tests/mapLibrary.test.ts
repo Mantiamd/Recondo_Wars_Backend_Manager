@@ -54,12 +54,12 @@ describe('readMapIndex', () => {
   })
 
   it('keeps a section it does not know and one newer than it knows, with a warning', () => {
-    const newer = flat.replace('["formatVersion",2]', '["formatVersion",3]')
+    const newer = flat.replace('["formatVersion",2]', '["formatVersion",4]')
     const hills = '[["header",[["type","hills"],["map","Test_Map"],["formatVersion",1]]],["peaks",[[["pos",[5,5]],["height",120]]]]]'
     const { doc, issues } = readMapIndex(bundle([['flatAreas', newer], ['hills', hills]]))
     expect(issues.filter((i) => i.level === 'error')).toEqual([])
     expect(doc!.sections.map((s) => s.name)).toEqual(['flatAreas', 'hills'])
-    expect(issues.map((i) => i.message).join(' ')).toMatch(/format version 3.*new to this app/s)
+    expect(issues.map((i) => i.message).join(' ')).toMatch(/format version 4.*new to this app/s)
   })
 
   it('skips unreadable entries and says how many', () => {

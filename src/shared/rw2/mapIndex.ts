@@ -19,7 +19,7 @@ export const SECTION_BY_TYPE: Record<string, string> = {
 }
 
 // The newest format version of each section this app has been checked against.
-export const KNOWN_SECTION_VERSIONS: Record<string, number> = { roads: 1, water: 1, buildings: 1, fields: 1, flatAreas: 2 }
+export const KNOWN_SECTION_VERSIONS: Record<string, number> = { roads: 1, water: 2, buildings: 1, fields: 1, flatAreas: 3 }
 export const KNOWN_SECTIONS = Object.keys(KNOWN_SECTION_VERSIONS)
 
 // [minX, minY, maxX, maxY] in metres. A point has min equal to max.
@@ -53,6 +53,8 @@ export interface MapIndexDoc {
   worldSize: number
   // true for a full Map Index bundle, false for one section exported on its own.
   complete: boolean
+  // The RW_2 version that wrote the file (top-level rwVersion, since RW_2 0.9.4), when it says.
+  rwVersion?: string
   sections: MapSection[]
 }
 
@@ -151,7 +153,8 @@ export function readMapIndex(text: string): MapIndexResult {
 
   const sections: MapSection[] = []
   for (const [name, value] of top) {
-    if (name === 'header') continue
+    // Top-level values that are not lists (rwVersion) describe the file, not a section of the map.
+    if (name === 'header' || !Array.isArray(value)) continue
     const section = readSection(name, value, issues)
     if (!section) continue
     const sectionMap = section.header.map
@@ -170,5 +173,6 @@ export function readMapIndex(text: string): MapIndexResult {
     if (!top.has(name)) issues.push(warning(`This file has no ${name} section, so the app will know nothing about ${name} on this map.`))
   }
   if (sections.length === 0) issues.push(error('The file contains no readable sections.'))
-  return { doc: { map, worldSize, complete: true, sections }, issues }
+  const rwVersion = top.get('rwVersion')
+  return { doc: { map, worldSize, complete: true, ...(typeof rwVersion === 'string' ? { rwVersion } : {}), sections }, issues }
 }

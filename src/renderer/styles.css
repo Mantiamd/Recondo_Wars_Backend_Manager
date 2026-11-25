@@ -711,13 +711,13 @@ img.emblem-sm {
 .map-flat {
   stroke: #c2185b;
 }
-.map-flat.r15 {
+.map-flat.size0 {
   stroke-width: 2px;
 }
-.map-flat.r25 {
+.map-flat.size1 {
   stroke-width: 4px;
 }
-.map-flat.r40 {
+.map-flat.size2 {
   stroke-width: 6px;
 }
 .map-village circle {

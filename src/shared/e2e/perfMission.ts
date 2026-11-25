@@ -103,7 +103,7 @@ export function perfMapOf(terrain: Terrain): PerfMap {
         const v = nearest(list('buildings.villages'), p, { maxDistance: within, limit: 1 })[0]
         return v ? (positionOf(v.feature) ?? v.pos) : undefined
       }
-      return flatSitesNear(list('flatAreas.sites'), p, { within, minRadius: 15, limit: 1 })[0]?.pos
+      return flatSitesNear(list('flatAreas.sites'), p, { within, minRadius: 0, limit: 1 })[0]?.pos
     },
     route(from, to, mode) {
       const rule = ROUTE_MODES[mode]

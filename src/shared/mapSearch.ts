@@ -516,7 +516,7 @@ export interface AreaSummary {
   homes: number
   villages: { name: string; grid: string; buildings: number; homes: number }[]
   fields: number
-  // Flat sites by the largest radius that fits (15, 25, 40).
+  // Flat sites by the largest radius that fits (the map's own radii: 15, 25, 40, or 5, 8, 12.5).
   flatSites: Record<string, number>
 }
 

@@ -85,7 +85,7 @@ export const MAP_TOOLS: AiTool[] = [
   tool('flat_ground', 'Flat sites near a grid, nearest first, each with its grid and the largest clear radius that fits. Use it to place camps, objectives and anything else that needs level ground.', {
     grid: gridParam('The centre of the search.'),
     withinMetres: { type: 'integer', description: 'How far to search, in metres. 500 to 2000 is usual.' },
-    minRadius: { type: 'integer', enum: [15, 25, 40], description: 'The smallest clear radius wanted, in metres.' }
+    minRadius: { type: 'number', description: "The smallest clear radius wanted, in metres: half the width of what must stand there (a composition's radius). Each map measures flat ground at a few radii of its own; 0 gives every flat site." }
   }),
   tool('route', 'The shortest way between two grids on foot (trails and tracks), by vehicle (roads and tracks) or by boat (waterways), with its length and grids along it. Says so when the two are not connected.', {
     fromGrid: gridParam('The start.'),
@@ -165,7 +165,7 @@ export function runMapTool(maps: MapLookups, name: string, input: unknown): stri
       const pos = point('grid')
       if (typeof pos === 'string') return pos
       const within = Math.min(Math.max(Number(args.withinMetres) || 1000, 100), 5000)
-      const sites = maps.flatSites(pos, within, Number(args.minRadius) || 15)
+      const sites = maps.flatSites(pos, within, Math.max(Number(args.minRadius) || 0, 0))
       return sites.length === 0
         ? `No flat site with that radius within ${within} m.`
         : JSON.stringify(sites.map((s) => ({ grid: s.grid, clearRadiusMetres: s.radius, distanceMetres: round(s.distance), bearing: s.bearing })))

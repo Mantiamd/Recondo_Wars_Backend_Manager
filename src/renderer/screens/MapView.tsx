@@ -81,7 +81,8 @@ export function MapView({ map, onChange }: { map: MapSummary; onChange: (map: Ma
       water: layers.water.map((w) => line(w.points)).join(''),
       buildings: dots(layers.buildings),
       fields: layers.fields.map((corners) => `${line(corners)}Z`).join(''),
-      flat: [15, 25, 40].map((radius) => ({ radius, d: dots(layers.flatSites.filter((s) => s.radius === radius).map((s) => s.pos)) }))
+      // Each map measures flat ground at radii of its own (15/25/40 m, or 5/8/12.5 m since RW_2 0.9.4), drawn thin to thick.
+      flat: [...new Set(layers.flatSites.map((s) => s.radius))].sort((a, b) => a - b).slice(-3).map((radius, i, all) => ({ radius, size: i + 3 - all.length, d: dots(layers.flatSites.filter((s) => s.radius === radius).map((s) => s.pos)) }))
     }
   }, [layers])
 
@@ -153,7 +154,7 @@ export function MapView({ map, onChange }: { map: MapSummary; onChange: (map: Ma
             {drawn && shown.water && <path className="map-water" d={drawn.water} vectorEffect="non-scaling-stroke" />}
             {drawn && shown.roads && <path className="map-trails" d={drawn.trails} vectorEffect="non-scaling-stroke" />}
             {drawn && shown.roads && <path className="map-roads" d={drawn.roads} vectorEffect="non-scaling-stroke" />}
-            {drawn && shown.flatSites && drawn.flat.map((f) => <path key={f.radius} className={`map-flat r${f.radius}`} d={f.d} vectorEffect="non-scaling-stroke" />)}
+            {drawn && shown.flatSites && drawn.flat.map((f) => <path key={f.radius} className={`map-flat size${f.size}`} d={f.d} vectorEffect="non-scaling-stroke" />)}
             {drawn && shown.buildings && <path className="map-buildings" d={drawn.buildings} vectorEffect="non-scaling-stroke" />}
             {layers &&
               shown.villages &&
