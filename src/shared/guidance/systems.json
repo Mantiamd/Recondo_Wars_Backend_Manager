@@ -163,7 +163,7 @@
       "notes": "Pair it with Foot Patrols.",
       "enemyKnows": "You use telephone lines to talk to your forward units.",
       "seal": "Never in a SEAL Teams campaign.",
-      "settings": { "overall": { "spawnMode": "trigger" } }
+      "settings": { "overall": { "spawnMode": "trigger", "roadTypes": ["trail", "track", "road", "mainroad", "hidden"] } }
     },
     "boatRoute": {
       "standsFor": "Enemy boat patrols securing the waterways.",

@@ -186,6 +186,13 @@
     "convoy",
     "wiretap"
   ],
+  "dryGridNote": "Systems RW_2 skips when their grid is on water that are not sites of their own (objectives and compositions are already moved): the app moves each to the nearest flat site of the Map Index clear of roads, trails, water and buildings, since RW_2 measured those on dry ground and the water list misses ponds and low hollows.",
+  "dryGrid": ["areaPatrol"],
+  "steersStraightNote": "Systems RW_2 steers in a straight line from point to point (Waterway Ambience keeps its boats exactly on the planned route), so a leg that cuts a bend runs them aground. The app lays each leg between the planner's points along the waterway, with a point at least every stepMetres and at every bend; the planner's pause points stay on their own waypoints.",
+  "steersStraight": {
+    "systems": ["waterwayAmbience"],
+    "stepMetres": 150
+  },
   "staticDefenseGunsNote": "Which gun each Static Defense site gets. The app names a gun on every site the planner places: heavy (the faction's heavyAaGuns) with heavyPercent chance for the campaign's profile, otherwise light (staticGuns), then one at random from that list. The planner never chooses the gun. When one list is empty the other is used.",
   "staticDefenseGuns": {
     "heavyPercent": {

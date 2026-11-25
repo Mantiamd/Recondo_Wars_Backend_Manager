@@ -27,7 +27,7 @@ describe('the author’s guidance on the RW_2 systems', () => {
         for (const [key, value] of Object.entries(values ?? {})) {
           const setting = system.settings.find((s) => s.key === key)
           expect(setting, `${id}.${key}`).toBeDefined()
-          expect(typeof value === 'boolean' ? 'bool' : typeof value === 'number' ? 'number' : 'text', `${id}.${key}`).toBe(setting!.type)
+          expect(Array.isArray(value) ? 'list' : typeof value === 'boolean' ? 'bool' : typeof value === 'number' ? 'number' : 'text', `${id}.${key}`).toBe(setting!.type)
           if (typeof value === 'string' && setting!.allowed) expect(setting!.allowed.map((a: string) => a.toLowerCase()), `${id}.${key}`).toContain(value.toLowerCase())
         }
       }
@@ -37,6 +37,12 @@ describe('the author’s guidance on the RW_2 systems', () => {
   it('never lets the AI draft a system the user places by hand', () => {
     for (const s of catalog.systems) expect(SYSTEM_GUIDANCE[s.id]?.manualOnly, s.id).not.toBe(true)
     expect(guidanceFor('stabo', 'sog')).toEqual({})
+  })
+
+  it('a wiretap may follow trails, as the author wrote ("roads or trails"), not only the mod’s default roads and tracks', () => {
+    // Oscar Eight's paths are unmarked trails (HIDE); its nearest road or track can be 13 km away, so with the mod's
+    // default a wiretap there was skipped ("no road of its allowed types within 100 m", overnight test 2026-11-25).
+    expect(authorSettings('wiretap', 'sog').roadTypes).toEqual(expect.arrayContaining(['trail', 'hidden', 'track', 'road']))
   })
 
   it('takes the profile’s own settings over the overall ones', () => {

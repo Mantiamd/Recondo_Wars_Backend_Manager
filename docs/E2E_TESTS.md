@@ -111,7 +111,12 @@ npm run e2e -- --perf --game simulated                                     # che
 npm run e2e -- --perf --game rw2-server                                    # every system once, on the server
 npm run e2e -- --perf --game rw2-server --systems reinforcements,mountedQrf,convoy --copies 3
 npm run e2e -- --perf --game rw2-server --isolated                         # one run per system: cleaner, much longer
+npm run e2e -- --perf --game rw2 --handoff                                 # write it for someone else to play (one run)
+npm run e2e -- --resume <runId> --take <run folder>                        # then read their run folder back
 ```
+
+A handed-over performance run writes `HANDOFF.txt` with the import, the directives, `perf.txt` for `-PerfFile` when
+the runner takes it, and the `-TimeoutMin` the run needs.
 
 | Option | Meaning |
 |---|---|

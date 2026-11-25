@@ -12,7 +12,7 @@ import { CampaignStore } from '../src/main/storage/campaignStore'
 import { MapStore } from '../src/main/storage/mapStore'
 import { WorldStore } from '../src/main/storage/worldStore'
 import { DEFAULT_AI_SETTINGS } from '../src/shared/ai'
-import { draftMissionRequest, DRAFTABLE, draftToMission, gridToPoint, MAP_TOOLS, readDraft, runMapTool, type DraftReply, type MapLookups } from '../src/shared/aiDraft'
+import { draftMissionRequest, DRAFTABLE, draftToMission, gridToPoint, MAP_TOOLS, steeredAlong, readDraft, runMapTool, type DraftReply, type MapLookups } from '../src/shared/aiDraft'
 import { startingCampaignAssets } from '../src/shared/assets/campaign'
 import { compositionById } from '../src/shared/compositions'
 import { checkMission, emptyMission } from '../src/shared/mission'
@@ -55,6 +55,45 @@ describe('what the AI may draft', () => {
     const schema = request.schema as { properties: { instructions: { items: { properties: { faction: { enum: string[] } } } } } }
     // Empty for a system with no troops: no field may be null (the API's limit on union fields).
     expect(schema.properties.instructions.items.properties.faction.enum).toEqual(['', 'nva', 'vc'])
+  })
+})
+
+describe('a route RW_2 steers straight', () => {
+  // An L-shaped channel: east 600 m from (1005, 1005), then north 600 m.
+  const path = (from: [number, number], to: [number, number]) => (from[1] === to[1] || from[0] === to[0] ? [from, to] : [from, [to[0], from[1]] as [number, number], to])
+
+  it('is laid along the water, a point at least every 150 m and at the bend, ending on the planner’s own grids', () => {
+    const laid = steeredAlong('01000100', ['01600160'], [], path)!
+    const pts = laid.waypoints.map((g) => gridToPoint(g)!)
+    expect(laid.waypoints.at(-1)).toBe('01600160')
+    expect(pts).toContainEqual([1605, 1005])
+    let from = gridToPoint('01000100')!
+    for (const p of pts) {
+      expect(Math.hypot(p[0] - from[0], p[1] - from[1])).toBeLessThanOrEqual(150)
+      from = p
+    }
+  })
+
+  it('keeps each pause on its own waypoint, leaves a leg with no path straight, and changes nothing when no leg has one', () => {
+    const laid = steeredAlong('01000100', ['01600100', '01600160'], [1, 2], path)!
+    expect(laid.waypoints[laid.haltAt[0]! - 1]).toBe('01600100')
+    expect(laid.waypoints[laid.haltAt[1]! - 1]).toBe('01600160')
+    const someNone = steeredAlong('01000100', ['01600100', '01600160'], [], (a, b) => (b[1] === 1605 ? undefined : path(a, b)))!
+    expect(someNone.waypoints.slice(-2)).toEqual(['01600100', '01600160'])
+    expect(steeredAlong('01000100', ['01600160'], [1], () => undefined)).toBeUndefined()
+  })
+
+  it('ends a leg where the water is when the planner’s point is off it, and lays the way back on a loop', () => {
+    // The water stops 50 m short of the planner's last point.
+    const short = (from: [number, number], to: [number, number]) => [from, [to[0], from[1]] as [number, number], [to[0], to[1] - 50] as [number, number]]
+    const laid = steeredAlong('01000100', ['01600160'], [1], short)!
+    expect(laid.waypoints.at(-1)).toBe('01600155')
+    expect(laid.waypoints[laid.haltAt[0]! - 1]).toBe('01600155')
+    // A loop comes back along the water to within one step of the start, which RW_2 closes straight.
+    const round = steeredAlong('01000100', ['01600100'], [], path, true)!
+    const last = gridToPoint(round.waypoints.at(-1)!)!
+    expect(round.waypoints.length).toBe(7)
+    expect(Math.hypot(last[0] - 1005, last[1] - 1005)).toBeLessThanOrEqual(150)
   })
 })
 

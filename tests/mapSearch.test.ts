@@ -6,7 +6,7 @@ import { seedBundledMaps } from '../src/main/mapLibrary'
 import { MapTools } from '../src/main/mapTools'
 import { MapStore } from '../src/main/storage/mapStore'
 import { cleanPlace } from '../src/shared/mapLibrary'
-import { bearing, distance, distanceTo, findRoute, flatSitesNear, gridOf, nearest, nearestClearSpot, offRoadSpot, positionOf, siteClearOf, summarizeArea, summarizeSquares, type Terrain } from '../src/shared/mapSearch'
+import { bearing, distance, distanceTo, findRoute, flatSitesNear, gridOf, nearest, nearestClearSpot, nearestFlatClearSpot, offRoadSpot, positionOf, siteClearOf, summarizeArea, summarizeSquares, type Terrain } from '../src/shared/mapSearch'
 import type { MapFeature } from '../src/shared/rw2/mapIndex'
 
 // A small network:   n0 --trail-- n1 --road-- n2      n3 --trail-- n4 (not connected to the rest)
@@ -109,6 +109,18 @@ describe('off the road', () => {
     expect(nearestClearSpot([1500, 3], () => false)).toBeUndefined()
     // A site built for the water's edge is measured against the roads only.
     expect(siteClearOf(roads, [], 15, 5)([1500, 290])).toBe(true)
+  })
+
+  it('puts a site on the nearest flat site that is clear, since RW_2 measured those on dry ground', () => {
+    const sites = [site(1515, 105, [[5, 0, 0]]), site(1525, 125, [[5, 0, 0], [8, 0, 0], [12.5, 0.3, 1]]), site(1505, 205, [[5, 0, 0], [8, 0, 0], [12.5, 0, 0]])]
+    // Dry ground, not level ground: the nearest flat site of any size.
+    expect(nearestFlatClearSpot(sites, [1505, 105], () => true)).toEqual({ pos: [1515, 105], grid: gridOf([1515, 105]), moved: 10 })
+    // Flat sites that are not clear are passed over, and none in reach is no answer.
+    expect(nearestFlatClearSpot(sites, [1505, 105], (q) => q[1] > 150)!.pos).toEqual([1505, 205])
+    expect(nearestFlatClearSpot(sites, [1505, 105], () => false)).toBeUndefined()
+    expect(nearestFlatClearSpot(sites, [5000, 5000], () => true)).toBeUndefined()
+    // Already on a flat site: it stays.
+    expect(nearestFlatClearSpot(sites, [1505, 205], () => true)!.moved).toBe(0)
   })
 })
 
@@ -286,6 +298,16 @@ describe('the official maps', () => {
       }
       expect(placed / tried).toBeGreaterThan(0.9)
     }
+  })
+
+  it('Tien Giang: a site is moved onto a flat site, off the pond at 04270360 the water list cannot see', () => {
+    // RW_2 skipped a cache drafted at 04270360 overnight on 2026-11-25 ("placed on water"); no waterway in the index
+    // comes within 150 m of it, but a flat site 10 m away was measured dry.
+    const flat = tools.terrain('rtbf_tien_giang')!.lists['flatAreas.sites'] ?? []
+    const spot = tools.clearSpot('rtbf_tien_giang', [4275, 3605], 12, 5)!
+    expect(spot.grid).not.toBe('04270360')
+    expect(flat.some((f) => distance(positionOf(f)!, spot.pos) < 1)).toBe(true)
+    expect(spot.moved).toBeLessThanOrEqual(300)
   })
 
   it('never sets a site on a building', () => {

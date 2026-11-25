@@ -15,7 +15,7 @@ import type { ProfileId } from '../profiles'
 // It is test tooling: nothing here is used by the app itself.
 
 // What kind of ground each system is put on (missionCatalog.json's placement, in short).
-type Ground = 'trail' | 'road' | 'water' | 'village' | 'flat' | 'any'
+type Ground = 'trail' | 'road' | 'water' | 'village' | 'flat' | 'edgeRoad' | 'any'
 const GROUND: Record<string, Ground> = {
   footPatrol: 'trail',
   nearAmbush: 'trail',
@@ -27,6 +27,9 @@ const GROUND: Record<string, Ground> = {
   waterwayAmbience: 'water',
   civilianActivity: 'village',
   kitCarson: 'village',
+  // A truck from the map edge starts at the edge entry nearest its first stop (RW_2 fn_lrPlan), so the drop goes on a
+  // road that entry reaches.
+  logisticsRoute: 'edgeRoad',
   camp: 'flat',
   mobileMortar: 'flat',
   destroy: 'flat',
@@ -82,6 +85,9 @@ export interface PerfMap {
   worldSize: number
   near(ground: Ground, p: Point, within: number): Point | undefined
   route(from: Point, to: Point, mode: 'foot' | 'vehicle' | 'boat'): Route | undefined
+  // The way out for a Logistics Route dropping at a point chosen by near('edgeRoad'): a point just inside an edge
+  // entry on another side of the map.
+  logisticsExit?(drop: Point): Point | undefined
 }
 
 export function perfMapOf(terrain: Terrain): PerfMap {
@@ -89,10 +95,55 @@ export function perfMapOf(terrain: Terrain): PerfMap {
   const roads = list('roads.lines')
   const water = list('water.lines')
   const wide = water.filter((l) => Number(l.data.minWidth ?? l.data.avgWidth ?? 0) >= ROUTE_MODES.boat.minWidth)
+  const vehicleKinds: readonly string[] = ROUTE_MODES.vehicle.kinds
+  const vehicleRoads = roads.filter((l) => l.kind !== undefined && vehicleKinds.includes(l.kind))
+  const edges = list('roads.nodes').filter((n) => n.kind === 'mapEdge').flatMap((n): Point[] => { const at = positionOf(n); return at ? [at] : [] })
+  const joined = (a: Point, b: Point) => {
+    const r = findRoute(vehicleRoads, a, b, { maxSnap: 20 })
+    return r !== undefined && r.start.offset <= 20 && r.end.offset <= 20
+  }
+  // A drop for a Logistics Route about 400 m in from a map edge entry along the roads, where both of RW_2's truck legs
+  // can drive (fn_lrPlan): in from the edge entry nearest the drop, and out to the nearest entry more than 1 km away.
+  const nearestOf = (at: Point, list: Point[]) => [...list].sort((a, b) => distance(a, at) - distance(b, at))[0]
+  // RW_2's side of the map for a point (fn_lrPlan _fnc_side): the nearest edge, south, west, north or east.
+  const side = ([x, y]: Point) => {
+    const gaps = [y, x, terrain.worldSize - y, terrain.worldSize - x]
+    return gaps.indexOf(Math.min(...gaps))
+  }
+  // A Logistics Route RW_2 can drive (fn_lrPlan): trucks in from one side of the map and out by another, on roads that
+  // join up. The first truck comes in by the edge entry nearest the drop; the last leaves by the entry nearest its last
+  // point that is more than 1 km from the drop. So the drop is midway along a road between entries on two sides, and
+  // the way out passes a point 200 m short of the far entry. On Tien Giang only two such roads exist, both in the west.
+  let crossings: Route[] | undefined
+  const logistics = (p: Point): { drop: Point; exitVia: Point } | undefined => {
+    crossings ??= edges.flatMap((a, i) => edges.slice(i + 1).flatMap((b) => {
+      if (side(a) === side(b)) return []
+      const r = findRoute(vehicleRoads, a, b, { maxSnap: 20 })
+      return r && r.distance >= 2500 ? [r] : []
+    }))
+    for (const r of [...crossings].sort((x, y) => distance(x.points[0]!, p) - distance(y.points[0]!, p))) {
+      for (const way of [r.points, [...r.points].reverse()]) {
+        const at = (metres: number) => {
+          let walked = 0
+          return way.find((q, i) => (walked += i > 0 ? distance(way[i - 1]!, q) : 0) >= metres) ?? way.at(-1)!
+        }
+        for (const share of [0.5, 0.4, 0.6, 0.3, 0.7]) {
+          const drop = at(r.distance * share)
+          const exitVia = at(r.distance - 200)
+          const into = nearestOf(drop, edges)!
+          const exit = nearestOf(exitVia, edges.filter((e) => distance(e, drop) > 1000))
+          if (exit && side(into) !== side(exit) && joined(into, drop) && joined(exitVia, exit)) return { drop, exitVia }
+        }
+      }
+    }
+    return undefined
+  }
   return {
     worldSize: terrain.worldSize,
+    logisticsExit: (drop) => logistics(drop)?.exitVia,
     near(ground, p, within) {
       if (ground === 'any') return p
+      if (ground === 'edgeRoad') return logistics(p)?.drop
       if (ground === 'trail' || ground === 'road') {
         // Roads are what vehicles drive (most of Tien Giang's are unmarked trails, HIDE), trails what men walk.
         const kinds: string[] = ground === 'trail' ? [...ROUTE_MODES.foot.kinds] : [...ROUTE_MODES.vehicle.kinds]
@@ -154,7 +205,7 @@ export function perfDraft(map: PerfMap, options: PerfOptions = {}): PerfPlan {
   cells.sort((a, b) => distance(a, centre) - distance(b, centre))
   const used = new Set<number>()
   // The hardest grounds first, so water and villages get the patches that have them.
-  const order = ['water', 'village', 'road', 'trail', 'flat', 'any']
+  const order = ['edgeRoad', 'water', 'village', 'road', 'trail', 'flat', 'any']
   const queue = systems.flatMap((id) => Array.from({ length: copies }, (_, n) => ({ id, n: n + 1 }))).sort((a, b) => order.indexOf(GROUND[a.id] ?? 'any') - order.indexOf(GROUND[b.id] ?? 'any'))
   const placed: { id: string; n: number; at: Point; cell: Point }[] = []
   for (const item of queue) {
@@ -196,7 +247,10 @@ export function perfDraft(map: PerfMap, options: PerfOptions = {}): PerfPlan {
     switch (id) {
       case 'convoy': {
         const r = route('vehicle')
-        instructions.push({ ...base, startGrid: g(at), endGrid: r ? r.end.grid : 'edge', waypoints: along(r, 2) })
+        // The start where the route joins the roads: RW_2 snaps the start to the nearest road, which may be a piece that
+        // joins nothing (overnight 2026-11-25: a start 1.2 km from the route's network).
+        const start = r ? r.start.grid : g(at)
+        instructions.push({ ...base, grid: start, startGrid: start, endGrid: r ? r.end.grid : 'edge', waypoints: along(r, 2) })
         break
       }
       case 'boatRoute': {
@@ -217,17 +271,20 @@ export function perfDraft(map: PerfMap, options: PerfOptions = {}): PerfPlan {
         // A pair of guns, 80 m apart.
         instructions.push({ ...base, sites: [g(at), g([at[0] + 80, at[1]])] })
         break
-      case 'logisticsRoute':
+      case 'logisticsRoute': {
         // The shortest chain RW_2 runs: a truck in from the edge, a drop here, a truck out to the edge.
+        const exit = map.logisticsExit?.(at)
         instructions.push({
           ...base,
           stages: [
             { type: 'truck', from: 'edge', to: null, grid: null, waypoints: null, composition: null, waitSeconds: null },
             { type: 'drop', from: null, to: null, grid: g(at), waypoints: null, composition: null, waitSeconds: 90 },
-            { type: 'truck', from: null, to: 'edge', grid: null, waypoints: null, composition: null, waitSeconds: null }
+            // Out by an entry on another side of the map: RW_2 skips one that enters and leaves on the same side.
+            { type: 'truck', from: null, to: 'edge', grid: null, waypoints: exit ? [g(exit)] : null, composition: null, waitSeconds: null }
           ]
         })
         break
+      }
       case 'pow':
         instructions.push({ ...base, prisoners: prisoner ? [{ classname: prisoner, name: null }] : [] })
         break

@@ -13,7 +13,7 @@ import { REGISTRY } from './rw2/registry'
 //   the enemy's         enemyKnows alone, as the enemy commander's own knowledge of its means and of what the
 //                       Americans come for. Nothing about a mission or a team is in it.
 
-export type SettingValue = string | number | boolean
+export type SettingValue = string | number | boolean | string[]
 type Scoped<T> = Partial<Record<'overall' | ProfileId, T>>
 
 export interface SystemGuidance {

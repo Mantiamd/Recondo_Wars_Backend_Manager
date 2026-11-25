@@ -5,7 +5,7 @@ import { assetsFor } from './assets'
 import type { CampaignAssets } from './assets/campaign'
 import { storyView, type AiRequest, type AiTool, type GmStory } from './aiJobs'
 import type { MapProbe } from './mapLibrary'
-import type { ClearSpot, FieldRow, FlatSite, OffRoadSpot, Point, Route, SquareSummary } from './mapSearch'
+import { alongPath, gridOf, type ClearSpot, type FieldRow, type FlatSite, type OffRoadSpot, type Point, type Route, type SquareSummary } from './mapSearch'
 import type { IntelReport, MissionItem } from './briefing'
 import { choiceLabel, getGuidance } from './guidance'
 import { cardView, compositionById, compositionFields, compositionsIn, fitsSystem, GENERIC_COMPOSITION, SITE_GAP, usableBy } from './compositions'
@@ -56,6 +56,50 @@ const PHOTOGRAPH = 'photograph'
 export function gridToPoint(grid: string): Point | undefined {
   const digits = normalizeGrid(grid)
   return digits ? [Number(digits.slice(0, 4)) * 10 + 5, Number(digits.slice(4)) * 10 + 5] : undefined
+}
+
+// For a system RW_2 steers straight from point to point (missionCatalog steersStraight): the planner's waypoints with
+// each leg, from the start grid on, laid along the water path between its ends, a point at least every stepMetres and
+// at every bend, so no leg cuts across land. A leg with no path is left straight. A planner's point more than 15 m off
+// the water is replaced by where the path meets the water, so the hop to it does not cross land either. With loop, the
+// way back from the last point to the start is laid too (RW_2 closes a loop straight to the start). Pause points
+// (haltAt, counted from 1) are moved with their waypoints. Undefined when nothing changes.
+export function steeredAlong(start: string, waypoints: string[], haltAt: number[], path: (from: Point, to: Point) => Point[] | undefined, loop = false): { waypoints: string[]; haltAt: number[]; legsLaid: number } | undefined {
+  const step = catalog.steersStraight.stepMetres
+  const ends = [start, ...waypoints].map((w) => gridToPoint(w))
+  if (ends.some((p) => p === undefined) || waypoints.length === 0) return undefined
+  const out: string[] = []
+  const placeOf: number[] = []
+  let legsLaid = 0
+  const close = (a: Point, b: Point) => Math.hypot(a[0] - b[0], a[1] - b[1]) <= 15
+  for (let i = 1; i < ends.length; i++) {
+    const way = path(ends[i - 1]!, ends[i]!)
+    if (way && way.length >= 2) {
+      legsLaid++
+      // From a point off the water, first to where the path meets it.
+      if (!close(way[0]!, ends[i - 1]!)) out.push(gridOf(way[0]!))
+      // Every point of the path is kept, however close: the short ones are the bends.
+      for (const p of alongPath(way, step).slice(0, -1)) out.push(gridOf(p))
+      out.push(close(way.at(-1)!, ends[i]!) ? normalizeGrid(waypoints[i - 1]!)! : gridOf(way.at(-1)!))
+    } else out.push(normalizeGrid(waypoints[i - 1]!)!)
+    placeOf[i] = out.length
+  }
+  if (loop) {
+    const back = path(gridToPoint(out.at(-1)!)!, ends[0]!)
+    if (back && back.length >= 2) {
+      legsLaid++
+      for (const p of alongPath(back, step).slice(0, -1)) out.push(gridOf(p))
+    }
+  }
+  if (legsLaid === 0) return undefined
+  // The same grid twice in a row is kept once; each point's number in the shorter list, for the pause points.
+  const kept: string[] = []
+  const number: number[] = []
+  out.forEach((g, k) => {
+    if (k === 0 || g !== out[k - 1]) kept.push(g)
+    number[k + 1] = kept.length
+  })
+  return { waypoints: kept, haltAt: haltAt.filter((n) => placeOf[n] !== undefined).map((n) => number[placeOf[n]!]!), legsLaid }
 }
 
 // The radius of the mod's own site for an objective with no composition from the library, or undefined for one
@@ -181,7 +225,10 @@ export function runMapTool(maps: MapLookups, name: string, input: unknown): stri
       // A dozen grids along the way are enough to describe it.
       const step = Math.max(1, Math.floor(found.points.length / 12))
       const along = found.points.filter((_, i) => i % step === 0).map(([x, y]) => `${String(Math.floor(x / 10)).padStart(4, '0')}${String(Math.floor(y / 10)).padStart(4, '0')}`)
-      return JSON.stringify({ lengthMetres: found.distance, straightLineMetres: found.straightLine, joinsAt: found.start.grid, leavesAt: found.end.grid, metresByKind: mode === 'boat' ? found.byKind : inWords(found.byKind), gridsAlongIt: along })
+      // How far each end is from the network matters: RW_2 starts a convoy, truck or boat on the road or water nearest the
+      // grid it is given, which may be a piece that joins nothing; the route found is on the network at joinsAt/leavesAt.
+      const far = found.start.offset > 100 || found.end.offset > 100
+      return JSON.stringify({ lengthMetres: found.distance, straightLineMetres: found.straightLine, joinsAt: found.start.grid, joinsMetresFromFromGrid: found.start.offset, leavesAt: found.end.grid, leavesMetresFromToGrid: found.end.offset, ...(far ? { note: 'An end is more than 100 m from where this route joins the network. A system that follows it must be given joinsAt and leavesAt (and grids along it), not fromGrid and toGrid: the mod starts it on the nearest road or water, which may not connect.' } : {}), metresByKind: mode === 'boat' ? found.byKind : inWords(found.byKind), gridsAlongIt: along })
     }
     default:
       return `There is no tool called ${name}.`
@@ -419,6 +466,8 @@ export interface DraftOptions {
   offRoad?: MapLookups['offRoad']
   // Keeps every other composition off roads, trails and water.
   clearSpot?: MapLookups['clearSpot']
+  // The water path between two points (MapTools route in boat mode), for systems RW_2 steers straight (steersStraight).
+  waterPath?: (from: Point, to: Point) => Point[] | undefined
   // The game time the mission is played at, for how old each wreckage is; the mission's own clock when not given.
   now?: string
   // Lays wrecks beside the map's roads (MapTools.roadside); without it each stays where it was lost.
@@ -565,7 +614,8 @@ export function draftToMission(reply: DraftReply, current: Mission, assets: Camp
     // app, not the planner, works out where: the planner gives the place, the app the exact spot.
     // The mod's own site of an objective is kept off roads and water too, by the ground it clears.
     const ownRadius = placed ? undefined : ownSiteRadius(type, { ...made.overrides, ...authorSettings(type, profileId) })
-    const at = placed || ownRadius !== undefined ? gridToPoint(grid) : undefined
+    // Systems the mod skips on water that have no site of their own go onto dry ground too (missionCatalog dryGrid).
+    const at = placed || ownRadius !== undefined || catalog.dryGrid.includes(type) ? gridToPoint(grid) : undefined
     const radius = placed ? site!.radius : ownRadius ?? 0
     const truckSpot = at && placed && site!.offRoad && options.offRoad ? options.offRoad(at, site!.offRoad, site!.radius, SITE_GAP) : undefined
     if (truckSpot) {
@@ -574,7 +624,11 @@ export function draftToMission(reply: DraftReply, current: Mission, assets: Camp
     } else if (at && options.clearSpot) {
       // Trucks with no spot that far off the road are still never left on it.
       const trucks = placed && site!.offRoad && options.offRoad ? ` (no spot ${site!.offRoad} m off a road or trail)` : ''
-      const spot = options.clearSpot(at, radius, SITE_GAP)
+      const found = options.clearSpot(at, radius, SITE_GAP)
+      // Never back inside a base it was just moved out of: it stays where it is instead.
+      const backInBase = found && bases.length > 0 && keptFromBases({ type, scenery }) && outOfBases(found.grid, bases, reach, options.worldSize) !== found.grid
+      if (backInBase) dropped.push(`${name}: the nearest spot clear of roads, trails and water (${found.grid}) is inside a base of the players, so it stays at ${grid}.`)
+      const spot = backInBase ? { pos: at, grid, moved: 0 } : found
       const off = 'roads, trails and water'
       if (spot && (spot.moved > 100 || trucks)) dropped.push(`${name}: moved ${spot.moved} m from ${grid} to ${spot.grid}, to stand clear of ${off}${trucks}.`)
       if (spot) grid = spot.grid
@@ -582,7 +636,12 @@ export function draftToMission(reply: DraftReply, current: Mission, assets: Camp
     } else if (at && placed && site!.offRoad && options.offRoad) {
       dropped.push(`${name}: no spot near ${grid} ${site!.offRoad} m off a road or trail and clear of water and buildings, so it stays where the planner put it.`)
     }
-    const answered = applyAnswers(type, drafted, { profileId, grid, overrides: made.overrides, random, composition: compositionById, fields: options.fields })
+    const steered =
+      options.waterPath && catalog.steersStraight.systems.includes(type) && (drafted.waypoints ?? []).length > 0
+        ? steeredAlong(grid, drafted.waypoints ?? [], drafted.haltAt ?? [], options.waterPath, drafted.loop === true)
+        : undefined
+    if (steered) dropped.push(`${name}: its route laid along the water, ${steered.waypoints.length} points in place of ${(drafted.waypoints ?? []).length}, so its boats keep to the channel.`)
+    const answered = applyAnswers(type, steered ? { ...drafted, waypoints: steered.waypoints, haltAt: steered.haltAt } : drafted, { profileId, grid, overrides: made.overrides, random, composition: compositionById, fields: options.fields })
     if (answered.fatal) {
       dropped.push(`${name}: ${answered.fatal}.`)
       continue

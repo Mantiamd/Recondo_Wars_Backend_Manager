@@ -45,6 +45,20 @@ export function lengthOf(points: Point[]): number {
   return total
 }
 
+// Points along a path no more than `step` metres apart, without its first point and always with its last: every
+// bend of the path is kept, and a long straight stretch gets points in between. For a system that steers straight
+// from point to point, so that it follows the path.
+export function alongPath(points: Point[], step: number): Point[] {
+  const out: Point[] = []
+  for (let i = 1; i < points.length; i++) {
+    const a = points[i - 1]!
+    const b = points[i]!
+    const parts = Math.max(1, Math.ceil(distance(a, b) / step))
+    for (let k = 1; k <= parts; k++) out.push([a[0] + ((b[0] - a[0]) * k) / parts, a[1] + ((b[1] - a[1]) * k) / parts])
+  }
+  return out
+}
+
 interface Snap {
   point: Point
   distance: number
@@ -218,6 +232,20 @@ export function nearestClearSpot(p: Point, clear: (q: Point) => boolean, { maxMo
       .sort((a, b) => distance(a, p) - distance(b, p))
       .find(clear)
     if (found) return { pos: found, grid: gridOf(found), moved: Math.round(distance(start, found)) }
+  }
+  return undefined
+}
+
+// The nearest of the Map Index's flat sites to p where `clear` holds, within maxMove metres. RW_2 measures a flat
+// site only on dry ground (its scan refuses any spot whose circle touches surface water), so a flat site is dry even
+// where the water list is blind: ponds, flooded ground and channels under the index's minimum width or depth are
+// never in it, and RW_2 skips an objective whose grid is on water. Used for dry ground, not level ground: any flat
+// site will do, however small (sites are not kept off slopes). Undefined when no flat site within reach is clear.
+export function nearestFlatClearSpot(sites: MapFeature[], p: Point, clear: (q: Point) => boolean, { maxMove = 300 } = {}): ClearSpot | undefined {
+  const start = squareCentre(p)
+  for (const site of flatSitesNear(sites, start, { within: maxMove, limit: Infinity })) {
+    const at = squareCentre(site.pos)
+    if (clear(at)) return { pos: at, grid: gridOf(at), moved: Math.round(distance(start, at)) }
   }
   return undefined
 }

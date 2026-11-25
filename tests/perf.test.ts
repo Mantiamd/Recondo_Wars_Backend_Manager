@@ -5,7 +5,9 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { analysePerf, bySystem, judgeRow, parsePerf, perfMarkdown, rankRows } from '../src/shared/e2e/perf'
 import { PERF_TESTED, perfCoverage, perfDraft, perfMapOf, TRIGGERED } from '../src/shared/e2e/perfMission'
 import { simulateGame, type Directive } from '../src/shared/e2e/harness'
-import { draftToMission } from '../src/shared/aiDraft'
+import { draftToMission, gridToPoint } from '../src/shared/aiDraft'
+import { distance, distanceTo, findRoute, gridOf, positionOf } from '../src/shared/mapSearch'
+import { parseSqf } from '../src/shared/sqf/codec'
 import { startingCampaignAssets } from '../src/shared/assets/campaign'
 import { buildImport, checkMission, emptyMission } from '../src/shared/mission'
 import { writeImport } from '../src/shared/rw2/importDocument'
@@ -174,11 +176,49 @@ describe('the performance mission on Tien Giang', () => {
       everySystem: true,
       fields: (p, w) => tools.fields('rtbf_tien_giang', p, w),
       clearSpot: (p, r, g) => tools.clearSpot('rtbf_tien_giang', p, r, g),
-      offRoad: (p, m, r, g) => tools.offRoad('rtbf_tien_giang', p, m, r, g)
+      offRoad: (p, m, r, g) => tools.offRoad('rtbf_tien_giang', p, m, r, g),
+      waterPath: (from, to) => tools.route('rtbf_tien_giang', from, to, 'boat')?.points
     })
     // Every system is built, whatever the author's rules forbid in a campaign (the test needs them all).
     const built = new Set(mission.instructions.map((i) => i.type))
     for (const id of PERF_TESTED) expect(built.has(id), `${id} built (${dropped.join('; ')})`).toBe(true)
+    // Waterway Ambience steers straight from point to point, so its route is laid along the channel: no leg longer than
+    // the step (with a little for the 10 m grid squares), every point on a waterway of the index. Overnight on
+    // 2026-11-25 a 1.2 km leg cut across land and both its boats ran aground.
+    const boats = mission.instructions.find((i) => i.type === 'waterwayAmbience')!
+    const way = [boats.grid, ...(parseSqf(boats.extra.waypointGrids!) as string[])].map((g) => gridToPoint(g)!)
+    expect(way.length).toBeGreaterThan(4)
+    for (let k = 1; k < way.length; k++) expect(distance(way[k - 1]!, way[k]!), `leg ${k}`).toBeLessThanOrEqual(150 + 15)
+    const water = tools.terrain('rtbf_tien_giang')!.lists['water.lines'] ?? []
+    // Every leg stays in the channel along its whole length, not only at its ends (bends were cut on 2026-11-25), within
+    // the channel's half width and 8 m for the 10 m grid squares.
+    for (let k = 1; k < way.length; k++) {
+      const [a, b] = [way[k - 1]!, way[k]!]
+      const n = Math.max(1, Math.ceil(distance(a, b) / 10))
+      for (let t = 0; t <= n; t++) {
+        const p: [number, number] = [a[0] + ((b[0] - a[0]) * t) / n, a[1] + ((b[1] - a[1]) * t) / n]
+        expect(Math.min(...water.map((w) => distanceTo(w, p)! - Number(w.data.avgWidth) / 2)), `leg ${k} to ${gridOf(b)}`).toBeLessThanOrEqual(8)
+      }
+    }
+    // RW_2 skips these when their grid is on water, and the index's water list misses low hollows (overnight 2026-11-25:
+    // a mortar, a cache and an area patrol). Each lands on a flat site, which RW_2 measured on dry ground.
+    const skipsOnWater = ['areaPatrol', 'brightlight', 'camp', 'destroy', 'destroyComms', 'generic', 'hvt', 'mobileMortar', 'poo', 'pow', 'photograph', 'soilSample']
+    const flat = (tools.terrain('rtbf_tien_giang')!.lists['flatAreas.sites'] ?? []).map((f) => positionOf(f)!)
+    for (const i of mission.instructions.filter((m) => skipsOnWater.includes(m.type))) {
+      const p = gridToPoint(i.grid)!
+      expect(flat.some((q) => distance(p, q) < 1), `${i.label} at ${i.grid}`).toBe(true)
+    }
+    // RW_2 snaps each end of a road leg to the nearest road and routes over the live network, so every leg must join
+    // the roads within a few metres at both ends (overnight 2026-11-25 a convoy started on a trail piece that joins
+    // nothing, 1.2 km from the network its route was found on).
+    const roadsOnly = (tools.terrain('rtbf_tien_giang')!.lists['roads.lines'] ?? []).filter((l) => ['MAIN ROAD', 'ROAD', 'TRACK', 'HIDE'].includes(l.kind ?? ''))
+    const drives = (from: string, to: string) => {
+      const r = findRoute(roadsOnly, gridToPoint(from)!, gridToPoint(to)!, { maxSnap: 10 })
+      return r !== undefined
+    }
+    const convoy = mission.instructions.find((i) => i.type === 'convoy')!
+    const stops = [String(convoy.overrides.startGrid), ...(parseSqf(convoy.extra.poiGrid ?? '[]') as string[]), String(convoy.overrides.endGrid)]
+    for (let k = 1; k < stops.length; k++) expect(drives(stops[k - 1]!, stops[k]!), `convoy ${stops[k - 1]} to ${stops[k]}`).toBe(true)
     const errors = checkMission(mission, { campaign: { id: 'c', maps: ['rtbf_tien_giang'] }, assets, profileId: 'seal' }).filter((i) => i.level === 'error')
     expect(errors.map((e) => e.message)).toEqual([])
   })

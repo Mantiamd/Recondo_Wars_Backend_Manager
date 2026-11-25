@@ -681,6 +681,7 @@ export class AiService {
         fields: lookups.fields,
         offRoad: lookups.offRoad,
         clearSpot: lookups.clearSpot,
+        waterPath: (from, to) => lookups.route(from, to, 'boat')?.points,
         now: mission.time ?? this.clock(campaignId, campaign),
         roadside: (losses, how, stage, seed) => this.mapTools.roadside(mission.map, losses, how, stage, seed),
         sites: this.missions.sitesFor(campaignId),

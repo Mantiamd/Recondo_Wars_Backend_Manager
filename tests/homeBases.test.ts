@@ -155,6 +155,16 @@ describe('keeping the enemy away from the bases', () => {
     expect(dropped).toEqual([expect.stringContaining('Cache: moved from 05100050'), expect.stringContaining('Convoy from the base: left out'), expect.stringContaining('1 gun site(s) inside')])
   })
 
+  it('is not moved back into a base by the move that keeps it off roads and water', () => {
+    const reply: DraftReply = { title: 'T', concept: 'C', instructions: [{ system: 'destroy', name: 'Cache', grid: '05100050', targetGrid: null, faction: 'vc', tier: null, entityId: null, reason: 'r' }] }
+    // A clear-ground lookup that always answers the base's own centre.
+    const clearSpot = () => ({ pos: [5005, 505] as [number, number], grid: '05000050', moved: 250 })
+    const { mission, dropped } = draftToMission(reply, emptyMission(1, MAP), startingCampaignAssets('nva_vc'), world().state, 'sog', { playersDetected: true, bases: zones }, { clearSpot })
+    expect(mission.instructions.map((i) => i.label)).toEqual(['Cache'])
+    expect(insideBase(mission.instructions[0]!.grid, zones)).toBeUndefined()
+    expect(dropped).toContainEqual(expect.stringContaining('inside a base of the players, so it stays'))
+  })
+
   it('refuses an enemy entity proposed inside a base, by the world job or at setup', () => {
     const data = apply(world(), homeBaseChanges(world().state, MAP, [{ id: 'FOB_Main', grid: '05000050', hasIntelTurnIn: false }]))
     const blank = { entityId: null, name: 'Camp', kind: 'camp', areaId: null, grid: '05100050', description: null, status: null, strength: null, number: null, resultId: null, side: null, belief: null, beliefStatus: null, source: null }

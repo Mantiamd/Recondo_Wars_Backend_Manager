@@ -545,10 +545,13 @@ async function main(): Promise<number> {
         save()
         return 0
       }
+      // Only what this play found may stop the run: a STOP from before (a static check failed, fixed on RW_2's side,
+      // and the same import resumed) is history.
+      const checksBefore = current.checks.length
       await playIssued(current, take)
       take = undefined
       save()
-      const blocked = current.checks.find((c) => c.what.startsWith('STOP'))
+      const blocked = current.checks.slice(checksBefore).find((c) => c.what.startsWith('STOP'))
       if (blocked) return stop(`Session ${current.n}: ${blocked.what.replace(/^STOP: /, '')}`)
       continue
     }
@@ -583,8 +586,21 @@ async function main(): Promise<number> {
   // ---- The performance test: a mission of RW_2 systems built by the app (no AI), played, and the server's load read
   // for each one (docs/E2E_TESTS.md, "Performance"). One run with every system, or one run per system (--isolated).
   async function perfRun(): Promise<number> {
-    if (opt.resume) return stop('A performance run cannot be resumed; start a new one.')
-    if (opt.handoff || opt.take) return stop('A performance run plays its own games; --handoff and --take are for campaign runs.')
+    // Handed over (--handoff): the run is written and someone else plays it; --resume <runId> --take <folder> reads
+    // the game's run folder back. One run only, so not with --isolated.
+    if (opt.resume) {
+      const s = report.sessions.at(-1)
+      if (!opt.take || !s?.importFile || s.rpt) return stop('A performance run is resumed only to take a handed-over game in: --resume <runId> --take <run folder>.')
+      id = report.campaignId ?? ''
+      await playIssued(s, opt.take)
+      report.finished = new Date().toISOString()
+      save()
+      const fails = [...report.setup, ...report.sessions.flatMap((x) => x.checks)].filter((c) => c.level === 'fail').length
+      log(`Performance test done: ${fails} failed check(s). Report: ${join(runDir, 'report.md')}`)
+      return fails > 0 ? 1 : 0
+    }
+    if (opt.take) return stop('--take goes with --resume <runId>.')
+    if (opt.handoff && opt.isolated) return stop('A handed-over performance run is one run: leave out --isolated.')
     const coverage = perfCoverage()
     const notes: string[] = []
     report.perf = { coverage, skipped: [], helpers: [], notes }
@@ -640,7 +656,8 @@ async function main(): Promise<number> {
         everySystem: true,
         fields: (p, w) => mapTools.fields(opt.map, p, w),
         offRoad: (p, m, r, g) => mapTools.offRoad(opt.map, p, m, r, g),
-        clearSpot: (p, r, g) => mapTools.clearSpot(opt.map, p, r, g)
+        clearSpot: (p, r, g) => mapTools.clearSpot(opt.map, p, r, g),
+        waterPath: (from, to) => mapTools.route(opt.map, from, to, 'boat')?.points
       })
       if (mission.instructions.length === 0) {
         report.perf.skipped.push(`${systems.join(', ')}: nothing could be built.`)
@@ -660,6 +677,23 @@ async function main(): Promise<number> {
       save()
       const blocked = s.checks.find((c) => c.what.startsWith('STOP'))
       if (blocked) return stop(`Run ${k + 1}: ${blocked.what.replace(/^STOP: /, '')}`)
+      if (opt.handoff) {
+        const timeout = 10 + Math.ceil(0.5 * count) + (s.extraMinutes ?? 0)
+        const lines = [
+          `Performance run (session ${s.n}, ${count} instructions, ${contacts.length} contact(s)) is ready for the game.`,
+          `  Import:     ${s.importFile}`,
+          `  Directives: ${s.directivesFile ?? '(none)'}`,
+          ...(perfFile ? [`  Perf file:  ${perfFile}   (pass as -PerfFile)`] : []),
+          `  Timeout:    -TimeoutMin ${timeout}`,
+          `  Run RW_2's runner on it, then continue with:`,
+          `  npm run e2e -- --resume ${runId} --take <the runner's run folder>`
+        ]
+        lines.forEach(log)
+        writeFileSync(join(runDir, 'HANDOFF.txt'), lines.join('\n') + '\n')
+        report.stopped = `Handed over for the game: performance session ${s.n}. See HANDOFF.txt.`
+        save()
+        return 0
+      }
       await playIssued(s)
       save()
       const failed = s.checks.find((c) => c.what.startsWith('STOP'))

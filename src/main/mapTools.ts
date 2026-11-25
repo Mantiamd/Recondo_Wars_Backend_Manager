@@ -10,6 +10,7 @@ import {
   nearest,
   offRoadSpot,
   nearestClearSpot,
+  nearestFlatClearSpot,
   siteClearOf,
   type ClearSpot,
   type OffRoadSpot,
@@ -104,14 +105,17 @@ export class MapTools {
   }
 
   // The nearest spot to a point where a site of this radius has its edge `gap` metres from every road, trail and
-  // waterway, and no building in its cleared ground (the mod never clears buildings).
+  // waterway, and no building in its cleared ground (the mod never clears buildings). A flat site from the Map Index
+  // comes first, because RW_2 measured it on dry ground and the water list misses ponds and shallow or narrow water
+  // (the mod skips an objective whose grid is on water); any clear grid square only when no flat site in reach is.
   clearSpot(worldName: string, pos: Point, radius: number, gap: number): ClearSpot | undefined {
     const terrain = this.terrain(worldName)
     if (!terrain) return undefined
     const maxMove = 300
     const { roads, water, buildings } = this.around(terrain, pos, maxMove + radius + gap + 200)
     const apart = siteClearOf(roads, water, radius, gap)
-    return nearestClearSpot(pos, (q) => apart(q) && buildings.every((b) => Math.hypot(b[0] - q[0], b[1] - q[1]) >= radius + 3), { maxMove })
+    const clear = (q: Point) => apart(q) && buildings.every((b) => Math.hypot(b[0] - q[0], b[1] - q[1]) >= radius + 3)
+    return nearestFlatClearSpot(terrain.lists['flatAreas.sites'] ?? [], pos, clear, { maxMove }) ?? nearestClearSpot(pos, clear, { maxMove })
   }
 
   // Wrecks lost on a road or route, set beside the road where each was lost (aftermath.ts), clear of water and of
