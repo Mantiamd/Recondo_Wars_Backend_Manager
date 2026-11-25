@@ -23,6 +23,8 @@ function createWindow(): void {
     minWidth: 1100,
     minHeight: 700,
     title: 'Recondo Wars Backend Manager',
+    // The Recondo Wars emblem (resources/icon.ico, made by scripts/make-icons.cjs) on the window and the taskbar.
+    icon: join(app.getAppPath(), 'resources', 'icon.ico'),
     autoHideMenuBar: true,
     webPreferences: {
       preload: join(__dirname, '../preload/index.js'),
