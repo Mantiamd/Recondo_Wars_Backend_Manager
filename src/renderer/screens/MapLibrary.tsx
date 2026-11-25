@@ -89,7 +89,7 @@ export function MapLibrary({ campaign }: { campaign?: CampaignSummary }) {
         </p>
         <div className="button-row">
           <button onClick={() => void importFile()} disabled={busy}>
-            {busy ? <Busy>Importing…</Busy> : 'Import map file…'}
+            {busy ? <Busy>Importing…</Busy> : 'Import Map File…'}
           </button>
         </div>
 
@@ -187,7 +187,7 @@ export function MapLibrary({ campaign }: { campaign?: CampaignSummary }) {
           </label>
           <div className="button-row">
             <button onClick={() => void saveNotes()} disabled={notes.trim() === map.notes}>
-              Save notes
+              Save Notes
             </button>
           </div>
           {notesMessage && <p className={notesMessage.ok ? 'ok' : 'issues error'}>{notesMessage.ok ? '✓' : '✗'} {notesMessage.text}</p>}

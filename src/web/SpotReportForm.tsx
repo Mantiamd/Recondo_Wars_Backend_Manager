@@ -86,7 +86,7 @@ export function SpotReportForm({ board, keys }: { board: TeamBoard; keys: SignIn
       )}
       <div className="button-row">
         <button onClick={() => void send()} disabled={busy}>
-          {busy ? 'Sending…' : 'Send spot report'}
+          {busy ? 'Sending…' : 'Send Spot Report'}
         </button>
       </div>
       {message && <p className={message.ok ? 'ok' : 'issues error'}>{message.ok ? '✓' : '✗'} {message.text}</p>}

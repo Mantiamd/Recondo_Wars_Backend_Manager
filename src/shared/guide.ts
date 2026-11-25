@@ -64,22 +64,23 @@ export interface GuideInput {
   connections?: 'ok' | 'warn' | 'bad'
 }
 
-// The words on the buttons the steps name. The screens use these same constants, so the two cannot drift apart.
+// The words on the buttons the steps name, in title case like every button. The screens use these same constants,
+// so the two cannot drift apart.
 export const BUTTONS = {
-  saveKey: 'Save key',
-  roster: 'Add person',
-  bringIn: 'Bring in from the roster',
-  world: 'Build the campaign world',
-  folder: 'Choose folder…',
-  mission: (briefer: string) => `Report to the ${briefer} for the next mission`,
+  saveKey: 'Save Key',
+  roster: 'Add Person',
+  bringIn: 'Bring In from the Roster',
+  world: 'Build the Campaign World',
+  folder: 'Choose Folder…',
+  mission: (briefer: string) => `Report to the ${briefer} for the Next Mission`,
   issue: 'Write rw_import.txt',
-  saveAs: 'Save rw_import.txt as…',
-  saveCopy: 'Save a copy of rw_import.txt…',
-  accept: (flow: 'tasking' | 'leads') => (flow === 'leads' ? 'Select lead' : 'Accept'),
-  results: 'Save results',
-  ron: 'Remain overnight',
-  close: (cycle: number) => `Close cycle ${cycle}`,
-  publish: 'Publish boards',
+  saveAs: 'Save rw_import.txt As…',
+  saveCopy: 'Save a Copy of rw_import.txt…',
+  accept: (flow: 'tasking' | 'leads') => (flow === 'leads' ? 'Select Lead' : 'Accept'),
+  results: 'Save Results',
+  ron: 'Remain Overnight',
+  close: (cycle: number) => `Close Cycle ${cycle}`,
+  publish: 'Publish Boards',
   fix: 'Fix on Player Access'
 }
 

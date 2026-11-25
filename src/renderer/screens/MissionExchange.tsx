@@ -45,7 +45,7 @@ export function MissionExchange({ campaign }: { campaign: CampaignSummary }) {
           Writing imports to a mission folder comes with campaigns. For now, open any rw_import.txt to see whether RW_2
           would load it. The file is only read.
         </p>
-        <button onClick={inspect}>Inspect an import file…</button>
+        <button onClick={inspect}>Inspect an Import File…</button>
         {importResult && (
           <div className="result">
             <h2>{importResult.fileName ?? 'Import'}</h2>

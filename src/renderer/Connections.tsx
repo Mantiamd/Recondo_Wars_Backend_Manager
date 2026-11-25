@@ -73,7 +73,7 @@ export function ConnectionsCard({ campaign, mode, onFix }: { campaign: CampaignS
           {BUTTONS.publish}
         </button>
         <button className="secondary" onClick={() => void checkAll()} disabled={busy !== undefined}>
-          Check everything
+          Check Everything
         </button>
         {mode !== 'dev' && <span className="muted">Fixing and publishing are done in Dev mode.</span>}
       </div>

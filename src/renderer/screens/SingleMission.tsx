@@ -23,9 +23,9 @@ import { TocMap } from './TocMap'
 // where the enemy is stays out of sight until you ask for it, so the person who generated the mission can play it.
 
 export const SINGLE_BUTTONS = {
-  generate: 'Generate the mission',
-  again: 'Generate a new one…',
-  reveal: 'Show enemy placements'
+  generate: 'Generate the Mission',
+  again: 'Generate a New One…',
+  reveal: 'Show Enemy Placements'
 }
 
 const TABS = [
@@ -128,7 +128,7 @@ function MissionTab({ campaign, profile, onCampaign, onTab }: { campaign: Campai
           </h1>
           {brief && (
             <button className="secondary" onClick={() => onTab('map')}>
-              See it on the map
+              See It on the Map
             </button>
           )}
           {brief && <CopyButton brief={brief} />}
@@ -163,7 +163,7 @@ function MissionTab({ campaign, profile, onCampaign, onTab }: { campaign: Campai
               {BUTTONS.saveCopy}
             </button>{' '}
             <button className="secondary" onClick={() => void takeBack()} disabled={m.status !== 'issued'}>
-              Take it back to change it
+              Take It Back to Change It
             </button>
           </p>
         ) : ready ? (
@@ -187,7 +187,7 @@ function MissionTab({ campaign, profile, onCampaign, onTab }: { campaign: Campai
               <p className="warning-text">
                 A mission was planned but has {errors === 1 ? 'a problem' : `${errors} problems`} to fix. Either generate again, or open{' '}
                 <button className="link" onClick={() => onTab('placements')}>
-                  Enemy placements
+                  Enemy Placements
                 </button>{' '}
                 to put it right.
               </p>
@@ -288,7 +288,7 @@ export function SingleMissionShell({
           {getAggressor(campaign.aggressorId).label}
         </span>
         <button className="link" onClick={onLeave}>
-          Main menu
+          Main Menu
         </button>
         <span className="spacer" />
         {themePicker}

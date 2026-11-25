@@ -97,7 +97,7 @@ function Page() {
       <main style={{ maxWidth: 1100, margin: '0 auto', padding: 16 }}>
         <div className="button-row">
           <button className="secondary" onClick={() => void signIn(code)} disabled={busy}>
-            Check for a newer board
+            Check for a Newer Board
           </button>
           <button
             className="secondary"
@@ -107,7 +107,7 @@ function Page() {
               setCode('')
             }}
           >
-            Sign out
+            Sign Out
           </button>
         </div>
         <BoardView
@@ -144,7 +144,7 @@ function Page() {
         </label>
         <div className="button-row">
           <button onClick={() => void signIn(code)} disabled={busy || code.trim() === ''}>
-            {busy ? 'Opening…' : 'Open board'}
+            {busy ? 'Opening…' : 'Open Board'}
           </button>
         </div>
         {message && <p className="issues error">✗ {message}</p>}

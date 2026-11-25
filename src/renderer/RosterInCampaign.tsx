@@ -81,7 +81,7 @@ export function RosterInCampaign({ campaign, world, onView }: { campaign: Campai
                 void window.rwbm.linkToRoster(campaign.id, answers).then(after)
               }}
             >
-              Link to the roster
+              Link to the Roster
             </button>
           </div>
         </>
@@ -105,7 +105,7 @@ export function RosterInCampaign({ campaign, world, onView }: { campaign: Campai
           ))}
           <div className="button-row">
             <button className="secondary" onClick={() => setChosen(waiting.map((m) => m.id))}>
-              Tick everyone
+              Tick Everyone
             </button>
             <button
               disabled={busy || chosen.length === 0}

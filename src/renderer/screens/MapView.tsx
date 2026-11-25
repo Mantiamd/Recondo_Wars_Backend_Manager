@@ -195,8 +195,8 @@ export function MapView({ map, onChange }: { map: MapSummary; onChange: (map: Ma
             Grid {grid(probe?.grid ?? '')} <span className="muted">· position {point[0]}, {point[1]}</span>
           </h2>
           <div className="button-row">
-            <button onClick={() => setFrom(point)}>Route starts here</button>
-            <button onClick={() => setTo(point)}>Route ends here</button>
+            <button onClick={() => setFrom(point)}>Route Starts Here</button>
+            <button onClick={() => setTo(point)}>Route Ends Here</button>
           </div>
           {probe && (
             <ul>
@@ -224,7 +224,7 @@ export function MapView({ map, onChange }: { map: MapSummary; onChange: (map: Ma
               ))}
             </select>
             <button onClick={() => void addPlace()} disabled={placeName.trim() === ''}>
-              Add place
+              Add Place
             </button>
           </div>
         </div>
@@ -248,7 +248,7 @@ export function MapView({ map, onChange }: { map: MapSummary; onChange: (map: Ma
                 setTo(undefined)
               }}
             >
-              Clear route
+              Clear Route
             </button>
           </div>
           {!(from && to) && <p className="muted">Click the map and set the other end.</p>}

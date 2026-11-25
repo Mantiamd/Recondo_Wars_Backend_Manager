@@ -47,7 +47,7 @@ function Entry({ campaignId, entry, label, onSaved }: { campaignId: string; entr
         {problem && <p className="issues error">✗ {problem}</p>}
         <div className="button-row">
           <button onClick={() => void save()} disabled={editing.title.trim() === '' || editing.text.trim() === ''}>
-            Save entry
+            Save Entry
           </button>
           <button className="secondary" onClick={() => setEditing(undefined)}>
             Cancel
@@ -102,7 +102,7 @@ export function UnitJournal({ campaign, profile, mode }: { campaign: CampaignSum
                 setCopied(true)
               }}
             >
-              {copied ? 'Copied' : 'Copy the journal'}
+              {copied ? 'Copied' : 'Copy the Journal'}
             </button>
           )}
         </div>
@@ -177,13 +177,13 @@ export function CampaignRecordScreen({ campaign }: { campaign: CampaignSummary }
         </label>
         <div className="button-row">
           <button className={record.background ? 'secondary' : undefined} disabled={busy !== undefined} onClick={() => void run('The background is being written…', () => window.rwbm.aiWriteBackstory(campaign.id, guidance, record.background !== undefined))}>
-            {record.background ? 'Write the background again' : 'Write the background'}
+            {record.background ? 'Write the Background Again' : 'Write the Background'}
           </button>
           <button className="secondary" disabled={busy !== undefined} onClick={() => void run('The last mission is being written up…', () => window.rwbm.aiWriteStory(campaign.id, false))}>
-            Write up the last mission
+            Write Up the Last Mission
           </button>
           <button className="secondary" disabled={busy !== undefined || record.missions.length === 0} onClick={() => void run('The last mission is being written up again…', () => window.rwbm.aiWriteStory(campaign.id, true))}>
-            Write it up again
+            Write It Up Again
           </button>
         </div>
         {busy && (

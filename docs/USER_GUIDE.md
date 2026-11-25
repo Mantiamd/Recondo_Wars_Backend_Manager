@@ -56,8 +56,8 @@ Your campaigns are kept in `%APPDATA%\recondo-wars-backend-manager`, not in the 
 ## 3. Connect the AI
 
 1. On the main menu, under **This computer**, press **Settings**. (The same panel is step 1 of a campaign's **Campaign Setup**, and appears on a single mission's Mission tab until the AI is connected.)
-2. Under **AI connection**, paste your Anthropic API key (it starts `sk-ant-`) into **Paste key** and press **Save key**.
-3. Press **Test connection**. You should see a ✓. The test is not billed.
+2. Under **AI connection**, paste your Anthropic API key (it starts `sk-ant-`) into **Paste key** and press **Save Key**.
+3. Press **Test Connection**. You should see a ✓. The test is not billed.
 4. Under **AI use**, tick **Use AI in campaigns**.
 5. Choose a **Model**:
    - **Claude Opus 5.5** is the default and a good balance.
@@ -82,17 +82,17 @@ A Single Mission is one mission and its order on one map, with no campaign behin
    - **Map**: pick one of the official maps.
    - **Mission**: the type of mission, any notes for the planner, the team and who goes, and the date and time.
    - **Review**: check it and finish.
-3. Press **Generate the mission**. The AI plans the mission and writes the order. This takes a few minutes.
+3. Press **Generate the Mission**. The AI plans the mission and writes the order. This takes a few minutes.
 4. Read the order, then save `rw_import.txt` into your Arma mission folder (see [Point the app at your Arma mission](#point-the-app-at-your-arma-mission)).
 5. Play it in Arma.
 
-The enemy's placements are hidden behind the **Enemy placements** button, which asks before it shows them. Leave it alone if you want to play the mission blind.
+The enemy's placements are hidden behind the **Enemy Placements** button, which asks before it shows them. Leave it alone if you want to play the mission blind.
 
 ---
 
 ## 5. Create a campaign
 
-1. On the main menu, press **New campaign**.
+1. On the main menu, press **New Campaign**.
 2. Work through the **Campaign Creation Wizard**:
    - **Name**: the campaign's name.
    - **BLUFOR profile**: **MACV-SOG** (the Ops Officer issues taskings and you get an S-3 Operation Order) or **SEAL Teams** (the NILO offers leads and you get a Patrol Leader's Order).
@@ -112,11 +112,11 @@ Everything in this section is on **Campaign → Campaign Setup**.
 
 ### Add your team
 
-Press **Add person** to add your team and its people by hand, or **Bring in from the roster** if you have set up the [Roster](#10-the-roster). The order names them, and the debrief records who came back. You can change this at any time under Team Room → Task Organization.
+Press **Add Person** to add your team and its people by hand, or **Bring In from the Roster** if you have set up the [Roster](#10-the-roster). The order names them, and the debrief records who came back. You can change this at any time under Team Room → Task Organization.
 
 ### Build the campaign world
 
-Press **Build the campaign world**. The game master AI reads the map, names areas and lays out what the enemy has in them. This takes a few minutes. You are not shown what it placed: finding out is the campaign.
+Press **Build the Campaign World**. The game master AI reads the map, names areas and lays out what the enemy has in them. This takes a few minutes. You are not shown what it placed: finding out is the campaign.
 
 ### Point the app at your Arma mission
 
@@ -124,7 +124,7 @@ RW_2 checks that `rw_import.txt` was made for this campaign, using a **Campaign 
 
 1. Campaign Setup shows this campaign's **Campaign ID**. Copy it.
 2. In Arma's Eden editor, open your RW_2 mission, open its **RW Core** module and paste the ID into its **Campaign ID** field. Save the mission.
-3. Back in the app, press **Choose folder…** and choose the mission folder (the one that holds `mission.sqm`).
+3. Back in the app, press **Choose Folder…** and choose the mission folder (the one that holds `mission.sqm`).
 
 The app then checks the ID and writes `rw_import.txt` straight into that folder. This step is optional. If someone else hosts the mission, skip it and save the file anywhere to send to them.
 
@@ -134,12 +134,12 @@ The app then checks the ID and writes `rw_import.txt` straight into that folder.
 
 1. Open **Team Room → S-3 Shop**.
 2. Choose the **team going out** and **who goes**.
-3. Press **Report to the Ops Officer for the next mission** (or **NILO** for SEAL Teams). Behind the scenes, time moves on, intel reports come in, a tasking or lead is issued, the mission is planned and the order is written. This takes a few minutes.
+3. Press **Report to the Ops Officer for the Next Mission** (or **NILO** for SEAL Teams). Behind the scenes, time moves on, intel reports come in, a tasking or lead is issued, the mission is planned and the order is written. This takes a few minutes.
 4. **Read the order.** It is written for your team from what your side knows.
-5. Check the tasking or lead under the briefing officer's screen (for example **Ops Officer Taskings**) and press **Accept** (SOG) or **Select lead** (SEAL).
+5. Check the tasking or lead under the briefing officer's screen (for example **Ops Officer Taskings**) and press **Accept** (SOG) or **Select Lead** (SEAL).
 6. **Send it to the game:**
    - With a mission folder chosen: press **Write rw_import.txt**.
-   - Without one: press **Save rw_import.txt as…**, save it, and put it into the mission folder under the name `rw_import.txt` (or send it to whoever hosts).
+   - Without one: press **Save rw_import.txt As…**, save it, and put it into the mission folder under the name `rw_import.txt` (or send it to whoever hosts).
 7. Load the mission in Arma and play.
 
 While you play, the **S-2 Shop** holds the intel your side has, and the **Operations Map** shows every grid you have been given. Pin notes and draw on it as you plan.
@@ -150,10 +150,10 @@ While you play, the **S-2 Shop** holds the intel your side has, and the **Operat
 
 1. When the session is over, an admin types **`#rwexport`** in Arma's chat. A window opens with the results.
 2. Copy all of that text.
-3. In the app, open **Campaign → After Action**, paste it into the box and press **Save results**.
+3. In the app, open **Campaign → After Action**, paste it into the box and press **Save Results**.
 4. Then choose one:
-   - **The team remains overnight (RON)**: set the hours until the next day starts and press **Remain overnight**. The enemy acts overnight on what it learned, and the next day of the same mission is made ready. Go back to the S-3 Shop and send the next day to the game as before.
-   - **The team returns to base**: fill in the team's **debrief** (some answers are already filled in from the results), then press **Close cycle N**. You get the **after action report**, and the unit journal is written.
+   - **The team remains overnight (RON)**: set the hours until the next day starts and press **Remain Overnight**. The enemy acts overnight on what it learned, and the next day of the same mission is made ready. Go back to the S-3 Shop and send the next day to the game as before.
+   - **The team returns to base**: fill in the team's **debrief** (some answers are already filled in from the results), then press **Close Cycle N**. You get the **after action report**, and the unit journal is written.
 5. When you're ready, go back to the S-3 Shop for the next mission.
 
 ---
@@ -191,7 +191,7 @@ The Dev mode password also opens Player mode. Passwords travel with the campaign
 The **Roster** (main menu) is one list of your group's teams and members, shared by every campaign and single mission on this PC.
 
 1. On the main menu, open **Roster**. Add your teams and their members. You can give each team a **patch** image.
-2. In a campaign, on Campaign Setup or Task Organization, press **Link to the roster** to connect the campaign's teams to it, or **Bring in from the roster** to add members.
+2. In a campaign, on Campaign Setup or Task Organization, press **Link to the Roster** to connect the campaign's teams to it, or **Bring In from the Roster** to add members.
 
 After that, a change to a name or team in the roster reaches every linked campaign. Rank, status and who went on which mission stay with each campaign.
 
@@ -226,13 +226,13 @@ The wizard shows numbered steps and ticks each one only once the app has checked
 
 **Step 2. Invite your players**
 
-Under **Codes**, issue each player a code, or press **Send invites** to send codes by Discord direct message (this needs the roster's Discord section set up). **A code is shown only once.** The app does not keep it, so pass it on straight away. If a code is lost, issue a new one. **Revoke** takes a code away.
+Under **Codes**, issue each player a code, or press **Send Invites** to send codes by Discord direct message (this needs the roster's Discord section set up). **A code is shown only once.** The app does not keep it, so pass it on straight away. If a code is lost, issue a new one. **Revoke** takes a code away.
 
 **Step 3. See it work**
 
 Open the site on your own phone and sign in with a code. You should see that team's board.
 
-From now on the app **publishes on its own** a few minutes after anything players would see changes, while it is open. You can also press **Publish boards** on the Dashboard. GitHub Pages can take up to **10 minutes** to show a change.
+From now on the app **publishes on its own** a few minutes after anything players would see changes, while it is open. You can also press **Publish Boards** on the Dashboard. GitHub Pages can take up to **10 minutes** to show a change.
 
 ### Standard
 
@@ -240,12 +240,12 @@ From now on the app **publishes on its own** a few minutes after anything player
 
 1. Make a free account at cloudflare.com (no card needed). Open **Workers & Pages**. If it asks you to choose a workers.dev name, choose one.
 2. Profile (top right) → **API Tokens → Create Token** → template **Edit Cloudflare Workers** → your account, all zones → **Continue → Create Token**. Copy it.
-3. In the app, under **Inbox for spot reports**, paste the token, press **Save token**, then **Set up the inbox**.
+3. In the app, under **Inbox for spot reports**, paste the token, press **Save Token**, then **Set Up the Inbox**.
 4. Publish. Boards now show a **Send a spot report** form and map tools.
 
 **Step 5. Send a report from your phone**
 
-Send one spot report from a board, then press **Check inbox** in the app. It appears in the S-2 Shop. The app also checks the inbox every 5 minutes on its own.
+Send one spot report from a board, then press **Check Inbox** in the app. It appears in the S-2 Shop. The app also checks the inbox every 5 minutes on its own.
 
 Reports apply to the campaign straight away. To approve each one first, set **Player reports** to wait for you under **Approvals → Who decides what**.
 
@@ -263,7 +263,7 @@ After each Publish, the channel is told what is new on its board. It only says t
 2. Copy the **Application ID** and **Public Key** into the app (Player Access → Discord → **Slash commands**).
 3. In the Developer Portal open **Bot → Reset Token**, and copy the token into **Bot token** in the app.
 4. Open the **Install link** the app shows, choose your server and authorize.
-5. In the app press **Set up slash commands**. It shows an address ending `/interactions`.
+5. In the app press **Set Up Slash Commands**. It shows an address ending `/interactions`.
 6. In the Developer Portal → **General Information**, paste that address into **Interactions Endpoint URL** and **Save Changes**.
 
 Players can now type `/board`, `/status` and `/spotrep` in their team's channel, even while your PC is off.
@@ -282,7 +282,7 @@ The Dashboard and Player Access show a **Connections** card with one green, ambe
 
 A campaign is a single file.
 
-- **Back it up or send it:** on the main menu, use **Save a copy…** on the campaign.
+- **Back it up or send it:** on the main menu, use **Save a Copy…** on the campaign.
 - **Open one someone sent you:** on the main menu, press **Import a campaign**. An import never overwrites a campaign that's already here without asking. If you agree to replace one, the old one goes to the Recycle Bin.
 
 What does **not** travel with the file: your AI key, the map library and the roster. Those stay on each PC.
@@ -292,7 +292,7 @@ What does **not** travel with the file: your AI key, the map library and the ros
 ## 13. FAQ
 
 ### What does the AI cost?
-It depends on the model and how much happens each cycle. The **Dashboard** shows the totals, and **AI Decision History** breaks the cost down by cycle and by job. Set a **Limit per cycle, in dollars** there and press **Save limit**; the app stops making calls once it is reached. A Single Mission is the cheapest way to see what one mission costs on your account.
+It depends on the model and how much happens each cycle. The **Dashboard** shows the totals, and **AI Decision History** breaks the cost down by cycle and by job. Set a **Limit per cycle, in dollars** there and press **Save Limit**; the app stops making calls once it is reached. A Single Mission is the cheapest way to see what one mission costs on your account.
 
 ### Can I use the app without AI?
 Yes. Untick **Use AI in campaigns** in Settings (main menu). Every part of the app still works by hand: build missions in the Mission Builder, check files in Mission Exchange, and debrief by hand.
@@ -325,10 +325,10 @@ Yes. Add the teams under Task Organization. Each team has its own mission, and t
 Issue a new one under Player Access → Codes. The old code stops working at the next Publish. Codes can't be looked up, because the app never keeps them.
 
 ### Players don't see a change on their board.
-GitHub Pages can take up to 10 minutes to show a Publish. Wait, then press **Check for a newer board** or reload the page. Check the Connections card for anything red.
+GitHub Pages can take up to 10 minutes to show a Publish. Wait, then press **Check for a Newer Board** or reload the page. Check the Connections card for anything red.
 
 ### Where are my campaigns stored?
-In `%APPDATA%\recondo-wars-backend-manager\campaigns`, one file per campaign. Use **Save a copy…** rather than copying these files while the app is open.
+In `%APPDATA%\recondo-wars-backend-manager\campaigns`, one file per campaign. Use **Save a Copy…** rather than copying these files while the app is open.
 
 ### How do I update the app?
 Until there is an installer: close the app, get the newer version (`git pull`, or download and unzip the new ZIP over the old folder), and start `Start RWBM.bat` again. Your campaigns are kept, and older campaign files open in newer versions of the app.

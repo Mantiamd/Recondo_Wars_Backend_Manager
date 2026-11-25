@@ -72,7 +72,7 @@ export function RosterScreen({ onBack }: { onBack: () => void }) {
                   />{' '}
                   {t.patch && (
                     <button className="link" onClick={() => void run(() => window.rwbm.setTeamPatch(t.id, null))}>
-                      Remove patch
+                      Remove Patch
                     </button>
                   )}
                 </td>
@@ -98,7 +98,7 @@ export function RosterScreen({ onBack }: { onBack: () => void }) {
         <div className="field-row">
           <input value={newTeam} maxLength={60} placeholder="New team's name" onChange={(e) => setNewTeam(e.target.value)} />
           <button disabled={newTeam.trim() === ''} onClick={() => void run(() => window.rwbm.saveRosterTeam({ name: newTeam }), () => setNewTeam(''))}>
-            Add team
+            Add Team
           </button>
         </div>
       </section>
@@ -165,7 +165,7 @@ export function RosterScreen({ onBack }: { onBack: () => void }) {
             disabled={newMember.name.trim() === ''}
             onClick={() => void run(() => window.rwbm.saveRosterMember({ name: newMember.name, team: newMember.team || null }), () => setNewMember({ name: '', team: newMember.team }))}
           >
-            Add player
+            Add Player
           </button>
         </div>
         <p className="muted">

@@ -36,10 +36,10 @@ type Tool = 'hand' | 'pin' | 'pen' | 'eraser' | 'ruler'
 
 const TOOLS: { id: Tool; label: string; hint: string }[] = [
   { id: 'hand', label: 'Move', hint: 'Drag to move the map, wheel to zoom, click a note to read it.' },
-  { id: 'pin', label: 'Pin a note', hint: 'Click the map where the note goes.' },
-  { id: 'pen', label: 'Grease pencil', hint: 'Draw on the acetate. Right-drag still moves the map.' },
-  { id: 'eraser', label: 'Rub out', hint: 'Drag across a line to rub it out.' },
-  { id: 'ruler', label: 'Pin & string', hint: 'Click to push in a pin, click again for the next. Double-click or Enter ties the string off; Escape drops it.' }
+  { id: 'pin', label: 'Pin a Note', hint: 'Click the map where the note goes.' },
+  { id: 'pen', label: 'Grease Pencil', hint: 'Draw on the acetate. Right-drag still moves the map.' },
+  { id: 'eraser', label: 'Rub Out', hint: 'Drag across a line to rub it out.' },
+  { id: 'ruler', label: 'Pin & String', hint: 'Click to push in a pin, click again for the next. Double-click or Enter ties the string off; Escape drops it.' }
 ]
 
 const PEN_INK: Record<Pen, string> = { black: '#1c1c1c', red: '#c3201c', blue: '#1b3f9c', green: '#1f6b2e' }
@@ -282,19 +282,19 @@ function NoteCard({
       {note.text && <p className="toc-card-text">{note.text}</p>}
       {screen && (
         <button type="button" className="link" onClick={() => onGo(screen.id)}>
-          Read it in {screenLabel(screen, profile)} →
+          Read It in {screenLabel(screen, profile)} →
         </button>
       )}
       {note.pin && canChange && (
         <div className="button-row">
           <button type="button" onClick={onEdit}>
-            Change the note
+            Change the Note
           </button>
           <button type="button" className="secondary" onClick={onMove}>
-            Move the pin
+            Move the Pin
           </button>
           <button type="button" className="secondary" onClick={onRemove}>
-            Take it down
+            Take It Down
           </button>
         </div>
       )}
@@ -362,7 +362,7 @@ function DraftCard({ draft, mode, message, onChange, onSave, onCancel }: { draft
         {message && <p className="issues error">✗ {message}</p>}
         <div className="button-row">
           <button type="submit" disabled={draft.title.trim() === ''}>
-            {draft.id === undefined ? 'Pin it' : 'Save'}
+            {draft.id === undefined ? 'Pin It' : 'Save'}
           </button>
           <button type="button" className="secondary" onClick={onCancel}>
             Cancel
@@ -849,7 +849,7 @@ export function TocMap({ campaign, profile, mode, focus, onGo }: { campaign: Cam
               </select>
             </label>
             <button type="button" className="secondary" onClick={() => void wipe()}>
-              Wipe this overlay
+              Wipe This Overlay
             </button>
           </>
         )}
@@ -964,7 +964,7 @@ export function TocMap({ campaign, profile, mode, focus, onGo }: { campaign: Cam
                           </small>
                         )}
                         <button type="button" className="link" onClick={() => void pullString(s.id)}>
-                          Pull the pins
+                          Pull the Pins
                         </button>
                       </div>
                     ) : (

@@ -49,7 +49,7 @@ function PasswordRow({ campaign, which, isSet, onAccess }: { campaign: CampaignS
       </div>
       <div className="button-row">
         <button onClick={() => void save(first)} disabled={!ready}>
-          {isSet ? 'Change password' : 'Set password'}
+          {isSet ? 'Change Password' : 'Set Password'}
         </button>
         {isSet && (
           <button className="danger" onClick={() => window.confirm(`Remove the ${MODE_LABEL[which]} password from this campaign?`) && void save(null)}>
@@ -211,11 +211,11 @@ export function AiSettings({ onChanged }: { onChanged?: () => void }) {
             {BUTTONS.saveKey}
           </button>
           <button className="secondary" onClick={() => void runTest()} disabled={busy || !status.hasKey}>
-            {busy && !keyInput ? <Busy>Testing…</Busy> : 'Test connection'}
+            {busy && !keyInput ? <Busy>Testing…</Busy> : 'Test Connection'}
           </button>
           {status.hasKey && (
             <button className="danger" onClick={() => void removeKey()} disabled={busy}>
-              Remove key
+              Remove Key
             </button>
           )}
         </div>

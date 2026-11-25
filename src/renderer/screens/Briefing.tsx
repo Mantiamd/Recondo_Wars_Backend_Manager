@@ -17,6 +17,7 @@ import {
   forTeam
 } from '../../shared/briefing'
 import type { CampaignSummary } from '../../shared/campaign'
+import { titleCase } from '../../shared/titleCase'
 import { choiceLabel, getGuidance, type BriefingGuidance } from '../../shared/guidance'
 import { mapLabel } from '../../shared/maps'
 import type { CampaignProfile } from '../../shared/profiles'
@@ -42,7 +43,7 @@ function OnMap({ grid, noteKey, onShowOnMap }: { grid?: string; noteKey: string;
     <>
       {' · '}
       <button className="link" onClick={() => onShowOnMap(noteKey)}>
-        Show on map
+        Show on Map
       </button>
     </>
   )
@@ -213,7 +214,7 @@ export function BriefingReports({ campaign, profile, mode, onShowOnMap }: Screen
               <textarea rows={6} value={body} onChange={(e) => setBody(e.target.value)} maxLength={LIMITS.body} />
             </label>
             <button onClick={file} disabled={!subject.trim() || !body.trim()}>
-              File report
+              File Report
             </button>
           </section>
         )}
@@ -224,8 +225,8 @@ export function BriefingReports({ campaign, profile, mode, onShowOnMap }: Screen
 }
 
 const ACTION_LABELS: Record<'leads' | 'tasking', Partial<Record<MissionStatus, string>>> = {
-  leads: { accepted: BUTTONS.accept('leads'), declined: 'Pass', complete: 'Mark complete', cancelled: 'Withdraw', open: 'Reoffer' },
-  tasking: { accepted: BUTTONS.accept('tasking'), declined: 'Push back', complete: 'Mark complete', cancelled: 'Cancel', open: 'Reissue' }
+  leads: { accepted: BUTTONS.accept('leads'), declined: 'Pass', complete: 'Mark Complete', cancelled: 'Withdraw', open: 'Reoffer' },
+  tasking: { accepted: BUTTONS.accept('tasking'), declined: 'Push Back', complete: 'Mark Complete', cancelled: 'Cancel', open: 'Reissue' }
 }
 // The team answers; the briefer (Dev mode) reissues, closes or cancels.
 const PLAYER_ACTIONS: MissionStatus[] = ['accepted', 'declined']
@@ -297,7 +298,7 @@ function MissionCard({ item, leadCycle, guidance, mode, teamName, mine, onRespon
         ))}
         {noteFor && (
           <button className="link" onClick={() => setNoteFor(undefined)}>
-            Never mind
+            Never Mind
           </button>
         )}
         <span className="spacer" />
@@ -330,7 +331,6 @@ export function BriefingMissions({ campaign, profile, mode, title, onShowOnMap }
     })
   }, [campaign.id])
   const blocked = issueBlocked(campaign, briefing.missions, working, briefing.leadCycle)
-  const itemTitle = `${briefer.item[0]!.toUpperCase()}${briefer.item.slice(1)}`
 
   const issue = async () => {
     const expiresCycle = briefer.flow === 'leads' && expires !== '' ? Number(expires) : undefined
@@ -403,7 +403,7 @@ export function BriefingMissions({ campaign, profile, mode, title, onShowOnMap }
               </label>
             )}
             <button onClick={issue} disabled={Boolean(blocked) || !target.trim() || !summary.trim()}>
-              Issue {itemTitle.toLowerCase()}
+              Issue {titleCase(briefer.item)}
             </button>
           </section>
         )}

@@ -62,7 +62,7 @@ export function DebriefSend({ board, keys }: { board: TeamBoard; keys: SignInKey
       <DebriefForm form={{ questions: debrief.questions, prefill: {}, things: debrief.things, hows: debrief.hows }} value={answers} onChange={change} />
       <div className="button-row">
         <button onClick={() => void send()} disabled={busy}>
-          {busy ? 'Sending…' : 'Send my debrief'}
+          {busy ? 'Sending…' : 'Send My Debrief'}
         </button>
       </div>
       {message && <p className={message.ok ? 'ok' : 'issues error'}>{message.ok ? '✓' : '✗'} {message.text}</p>}

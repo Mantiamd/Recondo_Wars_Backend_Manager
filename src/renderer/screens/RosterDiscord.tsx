@@ -82,7 +82,7 @@ export function RosterDiscord({ roster, onView }: { roster: RosterView; onView: 
             On <strong>Bot</strong>: switch on <strong>Server Members Intent</strong> and save. Press <strong>Reset Token</strong>, copy it, and paste it below.
           </li>
           <li>Open the install link that appears below and add the application to your server. It joins as a bot with no permissions in any channel.</li>
-          <li>Choose the server, press Load members, check the pairs, and save.</li>
+          <li>Choose the server, press Load Members, check the pairs, and save.</li>
         </ol>
       </details>
       {!status.hasBot ? (
@@ -92,7 +92,7 @@ export function RosterDiscord({ roster, onView }: { roster: RosterView; onView: 
             <input type="password" autoComplete="off" value={token} onChange={(e) => setToken(e.target.value)} />
           </label>
           <button disabled={busy || token.trim() === ''} onClick={() => void saveToken(token)}>
-            Save token
+            Save Token
           </button>
         </div>
       ) : (
@@ -123,16 +123,16 @@ export function RosterDiscord({ roster, onView }: { roster: RosterView; onView: 
                 </select>
               </label>
               <button disabled={busy || server === ''} onClick={() => void load()}>
-                Load members
+                Load Members
               </button>
             </div>
           )}
           <div className="button-row">
             <button className="secondary" disabled={busy} onClick={refresh}>
-              Check again
+              Check Again
             </button>
             <button className="danger" disabled={busy} onClick={() => window.confirm('Remove the bot token from this PC? Pairs already saved are kept.') && void saveToken(null)}>
-              Remove bot token
+              Remove Bot Token
             </button>
           </div>
         </>
@@ -170,7 +170,7 @@ export function RosterDiscord({ roster, onView }: { roster: RosterView; onView: 
           </table>
           <div className="button-row">
             <button disabled={busy} onClick={() => void save()}>
-              Save pairs
+              Save Pairs
             </button>
           </div>
         </>

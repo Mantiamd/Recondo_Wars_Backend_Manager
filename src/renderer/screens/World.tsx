@@ -232,7 +232,7 @@ export function KnowledgeScreen({ campaign, profile, mode }: Props & { profile: 
           table="knowledge"
           title="The enemy's picture of your side"
           fixed={{ side }}
-          words={{ item: 'Item', add: 'Add item' }}
+          words={{ item: 'Item', add: 'Add Item' }}
           fieldText={{ belief: { label: 'What the enemy thinks' }, status: STATUS_TEXT }}
           intro="What the enemy believes about your team: where it has been seen, what it is after. Game Master only. It may be wrong or out of date, and the enemy commander acts on it, not on the truth."
         />
@@ -359,7 +359,7 @@ export function DutyLog({ campaign, mode }: Props) {
               </label>
               <div className="button-row">
                 <button onClick={() => void correct()} disabled={reason.trim() === ''}>
-                  Put it back as it was
+                  Put It Back as It Was
                 </button>
               </div>
               <p className="muted">The record goes back to how it was before this event. This event stays in the log, marked as corrected.</p>

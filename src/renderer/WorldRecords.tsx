@@ -1,6 +1,7 @@
 import { useEffect, useState, type ReactNode } from 'react'
 import type { WorldView } from '../shared/api'
 import type { CampaignSummary } from '../shared/campaign'
+import { titleCase } from '../shared/titleCase'
 import { mapLabel } from '../shared/maps'
 import { campaignChanged } from './Guide'
 import { find, nameOf, WORLD, type FieldDef, type FieldValue, type WorldRecord, type WorldTable } from '../shared/world'
@@ -230,7 +231,7 @@ export function WorldRecords({
     <section className="panel world-records">
       <div className="panel-head">
         <h1>{title ?? def.plural}</h1>
-        <button onClick={() => open('new')}>{words.add ?? `Add ${def.label.toLowerCase()}`}</button>
+        <button onClick={() => open('new')}>{words.add ?? `Add ${titleCase(def.label)}`}</button>
       </div>
       {intro && <p className="muted">{intro}</p>}
 
@@ -299,7 +300,7 @@ export function WorldRecords({
             {current &&
               (confirmRemove ? (
                 <button className="danger" onClick={() => void remove()}>
-                  Confirm remove
+                  Confirm Remove
                 </button>
               ) : (
                 <button className="secondary" onClick={() => setConfirmRemove(true)}>

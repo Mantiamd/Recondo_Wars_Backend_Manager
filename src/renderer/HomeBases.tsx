@@ -61,7 +61,7 @@ export function HomeBaseStep({ maps, pasted, onChange, single }: { maps: string[
         <textarea rows={5} value={text} onChange={(e) => setText(e.target.value)} placeholder='[["header",[["type","export"], ...' />
       </label>
       <button onClick={add} disabled={text.trim() === ''}>
-        Read the bases
+        Read the Bases
       </button>
       {problem && <p className="issues error">✗ {problem}</p>}
       {kept.map(([map, { bases }]) => (
@@ -145,7 +145,7 @@ export function HomeBasesPanel({ campaign, view, onView }: { campaign: CampaignS
           <textarea rows={5} value={text} onChange={(e) => setText(e.target.value)} />
         </label>
         <button onClick={() => void take()} disabled={busy || text.trim() === ''}>
-          Take the bases
+          Take the Bases
         </button>
       </details>
       {message && <p className={message.ok ? 'muted' : 'issues error'}>{message.ok ? '✓' : '✗'} {message.text}</p>}

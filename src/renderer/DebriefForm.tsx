@@ -61,7 +61,7 @@ function Rows({ question, rows, onChange, form }: { question: DebriefQuestion; r
           </tbody>
         </table>
       )}
-      <button onClick={() => onChange([...rows, blank()])}>{question.kind === 'sightings' ? 'Add a sighting' : question.kind === 'destroyed' ? 'Add something destroyed' : 'Add one'}</button>
+      <button onClick={() => onChange([...rows, blank()])}>{question.kind === 'sightings' ? 'Add a Sighting' : question.kind === 'destroyed' ? 'Add Something Destroyed' : 'Add One'}</button>
     </div>
   )
 }

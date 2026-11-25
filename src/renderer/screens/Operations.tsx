@@ -269,7 +269,7 @@ function InstructionEditor({
         </select>
         <span className="spacer" />
         <button className="secondary" onClick={onRemove}>
-          Remove this instruction
+          Remove This Instruction
         </button>
       </div>
     </div>
@@ -431,8 +431,8 @@ export function Operations({ campaign, profile, onCampaign }: { campaign: Campai
                     {drafting
                       ? <Busy>The AI is drafting… this can take a minute or two</Busy>
                       : draft.instructions.length > 0
-                        ? 'Ask the AI to revise this draft'
-                        : 'Ask the AI to draft the mission'}
+                        ? 'Ask the AI to Revise This Draft'
+                        : 'Ask the AI to Draft the Mission'}
                   </button>
                   <span className="muted">
                     It reads your guidance, the enemy picture and the map, and fills in the instructions below for you to review. Nothing is sent to the game.
@@ -487,7 +487,7 @@ export function Operations({ campaign, profile, onCampaign }: { campaign: Campai
             <p>
               Mission folder for {mapLabel(draft.map)}: {view.folder ? <code>{view.folder}</code> : <span className="muted">none (optional)</span>}{' '}
               <button className="secondary" onClick={async () => take(await window.rwbm.chooseMissionFolder(campaign.id, draft.map))}>
-                Choose folder…
+                Choose Folder…
               </button>
             </p>
             {view.folderProblem && <p className="issues error">✗ {view.folderProblem}</p>}
@@ -581,7 +581,7 @@ export function Operations({ campaign, profile, onCampaign }: { campaign: Campai
                     {view.mission.status === 'draft' && (
                       <td>
                         <button className="secondary" onClick={() => setSelected(i.id)}>
-                          {selected === i.id ? 'Editing below' : 'Edit'}
+                          {selected === i.id ? 'Editing Below' : 'Edit'}
                         </button>
                       </td>
                     )}
@@ -647,7 +647,7 @@ export function Operations({ campaign, profile, onCampaign }: { campaign: Campai
           )}
           <div className="button-row">
             <button className="secondary" onClick={() => void save()} disabled={!dirty}>
-              Save draft
+              Save Draft
             </button>
             {view.folder && !view.folderProblem && (
               <button onClick={() => void issue(false)} disabled={!dirty && errors.length > 0}>
@@ -681,11 +681,11 @@ export function Operations({ campaign, profile, onCampaign }: { campaign: Campai
               }}
               disabled={paste.trim() === ''}
             >
-              Save results
+              Save Results
             </button>
             {view.mission.status === 'issued' && (
               <button className="secondary" onClick={async () => take(await window.rwbm.reopenMission(campaign.id), 'Back to a draft. Write the file again when it is ready.')}>
-                Back to a draft
+                Back to a Draft
               </button>
             )}
           </div>
@@ -823,7 +823,7 @@ export function Operations({ campaign, profile, onCampaign }: { campaign: Campai
           </div>
           <div className="button-row">
             <button onClick={() => void close()} disabled={!(debrief.hours >= 1)}>
-              Close cycle {mission.cycle} and advance time
+              Close Cycle {mission.cycle} and Advance Time
             </button>
             {view.mission.status === 'issued' && <span className="warning-text">No results pasted yet.</span>}
           </div>
@@ -834,7 +834,7 @@ export function Operations({ campaign, profile, onCampaign }: { campaign: Campai
             <div className="button-row">
               <input value={reason} maxLength={500} onChange={(e) => setReason(e.target.value)} placeholder="Why" />
               <button className="danger" onClick={async () => take(await window.rwbm.voidMission(campaign.id, reason), 'Mission abandoned.')}>
-                Abandon mission
+                Abandon Mission
               </button>
             </div>
           </details>

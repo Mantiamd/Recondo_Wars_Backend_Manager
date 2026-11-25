@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { briefText, orderLines } from '../../shared/aiBrief'
 import type { CampaignSummary } from '../../shared/campaign'
+import { titleCase } from '../../shared/titleCase'
 import { getGuidance } from '../../shared/guidance'
 import { MAX_BRIEF_TITLE, type Mission, type MissionBrief } from '../../shared/mission'
 import type { CampaignProfile } from '../../shared/profiles'
@@ -40,7 +41,7 @@ export function CopyButton({ brief }: { brief: MissionBrief }) {
         setTimeout(() => setCopied(false), 2000)
       }}
     >
-      {copied ? 'Copied' : 'Copy as text'}
+      {copied ? 'Copied' : 'Copy as Text'}
     </button>
   )
 }
@@ -95,7 +96,7 @@ export function BriefPanel({
         <h1>The {name}</h1>
         <span className="button-row">
           <button onClick={() => void write()} disabled={busy || mission.instructions.length === 0}>
-            {busy ? <Busy>{`The ${profile.briefer.title} is writing…`}</Busy> : brief ? 'Write it again' : `Ask the AI to write the ${name}`}
+            {busy ? <Busy>{`The ${profile.briefer.title} is writing…`}</Busy> : brief ? 'Write It Again' : `Ask the AI to Write the ${titleCase(name)}`}
           </button>
           {brief && !editing && <CopyButton brief={brief} />}
           {brief && !editing && (
@@ -129,13 +130,13 @@ export function BriefPanel({
             </label>
           ))}
           <div className="button-row">
-            <button onClick={() => void save(editing)}>Save brief</button>
+            <button onClick={() => void save(editing)}>Save Brief</button>
             <button className="secondary" onClick={() => setEditing(undefined)}>
               Cancel
             </button>
             <span className="spacer" />
             <button className="secondary" onClick={() => void save(null)}>
-              Remove the brief
+              Remove the Brief
             </button>
           </div>
         </>

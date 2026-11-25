@@ -67,12 +67,12 @@ describe('the guide', () => {
   it('names the exact button for each step, in the profile’s words', () => {
     const steps = guideSteps({ ...fresh(), briefer: 'NILO', flow: 'leads', item: 'lead', order: "Patrol Leader's Order" })
     const press = Object.fromEntries(steps.map((s) => [s.id, s.press]))
-    expect(press.mission).toBe('Report to the NILO for the next mission')
+    expect(press.mission).toBe('Report to the NILO for the Next Mission')
     expect(press.issue).toBe(BUTTONS.saveAs)
-    expect(press.accept).toBe('Select lead')
+    expect(press.accept).toBe('Select Lead')
     expect(steps.find((s) => s.id === 'accept')!.title).toBe('Accept the lead from the NILO, then play')
     expect(guideSteps(fresh()).find((s) => s.id === 'accept')!.press).toBe('Accept')
-    expect(press.close).toBe('Close cycle 1')
+    expect(press.close).toBe('Close Cycle 1')
     expect(steps.find((s) => s.id === 'mission')!.detail).toContain("Patrol Leader's Order")
   })
 
@@ -132,5 +132,16 @@ describe('the guide', () => {
     const input = { ...fresh(), worldReady: true }
     input.mission = { ...input.mission, folderReady: true, instructions: 3 }
     expect(next(input)).toBe('issue')
+  })
+})
+
+describe('button labels', () => {
+  it('are in title case, with short words lower case inside a label and styled words kept', async () => {
+    const { titleCase } = await import('../src/shared/titleCase')
+    expect(titleCase('add world entity')).toBe('Add World Entity')
+    expect(titleCase('report to the S-3 for the next mission')).toBe('Report to the S-3 for the Next Mission')
+    expect(titleCase('save rw_import.txt as…')).toBe('Save rw_import.txt As…')
+    expect(titleCase('patrol leader’s order')).toBe('Patrol Leader’s Order')
+    expect(titleCase('what to look at')).toBe('What to Look At')
   })
 })

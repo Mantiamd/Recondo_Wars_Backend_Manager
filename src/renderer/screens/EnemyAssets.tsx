@@ -50,7 +50,7 @@ export function EnemyAssets({ campaign }: { campaign: CampaignSummary }) {
           Save
         </button>
         <button className="secondary" onClick={() => setAssets(saved)} disabled={!changed}>
-          Undo changes
+          Undo Changes
         </button>
         <button
           className="secondary"
@@ -59,7 +59,7 @@ export function EnemyAssets({ campaign }: { campaign: CampaignSummary }) {
             setMessage(undefined)
           }}
         >
-          Reset to the faction defaults
+          Reset to the Faction Defaults
         </button>
       </div>
       {message && <p className={message.ok ? 'ok' : 'issues error'}>{message.ok ? '✓' : '✗'} {message.text}</p>}

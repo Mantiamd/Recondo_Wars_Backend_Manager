@@ -560,7 +560,7 @@ function BoardMap({ board, onMark }: { board: TeamBoard; onMark?: SendMark }) {
             ))}
           </div>
           <div className="button-row">
-            <button onClick={keepNote}>Keep note</button>
+            <button onClick={keepNote}>Keep Note</button>
             <button className="secondary" onClick={() => setPinAt(undefined)}>
               Cancel
             </button>
@@ -587,7 +587,7 @@ function BoardMap({ board, onMark }: { board: TeamBoard; onMark?: SendMark }) {
             </label>
           )}
           <button className="secondary" onClick={() => setLines(lines.slice(0, -1))} disabled={lines.length === 0}>
-            Undo last line
+            Undo Last Line
           </button>
         </div>
       )}
@@ -598,10 +598,10 @@ function BoardMap({ board, onMark }: { board: TeamBoard; onMark?: SendMark }) {
             {pins.length > 1 ? `, ${lengthText(markLength(pins))}` : ''}
           </span>
           <button className="secondary" onClick={newString} disabled={pins.length < 2}>
-            New string
+            New String
           </button>
           <button className="secondary" onClick={() => setPins(pins.slice(0, -1))} disabled={pins.length === 0}>
-            Undo last pin
+            Undo Last Pin
           </button>
         </div>
       )}
@@ -609,7 +609,7 @@ function BoardMap({ board, onMark }: { board: TeamBoard; onMark?: SendMark }) {
         <div className="button-row">
           <span className="muted">Not sent yet: {waiting}.</span>
           <button onClick={() => void submit()} disabled={sending}>
-            {sending ? 'Sending…' : 'Submit work'}
+            {sending ? 'Sending…' : 'Submit Work'}
           </button>
           <button className="secondary" onClick={discard} disabled={sending}>
             Discard

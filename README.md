@@ -57,7 +57,7 @@ Each side only knows what it should. The enemy commander never sees your side, a
 - **Mission Builder** (Game Master only): see and edit every enemy placement, check the mission against RW_2's own rules before a file is written, and debrief by hand.
 - **Composition library**: enemy camps, caches, truck parks, wrecks and civilian sites, previewed from above.
 - **Module Registry**: every RW_2 system and setting, read straight from the mod, so the app always matches the version it was built against.
-- **Single Mission generator**: one mission and its order on one map, with no campaign behind it. It is the quickest way to try the app.
+- **Single Mission Generator**: one mission and its order on one map, with no campaign behind it. It is the quickest way to try the app.
 
 ### Playing as a team
 - **Player mode and Dev mode.** In Player mode you see only what a soldier of the unit would see. The Game Master screens unlock in Dev mode. Either mode can have its own password.

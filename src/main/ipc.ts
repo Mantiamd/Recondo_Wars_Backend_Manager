@@ -159,7 +159,7 @@ export function registerIpc(campaigns: CampaignStore, workingTeam: (campaignId: 
     if (insideRw2(pick.filePath)) return { ok: false, message: 'That place is inside the RW_2 mod, which this app never writes to. Choose another place.' }
     try {
       campaigns.exportTo(campaign.id, pick.filePath)
-      return { ok: true, campaignId: campaign.id, message: `Saved a copy of ${campaign.name} to ${pick.filePath}. Send that file; the other person brings it in with Import campaign.` }
+      return { ok: true, campaignId: campaign.id, message: `Saved a copy of ${campaign.name} to ${pick.filePath}. Send that file; the other person brings it in with Import Campaign.` }
     } catch (e) {
       return { ok: false, message: `Could not save the copy: ${(e as Error).message}` }
     }

@@ -121,7 +121,8 @@ export function CampaignSelection({
 
   const selected = campaigns?.find((c) => c.id === selectedId)
   const single = selected?.kind === 'single'
-  const what = single ? 'mission' : 'campaign'
+  // Button labels are in title case.
+  const What = single ? 'Mission' : 'Campaign'
   const saved = (campaigns ?? []).filter((c) => c.kind !== 'single')
   const singles = (campaigns ?? []).filter((c) => c.kind === 'single')
 
@@ -162,7 +163,7 @@ export function CampaignSelection({
           {campaigns === undefined ? (
             <p className="muted">Loading…</p>
           ) : saved.length === 0 ? (
-            <p className="muted">No campaigns yet. Start one with New campaign.</p>
+            <p className="muted">No campaigns yet. Start one with New Campaign.</p>
           ) : (
             <table className="selectable">
               <thead>
@@ -220,10 +221,10 @@ export function CampaignSelection({
               )}
               <div className="button-row">
                 <button onClick={() => void open(selected.id)} disabled={busy || deletingId === selected.id || (asking && password === '')}>
-                  Open {what}
+                  Open {What}
                 </button>
                 <button className="secondary" onClick={() => void saveCopy(selected.id)} disabled={busy} title="Save a copy of this save file to send to someone else">
-                  Save a copy…
+                  Save a Copy…
                 </button>
                 {deletingId !== selected.id && (
                   <button className="danger" onClick={() => setDeletingId(selected.id)} disabled={busy}>
@@ -247,7 +248,7 @@ export function CampaignSelection({
                   />
                   <div className="button-row">
                     <button className="danger" onClick={() => void confirmDelete(selected)} disabled={busy || !deleteConfirmed(selected.name, typedName)}>
-                      Delete {what}
+                      Delete {What}
                     </button>
                     <button
                       className="secondary"
@@ -274,18 +275,18 @@ export function CampaignSelection({
 
           <h1>New campaign</h1>
           <p>The Campaign Creation Wizard walks through the name, BLUFOR profile, Aggressor profile and AO.</p>
-          <button onClick={onNew}>New campaign ▶</button>
+          <button onClick={onNew}>New Campaign ▶</button>
 
           <h1>Single mission</h1>
           <p>
             One mission and its order, with no campaign around it: choose who you are, who you fight, the map and the type of mission, and the app plans the
             mission and writes the order.
           </p>
-          <button onClick={onNewSingle}>Single Mission generator ▶</button>
+          <button onClick={onNewSingle}>Single Mission Generator ▶</button>
 
           <h1>This computer</h1>
           <p>What every campaign and single mission here shares: the AI connection, the map data and what RW_2 can be told to do.</p>
-          <div className="button-row">
+          <div className="button-row menu-buttons">
             <button className="secondary" onClick={() => onPage('settings')}>
               Settings ▶
             </button>
@@ -299,11 +300,11 @@ export function CampaignSelection({
 
           <h1>Import a campaign</h1>
           <p>
-            Bring in a campaign save someone sent you (made with Save a copy). It comes with its world, missions, history and
+            Bring in a campaign save someone sent you (made with Save a Copy). It comes with its world, missions, history and
             passwords. The AI key and the map library stay on each computer.
           </p>
           <button className="secondary" onClick={() => void importCampaign()} disabled={busy}>
-            Import campaign…
+            Import Campaign…
           </button>
         </section>
       </div>

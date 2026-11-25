@@ -150,7 +150,7 @@ export function PlayerDiscord({ campaign, view, onView }: { campaign: CampaignSu
       )}
       <div className="button-row">
         <button disabled={busy || !view.inbox} onClick={() => void run(() => window.rwbm.setupCommands(campaign.id, app), () => setApp({ ...app, publicKey: '', botToken: '' }))}>
-          Set up slash commands
+          Set Up Slash Commands
         </button>
       </div>
       {!view.inbox && <p className="muted">Set up the inbox first: it answers the commands.</p>}

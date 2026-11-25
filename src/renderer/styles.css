@@ -868,6 +868,13 @@ img.emblem-sm {
 .button-row .spacer {
   flex: 1;
 }
+/* The main menu's buttons that open a page: a label and its arrow stay on one line, and the buttons wrap instead. */
+.menu-buttons {
+  flex-wrap: wrap;
+}
+.menu-buttons button {
+  white-space: nowrap;
+}
 .tag.warn {
   border-color: var(--warning);
   color: var(--warning);

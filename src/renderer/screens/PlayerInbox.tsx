@@ -64,7 +64,7 @@ export function PlayerInbox({ campaign, view, onView }: { campaign: CampaignSumm
             Make a token: your profile (top right) → <strong>API Tokens</strong> → Create Token → use the template <strong>Edit Cloudflare Workers</strong> →
             Account Resources: your account; Zone Resources: All zones (it is not used) → Continue → Create Token. Copy it.
           </li>
-          <li>Paste it below, then press Set up the inbox.</li>
+          <li>Paste it below, then press Set Up the Inbox.</li>
           <li>Publish, so the boards carry the inbox&apos;s address. Players then see a Send a spot report form under their board.</li>
         </ol>
       </details>
@@ -78,7 +78,7 @@ export function PlayerInbox({ campaign, view, onView }: { campaign: CampaignSumm
         </label>
         <div className="button-row">
           <button onClick={() => void saveToken(token)} disabled={token.trim() === ''}>
-            Save token
+            Save Token
           </button>
           {cloudflare?.hasToken && (
             <button className="danger" onClick={() => window.confirm('Remove the Cloudflare token from this PC? The inbox keeps working.') && void saveToken(null)}>
@@ -95,10 +95,10 @@ export function PlayerInbox({ campaign, view, onView }: { campaign: CampaignSumm
       )}
       <div className="button-row">
         <button className="secondary" onClick={() => void setUp()} disabled={!cloudflare?.hasToken || !view.url || busy !== undefined}>
-          {view.inbox ? 'Set up the inbox again' : 'Set up the inbox'}
+          {view.inbox ? 'Set Up the Inbox Again' : 'Set Up the Inbox'}
         </button>
         <button onClick={() => void collect()} disabled={!view.inbox || busy !== undefined}>
-          Check inbox
+          Check Inbox
         </button>
       </div>
       {!view.url && <p className="muted">Set up publishing first: the inbox takes reports only from your boards&apos; site.</p>}

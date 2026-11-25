@@ -3,6 +3,7 @@ import { costSummary, formatCost, JOB_LABELS, proposalFields, type AiView, type 
 import { AUTONOMY_MODES, DEFAULT_AUTONOMY, isHeld, RESPONSIBILITIES, responsibilityLabel, responsibilityOf, type AutonomyMode } from '../../shared/autonomy'
 import type { AiResult } from '../../shared/api'
 import type { CampaignSummary } from '../../shared/campaign'
+import { titleCase } from '../../shared/titleCase'
 import { mapLabel } from '../../shared/maps'
 import { getProfile } from '../../shared/profiles'
 import type { WorldState } from '../../shared/world'
@@ -98,7 +99,7 @@ export function Approvals({ campaign }: { campaign: CampaignSummary }) {
       <section className="panel">
         <div className="panel-head">
           <h1>Approvals</h1>
-          {applicable > 1 && <button onClick={async () => take(await window.rwbm.aiApproveAll(campaign.id))}>Approve all {applicable}</button>}
+          {applicable > 1 && <button onClick={async () => take(await window.rwbm.aiApproveAll(campaign.id))}>Approve All {applicable}</button>}
         </div>
         <p className="muted">
           Changes the AI has proposed. Nothing here has touched the campaign yet. Approving one applies it and records it in the Duty Log as made by the AI;
@@ -163,7 +164,7 @@ export function AiHistory({ campaign }: { campaign: CampaignSummary }) {
               if (take(await window.rwbm.aiSetCycleLimit(campaign.id, limitText.trim() === '' ? null : Number(limitText)))) setLimit(undefined)
             }}
           >
-            Save limit
+            Save Limit
           </button>
         </div>
         <p className="muted">Once a cycle has spent its limit, the app refuses to call the model again until the next cycle or until you raise it.</p>
@@ -302,7 +303,7 @@ function EvaluateCard({ campaign, view, message, take }: { campaign: CampaignSum
             setBusy(false)
           }}
         >
-          {busy ? <Busy>The AI is working…</Busy> : 'Evaluate results'}
+          {busy ? <Busy>The AI is working…</Busy> : 'Evaluate Results'}
         </button>
         {!view.ready && <span className="warning-text">{view.notReady}</span>}
         {waiting > 0 && <span className="muted">{waiting} proposals waiting under Approvals.</span>}
@@ -379,11 +380,11 @@ function BetweenMissions({ campaign, view, take }: { campaign: CampaignSummary; 
       <div className="button-row">
         {!firstCycle && (
           <button disabled={busy !== undefined || !view.ready} onClick={() => void run('world')}>
-            {busy === 'world' ? <Busy>The enemy is taking its turn… this can take a few minutes</Busy> : 'Run the enemy\u2019s turn'}
+            {busy === 'world' ? <Busy>The enemy is taking its turn… this can take a few minutes</Busy> : 'Run the Enemy\u2019s Turn'}
           </button>
         )}
         <button disabled={busy !== undefined || !view.ready} onClick={() => void run('intel')}>
-          {busy === 'intel' ? <Busy>Writing reports…</Busy> : `Get intel reports and a ${item}`}
+          {busy === 'intel' ? <Busy>Writing reports…</Busy> : `Get Intel Reports and a ${titleCase(item)}`}
         </button>
       </div>
     </div>
@@ -422,7 +423,7 @@ function StartingPicture({ campaign, view, take }: { campaign: CampaignSummary; 
             setBusy(false)
           }}
         >
-          {busy ? <Busy>The game master is reading the map… this can take a few minutes</Busy> : 'Ask the AI to set up the enemy picture'}
+          {busy ? <Busy>The game master is reading the map… this can take a few minutes</Busy> : 'Ask the AI to Set Up the Enemy Picture'}
         </button>
       </div>
     </div>

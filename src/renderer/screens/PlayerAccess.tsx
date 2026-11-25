@@ -100,7 +100,7 @@ function Codes({ campaign, view, onView }: { campaign: CampaignSummary; view: Pl
                 <td>
                   <div className="button-row">
                     <button className="secondary" disabled={busy || p.team === undefined} onClick={() => void issue(p.id, p.name)}>
-                      {p.issuedAt ? 'Issue a new code' : 'Issue code'}
+                      {p.issuedAt ? 'Issue a New Code' : 'Issue Code'}
                     </button>
                     <button
                       className="secondary"
@@ -108,7 +108,7 @@ function Codes({ campaign, view, onView }: { campaign: CampaignSummary; view: Pl
                       title="A new code, sent in a Discord direct message if they are paired on the roster; otherwise shown to hand over."
                       onClick={() => void inviteOne(p.id, p.name)}
                     >
-                      Send invite
+                      Send Invite
                     </button>
                     {p.issuedAt && (
                       <button className="danger" onClick={() => window.confirm(`Revoke ${p.name}'s code? It stops opening the board at the next Publish.`) && void revoke(p.id)}>
@@ -166,10 +166,10 @@ function Invites({
       </p>
       <div className="button-row">
         <button disabled={busy || without === 0} onClick={() => void send(false)}>
-          Send invites{without > 0 ? ` (${without} without a code)` : ''}
+          Send Invites{without > 0 ? ` (${without} without a code)` : ''}
         </button>
         <button className="secondary" disabled={busy} onClick={() => void send(true)}>
-          Send new invites to everyone
+          Send New Invites to Everyone
         </button>
       </div>
       {busy && <Busy>Making codes and sending invites…</Busy>}
@@ -188,7 +188,7 @@ function Invites({
                     <>
                       <pre style={{ whiteSpace: 'pre-wrap' }}>{h.text}</pre>
                       <button className="secondary" onClick={() => void navigator.clipboard.writeText(h.text)}>
-                        Copy invite
+                        Copy Invite
                       </button>
                     </>
                   )}
@@ -302,7 +302,7 @@ function Publishing({ campaign, view, onView }: { campaign: CampaignSummary; vie
         </label>
         <div className="button-row">
           <button onClick={() => void saveToken(token)} disabled={token.trim() === ''}>
-            Save token
+            Save Token
           </button>
           {github?.hasToken && (
             <button className="danger" onClick={() => window.confirm('Remove the GitHub token from this PC?') && void saveToken(null)}>
@@ -397,7 +397,7 @@ function TryCode({ campaign }: { campaign: CampaignSummary }) {
         </p>
         <div className="button-row">
           <button onClick={() => void build()} disabled={busy !== undefined}>
-            {files ? 'Build the boards again' : 'Build the boards'}
+            {files ? 'Build the Boards Again' : 'Build the Boards'}
           </button>
           {summary && <span className="ok">✓ {summary}</span>}
         </div>
@@ -409,11 +409,11 @@ function TryCode({ campaign }: { campaign: CampaignSummary }) {
             </label>
             <div className="button-row">
               <button onClick={() => void open()} disabled={busy !== undefined || code.trim() === ''}>
-                Open board
+                Open Board
               </button>
               {opened && (
                 <button className="secondary" onClick={() => setOpened(undefined)}>
-                  Close board
+                  Close Board
                 </button>
               )}
             </div>
@@ -497,11 +497,11 @@ function StepBody({ step, campaign, view, onView, onSetup }: { step: SetupStepVi
           </p>
           <div className="button-row">
             <button className={view.inbox ? 'secondary' : ''} disabled={busy} onClick={() => void window.rwbm.confirmSeen(campaign.id).then((r) => 'steps' in r && onSetup(r))}>
-              I saw my board
+              I Saw My Board
             </button>
             {view.inbox && (
               <button className="secondary" disabled={busy} onClick={() => void act(() => window.rwbm.collectInbox(campaign.id))}>
-                Check inbox
+                Check Inbox
               </button>
             )}
           </div>
@@ -519,13 +519,13 @@ function StepBody({ step, campaign, view, onView, onSetup }: { step: SetupStepVi
       return (
         <>
           <ol>
-            <li>Wait about ten minutes after the inbox was set up, then press Check for a newer board on your phone.</li>
+            <li>Wait about ten minutes after the inbox was set up, then press Check for a Newer Board on your phone.</li>
             <li>Under the board, fill in Send a spot report (at least what you saw) and send it.</li>
             <li>Press Check inbox here. The report is then in the S-2 Shop, sent by you.</li>
           </ol>
           <div className="button-row">
             <button disabled={busy} onClick={() => void act(() => window.rwbm.collectInbox(campaign.id))}>
-              Check inbox
+              Check Inbox
             </button>
           </div>
           {said}
@@ -544,7 +544,7 @@ function StepBody({ step, campaign, view, onView, onSetup }: { step: SetupStepVi
           {step.id === 'commands' && (
             <div className="button-row">
               <button className="secondary" disabled={busy} onClick={() => void window.rwbm.checkConnections(campaign.id).then(() => window.rwbm.playerSetup(campaign.id)).then((r) => r && onSetup(r))}>
-                Check it works
+                Check It Works
               </button>
             </div>
           )}
@@ -592,7 +592,7 @@ function UseSetup({ campaign, onView, onDone }: { campaign: CampaignSummary; onV
       {sources.map((source) => (
         <div key={source.id} className="button-row">
           <button disabled={busy} onClick={() => void take(source)}>
-            Use {source.name}&apos;s setup
+            Use {source.name}&apos;s Setup
           </button>
           <span className="muted">
             {source.repo}
@@ -665,7 +665,7 @@ function SetupWizard({ campaign, view, onView }: { campaign: CampaignSummary; vi
           ? 'Everything for this level works. The Team boards card above shows if anything stops working.'
           : 'Each step ticks itself once the app has checked it works.'}{' '}
         <button className="link" onClick={() => setChoosing(true)}>
-          Change level
+          Change Level
         </button>
       </p>
       <ol style={{ listStyle: 'none', padding: 0 }}>

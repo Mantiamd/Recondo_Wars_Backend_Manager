@@ -383,7 +383,7 @@ function PartyPicker({
                 <div key={r.id}>
                   {r.name}{' '}
                   <button className="link" onClick={() => void bringIn(r.id)}>
-                    Bring in and tick
+                    Bring In and Tick
                   </button>
                 </div>
               ))}
@@ -396,7 +396,7 @@ function PartyPicker({
       ) : (
         <div className="button-row">
           <button className={saved ? 'secondary' : undefined} onClick={() => void save()} disabled={team === undefined || party.length === 0 || saved}>
-            {saved ? 'Saved' : 'Save who is going'}
+            {saved ? 'Saved' : 'Save Who Is Going'}
           </button>
         </div>
       )}
@@ -486,7 +486,7 @@ export function MissionRoom({ campaign, profile, onCampaign, onGo }: Props) {
           </h1>
           {brief && (
             <button className="secondary" onClick={() => onGo('tocmap')}>
-              See it on the map
+              See It on the Map
             </button>
           )}
           {brief && <CopyButton brief={brief} />}
@@ -779,7 +779,7 @@ function EnablerReport({ campaign, map }: { campaign: CampaignSummary; map: stri
       </div>
       <div className="button-row">
         <button onClick={() => void send()} disabled={subject.trim() === '' || body.trim() === ''}>
-          File report
+          File Report
         </button>
       </div>
       <Message note={note} />

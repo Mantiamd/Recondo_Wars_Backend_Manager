@@ -45,7 +45,7 @@ export function TeamDebriefs({ campaignId, mission, questions, value, onChange }
                 <li key={a.name}>
                   <strong>{a.name}:</strong> {words(d.question, a.answer)}{' '}
                   <button className="secondary" onClick={() => onChange({ ...value, [d.question]: a.answer })}>
-                    Use this
+                    Use This
                   </button>
                 </li>
               ))}
@@ -55,7 +55,7 @@ export function TeamDebriefs({ campaignId, mission, questions, value, onChange }
       })}
       <div className="button-row">
         <button className="secondary" onClick={load}>
-          Check for more
+          Check for More
         </button>
       </div>
     </div>

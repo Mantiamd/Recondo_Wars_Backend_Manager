@@ -218,7 +218,7 @@ export function App() {
           Cycle: {campaign.cycle} · {formatGameTime(campaign.gameTime)}
         </span>
         <button className="link" onClick={switchCampaign}>
-          Switch campaign
+          Switch Campaign
         </button>
         {guide && guide.teams.length > 1 && (
           <label className={guide.workingTeam === undefined ? 'warning-text' : undefined}>
@@ -353,7 +353,7 @@ export function App() {
             {unlock.message && <p className="issues error">✗ {unlock.message}</p>}
             <div className="button-row">
               <button type="submit" disabled={unlock.password === ''}>
-                Switch to Dev mode
+                Switch to Dev Mode
               </button>
               <button type="button" className="secondary" onClick={() => setUnlock(undefined)}>
                 Cancel

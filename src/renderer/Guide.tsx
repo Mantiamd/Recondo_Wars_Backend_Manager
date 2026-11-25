@@ -126,7 +126,7 @@ export function NextStepBar({ guide, profile, screenId, onGo }: { guide: Guide |
       )}
       {screenId !== 'dashboard' && (
         <button className="link" onClick={() => onGo('dashboard')}>
-          All steps
+          All Steps
         </button>
       )}
     </div>

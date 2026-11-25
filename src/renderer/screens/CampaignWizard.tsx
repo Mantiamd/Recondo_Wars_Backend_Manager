@@ -20,7 +20,7 @@ import type { Mode } from '../navigation'
 // the full design (objectives, forces, AI command, simulation rules) are added as they are built.
 
 //
-// With `single` it is the Single Mission generator's wizard (shared/single.ts): the same steps with one map in
+// With `single` it is the Single Mission Generator's wizard (shared/single.ts): the same steps with one map in
 // place of the AO, and one more step for the mission itself: its type, the team and when it is set.
 
 const CAMPAIGN_STEPS = ['Name', 'BLUFOR profile', 'Aggressor profile', 'Enemy assets', 'Area of operations', 'Home bases', 'Review'] as const
@@ -267,7 +267,7 @@ export function CampaignWizard({
                   placeholder="Other map's world name"
                 />
                 <button onClick={addCustomMap} disabled={customMap.trim() === ''}>
-                  {single ? 'Use this map' : 'Add map'}
+                  {single ? 'Use This Map' : 'Add Map'}
                 </button>
               </div>
               <p className="muted">
@@ -473,7 +473,7 @@ export function CampaignWizard({
           </button>
         ) : (
           <button onClick={() => void create()} disabled={busy || !allValid}>
-            Create {what}
+            Create {what === 'mission' ? 'Mission' : 'Campaign'}
           </button>
         )}
       </footer>
