@@ -111,13 +111,13 @@ describe('Send invites', () => {
     let channel = ''
     const discordFetch: DiscordFetch = async (url, init) => {
       if (url.endsWith('/users/@me/channels')) {
-        channel = (JSON.parse(init.body!) as { recipient_id: string }).recipient_id
+        channel = (JSON.parse(String(init.body)) as { recipient_id: string }).recipient_id
         return { status: 200, json: async () => ({ id: `dm-${channel}` }) }
       }
       if (url.includes('/channels/dm-')) {
         // Discord asks for one gateway connection before the bot's first message.
         if (!identified) return { status: 400, json: async () => ({ code: 40001, message: 'Bot must connect to gateway first' }) }
-        dms.push({ to: channel, content: (JSON.parse(init.body!) as { content: string }).content })
+        dms.push({ to: channel, content: (JSON.parse(String(init.body)) as { content: string }).content })
         return { status: 200, json: async () => ({ id: 'm' }) }
       }
       return { status: 404, json: async () => ({}) }

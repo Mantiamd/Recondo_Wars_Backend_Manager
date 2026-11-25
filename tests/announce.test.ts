@@ -87,7 +87,7 @@ describe('a Discord webhook', () => {
     const calls: { url: string; body: unknown }[] = []
     let first = true
     const fetch: DiscordFetch = async (url, init) => {
-      calls.push({ url, body: JSON.parse(init.body ?? '{}') })
+      calls.push({ url, body: JSON.parse(String(init.body ?? '{}')) })
       if (first) {
         first = false
         return { status: 429, json: async () => ({ retry_after: 0.01 }) }
@@ -200,7 +200,7 @@ describe('announcing on Publish', () => {
       discordFetch: async (url, init) => {
         if (init.method === 'GET') return { status: 200, json: async () => ({ channel_id: '900000000000000001', guild_id: '800000000000000001' }) }
         if (discordDown) return { status: 500, json: async () => ({}) }
-        discord.push({ url, content: (JSON.parse(init.body ?? '{}') as { content: string }).content })
+        discord.push({ url, content: (JSON.parse(String(init.body ?? '{}')) as { content: string }).content })
         return { status: 204, json: async () => ({}) }
       },
       iterations: 1000

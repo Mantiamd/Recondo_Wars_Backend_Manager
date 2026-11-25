@@ -1082,6 +1082,7 @@ export class PlayerAccessService {
     const state = this.world.state(id)
     const bot = this.options.discordBotStore?.load()
     const campaign = this.campaigns.get(id)!
+    const patches = this.options.patches?.(id) ?? {}
     let gateway: { ok: true } | { ok: false; message: string } | undefined
     const connectOnce = async () => {
       if (!bot) return { ok: false as const, message: 'no bot token' }
@@ -1118,8 +1119,10 @@ export class PlayerAccessService {
         continue
       }
       const message = inviteText({ campaign: campaign.name, ...(person.teamName ? { team: person.teamName } : {}), name: person.name, ...(view.url ? { url: view.url } : {}), code: issued.code, discord: true })
-      let dm = await sendDirect(bot, member.discordId, message, this.options.discordFetch)
-      if (!dm.ok && dm.gateway && (await connectOnce()).ok) dm = await sendDirect(bot, member.discordId, message, this.options.discordFetch)
+      const png = person.team !== undefined ? patches[person.team] : undefined
+      const picture = png && person.teamName ? { team: person.teamName, png } : undefined
+      let dm = await sendDirect(bot, member.discordId, message, this.options.discordFetch, picture)
+      if (!dm.ok && dm.gateway && (await connectOnce()).ok) dm = await sendDirect(bot, member.discordId, message, this.options.discordFetch, picture)
       if (dm.ok) sent.push(person.name)
       else keep(dm.message)
     }

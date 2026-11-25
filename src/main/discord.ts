@@ -2,9 +2,11 @@
 // lets anyone who holds it post to that one channel, so it is kept in the campaign's settings and never shown in
 // full again. Only discord.com is ever called. Mentions are switched off, so no headline can ping anybody.
 
+import { randomBytes } from 'node:crypto'
+
 const WEBHOOK = /^https:\/\/(?:(?:ptb|canary)\.)?discord(?:app)?\.com\/api\/webhooks\/(\d{5,25})\/([A-Za-z0-9_-]{20,200})\/?$/
 
-export type DiscordFetch = (url: string, init: { method: string; headers: Record<string, string>; body?: string }) => Promise<{ status: number; json(): Promise<unknown> }>
+export type DiscordFetch = (url: string, init: { method: string; headers: Record<string, string>; body?: string | Uint8Array }) => Promise<{ status: number; json(): Promise<unknown> }>
 
 // A webhook address in the one form the app keeps, or undefined when it is not a Discord webhook.
 export function cleanWebhook(value: unknown): string | undefined {
@@ -144,6 +146,31 @@ async function botCall<T>(bot: string, path: string, fetchImpl: DiscordFetch, in
   return { status: response.status, data: (await response.json().catch(() => ({}))) as T }
 }
 
+// A message with one PNG attached (as patch.png), sent as multipart form data.
+async function withPicture<T>(bot: string, path: string, fetchImpl: DiscordFetch, payload: unknown, dataUrl: string): Promise<{ status: number; data: T }> {
+  const boundary = `rwbm${randomBytes(12).toString('hex')}`
+  const png = Buffer.from(dataUrl.slice(dataUrl.indexOf(',') + 1), 'base64')
+  const body = Buffer.concat([
+    Buffer.from(`--${boundary}
+Content-Disposition: form-data; name="payload_json"
+Content-Type: application/json
+
+${JSON.stringify(payload)}
+`),
+    Buffer.from(`--${boundary}
+Content-Disposition: form-data; name="files[0]"; filename="patch.png"
+Content-Type: image/png
+
+`),
+    png,
+    Buffer.from(`
+--${boundary}--
+`)
+  ])
+  const response = await fetchImpl(`${API}${path}`, { method: 'POST', headers: { Authorization: `Bot ${bot}`, 'Content-Type': `multipart/form-data; boundary=${boundary}` }, body })
+  return { status: response.status, data: (await response.json().catch(() => ({}))) as T }
+}
+
 const unreachable = (error: unknown) => ({ ok: false as const, message: `Could not reach Discord: ${error instanceof Error ? error.message : String(error)}` })
 
 // The application the bot token belongs to: its id (for the install link) and name.
@@ -196,11 +223,22 @@ export async function serverMembers(bot: string, server: string, fetchImpl: Disc
 
 // A direct message from the bot to one person. Discord refuses it when they share no server with the bot or have
 // switched off direct messages from server members; the reason is said in plain words.
-export async function sendDirect(bot: string, userId: string, content: string, fetchImpl: DiscordFetch = fetch as unknown as DiscordFetch): Promise<{ ok: true } | { ok: false; message: string; gateway?: true }> {
+// `patch`: the team's patch (a PNG data URL) and name, sent with the message as a small picture beside the team's name.
+export async function sendDirect(
+  bot: string,
+  userId: string,
+  content: string,
+  fetchImpl: DiscordFetch = fetch as unknown as DiscordFetch,
+  patch?: { team: string; png: string }
+): Promise<{ ok: true } | { ok: false; message: string; gateway?: true }> {
   try {
     const opened = await botCall<{ id?: string }>(bot, '/users/@me/channels', fetchImpl, { method: 'POST', body: { recipient_id: userId } })
     if (opened.status !== 200 || !opened.data.id) return { ok: false, message: opened.status === 401 ? 'Discord does not accept the bot token' : 'Discord would not open a direct message to them' }
-    const sent = await botCall<{ code?: number; message?: string }>(bot, `/channels/${opened.data.id}/messages`, fetchImpl, { method: 'POST', body: { content: content.slice(0, 2000), allowed_mentions: { parse: [] } } })
+    const payload = { content: content.slice(0, 2000), allowed_mentions: { parse: [] } }
+    const path = `/channels/${opened.data.id}/messages`
+    const sent = patch
+      ? await withPicture<{ code?: number; message?: string }>(bot, path, fetchImpl, { ...payload, embeds: [{ title: patch.team.slice(0, 256), thumbnail: { url: 'attachment://patch.png' } }], attachments: [{ id: 0, filename: 'patch.png' }] }, patch.png)
+      : await botCall<{ code?: number; message?: string }>(bot, path, fetchImpl, { method: 'POST', body: payload })
     if (sent.status >= 200 && sent.status < 300) return { ok: true }
     if (sent.data.code === 50007) return { ok: false, message: 'they do not take direct messages from server members, or share no server with the bot' }
     if (sent.data.code === 40001 || /gateway/i.test(sent.data.message ?? '')) return { ok: false, message: 'Discord wants the bot to connect once first', gateway: true }

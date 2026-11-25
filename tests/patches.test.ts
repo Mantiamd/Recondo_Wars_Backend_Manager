@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { KeyStore } from '../src/main/ai/keyStore'
-import type { DiscordFetch } from '../src/main/discord'
+import { sendDirect, type DiscordFetch } from '../src/main/discord'
 import { MissionService } from '../src/main/missionService'
 import { missionIo } from '../src/main/missions'
 import { PlayerAccessService } from '../src/main/playerAccess'
@@ -27,6 +27,24 @@ describe('team patches', () => {
     expect(isPatch('data:image/jpeg;base64,AAAA')).toBe(false)
     expect(isPatch('https://example.com/patch.png')).toBe(false)
     expect(isPatch(`data:image/png;base64,${'A'.repeat(PATCH_LIMIT)}`)).toBe(false)
+  })
+
+  it('sends the patch with a Discord invite, as a picture beside the team’s name', async () => {
+    const sent: { url: string; type: string; body: Buffer }[] = []
+    const fake: DiscordFetch = async (url, init) => {
+      if (url.endsWith('/users/@me/channels')) return { status: 200, json: async () => ({ id: 'dm-1' }) }
+      sent.push({ url, type: init.headers['Content-Type']!, body: Buffer.from(init.body as Uint8Array) })
+      return { status: 200, json: async () => ({ id: 'm' }) }
+    }
+    expect(await sendDirect('bot', '100000000000000001', 'Your code', fake, { team: 'JSAR', png: PATCH })).toEqual({ ok: true })
+    expect(sent[0]!.type).toMatch(/^multipart\/form-data; boundary=/)
+    const body = sent[0]!.body
+    const text = body.toString('latin1')
+    expect(text).toContain('"thumbnail":{"url":"attachment://patch.png"}')
+    expect(text).toContain('"title":"JSAR"')
+    expect(text).toContain('"content":"Your code"')
+    // The picture itself, as bytes.
+    expect(body.includes(Buffer.from(PATCH.split(',')[1]!, 'base64'))).toBe(true)
   })
 })
 
@@ -52,7 +70,7 @@ describe('a team’s patch in the app, on its board and on Discord', () => {
     gh = new FakeGitHub()
     patched = []
     const discordFetch: DiscordFetch = async (url, init) => {
-      if (init.method === 'PATCH') patched.push({ url, avatar: (JSON.parse(init.body!) as { avatar: unknown }).avatar })
+      if (init.method === 'PATCH') patched.push({ url, avatar: (JSON.parse(String(init.body)) as { avatar: unknown }).avatar })
       if (init.method === 'GET') return { status: 200, json: async () => ({ channel_id: '900000000000000001', guild_id: '800000000000000001' }) }
       return { status: 200, json: async () => ({}) }
     }

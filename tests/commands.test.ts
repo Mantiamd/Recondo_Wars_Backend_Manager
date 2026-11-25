@@ -139,7 +139,7 @@ describe('the app’s side of Discord and the scheduled run', () => {
         return { status: response.status, json: () => response.json() }
       },
       discordFetch: async (url, init) => {
-        calls.push({ method: init.method, url, ...(init.headers.Authorization ? { auth: init.headers.Authorization } : {}), ...(init.body ? { body: init.body } : {}) })
+        calls.push({ method: init.method, url, ...(init.headers.Authorization ? { auth: init.headers.Authorization } : {}), ...(init.body ? { body: String(init.body) } : {}) })
         if (init.method === 'GET') return { status: 200, json: async () => ({ channel_id: ALPHA, guild_id: '800000000000000001' }) }
         if (init.method === 'PUT') return { status: registerStatus, json: async () => ({}) }
         return { status: 204, json: async () => ({}) }
