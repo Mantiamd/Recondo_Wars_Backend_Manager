@@ -408,7 +408,7 @@ function slice(points: Point[], from: number, to: number): Point[] {
 // network at its closest point on a part of the network that reaches the other end, so a pond beside the start
 // does not hide the river behind it. Returns undefined when no one part of the network comes within maxSnap of
 // both ends.
-export function findRoute(lines: MapFeature[], from: Point, to: Point, { allow, maxSnap = 1000 }: RouteOptions = {}): Route | undefined {
+function edgesOf(lines: MapFeature[], allow?: (line: MapFeature) => boolean): Edge[] {
   const edges: Edge[] = []
   for (const feature of lines) {
     if (allow && !allow(feature)) continue
@@ -418,6 +418,11 @@ export function findRoute(lines: MapFeature[], from: Point, to: Point, { allow, 
     if (points.length < 2 || a === undefined || b === undefined) continue
     edges.push({ feature, points, length: lengthOf(points), a: String(a), b: String(b) })
   }
+  return edges
+}
+
+export function findRoute(lines: MapFeature[], from: Point, to: Point, { allow, maxSnap = 1000 }: RouteOptions = {}): Route | undefined {
+  const edges = edgesOf(lines, allow)
   const part = partsOf(edges)
   const starts = closestPerPart(edges, part, from, maxSnap)
   const ends = closestPerPart(edges, part, to, maxSnap)
@@ -530,6 +535,90 @@ export function findRoute(lines: MapFeature[], from: Point, to: Point, { allow, 
   lineIds.push(end.edge.feature.id ?? '')
   count(end.edge, Math.abs(end.along - endFrom))
   return result(total, points, lineIds)
+}
+
+// --- Road chains ------------------------------------------------------------------------------------------------
+
+// One stop of a road chain: where it is now, and how far it was moved to get there (0 when left alone).
+export interface ChainStop {
+  pos: Point
+  grid: string
+  moved: number
+}
+
+export interface RoadChain {
+  start: ChainStop | 'edge'
+  stops: ChainStop[]
+  end: ChainStop | 'edge'
+  // A map edge end RW_2 would not reach, pinned to the farthest map edge road the start's network has.
+  pinnedEnd: boolean
+}
+
+export interface RoadChainOptions {
+  // The road kinds the vehicles may use (the Map Index's own: MAIN ROAD, ROAD, TRACK, HIDE, TRAIL).
+  kinds: readonly string[]
+  worldSize: number
+  // How far RW_2 looks for the road nearest each stop (the system's snapRadius). Default 200 m.
+  snap?: number
+  // How far the app may move a stop onto the network. Default 1000 m.
+  maxMove?: number
+}
+
+// Checks a chain of stops RW_2 drives between on the roads (a Convoy: start, points of interest, end) the way RW_2
+// plans it (fn_cvRoute): each stop goes to the road of an allowed kind nearest it within the snap radius, the map
+// edge start to the edge road nearest the anchor, the map edge end to one of the five edge roads farthest from the
+// start more than 1 km away, and every leg must be drivable, so all of them must lie on one connected part of the
+// network. Tien Giang's trails are in many pieces, and the nearest piece often joins nothing. Picks the part that
+// needs the least moving (none when RW_2's own choice already joins up), moves each stop not on it to its closest
+// point, and pins an edge end that would miss it. Returns why not when no one part comes within maxMove of every stop.
+export function roadChain(lines: MapFeature[], from: Point | 'edge', anchor: Point, stops: Point[], to: Point | 'edge', { kinds, worldSize, snap = 200, maxMove = 1000 }: RoadChainOptions): RoadChain | string {
+  const edges = edgesOf(lines, (line) => line.kind !== undefined && kinds.includes(line.kind))
+  if (edges.length === 0) return 'the map has no road it may drive on'
+  const part = partsOf(edges)
+  // Where RW_2 puts a point: the nearest road within the snap radius, and the part it is on.
+  const snapped = (p: Point): string | undefined => {
+    let best: { key: string; d: number } | undefined
+    for (const edge of edges) {
+      const s = snapToLine(edge.points, p)
+      if (s && s.distance <= snap && (!best || s.distance < best.d)) best = { key: part(edge.a), d: s.distance }
+    }
+    return best?.key
+  }
+  // Map edge roads (fn_rnEdgeEntries): dead ends within 100 m of the edge, or any road end there when there are none.
+  const degree = new Map<string, number>()
+  for (const edge of edges) for (const node of [edge.a, edge.b]) degree.set(node, (degree.get(node) ?? 0) + 1)
+  const nearEdge = ([x, y]: Point) => Math.min(x, y, worldSize - x, worldSize - y) <= 100
+  const ends = edges.flatMap((edge) => [[edge.a, edge.points[0]!], [edge.b, edge.points.at(-1)!]] as [string, Point][]).filter(([, p]) => nearEdge(p))
+  const dead = ends.filter(([node]) => (degree.get(node) ?? 0) <= 1)
+  const entries = (dead.length > 0 ? dead : ends).map(([node, pos]) => ({ pos, key: part(node) }))
+  const byDistance = (at: Point) => [...entries].sort((a, b) => distance(b.pos, at) - distance(a.pos, at))
+
+  const edgeStart = from === 'edge' ? byDistance(anchor).at(-1) : undefined
+  if (from === 'edge' && !edgeStart) return 'no road it may drive on reaches the map edge'
+  const points = [...(from === 'edge' ? [] : [from]), ...stops, ...(to === 'edge' ? [] : [to])]
+  const reach = points.map((p) => ({ p, own: snapped(p), parts: closestPerPart(edges, part, p, maxMove) }))
+  const candidates = new Set(edgeStart ? [edgeStart.key] : [...(reach[0]?.parts.keys() ?? edges.map((e) => part(e.a)))])
+  const ranked = [...candidates]
+    .filter((key) => reach.every((r) => r.parts.has(key)))
+    .map((key) => ({ key, cost: reach.reduce((sum, r) => sum + (r.own === key ? 0 : r.parts.get(key)!.distance), 0) }))
+    .sort((a, b) => a.cost - b.cost)
+  const stopOn = (r: (typeof reach)[number], key: string): ChainStop => {
+    if (r.own === key) return { pos: r.p, grid: gridOf(r.p), moved: 0 }
+    const at = r.parts.get(key)!.point
+    return { pos: at, grid: gridOf(at), moved: Math.max(1, Math.round(distance(at, r.p))) }
+  }
+  for (const { key } of ranked) {
+    const start = from === 'edge' ? 'edge' : stopOn(reach[0]!, key)
+    const startPos = start === 'edge' ? edgeStart!.pos : start.pos
+    const middle = reach.slice(from === 'edge' ? 0 : 1, (from === 'edge' ? 0 : 1) + stops.length).map((r) => stopOn(r, key))
+    if (to !== 'edge') return { start, stops: middle, end: stopOn(reach.at(-1)!, key), pinnedEnd: false }
+    const far = byDistance(startPos).filter((e) => distance(e.pos, startPos) > 1000)
+    if (far.slice(0, 5).some((e) => e.key === key)) return { start, stops: middle, end: 'edge', pinnedEnd: false }
+    const own = far.find((e) => e.key === key)
+    if (own) return { start, stops: middle, end: { pos: own.pos, grid: gridOf(own.pos), moved: 0 }, pinnedEnd: true }
+  }
+  if (ranked.length === 0) return `no one stretch of road it may drive on comes within ${maxMove} m of its start, every point it must pass and its end`
+  return 'the roads its start lies on reach no map edge more than 1 km away'
 }
 
 // --- Area summaries ---------------------------------------------------------------------------------------------

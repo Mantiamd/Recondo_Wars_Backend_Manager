@@ -657,7 +657,8 @@ async function main(): Promise<number> {
         fields: (p, w) => mapTools.fields(opt.map, p, w),
         offRoad: (p, m, r, g) => mapTools.offRoad(opt.map, p, m, r, g),
         clearSpot: (p, r, g) => mapTools.clearSpot(opt.map, p, r, g),
-        waterPath: (from, to) => mapTools.route(opt.map, from, to, 'boat')?.points
+        waterPath: (from, to) => mapTools.route(opt.map, from, to, 'boat')?.points,
+        roadChain: (from, anchor, stops, to, kinds, snap) => mapTools.roadChain(opt.map, from, anchor, stops, to, kinds, snap)
       })
       if (mission.instructions.length === 0) {
         report.perf.skipped.push(`${systems.join(', ')}: nothing could be built.`)

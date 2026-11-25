@@ -193,6 +193,12 @@
     "systems": ["waterwayAmbience"],
     "stepMetres": 150
   },
+  "roadChainNote": "Systems RW_2 drives on the roads from a start through points of interest to an end (a Convoy): it takes the road nearest each within its snapRadius and needs all of them on one connected stretch of the road types it may use, or it skips the system. The app checks this the way RW_2 plans it and moves any start, point or end that would land on a piece of road that joins nothing onto the stretch that needs the least moving (up to 1 km); a map edge end RW_2 would not reach is pinned to the farthest edge road that stretch has. One no stretch reaches is left out.",
+  "roadChain": {
+    "systems": ["convoy"],
+    "defaultRouteTypes": ["mainroad", "road", "track", "hidden"],
+    "defaultSnapRadius": 200
+  },
   "staticDefenseGunsNote": "Which gun each Static Defense site gets. The app names a gun on every site the planner places: heavy (the faction's heavyAaGuns) with heavyPercent chance for the campaign's profile, otherwise light (staticGuns), then one at random from that list. The planner never chooses the gun. When one list is empty the other is used.",
   "staticDefenseGuns": {
     "heavyPercent": {

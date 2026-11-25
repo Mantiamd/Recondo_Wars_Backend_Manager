@@ -6,7 +6,7 @@ import { seedBundledMaps } from '../src/main/mapLibrary'
 import { MapTools } from '../src/main/mapTools'
 import { MapStore } from '../src/main/storage/mapStore'
 import { cleanPlace } from '../src/shared/mapLibrary'
-import { bearing, distance, distanceTo, findRoute, flatSitesNear, gridOf, nearest, nearestClearSpot, nearestFlatClearSpot, offRoadSpot, positionOf, siteClearOf, summarizeArea, summarizeSquares, type Terrain } from '../src/shared/mapSearch'
+import { bearing, distance, distanceTo, findRoute, flatSitesNear, gridOf, nearest, nearestClearSpot, nearestFlatClearSpot, offRoadSpot, positionOf, roadChain, siteClearOf, summarizeArea, summarizeSquares, type Terrain } from '../src/shared/mapSearch'
 import type { MapFeature } from '../src/shared/rw2/mapIndex'
 
 // A small network:   n0 --trail-- n1 --road-- n2      n3 --trail-- n4 (not connected to the rest)
@@ -153,6 +153,42 @@ describe('routes', () => {
     expect(findRoute(lines, [250, 3000], [1500, 0])).toBeUndefined()
     expect(findRoute(lines, [250, 3000], [1500, 0], { maxSnap: 5000 })).toBeDefined()
     expect(findRoute([], [0, 0], [1, 1])).toBeUndefined()
+  })
+})
+
+describe('road chains', () => {
+  // A 4 km map: a road from the west edge to 2.5 km in, a dead-end hidden road 150 m north of it that joins nothing,
+  // and five short stubs on the east edge, each on its own.
+  const kinds = ['MAIN ROAD', 'ROAD', 'TRACK', 'HIDE']
+  const net = [
+    line(10, 'ROAD', 10, 11, [[0, 2000], [2500, 2000]]),
+    line(11, 'HIDE', 12, 13, [[1000, 2150], [1000, 2300]]),
+    ...[100, 300, 500, 700, 900].map((y, i) => line(20 + i, 'HIDE', 30 + 2 * i, 31 + 2 * i, [[3950, y], [4000, y]]))
+  ]
+  const opts = { kinds, worldSize: 4000 }
+
+  it('leaves a chain alone when RW_2 would already drive it', () => {
+    const chain = roadChain(net, [2000, 2050], [2000, 2050], [[1200, 1990]], [500, 2010], opts)
+    expect(chain).toMatchObject({ start: { moved: 0 }, stops: [{ moved: 0 }], end: { moved: 0 }, pinnedEnd: false })
+  })
+
+  it('moves a start whose nearest road joins nothing onto the stretch the rest of the route runs on', () => {
+    // 10 m from the dead-end piece, 310 m from the road: RW_2 would start on the piece and find no route.
+    const chain = roadChain(net, [1000, 2310], [1000, 2310], [], [500, 2010], opts)
+    if (typeof chain === 'string') throw new Error(chain)
+    expect(chain.start).toMatchObject({ grid: '01000200', moved: 310 })
+    expect(chain.end).toMatchObject({ moved: 0 })
+  })
+
+  it('pins a map edge end RW_2 would look for on other roads, and refuses one with no road near', () => {
+    // From 1500 m in, the five farthest edge roads are the east stubs; the road's own edge is the west one.
+    const chain = roadChain(net, [1500, 2000], [1500, 2000], [], 'edge', opts)
+    if (typeof chain === 'string') throw new Error(chain)
+    expect(chain.pinnedEnd).toBe(true)
+    expect(chain.end).toMatchObject({ grid: '00000200' })
+    // From 600 m in, the road's only edge is within 1 km, which RW_2 never takes.
+    expect(roadChain(net, [600, 2000], [600, 2000], [], 'edge', opts)).toMatch(/no map edge/)
+    expect(roadChain(net, [3000, 3500], [3000, 3500], [], [500, 2000], opts)).toMatch(/no one stretch of road/)
   })
 })
 
@@ -308,6 +344,38 @@ describe('the official maps', () => {
     expect(spot.grid).not.toBe('04270360')
     expect(flat.some((f) => distance(positionOf(f)!, spot.pos) < 1)).toBe(true)
     expect(spot.moved).toBeLessThanOrEqual(300)
+  })
+
+  it('Tien Giang: a convoy RW_2 skipped overnight is moved onto one stretch of road, and so is every other', () => {
+    // Performance run 2 (2026-11-25): start 06790540, points 05530538 and 05010543, end 05240504: "no road route".
+    const kinds = ['MAIN ROAD', 'ROAD', 'TRACK', 'HIDE']
+    const terrain = tools.terrain('rtbf_tien_giang')!
+    const roads = (terrain.lists['roads.lines'] ?? []).filter((l) => kinds.includes(l.kind ?? ''))
+    const centre = (grid: string): [number, number] => [Number(grid.slice(0, 4)) * 10 + 5, Number(grid.slice(4)) * 10 + 5]
+    // What RW_2 does with the grids the app sends: each to the nearest road, then a route between each pair of them.
+    const drives = (grids: string[]) => {
+      const on = grids.map((g) => nearest(roads, centre(g), { maxDistance: 200, limit: 1 })[0]?.pos)
+      return on.every((p) => p) && on.slice(1).every((p, i) => findRoute(roads, on[i]!, p!, { maxSnap: 1 }) !== undefined)
+    }
+    const at = (g: string) => centre(g)
+    const skipped = ['06790540', '05530538', '05010543', '05240504']
+    expect(drives(skipped)).toBe(false)
+    const chain = tools.roadChain('rtbf_tien_giang', at(skipped[0]!), at(skipped[0]!), [at(skipped[1]!), at(skipped[2]!)], at(skipped[3]!), kinds, 200)
+    if (typeof chain !== 'object') throw new Error(String(chain))
+    const grids = (c: typeof chain) => [c.start, ...c.stops, c.end].map((s) => (s === 'edge' ? '' : s.grid)).filter((g) => g !== '')
+    expect(drives(grids(chain))).toBe(true)
+    // Any start and end 1.5 km apart near a road: either refused, or every grid the app sends joins up.
+    let checked = 0
+    const step = Math.max(1, Math.floor(roads.length / 80))
+    for (let i = 0; i < roads.length; i += step) {
+      const p = (roads[i]!.data.points as [number, number][])[0]!
+      const q: [number, number] = [p[0] + 1500 < terrain.worldSize ? p[0] + 1500 : p[0] - 1500, p[1]]
+      const c = tools.roadChain('rtbf_tien_giang', p, p, [], q, kinds, 200)
+      if (typeof c !== 'object') continue
+      checked++
+      expect(drives(grids(c))).toBe(true)
+    }
+    expect(checked).toBeGreaterThan(40)
   })
 
   it('never sets a site on a building', () => {

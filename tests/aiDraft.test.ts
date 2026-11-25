@@ -120,6 +120,35 @@ describe('turning a draft into a mission', () => {
     expect(checkMission(mission, { campaign: { id: 'RW_X', maps: ['rtbf_oscar_eight'] }, assets, worldSizes: { rtbf_oscar_eight: 20480 } })).toEqual([])
   })
 
+  it('moves a convoy’s start, points and end onto one stretch of road, and leaves out one no road joins', () => {
+    const convoy = { system: 'convoy', name: 'Convoy', grid: '11000900', startGrid: '', endGrid: 'edge', waypoints: ['11500900', '12000900'] }
+    const asked: unknown[] = []
+    // The start and the second point lie on a piece of road that joins nothing; the end is a map edge it reaches.
+    const roadChain: NonNullable<Parameters<typeof draftToMission>[6]>['roadChain'] = (from, anchor, stops, to, kinds, snap) => {
+      asked.push({ from, anchor, stops, to, kinds, snap })
+      return {
+        start: { pos: [11005, 9205], grid: '11000920', moved: 200 },
+        stops: [{ pos: stops[0]!, grid: '11500900', moved: 0 }, { pos: [12005, 9205], grid: '12000920', moved: 200 }],
+        end: 'edge',
+        pinnedEnd: false
+      }
+    }
+    const { mission, dropped } = draftToMission(reply([convoy]), current, assets, state, 'sog', undefined, { roadChain })
+    expect(asked).toEqual([{ from: [11005, 9005], anchor: [11005, 9005], stops: [[11505, 9005], [12005, 9005]], to: 'edge', kinds: ['MAIN ROAD', 'ROAD', 'TRACK', 'HIDE'], snap: 200 }])
+    const made = mission.instructions[0]!
+    expect(made.grid).toBe('11000900')
+    expect(made.overrides.startGrid).toBe('11000920')
+    expect(made.overrides.endGrid).toBe('edge')
+    expect(made.extra.poiGrid).toContain('12000920')
+    expect(dropped).toEqual([
+      'Convoy: its start moved 200 m from 11000900 to 11000920, onto the stretch of road its route runs on.',
+      'Convoy: its point 2 moved 200 m from 12000900 to 12000920, onto the stretch of road its route runs on.'
+    ])
+    const none = draftToMission(reply([convoy]), current, assets, state, 'sog', undefined, { roadChain: () => 'no one stretch of road it may drive on comes within 1000 m of its start' })
+    expect(none.mission.instructions).toEqual([])
+    expect(none.dropped).toEqual(['Convoy: left out, because RW_2 would find no road route for it: no one stretch of road it may drive on comes within 1000 m of its start.'])
+  })
+
   it('takes the five-day forecast and plays the first day in its weather', () => {
     const forecast = [{ weather: 'fog', note: 'Valley fog until mid-morning.' }, { weather: 'clear', note: '' }, { weather: 'lightrain', note: '' }, { weather: 'overcast', note: '' }, { weather: 'clear', note: '' }]
     const { mission } = draftToMission({ ...reply([{}]), forecast }, current, assets, state)

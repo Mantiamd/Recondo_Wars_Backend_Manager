@@ -5,7 +5,7 @@ import { assetsFor } from './assets'
 import type { CampaignAssets } from './assets/campaign'
 import { storyView, type AiRequest, type AiTool, type GmStory } from './aiJobs'
 import type { MapProbe } from './mapLibrary'
-import { alongPath, gridOf, type ClearSpot, type FieldRow, type FlatSite, type OffRoadSpot, type Point, type Route, type SquareSummary } from './mapSearch'
+import { alongPath, gridOf, type RoadChain, type ClearSpot, type FieldRow, type FlatSite, type OffRoadSpot, type Point, type Route, type SquareSummary } from './mapSearch'
 import type { IntelReport, MissionItem } from './briefing'
 import { choiceLabel, getGuidance } from './guidance'
 import { cardView, compositionById, compositionFields, compositionsIn, fitsSystem, GENERIC_COMPOSITION, SITE_GAP, usableBy } from './compositions'
@@ -100,6 +100,61 @@ export function steeredAlong(start: string, waypoints: string[], haltAt: number[
     number[k + 1] = kept.length
   })
   return { waypoints: kept, haltAt: haltAt.filter((n) => placeOf[n] !== undefined).map((n) => number[placeOf[n]!]!), legsLaid }
+}
+
+// Checks a chain of stops RW_2 drives between on the roads (MapTools.roadChain); undefined when the map is not known.
+export type RoadChainLookup = (from: Point | 'edge', anchor: Point, stops: Point[], to: Point | 'edge', kinds: readonly string[], snap: number) => RoadChain | string | undefined
+
+// RW_2's road type words (RW_fnc_rnParseTypes) as the Map Index's kinds.
+const ROAD_KINDS: Record<string, string> = { trail: 'TRAIL', track: 'TRACK', road: 'ROAD', mainroad: 'MAIN ROAD', hidden: 'HIDE' }
+
+// For a system RW_2 drives on the roads from a start through points to an end (missionCatalog roadChain, a Convoy):
+// the planner's start, points of interest and end, each moved where RW_2 would otherwise take a piece of road that
+// joins nothing (roadChain in mapSearch.ts). The grid (where it is set off) stays. Returns the answers to use and a
+// line per move; `fatal` when no stretch of road joins them all; undefined when the check cannot run or moves nothing.
+export function onRoadChain(drafted: DraftedAnswers, grid: string, settings: Record<string, unknown>, chain: RoadChainLookup): { answers: DraftedAnswers; notes: string[] } | { fatal: string } | undefined {
+  const anchor = gridToPoint(grid)
+  if (!anchor) return undefined
+  const place = (text: string | null | undefined, empty: Point | 'edge'): Point | 'edge' | undefined => {
+    const t = (text ?? '').trim()
+    if (t === '') return empty
+    if (t.toLowerCase() === 'edge') return 'edge'
+    return gridToPoint(t)
+  }
+  const from = place(drafted.startGrid, anchor)
+  const to = place(drafted.endGrid, 'edge')
+  const points = (drafted.waypoints ?? []).flatMap((w) => {
+    const p = gridToPoint(w)
+    return p ? [{ grid: normalizeGrid(w)!, p }] : []
+  })
+  // A start or end the mod cannot read is left to applyAnswers to report.
+  if (!from || !to) return undefined
+  const words = Array.isArray(settings.routeTypes) ? settings.routeTypes.filter((w): w is string => typeof w === 'string') : catalog.roadChain.defaultRouteTypes
+  const kinds = [...new Set(words.flatMap((w) => ROAD_KINDS[w.toLowerCase().replace(/\s/g, '')] ?? []))]
+  const snap = typeof settings.snapRadius === 'number' ? Math.max(10, settings.snapRadius) : catalog.roadChain.defaultSnapRadius
+  const found = chain(from, anchor, points.map((x) => x.p), to, kinds.length > 0 ? kinds : catalog.roadChain.defaultRouteTypes.map((w) => ROAD_KINDS[w]!), snap)
+  if (found === undefined) return undefined
+  if (typeof found === 'string') return { fatal: `RW_2 would find no road route for it: ${found}` }
+  const notes: string[] = []
+  const was = (text: string | null | undefined, empty: string) => normalizeGrid(text ?? '') ?? empty
+  const answers: DraftedAnswers = { ...drafted }
+  if (found.start !== 'edge' && found.start.moved > 0) {
+    notes.push(`its start moved ${found.start.moved} m from ${was(drafted.startGrid, grid)} to ${found.start.grid}, onto the stretch of road its route runs on`)
+    answers.startGrid = found.start.grid
+  }
+  found.stops.forEach((stop, i) => {
+    if (stop.moved > 0) notes.push(`its point ${i + 1} moved ${stop.moved} m from ${points[i]!.grid} to ${stop.grid}, onto the stretch of road its route runs on`)
+  })
+  if (found.stops.some((s) => s.moved > 0)) answers.waypoints = found.stops.map((s, i) => (s.moved > 0 ? s.grid : points[i]!.grid))
+  if (found.end !== 'edge' && (found.end.moved > 0 || found.pinnedEnd)) {
+    notes.push(
+      found.pinnedEnd
+        ? `its end set to the map edge road at ${found.end.grid}, the farthest one the roads from its start reach`
+        : `its end moved ${found.end.moved} m from ${was(drafted.endGrid, '')} to ${found.end.grid}, onto the stretch of road its route runs on`
+    )
+    answers.endGrid = found.end.grid
+  }
+  return notes.length > 0 ? { answers, notes } : undefined
 }
 
 // The radius of the mod's own site for an objective with no composition from the library, or undefined for one
@@ -468,6 +523,8 @@ export interface DraftOptions {
   clearSpot?: MapLookups['clearSpot']
   // The water path between two points (MapTools route in boat mode), for systems RW_2 steers straight (steersStraight).
   waterPath?: (from: Point, to: Point) => Point[] | undefined
+  // Checks a convoy's start, points and end against the road network (MapTools.roadChain; missionCatalog roadChain).
+  roadChain?: RoadChainLookup
   // The game time the mission is played at, for how old each wreckage is; the mission's own clock when not given.
   now?: string
   // Lays wrecks beside the map's roads (MapTools.roadside); without it each stays where it was lost.
@@ -641,7 +698,15 @@ export function draftToMission(reply: DraftReply, current: Mission, assets: Camp
         ? steeredAlong(grid, drafted.waypoints ?? [], drafted.haltAt ?? [], options.waterPath, drafted.loop === true)
         : undefined
     if (steered) dropped.push(`${name}: its route laid along the water, ${steered.waypoints.length} points in place of ${(drafted.waypoints ?? []).length}, so its boats keep to the channel.`)
-    const answered = applyAnswers(type, steered ? { ...drafted, waypoints: steered.waypoints, haltAt: steered.haltAt } : drafted, { profileId, grid, overrides: made.overrides, random, composition: compositionById, fields: options.fields })
+    // A convoy's start, points and end all on one stretch of road, or RW_2 skips it.
+    const roads = options.roadChain && catalog.roadChain.systems.includes(type) ? onRoadChain(drafted, grid, { ...made.overrides, ...authorSettings(type, profileId) }, options.roadChain) : undefined
+    if (roads && 'fatal' in roads) {
+      dropped.push(`${name}: left out, because ${roads.fatal}.`)
+      continue
+    }
+    if (roads) dropped.push(...roads.notes.map((n) => `${name}: ${n}.`))
+    const answers = steered ? { ...drafted, waypoints: steered.waypoints, haltAt: steered.haltAt } : roads ? { ...drafted, ...roads.answers } : drafted
+    const answered = applyAnswers(type, answers, { profileId, grid, overrides: made.overrides, random, composition: compositionById, fields: options.fields })
     if (answered.fatal) {
       dropped.push(`${name}: ${answered.fatal}.`)
       continue
