@@ -737,7 +737,10 @@ export function BoardView({ board, onMark }: { board: TeamBoard; onMark?: SendMa
 
       {board.afterAction && (
         <section className="panel">
-          <h2>After action report: {board.afterAction.title}</h2>
+          <h2>
+            {board.team.patch && <img className="team-patch" src={board.team.patch} alt="" width={40} height={40} />}
+            After action report: {board.afterAction.title}
+          </h2>
           <p className="muted">
             {board.afterAction.days} {board.afterAction.days === 1 ? 'day' : 'days'}. Went: {board.afterAction.party.map((p) => `${p.name} (${p.status})`).join(', ') || 'not recorded'}.
           </p>

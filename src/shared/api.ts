@@ -91,7 +91,7 @@ export interface MissionView {
   // What the team did and brought back in the last mission that ended with the team back at base, over all its
   // days. It is not given while the team is still in the field. It holds only what the team itself would know,
   // so it is safe to show in Player mode.
-  afterAction?: { cycle: number; days: number; report: AfterActionReport; team?: string; party: { name: string; status: string }[] }
+  afterAction?: { cycle: number; days: number; report: AfterActionReport; team?: string; teamId?: number; party: { name: string; status: string }[] }
   // While a mission is in play: the debrief's questions for this campaign, what the form starts from (the team's own
   // tasks and counts only), and the words for what can be destroyed and how.
   debrief?: { questions: DebriefQuestion[]; prefill: DebriefAnswers; things: { id: string; label: string }[]; hows: { id: string; label: string }[] }

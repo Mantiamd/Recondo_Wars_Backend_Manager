@@ -619,7 +619,7 @@ export function MissionRoom({ campaign, profile, onCampaign, onGo }: Props) {
 const OUTCOME_CLASS = { done: 'ok', partly: 'warning-text', notDone: 'muted', failed: 'issues error' } as const
 
 // What the game confirmed the team did and brought back. Only the team's own doing is in it.
-function ReportPanel({ cycle, days, report, team, party = [] }: { cycle: number; days: number; report: AfterActionReport; team?: string; party?: { name: string; status: string }[] }) {
+function ReportPanel({ cycle, days, report, team, party = [], patch }: { cycle: number; days: number; report: AfterActionReport; team?: string; party?: { name: string; status: string }[]; patch?: string }) {
   return (
     <section className="panel">
       <h1>
@@ -628,6 +628,7 @@ function ReportPanel({ cycle, days, report, team, party = [] }: { cycle: number;
       </h1>
       {team && (
         <p>
+          <TeamPatch src={patch} size={40} name={team} />
           <strong>{team}</strong>
           {party.length > 0 && (
             <>
@@ -791,6 +792,7 @@ function EnablerReport({ campaign, map }: { campaign: CampaignSummary; map: stri
 // master does the rest.
 export function AfterAction({ campaign, onCampaign, onGo }: Props) {
   const { mission, reload } = usePlay(campaign)
+  const patches = usePatches(campaign.id, mission)
   const [world, setWorld] = useWorld(campaign)
   const [paste, setPaste] = useState('')
   const [pasteNote, setPasteNote] = useState<Note>()
@@ -867,7 +869,7 @@ export function AfterAction({ campaign, onCampaign, onGo }: Props) {
             </p>
           )}
         </section>
-        {mission.afterAction && <ReportPanel {...mission.afterAction} />}
+        {mission.afterAction && <ReportPanel {...mission.afterAction} patch={mission.afterAction.teamId !== undefined ? patches[mission.afterAction.teamId] : undefined} />}
       </>
     )
   }

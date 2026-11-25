@@ -334,7 +334,7 @@ export class MissionService {
     const state = this.world.state(this.campaignOf(db))
     const team = state && mission.team !== undefined ? state.team.find((t) => t.id === mission.team) : undefined
     const party = state ? state.person.filter((p) => mission.party?.includes(p.id)).map((p) => ({ name: [p.values.rank, nameOf('person', p.values)].filter(Boolean).join(' '), status: String(p.values.status) })) : []
-    return { cycle: row.cycle, days: dayOf(mission), report, ...(team ? { team: nameOf('team', team.values) } : {}), party }
+    return { cycle: row.cycle, days: dayOf(mission), report, ...(team ? { team: nameOf('team', team.values), teamId: team.id } : {}), party }
   }
 
   private viewOf(db: DatabaseSync, campaign: CampaignSummary, mission: Mission): MissionView {
