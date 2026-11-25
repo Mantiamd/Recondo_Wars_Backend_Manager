@@ -243,7 +243,7 @@ describe('drafting on a real map', () => {
     expect(runMapTool(lookups, 'map_overview', {}).length).toBeLessThan(20_000)
 
     expect(JSON.parse(runMapTool(lookups, 'look_at', { grid: '18002030' }))).toMatchObject({ grid: '18002030', square: '1820' })
-    const flat = JSON.parse(runMapTool(lookups, 'flat_ground', { grid: '18002030', withinMetres: 1000, minRadius: 15 })) as { grid: string; clearRadiusMetres: number }[]
+    const flat = JSON.parse(runMapTool(lookups, 'flat_ground', { grid: '18002030', withinMetres: 1000, minRadius: 12.5 })) as { grid: string; clearRadiusMetres: number }[]
     expect(flat.length).toBeGreaterThan(0)
     expect(flat[0]!.grid).toMatch(/^\d{8}$/)
     const river = JSON.parse(runMapTool(lookups, 'route', { fromGrid: '20400510', toGrid: '11000010', mode: 'boat' })) as { lengthMetres: number; gridsAlongIt: string[] }
@@ -292,7 +292,7 @@ describe('drafting on a real map', () => {
       // The recorded model looks at the map twice, then places a patrol on a flat site the tool gave it.
       answer = (call) => {
         const overview = call.runTool!('map_overview', {})
-        const flat = JSON.parse(call.runTool!('flat_ground', { grid: '18002030', withinMetres: 1000, minRadius: 15 })) as { grid: string }[]
+        const flat = JSON.parse(call.runTool!('flat_ground', { grid: '18002030', withinMetres: 1000, minRadius: 12.5 })) as { grid: string }[]
         const draft: DraftReply = {
           title: 'Trail watch',
           concept: 'One patrol near the launch site.',

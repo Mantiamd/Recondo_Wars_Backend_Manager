@@ -19,7 +19,7 @@ export const SECTION_BY_TYPE: Record<string, string> = {
 }
 
 // The newest format version of each section this app has been checked against.
-export const KNOWN_SECTION_VERSIONS: Record<string, number> = { roads: 1, water: 2, buildings: 1, fields: 1, flatAreas: 3 }
+export const KNOWN_SECTION_VERSIONS: Record<string, number> = { roads: 1, water: 3, buildings: 1, fields: 1, flatAreas: 3 }
 export const KNOWN_SECTIONS = Object.keys(KNOWN_SECTION_VERSIONS)
 
 // [minX, minY, maxX, maxY] in metres. A point has min equal to max.
