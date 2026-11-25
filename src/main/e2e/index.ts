@@ -79,6 +79,8 @@ interface Options {
   spacing: number
   dwell: number
   contactDwell: number
+  // perf: answer convoys and Logistics Routes as a planner would, so the app's road checks are what is tested.
+  asPlanner: boolean
 }
 
 function options(argv: string[]): Options {
@@ -117,7 +119,8 @@ function options(argv: string[]): Options {
     isolated: flag('isolated'),
     spacing: Math.max(500, Number(arg('spacing') ?? 1200) || 1200),
     dwell: Math.max(25, Number(arg('dwell') ?? 60) || 60),
-    contactDwell: Math.max(25, Number(arg('contact-dwell') ?? 120) || 120)
+    contactDwell: Math.max(25, Number(arg('contact-dwell') ?? 120) || 120),
+    asPlanner: flag('as-planner')
   }
 }
 
@@ -642,7 +645,7 @@ async function main(): Promise<number> {
     const runs = opt.isolated ? wanted.map((x) => [x]) : [wanted]
     log(`Performance test: ${wanted.length} system(s), ${opt.copies} of each, ${runs.length} run(s) on ${opt.game}.`)
     for (const [k, systems] of runs.entries()) {
-      const plan = perfDraft(perfMap, { systems, copies: opt.copies, spacing: opt.spacing, profileId: opt.profile })
+      const plan = perfDraft(perfMap, { systems, copies: opt.copies, spacing: opt.spacing, profileId: opt.profile, asPlanner: opt.asPlanner })
       report.perf.skipped.push(...plan.skipped)
       report.perf.helpers.push(...plan.helpers)
       let view = (await api.mission(id))!

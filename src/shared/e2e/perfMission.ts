@@ -173,6 +173,9 @@ export interface PerfOptions {
   // Metres between the patches (default 1200).
   spacing?: number
   profileId?: ProfileId
+  // Convoys and Logistics Routes answered roughly, as a planner would (straight-line points, a drop on any road, no
+  // exit chosen), so draftToMission's road checks (onRoadChain, stagesOnRoads) do the fixing and are what is tested.
+  asPlanner?: boolean
 }
 
 export interface PerfPlan {
@@ -209,7 +212,7 @@ export function perfDraft(map: PerfMap, options: PerfOptions = {}): PerfPlan {
   const queue = systems.flatMap((id) => Array.from({ length: copies }, (_, n) => ({ id, n: n + 1 }))).sort((a, b) => order.indexOf(GROUND[a.id] ?? 'any') - order.indexOf(GROUND[b.id] ?? 'any'))
   const placed: { id: string; n: number; at: Point; cell: Point }[] = []
   for (const item of queue) {
-    const ground = GROUND[item.id] ?? 'any'
+    const ground = options.asPlanner && item.id === 'logisticsRoute' ? 'road' : (GROUND[item.id] ?? 'any')
     let found: { i: number; at: Point } | undefined
     for (const [i, cell] of cells.entries()) {
       if (used.has(i)) continue
@@ -246,6 +249,13 @@ export function perfDraft(map: PerfMap, options: PerfOptions = {}): PerfPlan {
     const along = (r: Route | undefined, count: number) => (r ? Array.from({ length: count }, (_, k) => r.points[Math.floor(((k + 1) * (r.points.length - 1)) / (count + 1))]!).map(g) : [])
     switch (id) {
       case 'convoy': {
+        if (options.asPlanner) {
+          // A start near a road, two points on the straight line towards the middle, out by the map edge.
+          const far = away(at, 2000)
+          const on = (k: number): Point => [at[0] + (far[0] - at[0]) * k, at[1] + (far[1] - at[1]) * k]
+          instructions.push({ ...base, grid: g(at), startGrid: '', endGrid: 'edge', waypoints: [g(on(0.4)), g(on(0.8))] })
+          break
+        }
         const r = route('vehicle')
         // The start where the route joins the roads: RW_2 snaps the start to the nearest road, which may be a piece that
         // joins nothing (overnight 2026-11-25: a start 1.2 km from the route's network).
@@ -273,7 +283,7 @@ export function perfDraft(map: PerfMap, options: PerfOptions = {}): PerfPlan {
         break
       case 'logisticsRoute': {
         // The shortest chain RW_2 runs: a truck in from the edge, a drop here, a truck out to the edge.
-        const exit = map.logisticsExit?.(at)
+        const exit = options.asPlanner ? undefined : map.logisticsExit?.(at)
         instructions.push({
           ...base,
           stages: [

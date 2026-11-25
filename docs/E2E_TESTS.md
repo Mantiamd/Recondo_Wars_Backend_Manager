@@ -124,6 +124,7 @@ the runner takes it, and the `-TimeoutMin` the run needs.
 | `--copies <n>` | How many of each (1 to 10), each in its own patch, so a light system's load still shows. |
 | `--isolated` | One run per system, so systems don't add to each other's load. Each server run is a mission load, so a run of every system takes one to two hours. |
 | `--spacing <m>` | Metres between patches (default 1200). |
+| `--as-planner` | Convoys and Logistics Routes written roughly, as the AI planner would (straight-line convoy points, a drop on any road, no exit chosen), so the app's road checks fix them and are what the run tests. Without it the driver lays them out on good roads itself. |
 | `--dwell <s>`, `--contact-dwell <s>` | Seconds at each visit (default 60) and each contact (default 120), when the runner takes `-PerfFile`. |
 
 Only `--game rw2-server` measures the server; single player measures this PC. The server-test rules above still
