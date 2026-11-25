@@ -55,7 +55,7 @@ Your campaigns are kept in `%APPDATA%\recondo-wars-backend-manager`, not in the 
 
 ## 3. Connect the AI
 
-1. Open a campaign or single mission (or create one first, sections 4 and 5), then open **Settings** under System in the sidebar.
+1. On the main menu, under **This computer**, press **Settings**. (The same panel is step 1 of a campaign's **Campaign Setup**, and appears on a single mission's Mission tab until the AI is connected.)
 2. Under **AI connection**, paste your Anthropic API key (it starts `sk-ant-`) into **Paste key** and press **Save key**.
 3. Press **Test connection**. You should see a ✓. The test is not billed.
 4. Under **AI use**, tick **Use AI in campaigns**.
@@ -167,7 +167,7 @@ The campaign has two modes, chosen at the top of the window:
 
 Switching up to Dev mode asks you to confirm, because it shows the enemy's side.
 
-**Passwords** are optional. In Dev mode, under **Settings → Campaign passwords**, you can set:
+**Passwords** are optional. In Dev mode, at the bottom of **Campaign Setup**, under **Campaign passwords**, you can set:
 - a **Dev mode password**, so only the Game Master can see the enemy's side, and
 - a **Player password**, so only your group can open the campaign at all.
 
@@ -295,7 +295,7 @@ What does **not** travel with the file: your AI key, the map library and the ros
 It depends on the model and how much happens each cycle. The **Dashboard** shows the totals, and **AI Decision History** breaks the cost down by cycle and by job. Set a **Limit per cycle, in dollars** there and press **Save limit**; the app stops making calls once it is reached. A Single Mission is the cheapest way to see what one mission costs on your account.
 
 ### Can I use the app without AI?
-Yes. Untick **Use AI in campaigns** in Settings. Every part of the app still works by hand: build missions in the Mission Builder, check files in Mission Exchange, and debrief by hand.
+Yes. Untick **Use AI in campaigns** in Settings (main menu). Every part of the app still works by hand: build missions in the Mission Builder, check files in Mission Exchange, and debrief by hand.
 
 ### Will the AI change my campaign on its own?
 The AI only ever proposes. The app checks each proposal and applies it. By default proposals apply on their own so play isn't held up. Under **Approvals → Who decides what**, set any kind of decision (the starting picture, enemy reinforcements, intel and so on) to wait for your approval.
@@ -313,7 +313,7 @@ Make sure you copied all of the `#rwexport` text, from the first line to the las
 The app does not check your mods; Arma does. Make sure everyone, including the server, has RW_2, CBA, ACE, the S.O.G. Prairie Fire CDLC, Unsung, the QTVN factions and the terrain.
 
 ### Can I use a map that isn't listed?
-Yes. Export the terrain's **Map Index** from RW_2 in Arma and import it on **System → Map Library**. The app then knows its roads, water, buildings and open ground. Only the four official maps come with a map sheet image.
+Yes. Export the terrain's **Map Index** from RW_2 in Arma and import it on the main menu, under **This computer → Map Library**. The app then knows its roads, water, buildings and open ground. Only the four official maps come with a map sheet image.
 
 ### Can players see the enemy?
 Not in Player mode, and never on their team boards. Only Dev mode shows the enemy's side. Set a Dev mode password if players use the same PC.

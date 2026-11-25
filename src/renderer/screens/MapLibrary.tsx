@@ -17,7 +17,24 @@ function kindsText(kinds: Record<string, number>): string {
     .join(' · ')
 }
 
-export function MapLibrary({ campaign }: { campaign: CampaignSummary }) {
+// The campaign's maps the library has no data for, as a warning; nothing when it has all of them. The library itself
+// is on the main menu, so this is shown where the campaign needs the maps.
+export function MissingMapData({ campaign }: { campaign: CampaignSummary }) {
+  const [maps, setMaps] = useState<MapSummary[]>()
+  useEffect(() => {
+    void window.rwbm.listMaps().then(setMaps)
+  }, [campaign.id])
+  const missing = maps ? campaign.maps.filter((name) => !maps.some((m) => sameMap(m.worldName, name))) : []
+  if (missing.length === 0) return null
+  return (
+    <p className="warning-text">
+      No map data yet for {missing.map(mapLabel).join(', ')}. The AI plans from it: import the map&apos;s RW_2 Map Index on the main menu, under Map Library.
+    </p>
+  )
+}
+
+// With a campaign, its maps are marked and any it has no data for are named. On the main menu there is none.
+export function MapLibrary({ campaign }: { campaign?: CampaignSummary }) {
   const [maps, setMaps] = useState<MapSummary[]>()
   const [selected, setSelected] = useState<string>()
   const [result, setResult] = useState<MapImportResult>()
@@ -60,7 +77,7 @@ export function MapLibrary({ campaign }: { campaign: CampaignSummary }) {
   }
 
   if (!maps) return <div className="panel">Loading…</div>
-  const missing = campaign.maps.filter((name) => !maps.some((m) => sameMap(m.worldName, name)))
+  const missing = (campaign?.maps ?? []).filter((name) => !maps.some((m) => sameMap(m.worldName, name)))
 
   return (
     <div className="columns">
@@ -119,7 +136,7 @@ export function MapLibrary({ campaign }: { campaign: CampaignSummary }) {
                 <tr key={m.worldName} className={map?.worldName === m.worldName ? 'selected' : undefined} onClick={() => setSelected(m.worldName)}>
                   <td>
                     {mapLabel(m.worldName)}
-                    {campaign.maps.some((name) => sameMap(name, m.worldName)) && <span className="tag">this campaign</span>}
+                    {campaign?.maps.some((name) => sameMap(name, m.worldName)) && <span className="tag">this campaign</span>}
                   </td>
                   <td>
                     <code>{m.worldName}</code>

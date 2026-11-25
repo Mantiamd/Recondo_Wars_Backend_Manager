@@ -21,6 +21,8 @@ import { TeamDebriefs } from '../TeamDebriefs'
 import type { DebriefAnswers } from '../../shared/debrief'
 import { useWorld, WorldRecords } from '../WorldRecords'
 import { BriefBody, CopyButton } from './Brief'
+import { MissingMapData } from './MapLibrary'
+import { AiSettings, CampaignPasswords } from './Settings'
 import { Busy } from '../Hourglass'
 import { SCREENS, screenLabel } from '../navigation'
 
@@ -34,6 +36,8 @@ interface Props {
   onCampaign: (campaign: CampaignSummary) => void
   onGo: (screen: string) => void
 }
+
+type Mode = 'dev' | 'player'
 
 type Note = { ok: boolean; text: string }
 
@@ -155,7 +159,8 @@ function Step({ n, title, done, children }: { n: number; title: string; done: bo
 }
 
 // Campaign Setup: everything done once, on one page, top to bottom.
-export function CampaignSetup({ campaign, profile, onGo }: Props) {
+// mode: the campaign's passwords are set here, in Dev mode only.
+export function CampaignSetup({ campaign, profile, mode }: Props & { mode: Mode }) {
   const { mission, ai, reload } = usePlay(campaign)
   const [world, setWorld] = useWorld(campaign)
   const [map, setMap] = useState(campaign.maps[0] ?? '')
@@ -209,11 +214,16 @@ export function CampaignSetup({ campaign, profile, onGo }: Props) {
         ) : (
           <p className="warning-text">{ai.notReady}</p>
         )}
-        <div className="button-row">
-          <button className={ai.ready ? 'secondary' : undefined} onClick={() => onGo('settings')}>
-            {BUTTONS.settings}
-          </button>
-        </div>
+        <p className="muted">The key and these settings are kept on this computer for every campaign; they are also on the main menu, under Settings.</p>
+        {ai.ready ? (
+          <details>
+            <summary>AI settings</summary>
+            <AiSettings onChanged={() => void reload()} />
+          </details>
+        ) : (
+          <AiSettings onChanged={() => void reload()} />
+        )}
+        <MissingMapData campaign={campaign} />
       </Step>
 
       <Step n={2} title="Your team" done={world.state.person.length > 0}>
@@ -250,6 +260,8 @@ export function CampaignSetup({ campaign, profile, onGo }: Props) {
       <Step n={4} title="Your Arma mission (optional)" done={folderReady(mission)}>
         <MissionFolder campaign={campaign} mission={mission} reload={reload} />
       </Step>
+
+      {mode === 'dev' && <CampaignPasswords campaign={campaign} mode={mode} />}
     </>
   )
 }

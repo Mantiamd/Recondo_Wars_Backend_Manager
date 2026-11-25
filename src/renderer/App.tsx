@@ -10,6 +10,7 @@ import { BriefingMissions, BriefingReports } from './screens/Briefing'
 import { CampaignSelection } from './screens/CampaignSelection'
 import { CampaignWizard } from './screens/CampaignWizard'
 import { MapLibrary } from './screens/MapLibrary'
+import { MenuPage } from './MenuPage'
 import { RosterScreen } from './screens/Roster'
 import { TeamPatch, usePatches } from './TeamPatch'
 import { MissionExchange } from './screens/MissionExchange'
@@ -22,7 +23,7 @@ import { Compositions } from './screens/Compositions'
 import { Rules } from './screens/Rules'
 import { PlayerAccess } from './screens/PlayerAccess'
 import { AggressorScreen, DutyLog, KnowledgeScreen, TaskOrganizationScreen, TheatersScreen } from './screens/World'
-import { Settings } from './screens/Settings'
+import { AiSettings } from './screens/Settings'
 import { SingleMissionShell } from './screens/SingleMission'
 import { TocMap } from './screens/TocMap'
 import { CampaignRecordScreen, UnitJournal } from './screens/Journal'
@@ -46,7 +47,8 @@ function ThemePicker({ theme, onChange }: { theme: Theme; onChange: (theme: Them
 export function App() {
   const [theme, setTheme] = useState<Theme>(loadTheme)
   const [campaign, setCampaign] = useState<CampaignSummary>()
-  const [creating, setCreating] = useState<'campaign' | 'single' | 'roster'>()
+  // A page of the main menu: a wizard, the roster, or one of the app's own screens.
+  const [creating, setCreating] = useState<'campaign' | 'single' | 'roster' | 'settings' | 'maps' | 'registry'>()
   const [mode, setMode] = useState<Mode>('dev')
   const [screenId, setScreenId] = useState('dashboard')
   const [version, setVersion] = useState('')
@@ -115,10 +117,28 @@ export function App() {
         </div>
         {creating === 'roster' ? (
           <RosterScreen onBack={() => setCreating(undefined)} />
+        ) : creating === 'settings' ? (
+          <MenuPage title="Settings" intro="The AI connection, for every campaign and single mission on this computer." onBack={() => setCreating(undefined)}>
+            <AiSettings />
+          </MenuPage>
+        ) : creating === 'maps' ? (
+          <MenuPage title="Map Library" intro="Terrain data for every campaign on this computer, one file per map, and the places you name on each." onBack={() => setCreating(undefined)}>
+            <MapLibrary />
+          </MenuPage>
+        ) : creating === 'registry' ? (
+          <MenuPage title="Module Registry" intro="Everything RW_2 can be told to do, read from the mod." onBack={() => setCreating(undefined)}>
+            <Registry />
+          </MenuPage>
         ) : creating ? (
           <CampaignWizard key={creating} single={creating === 'single'} onCreated={openCampaign} onCancel={() => setCreating(undefined)} />
         ) : (
-          <CampaignSelection onOpen={openCampaign} onNew={() => setCreating('campaign')} onNewSingle={() => setCreating('single')} onRoster={() => setCreating('roster')} />
+          <CampaignSelection
+            onOpen={openCampaign}
+            onNew={() => setCreating('campaign')}
+            onNewSingle={() => setCreating('single')}
+            onRoster={() => setCreating('roster')}
+            onPage={(page) => setCreating(page)}
+          />
         )}
       </div>
     )
@@ -272,12 +292,10 @@ export function App() {
           <UnitJournal campaign={campaign} profile={profile} mode={mode} />
         ) : screen.id === 'record' ? (
           <CampaignRecordScreen campaign={campaign} />
-        ) : screen.id === 'maps' ? (
-          <MapLibrary campaign={campaign} />
         ) : screen.id === 'dashboard' ? (
           <Dashboard campaign={campaign} profile={profile} guide={guide} mode={mode} onGo={go} />
         ) : screen.id === 'setup' ? (
-          <CampaignSetup campaign={campaign} profile={profile} onCampaign={setCampaign} onGo={go} />
+          <CampaignSetup campaign={campaign} profile={profile} mode={mode} onCampaign={setCampaign} onGo={go} />
         ) : screen.id === 'after' ? (
           <AfterAction campaign={campaign} profile={profile} onCampaign={setCampaign} onGo={go} />
         ) : screen.id === 'approvals' ? (
@@ -304,12 +322,8 @@ export function App() {
           <Compositions campaign={campaign} />
         ) : screen.id === 'rules' ? (
           <Rules campaign={campaign} />
-        ) : screen.id === 'players' ? (
-          <PlayerAccess campaign={campaign} />
-        ) : screen.id === 'registry' ? (
-          <Registry />
         ) : (
-          <Settings campaign={campaign} mode={mode} />
+          <PlayerAccess campaign={campaign} />
         )}
       </main>
 

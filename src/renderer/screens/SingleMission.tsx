@@ -13,10 +13,10 @@ import { logoFor } from '../logos'
 import { useWorld } from '../WorldRecords'
 import { BriefBody, CopyButton } from './Brief'
 import { EnemyAssets } from './EnemyAssets'
-import { MapLibrary } from './MapLibrary'
+import { MissingMapData } from './MapLibrary'
 import { Operations } from './Operations'
 import { folderReady, Message, MissionFolder, usePlay, useRun, Working } from './Play'
-import { Settings } from './Settings'
+import { AiSettings } from './Settings'
 import { TocMap } from './TocMap'
 
 // A single mission's own window (shared/single.ts). It has no Player and Dev modes: the order is what you see, and
@@ -32,9 +32,7 @@ const TABS = [
   { id: 'mission', label: 'Mission' },
   { id: 'map', label: 'Operations Map' },
   { id: 'placements', label: 'Enemy placements', secret: true },
-  { id: 'assets', label: 'Enemy assets' },
-  { id: 'maps', label: 'Map Library' },
-  { id: 'settings', label: 'Settings' }
+  { id: 'assets', label: 'Enemy assets' }
 ] as const
 
 type TabId = (typeof TABS)[number]['id']
@@ -181,15 +179,10 @@ function MissionTab({ campaign, profile, onCampaign, onTab }: { campaign: Campai
               <button onClick={() => void generate(false)} disabled={busy !== undefined || !ai.ready}>
                 {SINGLE_BUTTONS.generate}
               </button>
-              {!ai.ready && (
-                <span className="warning-text">
-                  {ai.notReady}{' '}
-                  <button className="link" onClick={() => onTab('settings')}>
-                    Open Settings
-                  </button>
-                </span>
-              )}
+              {!ai.ready && <span className="warning-text">{ai.notReady}</span>}
             </div>
+            {!ai.ready && <AiSettings onChanged={() => void reload()} />}
+            <MissingMapData campaign={campaign} />
             {m.instructions.length > 0 && errors > 0 && (
               <p className="warning-text">
                 A mission was planned but has {errors === 1 ? 'a problem' : `${errors} problems`} to fix. Either generate again, or open{' '}
@@ -320,12 +313,8 @@ export function SingleMissionShell({
           <TocMap campaign={campaign} profile={profile} mode="player" onGo={() => setTab('mission')} />
         ) : tab === 'placements' ? (
           <Operations campaign={campaign} profile={profile} onCampaign={onCampaign} />
-        ) : tab === 'assets' ? (
-          <EnemyAssets campaign={campaign} />
-        ) : tab === 'maps' ? (
-          <MapLibrary campaign={campaign} />
         ) : (
-          <Settings campaign={campaign} mode="dev" />
+          <EnemyAssets campaign={campaign} />
         )}
       </main>
 

@@ -66,7 +66,7 @@ export interface GuideInput {
 
 // The words on the buttons the steps name. The screens use these same constants, so the two cannot drift apart.
 export const BUTTONS = {
-  settings: 'Open Settings',
+  saveKey: 'Save key',
   roster: 'Add person',
   bringIn: 'Bring in from the roster',
   world: 'Build the campaign world',
@@ -97,9 +97,9 @@ export function guideSteps(input: GuideInput): GuideStep[] {
       id: 'ai',
       phase: 'Set up the campaign',
       title: 'Connect the AI',
-      detail: 'Paste your Anthropic API key under Settings and switch AI on. The AI runs the campaign behind the scenes: the enemy, the intelligence, the missions and the orders.',
+      detail: 'Paste your Anthropic API key in step 1 of Campaign Setup and switch AI on (the same settings are on the main menu, for every campaign). The AI runs the campaign behind the scenes: the enemy, the intelligence, the missions and the orders.',
       screen: 'setup',
-      press: BUTTONS.settings,
+      press: BUTTONS.saveKey,
       optional: true,
       done: input.aiReady
     },

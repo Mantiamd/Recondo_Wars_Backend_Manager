@@ -272,7 +272,7 @@ export function CampaignWizard({
               </div>
               <p className="muted">
                 {single ? 'Choose one.' : `Choose 1 to ${MAX_CAMPAIGN_MAPS}.`} The world name must match Arma's <code>worldName</code> for that terrain.
-                {single ? ' The mission is planned from map data: a map other than the official ones must first be imported in the Map Library, which you can open once the mission is created.' : ''}
+                {single ? ' The mission is planned from map data: a map other than the official ones must first be imported in the Map Library, on the main menu.' : ''}
               </p>
               {!single && (
                 <>

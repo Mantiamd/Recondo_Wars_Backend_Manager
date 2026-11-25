@@ -2,10 +2,14 @@ import { useEffect, useState } from 'react'
 import { AI_EFFORTS, AI_MODELS, AI_PROVIDERS, type AiEffort, type AiModelId, type AiSettings, type AiStatus, type AiTestResult } from '../../shared/ai'
 import { MIN_PASSWORD, MODE_LABEL, type AccessMode, type CampaignAccess } from '../../shared/access'
 import type { CampaignSummary } from '../../shared/campaign'
+import { BUTTONS } from '../../shared/guide'
 import { Busy } from '../Hourglass'
 
-// Settings screen. For now it holds the AI connection (step A): store a key, test it, choose the default model
-// and effort, and switch AI on or off. Nothing here makes a billable AI call.
+// The AI connection (step A): store a key, test it, choose the default model and effort, and switch AI on or off.
+// It belongs to the app, not to a campaign, so it is on the main menu (Settings); Campaign Setup and the single
+// mission show the same panel where they need the AI. Nothing here makes a billable AI call.
+//
+// Campaign passwords belong to one campaign and travel with its file, so they are on Campaign Setup (Dev mode).
 
 // One row of the Campaign passwords panel: set, change or remove the password for one mode.
 function PasswordRow({ campaign, which, isSet, onAccess }: { campaign: CampaignSummary; which: AccessMode; isSet: boolean; onAccess: (access: CampaignAccess) => void }) {
@@ -59,7 +63,7 @@ function PasswordRow({ campaign, which, isSet, onAccess }: { campaign: CampaignS
   )
 }
 
-function CampaignPasswords({ campaign, mode }: { campaign: CampaignSummary; mode: AccessMode }) {
+export function CampaignPasswords({ campaign, mode }: { campaign: CampaignSummary; mode: AccessMode }) {
   const [access, setAccess] = useState<CampaignAccess>()
 
   useEffect(() => {
@@ -99,7 +103,8 @@ function CampaignPasswords({ campaign, mode }: { campaign: CampaignSummary; mode
   )
 }
 
-export function Settings({ campaign, mode }: { campaign: CampaignSummary; mode: AccessMode }) {
+// onChanged: told whenever the key or the settings change, so a screen showing whether the AI is ready can look again.
+export function AiSettings({ onChanged }: { onChanged?: () => void }) {
   const [status, setStatus] = useState<AiStatus>()
   const [keyInput, setKeyInput] = useState('')
   const [message, setMessage] = useState<{ ok: boolean; text: string }>()
@@ -117,6 +122,7 @@ export function Settings({ campaign, mode }: { campaign: CampaignSummary; mode: 
     setBusy(false)
     if (result.ok) {
       setStatus(result.status)
+      onChanged?.()
       setKeyInput('')
       setMessage({ ok: true, text: 'Key saved, encrypted for this Windows account. Use Test connection to check it.' })
     } else {
@@ -129,6 +135,7 @@ export function Settings({ campaign, mode }: { campaign: CampaignSummary; mode: 
     const result = await window.rwbm.removeAiKey()
     if (result.ok) {
       setStatus(result.status)
+      onChanged?.()
       setTest(undefined)
       setMessage({ ok: true, text: 'Key removed.' })
     }
@@ -136,7 +143,10 @@ export function Settings({ campaign, mode }: { campaign: CampaignSummary; mode: 
 
   const update = async (change: Partial<AiSettings>) => {
     const result = await window.rwbm.updateAiSettings(change)
-    if (result.ok) setStatus(result.status)
+    if (result.ok) {
+      setStatus(result.status)
+      onChanged?.()
+    }
   }
 
   const runTest = async () => {
@@ -198,7 +208,7 @@ export function Settings({ campaign, mode }: { campaign: CampaignSummary; mode: 
         </label>
         <div className="button-row">
           <button onClick={() => void saveKey()} disabled={busy || keyInput.trim() === '' || !status.encryptionAvailable}>
-            Save key
+            {BUTTONS.saveKey}
           </button>
           <button className="secondary" onClick={() => void runTest()} disabled={busy || !status.hasKey}>
             {busy && !keyInput ? <Busy>Testing…</Busy> : 'Test connection'}
@@ -255,8 +265,6 @@ export function Settings({ campaign, mode }: { campaign: CampaignSummary; mode: 
           model choice per role come in a later step.
         </p>
       </section>
-
-      <CampaignPasswords campaign={campaign} mode={mode} />
     </div>
   )
 }

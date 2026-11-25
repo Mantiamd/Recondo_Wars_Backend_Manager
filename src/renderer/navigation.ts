@@ -1,10 +1,10 @@
 import type { CampaignProfile } from '../shared/profiles'
 
-// The screens, in four groups (decision B19):
+// The screens of a campaign, in three groups (decision B19):
 // - Campaign: the loop, in order. The user plays in the missions, so these show nothing of the enemy.
 // - Team Room: what a soldier of the unit would have access to.
 // - Game Master: the true world, the enemy and the AI's work. Marked devOnly, so locked in Player mode.
-// - System: the app itself.
+// What belongs to the app rather than one campaign (Settings, Map Library, Module Registry) is on the main menu.
 // IDs keep the role names used in the code and docs.
 
 export type Mode = 'dev' | 'player'
@@ -45,11 +45,7 @@ export const SCREENS: ScreenDef[] = [
   { id: 'ailog', group: 'Game Master', label: 'AI Decision History', purpose: 'Every call to the model in full, what it cost, and the spending limit per cycle.', devOnly: true },
   { id: 'rules', group: 'Game Master', label: 'Rules of Play', purpose: 'Your rules for the Game Master, the BLUFOR TOC and the OPFOR Commander, and the ideas they may draw on.', devOnly: true },
   { id: 'players', group: 'Game Master', label: 'Player Access', purpose: 'Codes for your players to read their team’s board in a browser, and a try-out of a code on this PC.', devOnly: true },
-  { id: 'exchange', group: 'Game Master', label: 'Mission Exchange', purpose: 'Check an rw_import.txt or #rwexport text by hand.', devOnly: true },
-
-  { id: 'settings', group: 'System', label: 'Settings', purpose: 'The AI connection.' },
-  { id: 'maps', group: 'System', label: 'Map Library', purpose: 'Terrain data imported from RW_2 Map Index exports, one file per map.' },
-  { id: 'registry', group: 'System', label: 'Module Registry', purpose: 'RW_2 instruction types and their parameters, read from the mod.' }
+  { id: 'exchange', group: 'Game Master', label: 'Mission Exchange', purpose: 'Check an rw_import.txt or #rwexport text by hand.', devOnly: true }
 ]
 
 // "NILO Reports" / "Ops Officer Taskings", the intelligence shop by the profile's own name, and so on; other

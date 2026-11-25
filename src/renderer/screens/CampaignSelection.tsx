@@ -15,12 +15,15 @@ export function CampaignSelection({
   onOpen,
   onNew,
   onNewSingle,
-  onRoster
+  onRoster,
+  onPage
 }: {
   onOpen: (campaign: CampaignSummary, mode: Mode) => void
   onNew: () => void
   onNewSingle: () => void
   onRoster: () => void
+  // One of the app's own screens: the AI connection, the terrain data, what RW_2 can be told.
+  onPage: (page: 'settings' | 'maps' | 'registry') => void
 }) {
   const [campaigns, setCampaigns] = useState<CampaignSummary[]>()
   const [selectedId, setSelectedId] = useState<string>()
@@ -279,6 +282,20 @@ export function CampaignSelection({
             mission and writes the order.
           </p>
           <button onClick={onNewSingle}>Single Mission generator ▶</button>
+
+          <h1>This computer</h1>
+          <p>What every campaign and single mission here shares: the AI connection, the map data and what RW_2 can be told to do.</p>
+          <div className="button-row">
+            <button className="secondary" onClick={() => onPage('settings')}>
+              Settings ▶
+            </button>
+            <button className="secondary" onClick={() => onPage('maps')}>
+              Map Library ▶
+            </button>
+            <button className="secondary" onClick={() => onPage('registry')}>
+              Module Registry ▶
+            </button>
+          </div>
 
           <h1>Import a campaign</h1>
           <p>
