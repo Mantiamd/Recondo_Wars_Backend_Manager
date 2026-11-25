@@ -261,6 +261,7 @@ const GROUP_SIZE = 8
 
 // What the export should say of an instruction after a directive, for the report. undefined: nothing to check.
 export function expectedAfter(verb: Directive[0], type: string, fields: Map<string, SqfValue> | undefined): { ok: boolean; saw: string; want: string } | undefined {
+  if (verb === 'contact') return undefined
   if (!fields) return { ok: false, saw: 'no result', want: 'a result' }
   const status = fields.get('status')
   if (verb === 'destroy' || verb === 'complete') {
@@ -322,7 +323,14 @@ export interface SimulatedRun {
 export function simulateGame(importText: string, directives: Directive[], runId: string): SimulatedRun {
   const { doc, issues } = readImport(importText)
   const out: string[] = []
-  const t = (s: string) => out.push(` 0:00:00 ${s}`)
+  // The RPT's clock: each visit takes 25 s, as the runner's do, so the performance lines fall inside them.
+  let clock = 0
+  const two = (n: number) => String(n).padStart(2, '0')
+  const t = (s: string) => out.push(` ${Math.floor(clock / 3600)}:${two(Math.floor(clock / 60) % 60)}:${two(clock % 60)} ${s}`)
+  // The server's load as the runner's RWT PERF lines report it: each instruction adds 4 AI and costs 1 FPS, down to 40.
+  let ai = 4
+  let fps = 50
+  const perf = (phase: string, id: string, type: string) => t(`RWT PERF ${phase} ${id} ${type} : fps=${fps} fpsMin=${fps - 2} ai=${ai} groups=${Math.ceil(ai / 4)} vehicles=0 scripts=5`)
   t('RWT AUTO start at 1 s')
   if (!doc) {
     const message = issues.map((i) => i.message).join(' ')
@@ -337,12 +345,18 @@ export function simulateGame(importText: string, directives: Directive[], runId:
   }
   const { header, instructions } = doc
   t(`RWT IMPORT LOADED ${header.campaignId} ${header.cycle} ${instructions.length} instructions`)
+  perf('baseline', '-', '-')
   const byId = new Map(directives.map(([verb, target]) => [target, verb]))
   const results: SqfValue[] = []
   const dirOut: HarnessResults['directives'] = []
   instructions.forEach((ins, i) => {
     const grid = ins.params.get('grid')
     t(`RWT IMPORT BEGIN ${ins.id} ${ins.type} (${i + 1} of ${instructions.length}) at grid ${typeof grid === 'string' ? grid : '-'}`)
+    perf('before', ins.id, ins.type)
+    clock += 25
+    ai += 4
+    fps = Math.max(40, fps - 1)
+    perf('after', ins.id, ins.type)
     const verb = byId.get(ins.id)
     const g = typeof grid === 'string' ? grid : ''
     const objective = isObjective(ins.type)
@@ -380,6 +394,16 @@ export function simulateGame(importText: string, directives: Directive[], runId:
     results.push([ins.id, fields])
   })
   for (const [verb, target] of directives) {
+    if (verb === 'contact') {
+      // After the tour, as the runner does: the player revealed at the grid, and what answers comes in.
+      perf('before', target, 'contact')
+      clock += 25
+      ai += 8
+      perf('contact', target, 'contact')
+      t(`RWT DIRECTIVE OK contact ${target} : simulated`)
+      dirOut.push({ verb, id: target, ok: true, detail: 'simulated' })
+      continue
+    }
     if (!instructions.some((i) => i.id === target)) {
       t(`RWT DIRECTIVE FAIL ${verb} ${target} : no such instruction`)
       dirOut.push({ verb, id: target, ok: false, detail: 'no such instruction' })

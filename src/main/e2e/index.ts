@@ -36,6 +36,11 @@ import { checkExport, readExport } from '../../shared/rw2/exportDocument'
 import { FIXED_RESULT_IDS } from '../../shared/rw2/contract'
 import { systemFor } from '../../shared/rw2/registry'
 import { directivesFor, EXIT_CODES, expectedAfter, NO_RESULT, parseRpt, resultsFromRpt, runFolderOf, simulateGame, writeDirectives, type Directive, type HarnessResults, type RptRun } from '../../shared/e2e/harness'
+import { analysePerf, judgeRow, parsePerf, perfMarkdown, perfRowName, type PerfAnalysis } from '../../shared/e2e/perf'
+import { perfCoverage, perfDraft, perfMapOf, type PerfCoverage } from '../../shared/e2e/perfMission'
+import { draftToMission } from '../../shared/aiDraft'
+import { writeSqf } from '../../shared/sqf/codec'
+import { MapTools } from '../mapTools'
 import { filesOf, packPbo } from './pbo'
 import { checkServer, CONFIG_FILE, connectFiles, loadServerConfig, playOnServer, type Sealer, type ServerConfig } from './server'
 
@@ -63,6 +68,17 @@ interface Options {
   take?: string
   // Only check that the dedicated server can be reached (SFTP and RCon), then stop. Costs nothing.
   serverCheck: boolean
+  // The performance test (docs/E2E_TESTS.md, "Performance"): no AI; a mission of RW_2 systems built by the app,
+  // played, and the server's load read for each one.
+  perf: boolean
+  // perf: the systems to spawn (default every one the app can build), how many of each, one run per system, metres
+  // between their sites, and the seconds the runner stays at each visit and contact when it can be told (-PerfFile).
+  systems?: string[]
+  copies: number
+  isolated: boolean
+  spacing: number
+  dwell: number
+  contactDwell: number
 }
 
 function options(argv: string[]): Options {
@@ -78,7 +94,8 @@ function options(argv: string[]): Options {
     rw2: resolve(arg('rw2') ?? process.env.RW2_PATH ?? join(process.cwd(), '..', 'RW_2')),
     map: arg('map') ?? 'rtbf_tien_giang',
     profile: (arg('profile') ?? 'seal') as ProfileId,
-    aggressor: (arg('aggressor') ?? 'vc') as AggressorId,
+    // A performance run fields both enemies unless one is named, so every faction's classnames are spawned.
+    aggressor: (arg('aggressor') ?? (flag('perf') ? 'nva_vc' : 'vc')) as AggressorId,
     missions: Math.max(1, Number(arg('missions') ?? 2)),
     ron: !flag('no-ron'),
     cap: Number(arg('cap') ?? 20),
@@ -93,7 +110,14 @@ function options(argv: string[]): Options {
     resume: arg('resume'),
     handoff: flag('handoff'),
     take: arg('take'),
-    serverCheck: flag('server-check')
+    serverCheck: flag('server-check'),
+    perf: flag('perf'),
+    systems: arg('systems')?.split(',').map((x) => x.trim()).filter(Boolean),
+    copies: Math.max(1, Math.min(10, Number(arg('copies') ?? 1) || 1)),
+    isolated: flag('isolated'),
+    spacing: Math.max(500, Number(arg('spacing') ?? 1200) || 1200),
+    dwell: Math.max(25, Number(arg('dwell') ?? 60) || 60),
+    contactDwell: Math.max(25, Number(arg('contact-dwell') ?? 120) || 120)
   }
 }
 
@@ -124,6 +148,11 @@ interface Session {
   gameExit?: number
   gameOutcome?: string
   rpt?: RptRun
+  // The server's load during the run, from the RPT (perf.ts).
+  perf?: PerfAnalysis
+  // The runner's -PerfFile, and minutes added to the run's timeout for longer visits and contacts.
+  perfFile?: string
+  extraMinutes?: number
   checks: Check[]
 }
 
@@ -148,6 +177,8 @@ interface Report {
   party?: number[]
   // Wreck sites standing when each mission began, by mission number.
   wrecksBefore: Record<number, number>
+  // A performance run: which RW_2 systems it covers and how, and what could not be placed.
+  perf?: { coverage: PerfCoverage[]; skipped: string[]; helpers: string[]; notes: string[] }
 }
 
 const icon: Record<Level, string> = { pass: 'PASS', fail: 'FAIL', warn: 'WARN', info: 'INFO' }
@@ -157,7 +188,7 @@ function markdown(r: Report): string {
   const count = (l: Level) => all.filter((c) => c.level === l).length
   const lines: string[] = []
   const checkLines = (checks: Check[]) => checks.forEach((c) => lines.push(`- **${icon[c.level]}** ${c.what}${c.detail ? `  \n  ${c.detail.replace(/\n/g, '\n  ')}` : ''}`))
-  lines.push(`# End-to-end campaign test ${r.runId}`, '')
+  lines.push(r.perf ? `# Performance test ${r.runId}` : `# End-to-end campaign test ${r.runId}`, '')
   const gameName: Record<string, string> = { rw2: 'RW_2 in Arma (test-run.ps1 -Mode import)', 'rw2-server': 'RW_2 on the dedicated server (test-run.ps1 -PrepareOnly, SFTP and RCon)', simulated: 'simulated (no Arma)' }
   lines.push(`- Game: **${gameName[r.options.game] ?? r.options.game}**`)
   lines.push(`- Campaign: ${r.campaignName ?? '-'} (${r.campaignId ?? '-'}), ${r.options.profile} vs ${r.options.aggressor} on ${r.options.map}`)
@@ -177,6 +208,18 @@ function markdown(r: Report): string {
     lines.push(`Directives: ${s.directives.length ? s.directives.map(([v, t]) => `${v} \`${t}\``).join(', ') : 'none'}`, '')
     if (s.gameExit !== undefined) lines.push(`Game: exit ${s.gameExit} (${EXIT_CODES[s.gameExit] ?? 'unknown'}), ${s.gameOutcome ?? ''}`, '')
     checkLines(s.checks)
+    if (s.perf) lines.push('', ...perfMarkdown(s.perf, `Server performance, session ${s.n}`))
+  }
+  if (r.perf) {
+    lines.push('', '## Systems covered', '')
+    const how: Record<PerfCoverage['how'], string> = { spawned: 'spawned by the test', baseline: 'placed in RW_Test, running in every run (part of the baseline)', 'hand placed': 'placed by hand in Eden; not tested', excluded: 'never used by the app; not tested', unclassified: '**not classified: add it to perfMission.ts**' }
+    for (const kind of Object.keys(how) as PerfCoverage['how'][]) {
+      const these = r.perf.coverage.filter((c) => c.how === kind)
+      if (these.length) lines.push(`- ${how[kind]}: ${these.map((c) => c.label).join(', ')}`)
+    }
+    if (r.perf.helpers.length) lines.push(`- Area patrols added only so a contact has an OPFOR group to find the player: ${r.perf.helpers.join(', ')}`)
+    if (r.perf.skipped.length) lines.push('', '**Not placed:**', '', ...r.perf.skipped.map((x) => `- ${x}`))
+    if (r.perf.notes.length) lines.push('', ...r.perf.notes.map((x) => `- ${x}`))
   }
   for (const a of r.after) {
     lines.push('', `## After mission ${a.missionNo}`, '')
@@ -282,7 +325,7 @@ async function main(): Promise<number> {
     writeFileSync(join(runDir, 'report.json'), JSON.stringify(report, null, 2))
     writeFileSync(join(runDir, 'report.md'), markdown(report))
   }
-  log(`End-to-end run ${runId}${opt.resume ? ' (resumed)' : ''}: game ${opt.game}${opt.handoff ? ' (hand-off)' : ''}, ${opt.missions} mission(s)${opt.ron ? ', first with a RON' : ''}, cap $${opt.cap}. Report: ${runDir}`)
+  log(opt.perf ? `Performance run ${runId}: game ${opt.game}. Report: ${runDir}` : `End-to-end run ${runId}${opt.resume ? ' (resumed)' : ''}: game ${opt.game}${opt.handoff ? ' (hand-off)' : ''}, ${opt.missions} mission(s)${opt.ron ? ', first with a RON' : ''}, cap $${opt.cap}. Report: ${runDir}`)
 
   // The app's main process, as index.ts sets it up, with every IPC handler kept so the driver can call it.
   const handlers = new Map<string, (event: unknown, ...args: unknown[]) => unknown>()
@@ -347,6 +390,12 @@ async function main(): Promise<number> {
   const canStaticCheck = existsSync(staticCheck) && /--import/.test(readFileSync(staticCheck, 'utf8')) && python !== undefined
   if (!opt.resume) report.setup.push({ level: 'info', what: canStaticCheck ? `RW_2's static check will check each import (${python}).` : "RW_2's static check cannot check a single import yet (no --import option, or no Python); skipped." })
 
+  // The campaign in play: set below for a campaign run, by perfRun for a performance run. issueSession and playIssued
+  // read it.
+  let id = ''
+  // The performance test spends nothing on the AI and needs no key.
+  if (opt.perf) return await perfRun()
+
   const ai = await api.aiStatus()
   if (!ai.hasKey || !ai.settings.enabled) return stop('The AI is not set up: save a key and switch AI on in Settings first.')
   // The key is saved encrypted for the app; this proves it can be read and used from here before anything is made.
@@ -381,7 +430,7 @@ async function main(): Promise<number> {
     report.setup.push({ level: 'pass', what: `Campaign created: ${name} (${created.campaign.id}).` })
     save()
   }
-  const id = report.campaignId
+  id = report.campaignId
   await api.enterCampaign(id, 'dev')
   if (!(await api.world(id))) return stop(`Campaign ${id} was not found.`)
   if (report.teamId === undefined) {
@@ -531,8 +580,100 @@ async function main(): Promise<number> {
   log(`Done: ${failed} failed check(s), $${report.totalCost.toFixed(2)}. Report: ${join(runDir, 'report.md')}`)
   return failed > 0 ? 1 : 0
 
+  // ---- The performance test: a mission of RW_2 systems built by the app (no AI), played, and the server's load read
+  // for each one (docs/E2E_TESTS.md, "Performance"). One run with every system, or one run per system (--isolated).
+  async function perfRun(): Promise<number> {
+    if (opt.resume) return stop('A performance run cannot be resumed; start a new one.')
+    if (opt.handoff || opt.take) return stop('A performance run plays its own games; --handoff and --take are for campaign runs.')
+    const coverage = perfCoverage()
+    const notes: string[] = []
+    report.perf = { coverage, skipped: [], helpers: [], notes }
+    const mapTools = new MapTools(maps)
+    const terrain = mapTools.terrain(opt.map)
+    if (!terrain) return stop(`The map ${opt.map} is not in the map library.`)
+    const perfMap = perfMapOf(terrain)
+    const canPerfFile = opt.game !== 'simulated' && existsSync(runner) && /PerfFile/.test(readFileSync(runner, 'utf8'))
+    let perfFile: string | undefined
+    if (canPerfFile) {
+      perfFile = join(runDir, 'perf.txt')
+      writeFileSync(perfFile, writeSqf([['dwell', opt.dwell], ['sample', 5], ['baseline', 60], ['contactDwell', opt.contactDwell], ['settle', 120]]), 'utf8')
+      notes.push(`The runner was told to stay ${opt.dwell} s at each visit and ${opt.contactDwell} s at each contact, and to sample every 5 s (perf.txt).`)
+    } else if (opt.game !== 'simulated') {
+      notes.push("RW_2's runner takes no -PerfFile yet, so each visit and contact lasts its usual 25 s and the figures come from the Performance Monitor's minute samples only (docs/RW2_PERF_REQUEST.md).")
+    }
+    if (opt.game === 'rw2') notes.push("Played in single player on this PC: the FPS is this PC's, not the server's.")
+
+    // The campaign, with no AI: only what an instruction needs (the enemy's assets, a team going out).
+    const profile = getProfile(opt.profile)
+    const name = opt.name || `E2E PERF ${runId}`
+    const assets = startingCampaignAssets(opt.aggressor)
+    const created = await api.createCampaign({ name, profileId: opt.profile, aggressorId: opt.aggressor, maps: [opt.map], assets, gameTime: startingGameTime(profile.period.start) })
+    if (!created.ok) return stop(`The campaign could not be created: ${created.message}`)
+    id = created.campaign.id
+    report.campaignId = id
+    report.campaignName = name
+    report.setup.push({ level: 'pass', what: `Campaign created for the test: ${name} (${id}), ${opt.profile} vs ${opt.aggressor}.` })
+    await api.enterCampaign(id, 'dev')
+    const team = await api.changeWorld(id, { op: 'create', table: 'team', values: { name: 'RT Perf', status: 'active' } }, 'E2E performance test')
+    if (!team.ok) return stop(`The team could not be created: ${team.message}`)
+    const teamId = Math.max(...team.state.team.map((t) => t.id))
+    const person = await api.changeWorld(id, { op: 'create', table: 'person', values: { name: 'Perf Test', team: teamId, status: 'active' } }, 'E2E performance test')
+    if (!person.ok) return stop(`A team member could not be created: ${person.message}`)
+    const party = [Math.max(...person.state.person.map((p) => p.id))]
+    save()
+
+    const wanted = opt.systems ?? coverage.filter((c) => c.how === 'spawned').map((c) => c.id)
+    const runs = opt.isolated ? wanted.map((x) => [x]) : [wanted]
+    log(`Performance test: ${wanted.length} system(s), ${opt.copies} of each, ${runs.length} run(s) on ${opt.game}.`)
+    for (const [k, systems] of runs.entries()) {
+      const plan = perfDraft(perfMap, { systems, copies: opt.copies, spacing: opt.spacing, profileId: opt.profile })
+      report.perf.skipped.push(...plan.skipped)
+      report.perf.helpers.push(...plan.helpers)
+      let view = (await api.mission(id))!
+      if (view.mission.status !== 'draft') {
+        const voided = await api.voidMission(id, 'Performance test: the next run.')
+        if (!voided.ok) return stop(`The last run's mission could not be set aside: ${voided.message}`)
+        view = (await api.mission(id))!
+      }
+      const state = (await api.world(id))!.state
+      const { mission, dropped } = draftToMission(plan.reply, view.mission, assets, state, opt.profile, undefined, {
+        everySystem: true,
+        fields: (p, w) => mapTools.fields(opt.map, p, w),
+        offRoad: (p, m, r, g) => mapTools.offRoad(opt.map, p, m, r, g),
+        clearSpot: (p, r, g) => mapTools.clearSpot(opt.map, p, r, g)
+      })
+      if (mission.instructions.length === 0) {
+        report.perf.skipped.push(`${systems.join(', ')}: nothing could be built.`)
+        continue
+      }
+      const saved = await api.saveMission(id, mission)
+      if (!saved.ok) return stop(`The test mission could not be saved: ${saved.message}`)
+      const partySet = await api.setMissionParty(id, teamId, party)
+      if (!partySet.ok) return stop(`The party could not be set: ${partySet.message}`)
+      const contacts: Directive[] = plan.contacts.map((grid): Directive => ['contact', grid])
+      const s = await issueSession(report.sessions.length + 1, k + 1, 1, true, undefined, contacts)
+      dropped.forEach((d) => s.checks.push({ level: 'info', what: `While building: ${d}` }))
+      // Longer visits and contacts need longer than the runner's usual timeout.
+      const count = mission.instructions.length
+      s.extraMinutes = canPerfFile ? Math.ceil((count * (opt.dwell - 25) + contacts.length * opt.contactDwell + 60 + 120) / 60) + 2 : Math.ceil((contacts.length * 25) / 60) + 1
+      if (perfFile) s.perfFile = perfFile
+      save()
+      const blocked = s.checks.find((c) => c.what.startsWith('STOP'))
+      if (blocked) return stop(`Run ${k + 1}: ${blocked.what.replace(/^STOP: /, '')}`)
+      await playIssued(s)
+      save()
+      const failed = s.checks.find((c) => c.what.startsWith('STOP'))
+      if (failed) return stop(`Run ${k + 1}: ${failed.what.replace(/^STOP: /, '')}`)
+    }
+    report.finished = new Date().toISOString()
+    save()
+    const fails = [...report.setup, ...report.sessions.flatMap((x) => x.checks)].filter((c) => c.level === 'fail').length
+    log(`Performance test done: ${fails} failed check(s). Report: ${join(runDir, 'report.md')}`)
+    return fails > 0 ? 1 : 0
+  }
+
   // ---- One play session, first half: one day of a mission checked and written to rw_import.txt, with its directives.
-  async function issueSession(n: number, missionNo: number, day: number, lastDay: boolean, before: Session | undefined): Promise<Session> {
+  async function issueSession(n: number, missionNo: number, day: number, lastDay: boolean, before: Session | undefined, directives?: Directive[]): Promise<Session> {
     const view = (await api.mission(id))!
     const mission: Mission = view.mission
     const folder = join(runDir, `session-${n}-cycle-${mission.cycle}`)
@@ -582,7 +723,8 @@ async function main(): Promise<number> {
       return s
     }
     const warnings = view.issues.filter((i) => i.level === 'warning')
-    if (warnings.length) check('warn', `The mission check has ${warnings.length} warning(s).`, warnings.map((e) => e.message).join('\n'))
+    // A performance mission puts every system in one mission on purpose, so the author's rules are broken there by design.
+    if (warnings.length) check(opt.perf ? 'info' : 'warn', `The mission check has ${warnings.length} warning(s)${opt.perf ? " (expected: a performance mission holds every system, whatever the author's rules say)" : ''}.`, warnings.map((e) => e.message).join('\n'))
     const spaced = mission.instructions.filter((i) => /\s/.test(i.id))
     if (spaced.length) {
       check('fail', `STOP: instruction IDs with spaces: ${spaced.map((i) => `"${i.id}"`).join(', ')}.`)
@@ -603,7 +745,7 @@ async function main(): Promise<number> {
     check(importErrors.length ? 'fail' : 'pass', `rw_import.txt written (${importText.length} chars) and reads back${importErrors.length ? ' with errors' : ' cleanly'}.`, importIssues.map((i) => `${i.level}: ${i.message}`).join('\n') || undefined)
 
     // Scripted outcomes for the day.
-    s.directives = directivesFor(
+    s.directives = directives ?? directivesFor(
       mission.instructions.map((i) => ({ id: i.id, type: i.type, scenery: i.scenery, status: typeof i.overrides.status === 'string' ? i.overrides.status : undefined })),
       lastDay
     )
@@ -668,7 +810,7 @@ async function main(): Promise<number> {
       rptText = sim.rpt
       fileExport = sim.export || undefined
     } else if (opt.game === 'rw2-server') {
-      const played = await runOnServer(target, directivesFile, `${runId}_s${n}`, folder, sentIds.length, mission.map)
+      const played = await runOnServer(target, directivesFile, `${runId}_s${n}`, folder, sentIds.length, mission.map, s.extraMinutes ?? 0, s.perfFile)
       if ('problem' in played) {
         check('fail', `STOP: ${played.problem}`)
         return
@@ -676,7 +818,7 @@ async function main(): Promise<number> {
       results = played.results
       rptText = played.rpt
     } else {
-      const played = await runRw2(target, directivesFile, `${runId}_s${n}`, folder, sentIds.length)
+      const played = await runRw2(target, directivesFile, `${runId}_s${n}`, folder, sentIds.length, s.extraMinutes ?? 0, s.perfFile)
       if ('problem' in played) {
         check('fail', `STOP: ${played.problem}`)
         return
@@ -689,6 +831,17 @@ async function main(): Promise<number> {
     s.gameOutcome = results?.outcome
     const rpt = parseRpt(rptText)
     s.rpt = rpt
+    // Each contact is there to set off the instruction at its grid (perfMission.ts puts it there).
+    const contactFor = Object.fromEntries(s.directives.filter(([v]) => v === 'contact').flatMap(([, grid]) => mission.instructions.filter((i) => i.grid === grid).slice(0, 1).map((i) => [grid, { id: i.id, type: i.type }])))
+    s.perf = analysePerf(parsePerf(rptText), contactFor)
+    if (s.perf.source !== 'none') {
+      const r = s.perf.run
+      check('info', `Server performance (${s.perf.source === 'runner' ? "runner's samples" : 'Performance Monitor, rough'}): FPS average ${r.fpsAvg ?? '-'}, lowest ${r.fpsMin ?? '-'}, at most ${r.peakAi ?? '-'} AI and ${r.peakVehicles ?? '-'} vehicles.`)
+      for (const row of s.perf.rows) {
+        const level = judgeRow(row)
+        if (level === 'warn' || level === 'fail') check(level, `Server FPS during ${perfRowName(row)}: average ${row.fpsAvg ?? '-'}, lowest ${row.fpsMin ?? '-'}.`)
+      }
+    } else if (opt.perf) check('warn', 'No performance lines in the RPT: is the Performance Monitor module still in RW_Test?')
 
     // What the game did with it.
     check(rpt.started && rpt.done ? 'pass' : 'fail', `The game run ${rpt.done ? 'finished' : 'did not finish'} (exit ${results?.exitCode ?? '?'}: ${EXIT_CODES[results?.exitCode ?? -1] ?? results?.outcome ?? 'unknown'}).`)
@@ -864,10 +1017,12 @@ async function main(): Promise<number> {
   }
 
   // ---- RW_2's runner
-  async function runRw2(importFile: string, directivesFile: string | undefined, rid: string, folder: string, count: number): Promise<{ results?: HarnessResults; rpt: string; export?: string } | { problem: string }> {
+  async function runRw2(importFile: string, directivesFile: string | undefined, rid: string, folder: string, count: number, extraMinutes = 0, perfFile?: string): Promise<{ results?: HarnessResults; rpt: string; export?: string } | { problem: string }> {
     if (armaRunning()) return { problem: 'Arma 3 is already running; the runner would refuse.' }
     const args = ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', runner, '-Mode', 'import', '-ImportFile', importFile, '-RunId', rid]
     if (directivesFile) args.push('-DirectivesFile', directivesFile)
+    if (perfFile) args.push('-PerfFile', perfFile)
+    if (extraMinutes > 0) args.push('-TimeoutMin', String(10 + Math.ceil(0.5 * count) + extraMinutes))
     if (opt.noBuild) args.push('-NoBuild')
     if (opt.preset) args.push('-Preset', opt.preset)
     log(`  Starting RW_2's runner (about ${Math.round(3 + 0.5 * count)} min or more): ${rid}`)
@@ -892,10 +1047,11 @@ async function main(): Promise<number> {
   }
 
   // ---- The dedicated server: RW_2's runner prepares the mission copy, server.ts plays it there and reads the RPT.
-  async function runOnServer(importFile: string, directivesFile: string | undefined, rid: string, folder: string, count: number, world: string): Promise<{ results: HarnessResults; rpt: string } | { problem: string }> {
+  async function runOnServer(importFile: string, directivesFile: string | undefined, rid: string, folder: string, count: number, world: string, extraMinutes = 0, perfFile?: string): Promise<{ results: HarnessResults; rpt: string } | { problem: string }> {
     if (!server) return { problem: 'No server details were loaded.' }
     const args = ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', runner, '-Mode', 'import', '-PrepareOnly', '-ImportFile', importFile, '-RunId', rid]
     if (directivesFile) args.push('-DirectivesFile', directivesFile)
+    if (perfFile) args.push('-PerfFile', perfFile)
     if (opt.noBuild) args.push('-NoBuild')
     const prepared = spawnSync('powershell.exe', args, { cwd: opt.rw2, encoding: 'utf8', windowsHide: true })
     writeFileSync(join(folder, 'runner_stdout.txt'), `${prepared.stdout ?? ''}\n${prepared.stderr ?? ''}`)
@@ -905,7 +1061,7 @@ async function main(): Promise<number> {
     if (!missionName) return { problem: `The prepared run folder ${runFolder} holds no mission folder for ${world}.` }
     writeFileSync(join(folder, 'run_folder.txt'), runFolder)
     // The runner's own time, plus RW_2's wait of up to 600 s for a BLUFOR player to connect (TEST_HARNESS.md section 9).
-    const runMinutes = 10 + Math.ceil(0.5 * count) + 10
+    const runMinutes = 10 + Math.ceil(0.5 * count) + 10 + extraMinutes
     log(`  Playing on the server (up to ${server.loadMinutes + runMinutes} min): ${rid}`)
     let files: Awaited<ReturnType<typeof connectFiles>>
     try {
@@ -944,7 +1100,7 @@ async function main(): Promise<number> {
     if (!results && !rpt) return { problem: `The run folder ${runFolder} has neither results.json nor arma.rpt.` }
     results ??= { runId: '', exitCode: -1, outcome: 'no results.json', loaded: false, instructions: [], directives: [], scriptErrors: 0 }
     const keep = copyTo ?? report.sessions.at(-1)?.folder
-    if (keep && rpt) writeFileSync(join(keep, 'arma_rwt.txt'), rpt.split(/\r?\n/).filter((l) => l.includes('RWT ') || l.includes('Error')).join('\n'))
+    if (keep && rpt) writeFileSync(join(keep, 'arma_rwt.txt'), rpt.split(/\r?\n/).filter((l) => l.includes('RWT ') || l.includes('RW Perf') || l.includes('Error')).join('\n'))
     if (keep) writeFileSync(join(keep, 'run_folder.txt'), runFolder)
     return { results, rpt, export: file('rw_export.txt') }
   }

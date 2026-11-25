@@ -49,7 +49,7 @@ The same days can be played on the user's rented dedicated server (Host Havoc) i
    `RWT AUTO done` or the time runs out, and builds `results.json` from the lines (`resultsFromRpt`).
 
 **Status:** RW_2's side is in (RW_2 `feature/test-mission` c725ddf; contract in its `TEST_HARNESS.md` section 9;
-the request was `docs/RW2_SERVER_RUNNER_REQUEST.md`). It has not yet run on a real server.
+the request was `docs/RW2_SERVER_RUNNER_REQUEST.md`). The first server run (`20261124_045142`) passed every check.
 
 - **Run a server test only when the user asks for one.** Never start one on your own or as part of a normal joint test.
 - **Someone must be connected in a BLUFOR slot.** RW_2 uses the first living BLUFOR player as the test player. It
@@ -73,6 +73,58 @@ npm run e2e -- --server-check                       # SFTP and RCon reachable? L
 npm run e2e -- --upload-mission ../RW_2/missions/RW_Test.rtbf_tien_giang   # a plain mission for the server to start on
 npm run e2e -- --game rw2-server --missions 1       # one mission on the server
 ```
+
+## Performance (`--perf`)
+
+The performance test finds the RW_2 systems that load the server most when they spawn and while they run. It
+spends nothing on the AI and needs no AI key.
+
+1. It creates a campaign named `E2E PERF <runId>`. By default the enemy is both NVA and VC, so every faction's
+   classnames spawn.
+2. It builds a mission with one of each system the app can place (`src/shared/e2e/perfMission.ts`):
+   - each system goes on ground that suits it (trail, road, water, village, flat ground) in its own patch of the map,
+     1200 m apart;
+   - the app answers for the planner, and `draftToMission` builds the instructions exactly as it does a planner's,
+     but with every system allowed (`everySystem`);
+   - Reinforcements and Mounted QRF each get an area patrol 150 m away, and a `contact` at their grid after the tour,
+     so they go off.
+3. It plays the mission with `--game simulated`, `rw2` or `rw2-server`.
+4. It reads the load from the RPT (`src/shared/e2e/perf.ts`) and writes a section into the report: each visit and
+   contact, and the systems heaviest first by FPS drop, then by AI and vehicles added.
+
+`perfCoverage()` lists every RW_2 instruction type as spawned, in the baseline (RW_Test's hub facilities, always
+running), hand placed (`badCivi`) or excluded. A test fails when the registry gains a type that is none of these.
+
+The load comes from two places in the RPT:
+
+- **The Performance Monitor module in RW_Test** (`RW Perf:` lines, once a minute). This works today, but the figures
+  are rough: a 25 s visit gets a sample only now and then, and the report says so.
+- **`RWT PERF` lines from RW_2's runner:** samples before, during and after each visit and contact, with a longer
+  stay told through `-PerfFile` (`perf.txt`). Asked of RW_2 in `docs/RW2_PERF_REQUEST.md`, and not built yet. The
+  driver uses them as soon as the runner has `-PerfFile`.
+
+Every campaign run's report also gets the performance section for each day. A visit or contact whose average FPS is
+under 30 is a warning, under 20 a failure, and one whose lowest FPS is under 20 is a warning (`PERF_LIMITS`).
+
+```
+npm run e2e -- --perf --game simulated                                     # check the test itself, no Arma
+npm run e2e -- --perf --game rw2-server                                    # every system once, on the server
+npm run e2e -- --perf --game rw2-server --systems reinforcements,mountedQrf,convoy --copies 3
+npm run e2e -- --perf --game rw2-server --isolated                         # one run per system: cleaner, much longer
+```
+
+| Option | Meaning |
+|---|---|
+| `--systems a,b` | Only these systems (registry ids). |
+| `--copies <n>` | How many of each (1 to 10), each in its own patch, so a light system's load still shows. |
+| `--isolated` | One run per system, so systems don't add to each other's load. Each server run is a mission load, so a run of every system takes one to two hours. |
+| `--spacing <m>` | Metres between patches (default 1200). |
+| `--dwell <s>`, `--contact-dwell <s>` | Seconds at each visit (default 60) and each contact (default 120), when the runner takes `-PerfFile`. |
+
+Only `--game rw2-server` measures the server; single player measures this PC. The server-test rules above still
+apply: run it only when the user asks, with someone in a BLUFOR slot. The test player stands still and can't be
+hurt, and nobody fights, so a real session with several players in contact will load the server more. The figures
+are for comparing systems and catching changes that make one heavier.
 
 ## Directives: scripted outcomes
 

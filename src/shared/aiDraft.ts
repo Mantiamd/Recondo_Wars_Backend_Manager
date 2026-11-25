@@ -426,6 +426,8 @@ export interface DraftOptions {
   // The composition each world entity was last given (variety.ts), for the wreckage of a destroyed entity that has
   // no wreck site of its own.
   sites?: Record<number, string>
+  // Every system the app can build, whatever the author's rules allow: for the performance test only (perfMission.ts).
+  everySystem?: boolean
   // The map's size in metres, so a site moved out of a base stays on it.
   worldSize?: number
 }
@@ -435,7 +437,7 @@ export function draftToMission(reply: DraftReply, current: Mission, assets: Camp
   const now = options.now ?? current.time ?? ''
   // Kit Carson's lines are written once every instruction is in, so his tips can find theirs.
   const informants = new Map<string, DraftedInformant>()
-  const allowed = draftableFor(profileId, history)
+  const allowed = options.everySystem ? draftableFor() : draftableFor(profileId, history)
   // The next day of a mission keeps what it holds, its title and its forecast; the answer only adds to it. A new
   // mission is built from the answer alone, in its first day's weather.
   const continuing = dayOf(current) > 1
