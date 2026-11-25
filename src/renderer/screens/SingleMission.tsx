@@ -10,6 +10,7 @@ import { generateSingle } from '../../shared/runThrough'
 import { nameOf } from '../../shared/world'
 import { HomeBasesPanel } from '../HomeBases'
 import { logoFor } from '../logos'
+import { TeamPatch, usePatches } from '../TeamPatch'
 import { useWorld } from '../WorldRecords'
 import { BriefBody, CopyButton } from './Brief'
 import { EnemyAssets } from './EnemyAssets'
@@ -42,6 +43,7 @@ const REVEAL_QUESTION = 'This shows where the enemy is and what the mission hold
 function MissionTab({ campaign, profile, onCampaign, onTab }: { campaign: CampaignSummary; profile: CampaignProfile; onCampaign: (campaign: CampaignSummary) => void; onTab: (tab: TabId) => void }) {
   const { mission, ai, reload } = usePlay(campaign)
   const [world, setWorld] = useWorld(campaign)
+  const patches = usePatches(campaign.id, world)
   const { busy, note, setNote, run } = useRun()
   const [type, setType] = useState<string>()
   const [notes, setNotes] = useState<string>()
@@ -138,7 +140,8 @@ function MissionTab({ campaign, profile, onCampaign, onTab }: { campaign: Campai
           {going ? (
             <>
               {' '}
-              · Going out: <strong>{nameOf('team', going.values)}</strong>
+              · Going out: <TeamPatch src={patches[going.id]} name={nameOf('team', going.values)} />
+              <strong>{nameOf('team', going.values)}</strong>
               {people.length > 0 ? ` · ${people.map((p) => [p.values.rank, nameOf('person', p.values)].filter(Boolean).join(' ')).join(', ')}` : ''}
             </>
           ) : null}
