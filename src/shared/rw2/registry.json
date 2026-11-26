@@ -934,6 +934,14 @@
           "help": ""
         },
         {
+          "key": "cached",
+          "eden": "Cached",
+          "type": "bool",
+          "default": true,
+          "label": "Cached",
+          "help": "On keeps the column moving along its route as data at the boat speed while no player is near. It sets off at mission start and comes onto the map when the trigger side is within the trigger radius of its lead or tail. Spawn mode is not used."
+        },
+        {
           "key": "spawnMode",
           "eden": "SpawnMode",
           "type": "text",
@@ -943,7 +951,7 @@
             "timer"
           ],
           "label": "Spawn mode",
-          "help": "Trigger spawns when the trigger side comes near the module. Timer spawns after the spawn delay."
+          "help": "Trigger spawns when the trigger side comes near the module. Timer spawns after the spawn delay. Not used when Cached is on."
         },
         {
           "key": "activeTime",
@@ -978,7 +986,7 @@
           "type": "number",
           "default": 1000,
           "label": "Trigger radius",
-          "help": "Meters."
+          "help": "Meters. With Cached on it is measured from the column and the column leaves the map again 200 m further out."
         },
         {
           "key": "triggerHeight",
@@ -994,7 +1002,7 @@
           "type": "number",
           "default": 0,
           "label": "Spawn delay",
-          "help": "Seconds after mission start before a timer column spawns."
+          "help": "Seconds after mission start before a timer or cached column sets off."
         },
         {
           "key": "repeat",
@@ -2534,10 +2542,12 @@
           "type": "list",
           "default": [
             "mainroad",
-            "road"
+            "road",
+            "track",
+            "hidden"
           ],
           "label": "Road types",
-          "help": "Road types traffic may drive: mainroad road track trail hidden. Hidden roads are not drawn on the map. Separate with spaces or new lines."
+          "help": "Road types traffic may drive: mainroad road track trail hidden. Hidden roads are not drawn on the map. Most SOG maps draw almost every road as hidden. Separate with spaces or new lines."
         },
         {
           "key": "snapRadius",
@@ -2732,6 +2742,337 @@
       ]
     },
     {
+      "id": "civilianTrailPatrol",
+      "kind": "instruction",
+      "label": "Civilian Trail Patrol",
+      "category": "Ambience",
+      "module": "RW_Core_CivilianTrailPatrol",
+      "description": "Spawns a small group of unarmed civilians that walks the trail nearest to this module either out and back or around a loop. It works like a Foot Patrol but the civilians never fire and carry no intel. Reports in the export how many were killed and by which side and where they saw the trigger side. Civilian trail patrols can also be created from rw_import.txt with civilianTrailPatrol instructions.",
+      "importNotes": "Import instruction handler for type \"civilianTrailPatrol\". Requires \"id\" and an 8-digit \"grid\" near a trail; every other Civilian Trail Patrol setting is optional and falls back to its default.",
+      "fields": [
+        "grid",
+        "id"
+      ],
+      "settings": [
+        {
+          "key": "debug",
+          "eden": "Debug",
+          "type": "bool",
+          "default": false,
+          "label": "Debug",
+          "help": "Log the route and spawns to the server RPT and draw the route as a debug map marker. Admins show the markers with the rwdebug chat command or the ACE menu."
+        },
+        {
+          "key": "unitClassnames",
+          "eden": "UnitClassnames",
+          "type": "list",
+          "default": [
+            "C_hssn_vnciv_elder_01",
+            "C_hssn_vnciv_man_02",
+            "C_hssn_vnciv_man_03",
+            "C_hssn_vnciv_man_04",
+            "C_hssn_vnciv_man_05",
+            "C_hssn_vnciv_man_06",
+            "C_hssn_vnciv_man_07",
+            "C_hssn_vnciv_man_08",
+            "C_hssn_vnciv_man_09",
+            "C_hssn_vnciv_man_10",
+            "C_hssn_vnciv_man_11",
+            "C_hssn_vnciv_man_12",
+            "vn_c_men_22",
+            "vn_c_men_13",
+            "vn_c_men_23",
+            "vn_c_men_24",
+            "vn_c_men_26",
+            "vn_c_men_28",
+            "vn_c_men_14",
+            "vn_c_men_16",
+            "vn_c_men_20",
+            "vn_c_men_07",
+            "vn_c_men_08",
+            "vn_c_men_04",
+            "vn_c_men_03",
+            "vn_c_men_03",
+            "vn_c_men_01",
+            "vn_c_men_09",
+            "vn_c_men_10",
+            "vn_c_men_12",
+            "vn_c_men_11"
+          ],
+          "label": "Unit classnames",
+          "help": "Civilian classnames picked at random for each man. A name listed twice is picked twice as often. Any weapons they carry are taken away. Separate with spaces or new lines."
+        },
+        {
+          "key": "minGroupSize",
+          "eden": "MinGroupSize",
+          "type": "number",
+          "default": 1,
+          "label": "Minimum group size",
+          "help": ""
+        },
+        {
+          "key": "maxGroupSize",
+          "eden": "MaxGroupSize",
+          "type": "number",
+          "default": 3,
+          "label": "Maximum group size",
+          "help": ""
+        },
+        {
+          "key": "routeMode",
+          "eden": "RouteMode",
+          "type": "text",
+          "default": "outAndBack",
+          "allowed": [
+            "outAndBack",
+            "loop"
+          ],
+          "label": "Route mode",
+          "help": "Out and back walks to the end of the trail and retraces its steps. Loop returns to the start by a different trail; without one it walks out and back."
+        },
+        {
+          "key": "routeTypes",
+          "eden": "RouteTypes",
+          "type": "list",
+          "default": [
+            "trail",
+            "track",
+            "hidden"
+          ],
+          "label": "Route types",
+          "help": "Road types the civilians may walk: trail track road mainroad hidden. Hidden roads are not drawn on the map. Separate with spaces or new lines."
+        },
+        {
+          "key": "maxRouteLength",
+          "eden": "MaxRouteLength",
+          "type": "number",
+          "default": 1500,
+          "label": "Maximum route length",
+          "help": "Meters of trail in the route."
+        },
+        {
+          "key": "snapRadius",
+          "eden": "SnapRadius",
+          "type": "number",
+          "default": 100,
+          "label": "Search radius",
+          "help": "Meters from the module to look for a trail."
+        },
+        {
+          "key": "waypointSpacing",
+          "eden": "WaypointSpacing",
+          "type": "number",
+          "default": 40,
+          "label": "Waypoint spacing",
+          "help": "Meters between waypoints on straight trail. Closer waypoints keep the group on the trail."
+        },
+        {
+          "key": "completionRadius",
+          "eden": "CompletionRadius",
+          "type": "number",
+          "default": 8,
+          "label": "Waypoint radius",
+          "help": "Meters. Small values keep the group from cutting corners."
+        },
+        {
+          "key": "endPauseMin",
+          "eden": "EndPauseMin",
+          "type": "number",
+          "default": 15,
+          "label": "Minimum end pause",
+          "help": "Seconds the group waits at each end of the route."
+        },
+        {
+          "key": "endPauseMax",
+          "eden": "EndPauseMax",
+          "type": "number",
+          "default": 45,
+          "label": "Maximum end pause",
+          "help": "Seconds."
+        },
+        {
+          "key": "behaviour",
+          "eden": "Behaviour",
+          "type": "text",
+          "default": "SAFE",
+          "allowed": [
+            "CARELESS",
+            "SAFE",
+            "AWARE"
+          ],
+          "label": "Behaviour",
+          "help": "Careless keeps walking whatever happens. Safe and Aware let the civilians react to danger."
+        },
+        {
+          "key": "speedMode",
+          "eden": "SpeedMode",
+          "type": "text",
+          "default": "LIMITED",
+          "allowed": [
+            "LIMITED",
+            "NORMAL",
+            "FULL"
+          ],
+          "label": "Speed",
+          "help": ""
+        },
+        {
+          "key": "formation",
+          "eden": "Formation",
+          "type": "text",
+          "default": "FILE",
+          "allowed": [
+            "COLUMN",
+            "STAG COLUMN",
+            "WEDGE",
+            "ECH LEFT",
+            "ECH RIGHT",
+            "VEE",
+            "LINE",
+            "FILE",
+            "DIAMOND"
+          ],
+          "label": "Formation",
+          "help": "File keeps the group in single file on narrow trails."
+        },
+        {
+          "key": "cached",
+          "eden": "Cached",
+          "type": "bool",
+          "default": true,
+          "label": "Cached",
+          "help": "On keeps the civilians walking their route as data while no player is near. They set off at mission start and come onto the map when the trigger side is within the trigger radius of where they are. Spawn mode is not used."
+        },
+        {
+          "key": "cachedSpeed",
+          "eden": "CachedSpeed",
+          "type": "number",
+          "default": 4,
+          "label": "Cached speed",
+          "help": "km/h the civilians walk while they are off the map."
+        },
+        {
+          "key": "spawnMode",
+          "eden": "SpawnMode",
+          "type": "text",
+          "default": "trigger",
+          "allowed": [
+            "trigger",
+            "timer"
+          ],
+          "label": "Spawn mode",
+          "help": "Trigger spawns when the trigger side comes near the module. Timer spawns after the spawn delay. Not used when Cached is on."
+        },
+        {
+          "key": "activeTime",
+          "eden": "ActiveTime",
+          "type": "text",
+          "default": "day",
+          "allowed": [
+            "both",
+            "day",
+            "night"
+          ],
+          "label": "Active time",
+          "help": "Day and night walks in either light. Day walks only while it is light. Night walks only while it is dark. See Leave after hours."
+        },
+        {
+          "key": "leaveAfterHours",
+          "eden": "LeaveAfterHours",
+          "type": "bool",
+          "default": true,
+          "label": "Leave after hours",
+          "help": "With Active time set to Day or Night the group leaves once those hours end. Off the map it is simply gone. On the map it walks to the nearest end of its trail and is removed once no player is near. With Cached on a new group sets off when the hours start again. With Cached off that needs Repeat. Off keeps a group walking until it dies."
+        },
+        {
+          "key": "triggerSide",
+          "eden": "TriggerSide",
+          "type": "text",
+          "default": "west",
+          "allowed": [
+            "east",
+            "west",
+            "independent",
+            "civilian"
+          ],
+          "label": "Trigger side",
+          "help": "The civilians spawn when this side enters the trigger. This side is also the one whose sightings are reported. Civilian is not allowed."
+        },
+        {
+          "key": "triggerRadius",
+          "eden": "TriggerRadius",
+          "type": "number",
+          "default": 500,
+          "label": "Trigger radius",
+          "help": "Meters. With Cached on it is measured from the group and the group leaves the map again 200 m further out."
+        },
+        {
+          "key": "triggerHeight",
+          "eden": "TriggerHeight",
+          "type": "number",
+          "default": 20,
+          "label": "Trigger height",
+          "help": "Meters. Keeps aircraft from triggering the spawn."
+        },
+        {
+          "key": "spawnDelay",
+          "eden": "SpawnDelay",
+          "type": "number",
+          "default": 0,
+          "label": "Spawn delay",
+          "help": "Seconds after mission start before a timer or cached group sets off."
+        },
+        {
+          "key": "repeat",
+          "eden": "Repeat",
+          "type": "bool",
+          "default": false,
+          "label": "Repeat",
+          "help": "Keep spawning new groups. Each waits until fewer than the maximum are alive and then the repeat interval. In trigger mode the trigger is armed again."
+        },
+        {
+          "key": "repeatInterval",
+          "eden": "RepeatInterval",
+          "type": "number",
+          "default": 600,
+          "label": "Repeat interval",
+          "help": "Seconds."
+        },
+        {
+          "key": "maxActive",
+          "eden": "MaxActive",
+          "type": "number",
+          "default": 1,
+          "label": "Maximum alive",
+          "help": "Groups from this module alive at the same time."
+        },
+        {
+          "key": "detectionThreshold",
+          "eden": "DetectionThreshold",
+          "type": "number",
+          "default": 1.5,
+          "label": "Detection threshold",
+          "help": "The civilians count as having seen the trigger side once they know about one of its men this well. The scale is 0 to 4; higher needs a clearer sighting."
+        },
+        {
+          "key": "detectAi",
+          "eden": "DetectAI",
+          "type": "bool",
+          "default": false,
+          "label": "Detect AI",
+          "help": "Off reports sightings of players of the trigger side only. On also reports their AI units. On costs more performance."
+        },
+        {
+          "key": "dynamicSimulation",
+          "eden": "DynamicSimulation",
+          "type": "bool",
+          "default": true,
+          "label": "Use dynamic simulation",
+          "help": "Freeze the group while no player is near. The distance is the Dynamic Simulation setting in the Eden scenario attributes. Not used when Cached is on."
+        }
+      ]
+    },
+    {
       "id": "convoy",
       "kind": "instruction",
       "label": "Convoy",
@@ -2917,6 +3258,22 @@
           "help": ""
         },
         {
+          "key": "cached",
+          "eden": "Cached",
+          "type": "bool",
+          "default": true,
+          "label": "Cached",
+          "help": "On keeps the convoy driving its route as data while no player is near. It sets off at mission start and comes onto the map when the trigger side is within the trigger radius of its lead or tail. Spawn mode is not used."
+        },
+        {
+          "key": "cachedSpeed",
+          "eden": "CachedSpeed",
+          "type": "number",
+          "default": 25,
+          "label": "Cached speed",
+          "help": "km/h the convoy drives while it is off the map."
+        },
+        {
           "key": "spawnMode",
           "eden": "SpawnMode",
           "type": "text",
@@ -2926,7 +3283,7 @@
             "timer"
           ],
           "label": "Spawn mode",
-          "help": "Trigger spawns when the trigger side comes near the module. Timer spawns after the spawn delay."
+          "help": "Trigger spawns when the trigger side comes near the module. Timer spawns after the spawn delay. Not used when Cached is on."
         },
         {
           "key": "activeTime",
@@ -2961,7 +3318,7 @@
           "type": "number",
           "default": 1000,
           "label": "Trigger radius",
-          "help": "Meters."
+          "help": "Meters. With Cached on it is measured from the convoy and the convoy leaves the map again 200 m further out."
         },
         {
           "key": "triggerHeight",
@@ -2977,7 +3334,7 @@
           "type": "number",
           "default": 0,
           "label": "Spawn delay",
-          "help": "Seconds after mission start before a timer convoy spawns."
+          "help": "Seconds after mission start before a timer or cached convoy sets off."
         },
         {
           "key": "repeat",
@@ -4417,6 +4774,22 @@
           "help": "File keeps the group in single file on narrow trails."
         },
         {
+          "key": "cached",
+          "eden": "Cached",
+          "type": "bool",
+          "default": true,
+          "label": "Cached",
+          "help": "On keeps the patrol walking its route as data while no player is near. It sets off at mission start and comes onto the map when the trigger side is within the trigger radius of where it is. Spawn mode is not used."
+        },
+        {
+          "key": "cachedSpeed",
+          "eden": "CachedSpeed",
+          "type": "number",
+          "default": 4,
+          "label": "Cached speed",
+          "help": "km/h the patrol walks while it is off the map."
+        },
+        {
           "key": "spawnMode",
           "eden": "SpawnMode",
           "type": "text",
@@ -4426,7 +4799,7 @@
             "timer"
           ],
           "label": "Spawn mode",
-          "help": "Trigger spawns when the trigger side comes near the module. Timer spawns after the spawn delay."
+          "help": "Trigger spawns when the trigger side comes near the module. Timer spawns after the spawn delay. Not used when Cached is on."
         },
         {
           "key": "activeTime",
@@ -4461,7 +4834,7 @@
           "type": "number",
           "default": 500,
           "label": "Trigger radius",
-          "help": "Meters."
+          "help": "Meters. With Cached on it is measured from the patrol and the patrol leaves the map again 200 m further out."
         },
         {
           "key": "triggerHeight",
@@ -4477,7 +4850,7 @@
           "type": "number",
           "default": 0,
           "label": "Spawn delay",
-          "help": "Seconds after mission start before a timer patrol spawns."
+          "help": "Seconds after mission start before a timer or cached patrol sets off."
         },
         {
           "key": "repeat",
@@ -4525,7 +4898,7 @@
           "type": "bool",
           "default": true,
           "label": "Use dynamic simulation",
-          "help": "Freeze the patrol while no player is near. The distance is the Dynamic Simulation setting in the Eden scenario attributes."
+          "help": "Freeze the patrol while no player is near. The distance is the Dynamic Simulation setting in the Eden scenario attributes. Not used when Cached is on."
         },
         {
           "key": "lambsReinforce",
@@ -6216,6 +6589,19 @@
           ],
           "label": "Pack classnames",
           "help": "Backpack classes the mules carry. Separate with commas or new lines."
+        },
+        {
+          "key": "packItems",
+          "eden": "PackItems",
+          "type": "list",
+          "default": [
+            "vn_rpg2_mag",
+            "vn_rpd_100_mag",
+            "vn_rgd33_grenade_mag",
+            "vn_type56_mag"
+          ],
+          "label": "Pack items",
+          "help": "Magazine or item classes for the mule packs. Each mule fills his pack with one of these picked at random. Empty leaves the packs empty. Separate with commas or new lines."
         },
         {
           "key": "revealDistance",
@@ -10745,11 +11131,13 @@
           "eden": "RoadTypes",
           "type": "list",
           "default": [
+            "mainroad",
             "road",
-            "track"
+            "track",
+            "hidden"
           ],
           "label": "Road types",
-          "help": "Road types the line may follow: trail track road mainroad hidden. Hidden roads are drivable but not drawn on the map. Separate with spaces or new lines."
+          "help": "Road types the line may follow: trail track road mainroad hidden. Hidden roads are drivable but not drawn on the map. Most SOG maps draw almost every road as hidden. Separate with spaces or new lines."
         },
         {
           "key": "snapRadius",

@@ -108,6 +108,10 @@
       ]
     },
     {
+      "id": "civilianTrailPatrol",
+      "placement": "On or within 50 m of a trail or track. A few unarmed civilians walk it out and back from there, by day."
+    },
+    {
       "id": "poo",
       "placement": "A point of origin: an enemy mortar that shells targetGrid once the players come near, and an objective they can destroy. Flat, hidden ground 1 to 3 km from targetGrid, in range of it. targetGrid is what it shells: where the players are likely to be, such as their landing zone or a trail they will walk.",
       "answers": [

@@ -49,6 +49,13 @@
       "sog": "Never in a MACV-SOG campaign.",
       "settings": { "overall": { "spawnMode": "trigger" } }
     },
+    "civilianTrailPatrol": {
+      "standsFor": "A few local people on foot, walking a trail: farmers, woodcutters, families going between villages. They are unarmed and never fight.",
+      "use": "Rarely, as a complication: on a trail the team is likely to use or cross, so moving unseen takes more care and a contact may turn out to be civilians.",
+      "avoid": "Never as what a mission is about, and not in most missions. Not away from trails.",
+      "notes": "On or within 50 m of a trail. They walk it out and back, by day only by default, and leave when their hours end.",
+      "sog": "Never in a MACV-SOG campaign."
+    },
     "convoy": {
       "standsFor": "The enemy moving supplies into and out of the area.",
       "use": "When the enemy is moving supplies and the map has main roads that come in at one edge of the map and leave at another.",

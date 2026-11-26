@@ -31,12 +31,13 @@
       "id": "sog-not-used",
       "scope": "sog",
       "role": "gameMaster",
-      "text": "Do not use any of these in a MACV-SOG campaign: Camp, Civilian Activity, Civilian Traffic, HVT, Mobile Mortar Crews, Near Ambush, Waterway Ambush, Waterway Ambience, Boat Route, POO Site, POW or Kit Carson.",
+      "text": "Do not use any of these in a MACV-SOG campaign: Camp, Civilian Activity, Civilian Traffic, Civilian Trail Patrol, HVT, Mobile Mortar Crews, Near Ambush, Waterway Ambush, Waterway Ambience, Boat Route, POO Site, POW or Kit Carson.",
       "enforce": {
         "forbidSystems": [
           "camp",
           "civilianActivity",
           "civilianTraffic",
+          "civilianTrailPatrol",
           "hvt",
           "mobileMortar",
           "nearAmbush",
@@ -60,6 +61,20 @@
           "tracker",
           "wiretap"
         ]
+      }
+    },
+    {
+      "id": "seal-civilian-trail-patrol-rarely",
+      "scope": "seal",
+      "role": "gameMaster",
+      "text": "Use a Civilian Trail Patrol rarely, as a complication only: a few unarmed locals on a trail the team is likely to use or cross. Most missions should have none, and never more than one; it is never what a mission is about.",
+      "enforce": {
+        "maxCount": {
+          "systems": [
+            "civilianTrailPatrol"
+          ],
+          "max": 1
+        }
       }
     },
     {

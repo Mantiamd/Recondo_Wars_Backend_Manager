@@ -18,6 +18,7 @@ import type { ProfileId } from '../profiles'
 type Ground = 'trail' | 'road' | 'water' | 'village' | 'flat' | 'edgeRoad' | 'any'
 const GROUND: Record<string, Ground> = {
   footPatrol: 'trail',
+  civilianTrailPatrol: 'trail',
   nearAmbush: 'trail',
   wiretap: 'road',
   convoy: 'road',

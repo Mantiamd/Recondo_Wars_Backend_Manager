@@ -219,6 +219,7 @@
     "civilianActivity.sleepMatClassnames",
     "civilianTraffic.vehicleClassnames",
     "civilianTraffic.driverClassnames",
+    "civilianTrailPatrol.unitClassnames",
     "destroy.targetClass",
     "destroy.badCiviClassnames",
     "destroyComms.targetClass",

@@ -366,3 +366,18 @@ describe('static defense that appears on detection', () => {
     expect(near(ruleIssues([cache, guns(undefined, ['11200800'])], 'seal'))).toEqual([])
   })
 })
+
+describe('Civilian Trail Patrol', () => {
+  it('is for SEAL campaigns only, and at most one in a mission', () => {
+    expect(draftableFor('seal').map((s) => s.id)).toContain('civilianTrailPatrol')
+    expect(draftableFor('sog').map((s) => s.id)).not.toContain('civilianTrailPatrol')
+    expect(forbiddenSystems('sog')).toContain('civilianTrailPatrol')
+    const mission = emptyMission(1, 'rtbf_tien_giang')
+    const one = { ...newInstruction('civilianTrailPatrol', mission, assets, '', '')!, grid: '03070712' }
+    const two = { ...one, id: 'civilianTrailPatrol_1_2' }
+    const flagged = (list: typeof one[]) => ruleIssues(list, 'seal').filter((i) => i.message.includes('Civilian Trail Patrol'))
+    expect(flagged([one])).toEqual([])
+    expect(flagged([one, two])).toHaveLength(1)
+    expect(ruleIssues([one], 'sog').some((i) => i.message.includes('Civilian Trail Patrol'))).toBe(true)
+  })
+})
