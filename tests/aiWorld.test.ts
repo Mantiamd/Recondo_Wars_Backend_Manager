@@ -73,6 +73,20 @@ describe('what each role is shown', () => {
     expect(request.system).toContain('one band for each full day')
   })
 
+  it('offers no mission type the enemy cannot be given for (2026-11-26: a prisoner snatch against the NVA, who field no HVT or POW)', () => {
+    const types = (assets: WorldInput['assets']) => {
+      const request = findOpportunitiesRequest({ ...input(0), assets, guidance: getGuidance('seal'), briefer: getProfile('seal').briefer, reports: [], items: [], room: 1 })
+      const view = JSON.parse(request.user.replace(/^[^{]*/, ''))
+      const schema = request.schema as { properties: { items: { items: { properties: { missionType: { enum: string[] } } } } } }
+      expect(schema.properties.items.items.properties.missionType.enum).toEqual(view.missionTypes.map((t: { id: string }) => t.id))
+      expect(request.user).not.toContain('needsSystems')
+      return view.missionTypes.map((t: { id: string }) => t.id)
+    }
+    expect(types(startingCampaignAssets('nva'))).not.toContain('pow-snatch')
+    expect(types(startingCampaignAssets('vc'))).toContain('pow-snatch')
+    expect(types([...startingCampaignAssets('nva'), ...startingCampaignAssets('vc')])).toContain('pow-snatch')
+  })
+
   it('the briefing staff are told what the players have, what is true, and how much room there is', () => {
     const followUp = findOpportunitiesRequest({ ...input(0), guidance: getGuidance('sog'), briefer: getProfile('sog').briefer, reports: [], items: [], room: 1, unfinished: { cycle: 1, unfinished: ['Find and photograph the target at 12510461: partly done (1 of 2).'] } })
     expect(followUp.user).toContain('"unfinishedFromTheLastMission"')

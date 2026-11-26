@@ -47,6 +47,8 @@ describe('parseSqf', () => {
 
   it('explains a nil value', () => {
     expect(() => parseSqf('[<null>]')).toThrow(/nil/)
+    // A reader that asks for it gets a <null> as the value it names.
+    expect(parseSqf('[1, <null>, [<null>]]', { nil: 'NIL' })).toEqual([1, 'NIL', ['NIL']])
   })
 
   it('rejects unclosed arrays and strings', () => {

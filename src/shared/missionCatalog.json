@@ -95,7 +95,7 @@
     },
     {
       "id": "civilianActivity",
-      "placement": "The centre of a village. Brings the village to life with civilians. The app gives it the fields around the village from the map; fishermen find the shore themselves."
+      "placement": "The centre of a village that has homes (some named villages hold only a market or a shelter; RW_2 needs a home within 150 m). Brings the village to life with civilians. The app gives it the fields around the village from the map; fishermen find the shore themselves."
     },
     {
       "id": "civilianTraffic",
@@ -196,9 +196,11 @@
   "onRoad": { "systems": ["wiretap"], "maxMove": 500 },
   "onChannelNote": "Systems RW_2 builds on a river channel only of a certain width, measured where it stands (a Waterway Ambush: 4 to 55 m, RW_fnc_wyReach in fn_wyCreate), and skips otherwise: the app moves the grid onto the nearest waterway whose whole Map Index width lies inside that range (maxWidth at most maxWidth, minWidth at least minWidth), up to maxMove metres, and leaves the instruction out when there is none (overnight 2026-11-26: a 58 m channel on U Minh).",
   "onChannel": { "systems": ["waterwayAmbush"], "minWidth": 4, "maxWidth": 55, "maxMove": 500 },
-  "steersStraightNote": "Systems RW_2 steers in a straight line from point to point (Waterway Ambience keeps its boats exactly on the planned route), so a leg that cuts a bend runs them aground. The app lays each leg between the planner's points along the waterway, with a point at least every stepMetres and at every bend; the planner's pause points stay on their own waypoints.",
+  "onHomesNote": "Systems RW_2 builds around the homes within its radius setting of the grid (Civilian Activity: RW_fnc_caHomes skips a village with none). A named village on the map may hold no homes at all (a market, a shelter). The app moves such a system to the middle of the homes around the nearest home (the Map Index's buildings of role home) within maxMove, or leaves it out when there is none.",
+  "onHomes": { "systems": ["civilianActivity"], "maxMove": 1000 },
+  "steersStraightNote": "Systems RW_2 steers in a straight line from point to point (Waterway Ambience keeps its boats exactly on the planned route; Boat Route, fn_brParseSettings: 'the route is not searched for'), so a leg that cuts a bend runs them aground. A Boat Route's legs from its startGrid and to its endGrid are laid too; an edge start is left to RW_2. The app lays each leg between the planner's points along the waterway, with a point at least every stepMetres and at every bend; the planner's pause points stay on their own waypoints.",
   "steersStraight": {
-    "systems": ["waterwayAmbience"],
+    "systems": ["waterwayAmbience", "boatRoute"],
     "stepMetres": 150
   },
   "roadChainNote": "Systems RW_2 drives on the roads from a start through points of interest to an end (a Convoy): it takes the road nearest each within its snapRadius and needs all of them on one connected stretch of the road types it may use, or it skips the system. The app checks this the way RW_2 plans it and moves any start, point or end that would land on a piece of road that joins nothing onto the stretch that needs the least moving (up to 1 km); a map edge end RW_2 would not reach is pinned to the farthest edge road that stretch has. One no stretch reaches is left out. A Logistics Route (stages) has each truck leg checked the same way over the road types its trucks use (RW_2 comes in by the map edge road nearest the leg's first waypoint and leaves by the one nearest its last), and when it both starts and ends by truck, it must leave by another side of the map than it came in by: a drop, stash or handoff beside a truck leg is moved onto the road (never one a boat leg uses), and a map edge road is chosen by a waypoint on it.",

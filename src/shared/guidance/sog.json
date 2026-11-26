@@ -47,11 +47,13 @@
     },
     {
       "id": "wiretap",
-      "label": "Wiretap"
+      "label": "Wiretap",
+      "needsSystems": ["wiretap"]
     },
     {
       "id": "pow-snatch",
-      "label": "Prisoner snatch"
+      "label": "Prisoner snatch",
+      "needsSystems": ["hvt", "pow"]
     },
     {
       "id": "bda",

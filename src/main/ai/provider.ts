@@ -147,13 +147,28 @@ export const anthropicProvider: AiProvider = {
       cacheReadTokens: message.usage.cache_read_input_tokens ?? 0,
       cacheWriteTokens: message.usage.cache_creation_input_tokens ?? 0
     }
-    const text = message.content.flatMap((block) => (block.type === 'text' ? [block.text] : [])).join('')
+    // A server-side fallback marks each switch with a `fallback` block. Only what follows the last one is the answer
+    // that finished; text before it is the declined model's partial (a stream keeps it). Joining both gives broken
+    // JSON. A switch partway through an answer is refused outright: the fallback model starts the structured answer
+    // again with only the partial text as context, and has twice returned an empty placeholder (2026-11-26).
+    const switchAt = lastFallback(message.content)
+    const text = message.content.slice(switchAt + 1).flatMap((block) => (block.type === 'text' ? [block.text] : [])).join('')
+    const partialBefore = switchAt > 0 && message.content.slice(0, switchAt).some((block) => block.type === 'text' && block.text.trim() !== '')
+    if (partialBefore && message.stop_reason !== 'refusal') {
+      return { text, model: message.model, usage, refused: false, toolCalls: [], problem: 'The model declined partway through its answer and another model took over, so nothing was taken from it. Asking again usually works.' }
+    }
     if (message.stop_reason === 'refusal') {
       return { text, model: message.model, usage, refused: true, toolCalls: [], problem: `The model declined this request${message.stop_details?.explanation ? `: ${message.stop_details.explanation}` : '.'}` }
     }
     if (message.stop_reason === 'max_tokens') return { text, model: message.model, usage, refused: false, toolCalls: [], problem: 'The answer was cut off before it finished.' }
     return { text, model: message.model, usage, refused: false, toolCalls: [] }
   }
+}
+
+// The index of the last server-side fallback switch point in a reply's content, or -1 when none.
+export function lastFallback(content: readonly { type: string }[]): number {
+  for (let i = content.length - 1; i >= 0; i--) if (content[i]!.type === 'fallback') return i
+  return -1
 }
 
 export const PROVIDERS: Record<AiProviderId, AiProvider> = { anthropic: anthropicProvider }

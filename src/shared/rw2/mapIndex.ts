@@ -58,6 +58,11 @@ export interface MapIndexDoc {
   sections: MapSection[]
 }
 
+// What an engine <null> is read as here: RW_2 has written one into an entry when its own export went wrong (a road
+// whose trace ended off a node, 2026-11-26). Only the entry that holds one is skipped, never the whole file.
+const NIL = '\u0000<null>'
+const hasNil = (v: SqfValue): boolean => v === NIL || (Array.isArray(v) && v.some(hasNil))
+
 const isNumber = (v: SqfValue | undefined): v is number => typeof v === 'number' && Number.isFinite(v)
 const isPoint = (v: SqfValue | undefined): v is SqfValue[] => Array.isArray(v) && isNumber(v[0]) && isNumber(v[1])
 
@@ -108,8 +113,11 @@ function readSection(name: string, value: SqfValue | undefined, issues: Issue[])
       issues.push(warning(`${name}.${listName} is not a list and was skipped.`))
       continue
     }
-    const features = listValue.map(readFeature).filter((f) => f !== undefined)
-    const skipped = listValue.length - features.length
+    const whole = listValue.filter((entry) => !hasNil(entry))
+    const empty = listValue.length - whole.length
+    if (empty > 0) issues.push(warning(`${empty} of ${listValue.length} entries in ${name}.${listName} had an empty value (RW_2 wrote <null>) and were skipped.`))
+    const features = whole.map(readFeature).filter((f) => f !== undefined)
+    const skipped = whole.length - features.length
     if (skipped > 0) issues.push(warning(`${skipped} of ${listValue.length} entries in ${name}.${listName} could not be read and were skipped.`))
     lists.push({ name: listName, features })
   }
@@ -127,7 +135,7 @@ export function readMapIndex(text: string): MapIndexResult {
   const issues: Issue[] = []
   let root: SqfValue
   try {
-    root = parseSqf(text)
+    root = parseSqf(text, { nil: NIL })
   } catch (e) {
     return { issues: [error(e instanceof SqfParseError ? `Not valid SQF array text: ${e.message}` : String(e))] }
   }

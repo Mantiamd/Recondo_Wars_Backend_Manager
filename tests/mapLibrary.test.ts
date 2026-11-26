@@ -69,6 +69,14 @@ describe('readMapIndex', () => {
     expect(issues).toEqual([{ level: 'warning', message: '1 of 2 entries in flatAreas.sites could not be read and were skipped.' }])
   })
 
+  it('skips only the entry RW_2 wrote a <null> into, with a warning (2026-11-26: Co Chien and Thanh Thoi)', () => {
+    const broken = roads.replace('["startNode",0],["endNode",1]', '["startNode",0],["endNode",<null>]')
+    const { doc, issues } = readMapIndex(broken)
+    expect(issues).toEqual([{ level: 'warning', message: '1 of 2 entries in roads.lines had an empty value (RW_2 wrote <null>) and were skipped.' }])
+    expect(doc!.sections[0]!.lists[1]!.features.map((f) => f.id)).toEqual(['1'])
+    expect(doc!.sections[0]!.lists[0]!.features).toHaveLength(2)
+  })
+
   it('refuses text that is not a map export', () => {
     expect(errorsOf('[["header",')).toHaveLength(1)
     expect(errorsOf('[1,2,3]')).toEqual(['This is not an RW_2 map export: it has no header section.'])

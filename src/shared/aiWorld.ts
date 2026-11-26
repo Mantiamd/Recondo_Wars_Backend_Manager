@@ -3,7 +3,7 @@ import { EVALUATION_SCHEMA, storyView, type AiRequest, type EvaluationReply, typ
 import { assetsFor } from './assets'
 import type { CampaignAssets } from './assets/campaign'
 import { CREDIBILITY, isStale, RELIABILITY, type MissionItem, type IntelReport, type NewIntelReport, type NewMissionItem } from './briefing'
-import type { BriefingGuidance } from './guidance'
+import { missionTypesFor, type BriefingGuidance, type GuidanceChoice } from './guidance'
 import type { BrieferRole, ProfileId } from './profiles'
 import prompts from './prompts.json'
 import { ideasView } from './ideas'
@@ -216,7 +216,7 @@ export interface OpportunitiesInput extends WorldInput {
   recent?: PastMission[]
 }
 
-function opportunitiesSchema(guidance: BriefingGuidance): Record<string, unknown> {
+function opportunitiesSchema(guidance: BriefingGuidance, missionTypes: GuidanceChoice[]): Record<string, unknown> {
   return {
     type: 'object',
     additionalProperties: false,
@@ -246,7 +246,7 @@ function opportunitiesSchema(guidance: BriefingGuidance): Record<string, unknown
           additionalProperties: false,
           required: ['missionType', 'target', 'grid', 'summary', 'reason'],
           properties: {
-            missionType: { type: 'string', enum: guidance.missionTypes.map((t) => t.id) },
+            missionType: { type: 'string', enum: missionTypes.map((t) => t.id) },
             target: { type: 'string', description: 'The target or area, in a few words.' },
             grid: nullable({ type: 'string', description: '8-digit grid, if it has one.' }),
             summary: { type: 'string', description: 'What is wanted and why, as the briefing officer would put it, two to four sentences.' },
@@ -260,11 +260,14 @@ function opportunitiesSchema(guidance: BriefingGuidance): Record<string, unknown
 
 export function findOpportunitiesRequest(input: OpportunitiesInput): AiRequest {
   const { state, guidance, briefer } = input
+  // Only the types the enemy can be given for (a prisoner snatch needs an HVT or a POW, which the NVA never field),
+  // without saying why: the reason is the enemy's side.
+  const missionTypes = missionTypesFor(guidance, input.assets).map(({ needsSystems: _needs, ...t }) => t)
   const view = {
     campaign: input.campaign,
     briefingOfficer: { title: briefer.fullTitle, gives: briefer.itemPlural, howItWorks: briefer.flow === 'leads' ? 'Offers leads; the team chooses which to take.' : 'Assigns a tasking; the team accepts it or pushes back.' },
     intelSources: guidance.intelSources,
-    missionTypes: guidance.missionTypes,
+    missionTypes,
     rulesFromTheCampaignAuthor: [...guidance.guidance, ...(input.rules?.bluforToc ?? [])],
     ...ideasView(input.ideas?.bluforToc),
     roomForNew: { [briefer.itemPlural]: input.room },
@@ -299,7 +302,7 @@ export function findOpportunitiesRequest(input: OpportunitiesInput): AiRequest {
     job: 'findOpportunities',
     system: prompts.findOpportunities.system.join('\n'),
     user: `Write the intel reports and ${briefer.itemPlural} for cycle ${input.campaign.cycle}.\n\n${JSON.stringify(view, null, 1)}`,
-    schema: opportunitiesSchema(guidance)
+    schema: opportunitiesSchema(guidance, missionTypes)
   }
 }
 

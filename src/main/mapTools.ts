@@ -8,6 +8,7 @@ import {
   flatSitesNear,
   type FieldRow,
   gridOf,
+  homesSpot,
   nearest,
   offRoadSpot,
   nearestClearSpot,
@@ -228,6 +229,21 @@ export class MapTools {
       }
     }
     return best
+  }
+
+  // Where a system that needs homes within `radius` of its grid should stand (Civilian Activity: RW_fnc_caHomes skips a
+  // village with none). Homes are the Map Index's buildings of role "home", decided the way RW_2 decides them
+  // (RW_fnc_biRole). The point itself (distance 0) when a home is already in reach; otherwise the middle of the homes
+  // around the nearest home within `within` metres; undefined when there is none that near. A map not in the library
+  // leaves the point alone.
+  nearHomes(worldName: string, pos: Point, radius: number, within: number): { pos: Point; distance: number } | undefined {
+    const terrain = this.terrain(worldName)
+    if (!terrain) return { pos, distance: 0 }
+    const homes = (terrain.lists['buildings.buildings'] ?? []).flatMap((f) => {
+      const at = positionOf(f)
+      return at && (f.kind === 'home' || f.data.role === 'home') ? [at] : []
+    })
+    return homesSpot(homes, pos, radius, within)
   }
 
   // Flat ground near a point that fits at least the radius asked for, nearest first.

@@ -103,6 +103,29 @@ export function steeredAlong(start: string, waypoints: string[], haltAt: number[
   return { waypoints: kept, haltAt: haltAt.filter((n) => placeOf[n] !== undefined).map((n) => number[placeOf[n]!]!), legsLaid }
 }
 
+// steeredAlong for a drafted route, from where RW_2 starts it to where it ends it. A Boat Route starts at its startGrid
+// (or on the water nearest grid when that is empty) and ends at its endGrid, so the legs to and from those are laid
+// too, the end itself staying the planner's. A start at the map edge is RW_2's own (the nearest edge water to the first
+// waypoint), so that first leg is left as it is. Waterway Ambience has neither and starts at grid.
+export function steeredRoute(grid: string, drafted: DraftedAnswers, path: (from: Point, to: Point) => Point[] | undefined): { waypoints: string[]; haltAt: number[]; legsLaid: number } | undefined {
+  const way = drafted.waypoints ?? []
+  const halt = drafted.haltAt ?? []
+  const startText = (drafted.startGrid ?? '').trim()
+  const endText = (drafted.endGrid ?? '').trim()
+  const endGrid = endText !== '' && endText !== 'edge' && gridToPoint(endText) ? endText : undefined
+  const list = endGrid ? [...way, endGrid] : way
+  const dropEnd = (r: { waypoints: string[]; haltAt: number[]; legsLaid: number }) => (endGrid ? { ...r, waypoints: r.waypoints.slice(0, -1) } : r)
+  if (startText === 'edge') {
+    if (list.length < 2) return undefined
+    const rest = steeredAlong(list[0]!, list.slice(1), halt.filter((n) => n > 1).map((n) => n - 1), path, drafted.loop === true)
+    if (!rest) return undefined
+    return dropEnd({ waypoints: [normalizeGrid(list[0]!)!, ...rest.waypoints], haltAt: [...(halt.includes(1) ? [1] : []), ...rest.haltAt.map((n) => n + 1)], legsLaid: rest.legsLaid })
+  }
+  const start = startText !== '' && gridToPoint(startText) ? startText : grid
+  const laid = steeredAlong(start, list, halt, path, drafted.loop === true)
+  return laid && dropEnd(laid)
+}
+
 // Checks a chain of stops RW_2 drives between on the roads (MapTools.roadChain); undefined when the map is not known.
 export type RoadChainLookup = (from: Point | 'edge', anchor: Point, stops: Point[], to: Point | 'edge', options: Omit<RoadChainOptions, 'worldSize'>) => RoadChain | string | undefined
 
@@ -674,6 +697,8 @@ export interface DraftOptions {
   nearRoad?: NearRoadLookup
   // The nearest waterway of a width between two values within so many metres (MapTools.nearChannel; missionCatalog onChannel).
   nearChannel?: (pos: Point, minWidth: number, maxWidth: number, within: number) => { pos: Point; distance: number } | undefined
+  // Where a system that needs homes within a radius of its grid should stand (MapTools.nearHomes; missionCatalog onHomes).
+  nearHomes?: (pos: Point, radius: number, within: number) => { pos: Point; distance: number } | undefined
   // The game time the mission is played at, for how old each wreckage is; the mission's own clock when not given.
   now?: string
   // Lays wrecks beside the map's roads (MapTools.roadside); without it each stays where it was lost.
@@ -886,9 +911,25 @@ export function draftToMission(reply: DraftReply, current: Mission, assets: Camp
         grid = to
       }
     }
+    // A system RW_2 builds around the homes near its grid (Civilian Activity) goes where there are some, or RW_2 skips it.
+    if (options.nearHomes && catalog.onHomes.systems.includes(type)) {
+      const at = gridToPoint(grid)
+      const settings = { ...Object.fromEntries((systemFor('instruction', type)?.settings ?? []).map((x) => [x.key, x.default])), ...made.overrides, ...authorSettings(type, profileId) }
+      const radius = Number(settings.radius) || 150
+      const homes = at ? options.nearHomes(at, radius, catalog.onHomes.maxMove) : undefined
+      if (at && !homes) {
+        dropped.push(`${name}: left out, because RW_2 needs a home within ${radius} m of it and the map shows none within ${catalog.onHomes.maxMove} m of ${grid}.`)
+        continue
+      }
+      if (homes && homes.distance > 0) {
+        const to = gridOf(homes.pos)
+        dropped.push(`${name}: moved ${homes.distance} m from ${grid} to ${to}, among the nearest homes, since the map shows none within ${radius} m of it.`)
+        grid = to
+      }
+    }
     const steered =
       options.waterPath && catalog.steersStraight.systems.includes(type) && (drafted.waypoints ?? []).length > 0
-        ? steeredAlong(grid, drafted.waypoints ?? [], drafted.haltAt ?? [], options.waterPath, drafted.loop === true)
+        ? steeredRoute(grid, drafted, options.waterPath)
         : undefined
     if (steered) dropped.push(`${name}: its route laid along the water, ${steered.waypoints.length} points in place of ${(drafted.waypoints ?? []).length}, so its boats keep to the channel.`)
     // A convoy's start, points and end all on one stretch of road, or RW_2 skips it.

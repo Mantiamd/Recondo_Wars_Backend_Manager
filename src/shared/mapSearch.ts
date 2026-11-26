@@ -217,6 +217,27 @@ export interface ClearSpot {
   moved: number
 }
 
+// Where a system that needs homes within `radius` of its grid should stand, given the homes' positions: p itself
+// (distance 0) when one is in reach; otherwise the middle of the homes within `radius` of the nearest home within
+// `within` metres (that middle is always within `radius` of the home it was taken around); undefined when none is
+// that near.
+export function homesSpot(homes: Point[], p: Point, radius: number, within: number): { pos: Point; distance: number } | undefined {
+  let nearestHome: Point | undefined
+  let best = Infinity
+  for (const h of homes) {
+    const d = distance(h, p)
+    if (d < best) {
+      best = d
+      nearestHome = h
+    }
+  }
+  if (!nearestHome || best > within) return undefined
+  if (best <= radius) return { pos: p, distance: 0 }
+  const around = homes.filter((h) => distance(h, nearestHome!) <= radius)
+  const pos: Point = [Math.round(around.reduce((s, h) => s + h[0], 0) / around.length), Math.round(around.reduce((s, h) => s + h[1], 0) / around.length)]
+  return { pos, distance: Math.round(distance(pos, p)) }
+}
+
 // The nearest 8-digit grid square centre to p where `clear` holds, searching outwards ring by ring up to maxMove
 // metres. p's own square is kept when it is clear, so a site given again stays put.
 export function nearestClearSpot(p: Point, clear: (q: Point) => boolean, { maxMove = 300 } = {}): ClearSpot | undefined {

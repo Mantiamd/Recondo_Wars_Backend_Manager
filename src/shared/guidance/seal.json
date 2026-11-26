@@ -47,7 +47,8 @@
     },
     {
       "id": "pow-snatch",
-      "label": "Prisoner snatch"
+      "label": "Prisoner snatch",
+      "needsSystems": ["hvt", "pow"]
     },
     {
       "id": "raid",

@@ -12,7 +12,7 @@ import { CampaignStore } from '../src/main/storage/campaignStore'
 import { MapStore } from '../src/main/storage/mapStore'
 import { WorldStore } from '../src/main/storage/worldStore'
 import { DEFAULT_AI_SETTINGS } from '../src/shared/ai'
-import { draftMissionRequest, DRAFTABLE, draftToMission, gridToPoint, MAP_TOOLS, steeredAlong, readDraft, runMapTool, type DraftReply, type MapLookups } from '../src/shared/aiDraft'
+import { draftMissionRequest, DRAFTABLE, draftToMission, gridToPoint, MAP_TOOLS, steeredAlong, steeredRoute, readDraft, runMapTool, type DraftReply, type MapLookups } from '../src/shared/aiDraft'
 import { startingCampaignAssets } from '../src/shared/assets/campaign'
 import { compositionById } from '../src/shared/compositions'
 import { checkMission, emptyMission } from '../src/shared/mission'
@@ -82,6 +82,22 @@ describe('a route RW_2 steers straight', () => {
     const someNone = steeredAlong('01000100', ['01600100', '01600160'], [], (a, b) => (b[1] === 1605 ? undefined : path(a, b)))!
     expect(someNone.waypoints.slice(-2)).toEqual(['01600100', '01600160'])
     expect(steeredAlong('01000100', ['01600160'], [1], () => undefined)).toBeUndefined()
+  })
+
+  it('lays a Boat Route from its startGrid to its endGrid, the end staying the planner’s, and leaves an edge start to RW_2 (2026-11-26: a boat lost on a 4-point route)', () => {
+    // Start 01000100, the planner's one waypoint at the bend's far side, end at 01600160.
+    const laid = steeredRoute('09990999', { startGrid: '01000100', waypoints: ['01600100'], haltAt: [1], endGrid: '01600160' }, path)!
+    expect(laid.waypoints[laid.haltAt[0]! - 1]).toBe('01600100')
+    // The leg up to the end is laid, but the end itself is not repeated as a waypoint (RW_2 adds it).
+    expect(laid.waypoints).not.toContain('01600160')
+    expect(gridToPoint(laid.waypoints.at(-1)!)![1]).toBeGreaterThan(1005)
+    // An empty start begins at grid, as RW_2 does (the water nearest grid).
+    expect(steeredRoute('01000100', { waypoints: ['01600160'] }, path)!.waypoints).toContain('01600100')
+    // From the edge: the first waypoint stays where it is and only the legs after it are laid.
+    const edge = steeredRoute('09990999', { startGrid: 'edge', waypoints: ['01000100', '01600160'], haltAt: [1, 2] }, path)!
+    expect(edge.waypoints[0]).toBe('01000100')
+    expect(edge.haltAt[0]).toBe(1)
+    expect(edge.waypoints[edge.haltAt[1]! - 1]).toBe('01600160')
   })
 
   it('ends a leg where the water is when the planner’s point is off it, and lays the way back on a loop', () => {

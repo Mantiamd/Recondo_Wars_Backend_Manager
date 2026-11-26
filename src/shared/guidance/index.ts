@@ -16,6 +16,17 @@ import type { ProfileId } from '../profiles'
 export interface GuidanceChoice {
   id: string
   label: string
+  // A mission type only: the RW_2 systems it needs, any one of them (a prisoner snatch needs an HVT or a POW). A type
+  // whose systems every enemy faction in the campaign switches off is not offered (missionTypesFor).
+  needsSystems?: string[]
+}
+
+// The mission types a campaign's briefing officer may offer: those whose needed systems some enemy faction in the
+// campaign fields. With no assets known, every type.
+export function missionTypesFor(guidance: BriefingGuidance, assets: readonly { unusedSystems: string[] }[] | undefined): GuidanceChoice[] {
+  if (!assets || assets.length === 0) return guidance.missionTypes
+  const fielded = (system: string) => assets.some((f) => !f.unusedSystems.includes(system))
+  return guidance.missionTypes.filter((t) => !t.needsSystems || t.needsSystems.length === 0 || t.needsSystems.some(fielded))
 }
 
 export interface BriefingGuidance {

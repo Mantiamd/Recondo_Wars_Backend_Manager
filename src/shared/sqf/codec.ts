@@ -20,7 +20,9 @@ export class SqfParseError extends Error {
 
 const NUMBER = /-?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?/y
 
-export function parseSqf(text: string): SqfValue {
+// `nil`: what to read an engine <null> (a value that was nil when `str` wrote it) as. Without it a <null> is an error;
+// the Map Index reader gives a marker so it can skip only the entry that holds one.
+export function parseSqf(text: string, options: { nil?: SqfValue } = {}): SqfValue {
   let pos = 0
 
   const fail = (message: string, at = pos): never => {
@@ -42,7 +44,11 @@ export function parseSqf(text: string): SqfValue {
     if (ch === '"') return string()
     if (/[tTfF]/.test(ch)) return boolean()
     if (/[-.\d]/.test(ch)) return number()
-    if (text.startsWith('<null>', pos)) return fail('Found <null>: a value was nil when the text was written')
+    if (text.startsWith('<null>', pos)) {
+      if (options.nil === undefined) return fail('Found <null>: a value was nil when the text was written')
+      pos += 6
+      return options.nil
+    }
     return fail(`Unexpected character '${ch}'`)
   }
 

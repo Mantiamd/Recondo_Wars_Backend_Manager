@@ -263,7 +263,10 @@ function buildStages(drafted: DraftedStage[], ctx: AnswerContext): { stages: Sqf
       const from = placeOf(d.from)
       const to = placeOf(d.to)
       if (from) pairs.push(['from', (stage.from = from)])
-      if (to) pairs.push(['to', (stage.to = to)])
+      // A leg followed by a stash or drop ends at that stop; RW_2 ignores its `to` there and warns, so none is sent.
+      const next = drafted[i + 1]
+      const endsAtStop = next !== undefined && !LEGS.includes(String(next.type))
+      if (to && !endsAtStop) pairs.push(['to', (stage.to = to)])
       const way = gridList(d.waypoints)
       if (way.length > 0) pairs.push(['waypointGrids', way])
     } else {

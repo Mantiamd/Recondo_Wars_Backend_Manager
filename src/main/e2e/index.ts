@@ -667,7 +667,8 @@ async function main(): Promise<number> {
         waterPath: (from, to) => mapTools.route(opt.map, from, to, 'boat')?.points,
         roadChain: (from, anchor, stops, to, options) => mapTools.roadChain(opt.map, from, anchor, stops, to, options),
         nearRoad: (pos, kinds, within) => mapTools.nearRoad(opt.map, pos, kinds, within),
-        nearChannel: (pos, least, most, within) => mapTools.nearChannel(opt.map, pos, least, most, within)
+        nearChannel: (pos, least, most, within) => mapTools.nearChannel(opt.map, pos, least, most, within),
+        nearHomes: (pos, radius, within) => mapTools.nearHomes(opt.map, pos, radius, within)
       })
       if (mission.instructions.length === 0) {
         report.perf.skipped.push(`${systems.join(', ')}: nothing could be built.`)

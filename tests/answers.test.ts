@@ -78,6 +78,17 @@ describe('Logistics Route', () => {
     expect(errors(mission)).toEqual([])
   })
 
+  it('a leg that ends at a stash or drop sends no "to" (2026-11-26 Ham Luong: RW_2 warned that it ignores it)', () => {
+    const { mission, dropped } = draft([{ system: 'logisticsRoute', faction: 'vc', stages: [leg('boat', 'edge', '00880304', ['00600279']), stop('stash', '00880304'), leg('carry', null, '00950330'), leg('truck', null, '01200410'), stop('drop', '01200410'), leg('truck', null, 'edge')] }])
+    expect(dropped).toEqual([])
+    const stages = parseSqf(mission.instructions[0]!.extra.stages!) as [string, unknown][][]
+    expect(stages[0]!.some(([k]) => k === 'to')).toBe(false)
+    expect(stages[3]!.some(([k]) => k === 'to')).toBe(false)
+    // A hand-over between two legs keeps it, and so does the last leg's edge.
+    expect(stages[2]).toContainEqual(['to', '00950330'])
+    expect(stages[5]).toContainEqual(['to', 'edge'])
+  })
+
   it('one that would not run is left out and said why, and the mission check finds it in one built by hand', () => {
     expect(draft([{ system: 'logisticsRoute', stages: [leg('carry', 'edge', 'edge')] }]).dropped[0]).toMatch(/must start with a boat or truck leg from the map edge/)
     expect(stagesProblem([{ type: 'truck', from: 'edge' }, { type: 'stash', grid: '1' }, { type: 'drop', grid: '2' }, { type: 'truck', to: 'edge' }])).toMatch(/two stops in a row/)
