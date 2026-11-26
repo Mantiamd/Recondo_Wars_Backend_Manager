@@ -174,7 +174,7 @@ export interface PerfOptions {
   // Metres between the patches (default 1200).
   spacing?: number
   profileId?: ProfileId
-  // Convoys and Logistics Routes answered roughly, as a planner would (straight-line points, a drop on any road, no
+  // Convoys, Logistics Routes and Wiretaps answered roughly, as a planner would (straight-line points, a drop on any road, no
   // exit chosen), so draftToMission's road checks (onRoadChain, stagesOnRoads) do the fixing and are what is tested.
   asPlanner?: boolean
 }
@@ -274,6 +274,10 @@ export function perfDraft(map: PerfMap, options: PerfOptions = {}): PerfPlan {
         instructions.push({ ...base, waypoints: r ? [...along(r, 2), r.end.grid] : [g(away(at, 300)), g(away(at, 600))], haltAt: [], loop: false })
         break
       }
+      case 'wiretap':
+        // As a planner might: 150 m off the trail, so the app's road snap (onRoad) is what is tested.
+        instructions.push({ ...base, grid: options.asPlanner ? g([at[0] + 150, at[1]]) : g(at) })
+        break
       case 'mobileMortar':
       case 'poo':
         instructions.push({ ...base, targetGrid: g(away(at, 1500)) })

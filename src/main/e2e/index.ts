@@ -29,7 +29,7 @@ import type { AggressorId } from '../../shared/aggressors'
 import { getGuidance } from '../../shared/guidance'
 import { isStale } from '../../shared/briefing'
 import { getProfile, type ProfileId } from '../../shared/profiles'
-import { firstCycleOf, startingGameTime, type Mission } from '../../shared/mission'
+import { emplacedCount, firstCycleOf, startingGameTime, type Mission } from '../../shared/mission'
 import { buildWorld, closeCycle, prepareMission, remainOvernight, type RunResult, type Words } from '../../shared/runThrough'
 import { readImport, validateImport } from '../../shared/rw2/importDocument'
 import { checkExport, readExport } from '../../shared/rw2/exportDocument'
@@ -81,6 +81,9 @@ interface Options {
   contactDwell: number
   // perf: answer convoys and Logistics Routes as a planner would, so the app's road checks are what is tested.
   asPlanner: boolean
+  // On the first day of the first mission with a RON, the test player emplaces a claymore and a mine (directive
+  // `emplace`), so the next day tests Emplaced Munitions carried over the night.
+  emplace: boolean
 }
 
 function options(argv: string[]): Options {
@@ -120,7 +123,8 @@ function options(argv: string[]): Options {
     spacing: Math.max(500, Number(arg('spacing') ?? 1200) || 1200),
     dwell: Math.max(25, Number(arg('dwell') ?? 60) || 60),
     contactDwell: Math.max(25, Number(arg('contact-dwell') ?? 120) || 120),
-    asPlanner: flag('as-planner')
+    asPlanner: flag('as-planner'),
+    emplace: flag('emplace')
   }
 }
 
@@ -659,9 +663,11 @@ async function main(): Promise<number> {
         everySystem: true,
         fields: (p, w) => mapTools.fields(opt.map, p, w),
         offRoad: (p, m, r, g) => mapTools.offRoad(opt.map, p, m, r, g),
-        clearSpot: (p, r, g) => mapTools.clearSpot(opt.map, p, r, g),
+        clearSpot: (p, r, g, avoid, awayBy, flatOnly) => mapTools.clearSpot(opt.map, p, r, g, avoid, awayBy, flatOnly),
         waterPath: (from, to) => mapTools.route(opt.map, from, to, 'boat')?.points,
-        roadChain: (from, anchor, stops, to, options) => mapTools.roadChain(opt.map, from, anchor, stops, to, options)
+        roadChain: (from, anchor, stops, to, options) => mapTools.roadChain(opt.map, from, anchor, stops, to, options),
+        nearRoad: (pos, kinds, within) => mapTools.nearRoad(opt.map, pos, kinds, within),
+        nearChannel: (pos, least, most, within) => mapTools.nearChannel(opt.map, pos, least, most, within)
       })
       if (mission.instructions.length === 0) {
         report.perf.skipped.push(`${systems.join(', ')}: nothing could be built.`)
@@ -748,6 +754,11 @@ async function main(): Promise<number> {
           else check(now.overrides.status === 'destroyed' ? 'pass' : 'fail', `Objective ${target}, destroyed on day ${day - 1}, is sent as ${String(now.overrides.status ?? 'its default status')} on day ${day}.`)
         }
       }
+      // Checked whenever munitions were emplaced, even when the directive failed on another count (a claymore's owner).
+      if (before.directives.some(([v]) => v === 'emplace')) {
+        const carried = emplacedCount(mission)
+        check(carried > 0 ? 'pass' : 'fail', `Emplaced Munitions: ${carried} munition(s) left on day ${day - 1} are carried to day ${day}.`)
+      }
       const kept = before.instructions.filter((i) => !before.directives.some(([v, t]) => v === 'kill' && t === i.id)).map((i) => i.id)
       const lost = kept.filter((k) => !mission.instructions.some((i) => i.id === k))
       check(lost.length === 0 ? 'pass' : 'warn', lost.length === 0 ? `Day ${day} keeps every instruction of day ${day - 1} under the same ID.` : `Day ${day} dropped instructions: ${lost.join(', ')}.`)
@@ -787,6 +798,11 @@ async function main(): Promise<number> {
       mission.instructions.map((i) => ({ id: i.id, type: i.type, scenery: i.scenery, status: typeof i.overrides.status === 'string' ? i.overrides.status : undefined })),
       lastDay
     )
+    // Emplaced Munitions: placed on day 1 of mission 1 when it has a RON, at its first instruction's grid.
+    if (opt.emplace && !directives && missionNo === 1 && day === 1 && !lastDay) {
+      const at = mission.instructions.find((i) => /^\d{8}$/.test(i.grid))?.grid
+      if (at) s.directives.push(['emplace', at])
+    }
     const directivesFile = join(folder, 'directives.txt')
     if (s.directives.length) {
       writeFileSync(directivesFile, writeDirectives(s.directives), 'utf8')

@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest'
 import { directivesFor, expectedAfter, parseRpt, runFolderOf, simulateGame, writeDirectives } from '../src/shared/e2e/harness'
 import { readExport } from '../src/shared/rw2/exportDocument'
+import { emplacedFrom } from '../src/shared/mission'
+import { parseSqf } from '../src/shared/sqf/codec'
 
 const importText = (ids: [string, string][]) =>
   `[["header",[["type","import"],["campaignId","RW_E2E_1"],["map","rtbf_tien_giang"],["cycle",3],["formatVersion",1]]],["state",[]],["instructions",[${ids
@@ -22,6 +24,16 @@ describe('end-to-end harness', () => {
     expect(expectedAfter('kill', 'footPatrol', doc.results.get('footPatrol_3_1'))!.ok).toBe(true)
     // RW_2 reports no "wiped" status for a patrol: kia reaches its groupSize.
     expect(doc.results.get('footPatrol_3_1')!.get('status')).toBeUndefined()
+  })
+
+  it('emplaces a claymore and a mine, reported under the result the next day takes back', () => {
+    const sim = simulateGame(importText([['footPatrol', 'footPatrol_3_1']]), [['emplace', '04520873']], 'r2')
+    const run = parseRpt(sim.rpt)
+    expect(run.directives).toEqual([expect.objectContaining({ verb: 'emplace', target: '04520873', ok: true })])
+    const rows = (parseSqf(emplacedFrom(readExport(run.export!).doc)!) as [string, unknown][][]).map((r) => new Map(r))
+    expect(rows.map((r) => r.get('ammo'))).toEqual(['ClaymoreDirectionalMine_Remote_Ammo', 'APERSMine_Range_Ammo'])
+    expect(rows[0]!.get('pos')).toEqual([4520, 8730, 0])
+    expect(rows[0]!.get('owner')).not.toBe('')
   })
 
   it('rebuilds an export split into parts and lines, keeping spaces', () => {

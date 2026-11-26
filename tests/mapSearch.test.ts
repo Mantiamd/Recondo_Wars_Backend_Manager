@@ -6,9 +6,9 @@ import { seedBundledMaps } from '../src/main/mapLibrary'
 import { MapTools } from '../src/main/mapTools'
 import { MapStore } from '../src/main/storage/mapStore'
 import { cleanPlace } from '../src/shared/mapLibrary'
-import { stagesOnRoads, type RoadChainLookup } from '../src/shared/aiDraft'
+import { gridToPoint, onRoad, stagesOnRoads, type RoadChainLookup } from '../src/shared/aiDraft'
 import type { DraftedStage } from '../src/shared/answers'
-import { bearing, distance, distanceTo, findRoute, flatSitesNear, gridOf, nearest, nearestClearSpot, nearestFlatClearSpot, offRoadSpot, positionOf, roadChain, siteClearOf, summarizeArea, summarizeSquares, type Terrain } from '../src/shared/mapSearch'
+import { bearing, distance, distanceTo, findRoute, flatSitesNear, gridOf, nearest, nearestClearSpot, nearestFlatClearSpot, offRoadSpot, positionOf, roadChain, siteClearOf, summarizeArea, summarizeSquares, type Point, type Terrain } from '../src/shared/mapSearch'
 import type { MapFeature } from '../src/shared/rw2/mapIndex'
 
 // A small network:   n0 --trail-- n1 --road-- n2      n3 --trail-- n4 (not connected to the rest)
@@ -289,6 +289,42 @@ describe('the official maps', () => {
     tools = new MapTools(store)
   })
   afterAll(() => rmSync(dir, { recursive: true, force: true }))
+
+  it('puts a wiretap on the trail RW_2 lays its poles along (overnight 2026-11-26: 167 m off on Oscar Eight)', () => {
+    const near = (pos: Point, kinds: readonly string[], within: number) => tools.nearRoad('rtbf_oscar_eight', pos, kinds, within)
+    const settings = { roadTypes: ['trail', 'track', 'road', 'mainroad', 'hidden'], snapRadius: 100 }
+    const moved = onRoad('08001144', settings, near)
+    expect('fatal' in moved).toBe(false)
+    if ('fatal' in moved) return
+    expect(moved.moved).toBeGreaterThan(100)
+    expect(moved.moved).toBeLessThan(250)
+    // Now RW_2's own snap finds a road well within its radius, and a second pass leaves it alone.
+    expect(onRoad(moved.grid, settings, near)).toEqual({ grid: moved.grid, moved: 0 })
+    expect(near(gridToPoint(moved.grid)!, ['HIDE', 'TRACK', 'ROAD', 'MAIN ROAD', 'TRAIL'], 100)!.distance).toBeLessThan(15)
+  })
+
+  it('puts a waterway ambush on a channel RW_2 can use and a gun pit on dry ground (overnight 2026-11-26, U Minh)', () => {
+    // RW_2 measured a 58 m channel at 06920551 and skipped the ambush (4 to 55 m only).
+    const water = tools.nearChannel('rtbf_u_minh_forest', gridToPoint('06920551')!, 4, 55, 500)
+    expect(water).toBeDefined()
+    // The fix check put it at 04640595, where RW_2 measured 103.5 m (beside a junction): that point is not used now.
+    const again = tools.nearChannel('rtbf_u_minh_forest', gridToPoint('04570594')!, 4, 55, 500)
+    // Every narrow stretch there lies by a junction or a wider reach, so it is left out rather than sent to be skipped.
+    if (again) expect(distance(again.pos, gridToPoint('04640595')!)).toBeGreaterThan(40)
+    // The fix check's other ambush, which RW_2 built on a 22.5 m river, still finds its channel close by.
+    expect(tools.nearChannel('rtbf_u_minh_forest', gridToPoint('05680708')!, 4, 55, 500)!.distance).toBeLessThan(150)
+    // Static Defense site 2 at 05600172 was on water; the clear-spot search moves it onto dry ground.
+    const spot = tools.clearSpot('rtbf_u_minh_forest', gridToPoint('05600172')!, 10, 5)
+    expect(spot).toBeDefined()
+    expect(spot!.moved).toBeGreaterThan(0)
+    // Its pair's first gun at 05520172 took the nearest flat site; the second keeps 30 m from it.
+    const first = tools.clearSpot('rtbf_u_minh_forest', gridToPoint('05520172')!, 10, 5)!
+    const second = tools.clearSpot('rtbf_u_minh_forest', gridToPoint('05600172')!, 10, 5, [first.pos], 30)!
+    expect(distance(first.pos, second.pos)).toBeGreaterThanOrEqual(30)
+    // The fix check's 05680440 was a plain grid square on water RW_2 sees and the index does not: flat sites only now.
+    const pit = tools.clearSpot('rtbf_u_minh_forest', gridToPoint('05680440')!, 10, 5, [gridToPoint('05600440')!], 30, true)
+    if (pit) expect(pit.grid).not.toBe('05680440')
+  })
 
   it('all load', () => {
     expect(store.list().map((m) => [m.worldName, m.worldSize])).toEqual([

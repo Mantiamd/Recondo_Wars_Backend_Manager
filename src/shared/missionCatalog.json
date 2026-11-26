@@ -19,7 +19,7 @@
     },
     {
       "id": "waterwayAmbush",
-      "placement": "On a river or canal the players are likely to travel by boat."
+      "placement": "On a river or canal the players are likely to travel by boat, 4 to 55 m wide where it stands (RW_2 skips a wider or narrower one)."
     },
     {
       "id": "boobyTrapArea",
@@ -192,6 +192,10 @@
   ],
   "dryGridNote": "Systems RW_2 skips when their grid is on water that are not sites of their own (objectives and compositions are already moved): the app moves each to the nearest flat site of the Map Index clear of roads, trails, water and buildings, since RW_2 measured those on dry ground and the water list misses ponds and low hollows.",
   "dryGrid": ["areaPatrol"],
+  "onRoadNote": "Systems RW_2 builds on the road nearest their grid, within their snapRadius, over their roadTypes (a Wiretap's poles go along it), and skips when there is none: the app moves the grid onto the nearest road of those types when it is more than half the snap radius off, up to maxMove metres, and leaves the instruction out when there is none that near (overnight 2026-11-26: a wiretap 167 m from Oscar Eight's nearest trail).",
+  "onRoad": { "systems": ["wiretap"], "maxMove": 500 },
+  "onChannelNote": "Systems RW_2 builds on a river channel only of a certain width, measured where it stands (a Waterway Ambush: 4 to 55 m, RW_fnc_wyReach in fn_wyCreate), and skips otherwise: the app moves the grid onto the nearest waterway whose whole Map Index width lies inside that range (maxWidth at most maxWidth, minWidth at least minWidth), up to maxMove metres, and leaves the instruction out when there is none (overnight 2026-11-26: a 58 m channel on U Minh).",
+  "onChannel": { "systems": ["waterwayAmbush"], "minWidth": 4, "maxWidth": 55, "maxMove": 500 },
   "steersStraightNote": "Systems RW_2 steers in a straight line from point to point (Waterway Ambience keeps its boats exactly on the planned route), so a leg that cuts a bend runs them aground. The app lays each leg between the planner's points along the waterway, with a point at least every stepMetres and at every bend; the planner's pause points stay on their own waypoints.",
   "steersStraight": {
     "systems": ["waterwayAmbience"],

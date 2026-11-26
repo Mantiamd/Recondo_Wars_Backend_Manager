@@ -105,6 +105,9 @@ export function steeredAlong(start: string, waypoints: string[], haltAt: number[
 // Checks a chain of stops RW_2 drives between on the roads (MapTools.roadChain); undefined when the map is not known.
 export type RoadChainLookup = (from: Point | 'edge', anchor: Point, stops: Point[], to: Point | 'edge', options: Omit<RoadChainOptions, 'worldSize'>) => RoadChain | string | undefined
 
+// The point on the nearest road of these kinds within so many metres (MapTools.nearRoad); undefined when none.
+export type NearRoadLookup = (pos: Point, kinds: readonly string[], within: number) => { pos: Point; distance: number } | undefined
+
 // RW_2's road type words (RW_fnc_rnParseTypes) as the Map Index's kinds.
 const ROAD_KINDS: Record<string, string> = { trail: 'TRAIL', track: 'TRACK', road: 'ROAD', mainroad: 'MAIN ROAD', hidden: 'HIDE' }
 const kindsOf = (words: readonly string[]) => [...new Set(words.flatMap((w) => ROAD_KINDS[w.toLowerCase().replace(/\s/g, '')] ?? []))]
@@ -160,6 +163,24 @@ export function onRoadChain(drafted: DraftedAnswers, grid: string, settings: Rec
   }
   return notes.length > 0 ? { answers, notes } : undefined
 }
+
+// For a system RW_2 builds on the road nearest its grid within its snapRadius, over its roadTypes (missionCatalog
+// onRoad, a Wiretap): the grid moved onto the nearest such road when it is more than half the snap radius off, so
+// RW_2 still finds it; `fatal` when there is none within maxMove.
+export function onRoad(grid: string, settings: Record<string, unknown>, near: NearRoadLookup): { grid: string; moved: number } | { fatal: string } {
+  const at = gridToPoint(grid)
+  if (!at) return { grid, moved: 0 }
+  const words = Array.isArray(settings.roadTypes) ? settings.roadTypes.filter((w): w is string => typeof w === 'string') : []
+  const kinds = kindsOf(words.length > 0 ? words : catalog.roadChain.defaultRouteTypes)
+  const snap = typeof settings.snapRadius === 'number' ? Math.max(10, settings.snapRadius) : 100
+  const road = near(at, kinds, catalog.onRoad.maxMove)
+  if (!road) return { fatal: `RW_2 would find no road or trail of its types (${words.join(', ') || 'the default'}) within ${snap} m of it, and none lies within ${catalog.onRoad.maxMove} m` }
+  if (road.distance <= snap / 2) return { grid, moved: 0 }
+  return { grid: gridOf([Math.round(road.pos[0]), Math.round(road.pos[1])]), moved: Math.max(1, Math.round(road.distance)) }
+}
+
+// How far apart two Static Defense guns are kept when the app moves their pits.
+const GUN_APART = 30
 
 const LEG_TYPES = ['boat', 'truck', 'carry']
 
@@ -313,7 +334,7 @@ export interface MapLookups {
   offRoad?(pos: Point, metres: number, radius: number, gap: number): OffRoadSpot | undefined
   // The nearest spot where any other composition's edge is `gap` metres from every road, trail and waterway, with
   // no building inside it. Optional: without these the composition stays at the planner's grid.
-  clearSpot?(pos: Point, radius: number, gap: number): ClearSpot | undefined
+  clearSpot?(pos: Point, radius: number, gap: number, avoid?: Point[], awayBy?: number, flatOnly?: boolean): ClearSpot | undefined
 }
 
 const round = (n: number) => Math.round(n)
@@ -631,6 +652,10 @@ export interface DraftOptions {
   waterPath?: (from: Point, to: Point) => Point[] | undefined
   // Checks a convoy's start, points and end against the road network (MapTools.roadChain; missionCatalog roadChain).
   roadChain?: RoadChainLookup
+  // The nearest road of these kinds within so many metres (MapTools.nearRoad; missionCatalog onRoad).
+  nearRoad?: NearRoadLookup
+  // The nearest waterway of a width between two values within so many metres (MapTools.nearChannel; missionCatalog onChannel).
+  nearChannel?: (pos: Point, minWidth: number, maxWidth: number, within: number) => { pos: Point; distance: number } | undefined
   // The game time the mission is played at, for how old each wreckage is; the mission's own clock when not given.
   now?: string
   // Lays wrecks beside the map's roads (MapTools.roadside); without it each stays where it was lost.
@@ -725,12 +750,29 @@ export function draftToMission(reply: DraftReply, current: Mission, assets: Camp
       const wanted = Array.isArray(drafted.sites) && drafted.sites.length > 0 ? drafted.sites : [drafted.grid]
       const asked = wanted.filter((g) => !insideBase(g, bases))
       if (asked.length < wanted.length) dropped.push(`${name}: ${wanted.length - asked.length} gun site(s) inside the ground kept clear around a base were left out.`)
-      const { sites, kept } = gunSites(asked, aaGunsOf(assets, made.faction, made.tier), profileId, random)
+      // Each gun pit on dry ground clear of roads, water and buildings (RW_2 skips a site on water).
+      // Each kept GUN_APART metres from the guns placed before it, so two never share one spot.
+      // Only the Map Index's flat sites, which RW_2 measured on dry ground: a plain grid square may be a pond the
+      // water list misses (overnight 2026-11-26), so a gun with no flat site in reach is left out.
+      const taken: Point[] = []
+      const dry = asked.flatMap((g) => {
+        const at = options.clearSpot ? gridToPoint(g) : undefined
+        if (!at) return [g]
+        const spot = options.clearSpot!(at, catalog.ownSiteRadius, SITE_GAP, taken, GUN_APART, true)
+        if (!spot) {
+          dropped.push(`${name}: the gun site at ${g} was left out, because no flat dry ground clear of roads, trails, water and the other guns lies within 300 m.`)
+          return []
+        }
+        if (spot.moved > 0) dropped.push(`${name}: a gun site moved ${spot.moved} m from ${g} to ${spot.grid}, onto flat dry ground clear of roads, trails and water.`)
+        taken.push(spot.pos)
+        return [spot.grid]
+      })
+      const { sites, kept } = gunSites(dry, aaGunsOf(assets, made.faction, made.tier), profileId, random)
       if (kept.length === 0) {
         dropped.push(`${name}: no gun was given a grid.`)
         continue
       }
-      if (kept.length < asked.length) dropped.push(`${name}: ${asked.length - kept.length} gun site(s) had no proper grid and were left out.`)
+      if (kept.length < dry.length) dropped.push(`${name}: ${dry.length - kept.length} gun site(s) had no proper grid and were left out.`)
       if (drafted.composition) dropped.push(`${name}: Static Defense takes no composition from the library, so the mod’s own is used.`)
       mission.instructions.push({
         ...made,
@@ -798,6 +840,33 @@ export function draftToMission(reply: DraftReply, current: Mission, assets: Camp
       else dropped.push(`${name}: no spot within 300 m of ${grid} clear of ${off}${trucks}, so it stays where the planner put it.`)
     } else if (at && placed && site!.offRoad && options.offRoad) {
       dropped.push(`${name}: no spot near ${grid} ${site!.offRoad} m off a road or trail and clear of water and buildings, so it stays where the planner put it.`)
+    }
+    // A system RW_2 builds on the road nearest its grid (a Wiretap) goes onto one, or RW_2 skips it.
+    if (options.nearRoad && catalog.onRoad.systems.includes(type)) {
+      const road = onRoad(grid, { ...Object.fromEntries((systemFor('instruction', type)?.settings ?? []).map((x) => [x.key, x.default])), ...made.overrides, ...authorSettings(type, profileId) }, options.nearRoad)
+      if ('fatal' in road) {
+        dropped.push(`${name}: left out, because ${road.fatal}.`)
+        continue
+      }
+      if (road.moved) {
+        dropped.push(`${name}: moved ${road.moved} m from ${grid} to ${road.grid}, onto the nearest road or trail its poles can follow.`)
+        grid = road.grid
+      }
+    }
+    // A system RW_2 builds only on a channel of a certain width (a Waterway Ambush) goes onto one, or RW_2 skips it.
+    if (options.nearChannel && catalog.onChannel.systems.includes(type)) {
+      const at = gridToPoint(grid)
+      const { minWidth, maxWidth, maxMove } = catalog.onChannel
+      const water = at ? options.nearChannel(at, minWidth, maxWidth, maxMove) : undefined
+      if (at && !water) {
+        dropped.push(`${name}: left out, because RW_2 needs a channel ${minWidth} to ${maxWidth} m wide and none lies within ${maxMove} m of ${grid}.`)
+        continue
+      }
+      if (water && water.distance > 10) {
+        const to = gridOf([Math.round(water.pos[0]), Math.round(water.pos[1])])
+        dropped.push(`${name}: moved ${Math.round(water.distance)} m from ${grid} to ${to}, onto the nearest channel ${minWidth} to ${maxWidth} m wide.`)
+        grid = to
+      }
     }
     const steered =
       options.waterPath && catalog.steersStraight.systems.includes(type) && (drafted.waypoints ?? []).length > 0

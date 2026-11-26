@@ -1,6 +1,7 @@
 import { roadsideWrecks, WRECKS, type How, type Loss, type RoadsideWreck, type WreckStage } from '../shared/aftermath'
 import { ROUTE_MODES, type MapLayers, type MapProbe, type Nearby, type RouteMode } from '../shared/mapLibrary'
 import {
+  alongPath,
   distanceTo,
   findRoute,
   fieldsNear,
@@ -111,14 +112,19 @@ export class MapTools {
   // waterway, and no building in its cleared ground (the mod never clears buildings). A flat site from the Map Index
   // comes first, because RW_2 measured it on dry ground and the water list misses ponds and shallow or narrow water
   // (the mod skips an objective whose grid is on water); any clear grid square only when no flat site in reach is.
-  clearSpot(worldName: string, pos: Point, radius: number, gap: number): ClearSpot | undefined {
+  // `avoid`: spots already taken (another gun of the same pair), which the result keeps `apart` metres from.
+  // `flatOnly`: only the Map Index's flat sites, which RW_2 measured on dry ground (the water list misses ponds and
+  // hollows), never a plain grid square; undefined when none in reach passes.
+  clearSpot(worldName: string, pos: Point, radius: number, gap: number, avoid: Point[] = [], awayBy = 0, flatOnly = false): ClearSpot | undefined {
     const terrain = this.terrain(worldName)
     if (!terrain) return undefined
     const maxMove = 300
     const { roads, water, buildings } = this.around(terrain, pos, maxMove + radius + gap + 200)
     const apart = siteClearOf(roads, water, radius, gap)
-    const clear = (q: Point) => apart(q) && buildings.every((b) => Math.hypot(b[0] - q[0], b[1] - q[1]) >= radius + 3)
-    return nearestFlatClearSpot(terrain.lists['flatAreas.sites'] ?? [], pos, clear, { maxMove }) ?? nearestClearSpot(pos, clear, { maxMove })
+    const clear = (q: Point) =>
+      apart(q) && buildings.every((b) => Math.hypot(b[0] - q[0], b[1] - q[1]) >= radius + 3) && avoid.every((a) => Math.hypot(a[0] - q[0], a[1] - q[1]) >= awayBy)
+    const flat = nearestFlatClearSpot(terrain.lists['flatAreas.sites'] ?? [], pos, clear, { maxMove })
+    return flat ?? (flatOnly ? undefined : nearestClearSpot(pos, clear, { maxMove }))
   }
 
   // Wrecks lost on a road or route, set beside the road where each was lost (aftermath.ts), clear of water and of
@@ -180,6 +186,48 @@ export class MapTools {
     const terrain = this.terrain(worldName)
     if (!terrain) return undefined
     return roadChain(terrain.lists['roads.lines'] ?? [], from, anchor, stops, to, { ...options, worldSize: terrain.worldSize })
+  }
+
+  // The point on the nearest road of these kinds (the Map Index's own: MAIN ROAD, ROAD, TRACK, HIDE, TRAIL) within
+  // `within` metres, for a system RW_2 builds on the road nearest its grid. Undefined when none, or the map is unknown.
+  nearRoad(worldName: string, pos: Point, kinds: readonly string[], within: number): { pos: Point; distance: number } | undefined {
+    const terrain = this.terrain(worldName)
+    const found = terrain ? nearest(terrain.lists['roads.lines'] ?? [], pos, { kinds: [...kinds], maxDistance: within, limit: 1 })[0] : undefined
+    return found ? { pos: found.pos, distance: found.distance } : undefined
+  }
+
+  // The nearest point, within `within` metres, on a waterway whose whole width (the Map Index's minWidth to maxWidth)
+  // lies between these, for a system RW_2 builds only on a channel of that width. RW_2 measures the water around the
+  // exact point (fn_wyReach: rays out to 60 m, the shortest crossing is the width), so a point near the line's ends
+  // or near another waterway (a junction, a pool, a wide reach) reads wider: such points are not used. Undefined
+  // when none, or the map is unknown.
+  nearChannel(worldName: string, pos: Point, minWidth: number, maxWidth: number, within: number): { pos: Point; distance: number } | undefined {
+    const terrain = this.terrain(worldName)
+    if (!terrain) return undefined
+    const lines = terrain.lists['water.lines'] ?? []
+    const width = (f: MapFeature) => num(f.data.maxWidth) || num(f.data.avgWidth) || num(f.data.width)
+    const fits = (f: MapFeature) => {
+      const most = width(f)
+      const least = num(f.data.minWidth) || most
+      return most > 0 && most <= maxWidth && least >= minWidth
+    }
+    const reach = 60
+    let best: { pos: Point; distance: number } | undefined
+    for (const line of lines) {
+      if (!fits(line) || (distanceTo(line, pos) ?? Infinity) > within) continue
+      const points = pointsOf(line)
+      if (points.length < 2) continue
+      const ends = [points[0]!, points.at(-1)!]
+      const others = lines.filter((f) => f !== line && (distanceTo(f, pos) ?? Infinity) <= within + 300)
+      for (const q of alongPath(points, 10)) {
+        const d = Math.hypot(q[0] - pos[0], q[1] - pos[1])
+        if (d > within || (best && d >= best.distance)) continue
+        if (ends.some((e) => Math.hypot(e[0] - q[0], e[1] - q[1]) < reach + 20)) continue
+        if (others.some((f) => (distanceTo(f, q) ?? Infinity) - width(f) / 2 < reach + 20)) continue
+        best = { pos: q, distance: d }
+      }
+    }
+    return best
   }
 
   // Flat ground near a point that fits at least the radius asked for, nearest first.

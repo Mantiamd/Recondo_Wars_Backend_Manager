@@ -229,7 +229,9 @@ export function runFolderOf(stdout: string): string | undefined {
 
 // ---- Directives: scripted outcomes for a run (TEST_HARNESS.md section 6).
 
-export type Directive = [verb: 'destroy' | 'kill' | 'complete' | 'contact', target: string]
+// `emplace` (after the tour, at a grid): the test player places a claymore and an APERS mine there through ACE, so
+// RW_2's Emplaced Munitions reports them under the result `emplaced` and the next day's import carries them back.
+export type Directive = [verb: 'destroy' | 'kill' | 'complete' | 'contact' | 'emplace', target: string]
 
 // What RW_2's export reports, as its own code writes it (fn_objectiveResult.sqf and each system's report): every
 // objective result starts with type, status, progress, grid, completedBy, completedAt, detected, kia, enemyKilled,
@@ -261,7 +263,7 @@ const GROUP_SIZE = 8
 
 // What the export should say of an instruction after a directive, for the report. undefined: nothing to check.
 export function expectedAfter(verb: Directive[0], type: string, fields: Map<string, SqfValue> | undefined): { ok: boolean; saw: string; want: string } | undefined {
-  if (verb === 'contact') return undefined
+  if (verb === 'contact' || verb === 'emplace') return undefined
   if (!fields) return { ok: false, saw: 'no result', want: 'a result' }
   const status = fields.get('status')
   if (verb === 'destroy' || verb === 'complete') {
@@ -394,6 +396,19 @@ export function simulateGame(importText: string, directives: Directive[], runId:
     results.push([ins.id, fields])
   })
   for (const [verb, target] of directives) {
+    if (verb === 'emplace') {
+      // A claymore and a mine left armed beside the grid, as RW_2's tracker reports them.
+      const half = target.length / 2
+      const at = [Number(target.slice(0, half)) * 10 ** (5 - half), Number(target.slice(half)) * 10 ** (5 - half)] as const
+      // Each munition as RW_2's export writes it (fn_emReport): named fields, the claymore linked to the player's clacker.
+      const row = (ammo: string, magazine: string, trigger: string, dx: number, owner: string): SqfValue => [
+        ['ammo', ammo], ['magazine', magazine], ['trigger', trigger], ['pos', [at[0] + dx, at[1], 0]], ['vectorDirUp', [[0, 1, 0], [0, 0, 1]]], ['owner', owner], ['detonator', owner ? 'ACE_Clacker' : ''], ['side', 'west']
+      ]
+      results.push(['emplaced', [['type', 'emplacedMunitions'], ['munitions', [row('ClaymoreDirectionalMine_Remote_Ammo', 'ClaymoreDirectionalMine_Remote_Mag', 'Command', 0, '76561190000000000'), row('APERSMine_Range_Ammo', 'APERSMine_Range_Mag', 'PressurePlate', 3, '')]]]])
+      t(`RWT DIRECTIVE OK emplace ${target} : simulated`)
+      dirOut.push({ verb, id: target, ok: true, detail: 'simulated' })
+      continue
+    }
     if (verb === 'contact') {
       // After the tour, as the runner does: the player revealed at the grid, and what answers comes in.
       perf('before', target, 'contact')

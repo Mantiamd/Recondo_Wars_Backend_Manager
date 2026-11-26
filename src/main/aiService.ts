@@ -167,7 +167,7 @@ export class AiService {
       route: (from, to, mode) => this.mapTools.route(mapName, from, to, mode),
       fields: (pos, within) => this.mapTools.fields(mapName, pos, within),
       offRoad: (pos, metres, radius, gap) => this.mapTools.offRoad(mapName, pos, metres, radius, gap),
-      clearSpot: (pos, radius, gap) => this.mapTools.clearSpot(mapName, pos, radius, gap),
+      clearSpot: (pos, radius, gap, avoid, awayBy, flatOnly) => this.mapTools.clearSpot(mapName, pos, radius, gap, avoid, awayBy, flatOnly),
       places: () => placesForAi(mapName, this.maps.get(mapName)?.places ?? [])
     }
   }
@@ -650,7 +650,7 @@ export class AiService {
       route: (from, to, mode) => this.mapTools.route(mission.map, from, to, mode),
       fields: (pos, within) => this.mapTools.fields(mission.map, pos, within),
       offRoad: (pos, metres, radius, gap) => this.mapTools.offRoad(mission.map, pos, metres, radius, gap),
-      clearSpot: (pos, radius, gap) => this.mapTools.clearSpot(mission.map, pos, radius, gap),
+      clearSpot: (pos, radius, gap, avoid, awayBy, flatOnly) => this.mapTools.clearSpot(mission.map, pos, radius, gap, avoid, awayBy, flatOnly),
       places: () => placesForAi(mission.map, map.places)
     }
     // The run is filed under the campaign's current cycle, which is the one whose spending it counts against.
@@ -683,6 +683,8 @@ export class AiService {
         clearSpot: lookups.clearSpot,
         waterPath: (from, to) => lookups.route(from, to, 'boat')?.points,
         roadChain: (from, anchor, stops, to, options) => this.mapTools.roadChain(mission.map, from, anchor, stops, to, options),
+        nearRoad: (pos, kinds, within) => this.mapTools.nearRoad(mission.map, pos, kinds, within),
+        nearChannel: (pos, least, most, within) => this.mapTools.nearChannel(mission.map, pos, least, most, within),
         now: mission.time ?? this.clock(campaignId, campaign),
         roadside: (losses, how, stage, seed) => this.mapTools.roadside(mission.map, losses, how, stage, seed),
         sites: this.missions.sitesFor(campaignId),
