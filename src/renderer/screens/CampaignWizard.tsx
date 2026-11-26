@@ -5,6 +5,7 @@ import { startingCampaignAssets, type CampaignAssets } from '../../shared/assets
 import { cleanCampaignName, MAX_CAMPAIGN_NAME, type CampaignSummary } from '../../shared/campaign'
 import { getGuidance } from '../../shared/guidance'
 import { isWorldName, mapLabel, MAPS, MAX_CAMPAIGN_MAPS } from '../../shared/maps'
+import { MAP_SETS, type MapSet } from '../../shared/mapSets'
 import { formatGameTime, isGameTime, MAX_GUIDANCE, startingGameTime } from '../../shared/mission'
 import { membersFrom, setUpSingle, singleSetupProblem, type SingleSetup } from '../../shared/single'
 import type { RosterView } from '../../shared/roster'
@@ -100,6 +101,14 @@ export function CampaignWizard({
         ? current.filter((m) => m.toLowerCase() !== worldName.toLowerCase())
         : [...current, worldName]
     )
+  }
+
+  // A map set (mapSets.ts) is chosen whole: every one of its maps, or none.
+  const hasAll = (set: MapSet) => set.tiles.every((t) => maps.some((m) => m.toLowerCase() === t.map.toLowerCase()))
+  const toggleSet = (set: MapSet) => {
+    setMapsTouched(true)
+    const inSet = (m: string) => set.tiles.some((t) => t.map.toLowerCase() === m.toLowerCase())
+    setMaps((current) => (hasAll(set) ? current.filter((m) => !inSet(m)) : [...current.filter((m) => !inSet(m)), ...set.tiles.map((t) => t.map)]))
   }
 
   const addCustomMap = () => {
@@ -233,6 +242,18 @@ export function CampaignWizard({
             <>
               <fieldset className="profiles">
                 <legend>{single ? 'Map: where the mission is played' : 'Area of operations: maps to involve'}</legend>
+                {!single &&
+                  MAP_SETS.map((set) => (
+                    <label key={set.id} className={hasAll(set) ? 'profile-card chosen' : 'profile-card'}>
+                      <input type="checkbox" checked={hasAll(set)} onChange={() => toggleSet(set)} />
+                      <strong>{set.label}</strong>
+                      <span>{set.description}</span>
+                      <span className="muted">
+                        {set.tiles.length} maps, one world: the enemy and its sites may lie on any of them, and the Operations Map can show them joined. Or tick
+                        just some of them below.
+                      </span>
+                    </label>
+                  ))}
                 {MAPS.map((m) => {
                   const chosen = maps.some((c) => c.toLowerCase() === m.worldName.toLowerCase())
                   return (

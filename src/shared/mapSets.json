@@ -1,0 +1,42 @@
+[
+  {
+    "id": "mo_cay",
+    "label": "Mo Cay (all six)",
+    "description": "Six Mekong Delta terrains of Mo Cay district that join edge to edge into one block three maps wide and two high, between the Co Chien and Ham Luong rivers. Rivers, canals and roads carry on across every edge.",
+    "columns": 3,
+    "rows": 2,
+    "tileMetres": 8192,
+    "tiles": [
+      {
+        "map": "rtbf_co_chien",
+        "column": 0,
+        "row": 0
+      },
+      {
+        "map": "rtbf_thanh_thoi",
+        "column": 1,
+        "row": 0
+      },
+      {
+        "map": "rtbf_an_dinh",
+        "column": 2,
+        "row": 0
+      },
+      {
+        "map": "rtbf_nhuan_phu_tan",
+        "column": 0,
+        "row": 1
+      },
+      {
+        "map": "rtbf_dinh_thuy",
+        "column": 1,
+        "row": 1
+      },
+      {
+        "map": "rtbf_ham_luong",
+        "column": 2,
+        "row": 1
+      }
+    ]
+  }
+]

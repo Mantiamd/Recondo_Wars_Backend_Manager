@@ -4,6 +4,7 @@ import type { CampaignSummary } from './campaign'
 import { choiceLabel, type BriefingGuidance } from './guidance'
 import { bearing, distance, gridOf, type Point } from './mapSearch'
 import { mapLabel } from './maps'
+import { reachOf } from './mapSets'
 import catalog from './missionCatalog.json'
 import { dayOf, firstCycleOf, formatGameTime, operatingArea, type Mission } from './mission'
 import type { CampaignProfile } from './profiles'
@@ -447,6 +448,13 @@ type Checked<T> = { value: T } | { problem: string }
 const isPoint = (value: unknown, worldSize: number): value is Point =>
   Array.isArray(value) && value.length === 2 && value.every((v) => typeof v === 'number' && Number.isFinite(v) && v >= 0 && v <= worldSize)
 
+// A point a line or string kept on this map may run to: inside the map, or for a map of a set anywhere in the set,
+// since a line drawn across an edge on the stitched map is kept on the map it starts on (mapSets.ts reachOf).
+const isReach = (value: unknown, map: TocMapInfo): value is Point => {
+  const r = reachOf(map.worldName, map.worldSize)
+  return Array.isArray(value) && value.length === 2 && value.every((v) => typeof v === 'number' && Number.isFinite(v)) && value[0] >= r.minX && value[0] <= r.maxX && value[1] >= r.minY && value[1] <= r.maxY
+}
+
 function words(value: unknown, label: string, max: number, required: boolean): Checked<string> {
   if (value === undefined || value === null) value = ''
   if (typeof value !== 'string') return { problem: `${label} must be text.` }
@@ -517,7 +525,7 @@ export function cleanStrokes(value: unknown, maps: TocMapInfo[], sheets: TocShee
     if (!sheets.some((s) => s.id === input.sheet)) return { problem: 'That overlay is not on the map any more.' }
     if (!PENS.includes(input.pen as Pen)) return { problem: 'Choose one of the grease pencils.' }
     if (!Array.isArray(input.points) || input.points.length < 2 || input.points.length > LIMITS.strokePoints) return { problem: 'That line is too short or too long to keep.' }
-    if (!input.points.every((p) => isPoint(p, map.worldSize))) return { problem: 'The line must stay inside the map.' }
+    if (!input.points.every((p) => isReach(p, map))) return { problem: 'The line must stay inside the map.' }
     strokes.push({ map: map.worldName, sheet: input.sheet as string, pen: input.pen as Pen, points: (input.points as Point[]).map(([x, y]) => [Math.round(x), Math.round(y)]) })
   }
   return { value: strokes }
@@ -530,7 +538,7 @@ export function cleanString(value: unknown, maps: TocMapInfo[]): Checked<NewMapS
   if (!map) return { problem: 'The string must be on one of the campaign maps.' }
   if (!Array.isArray(input.points) || input.points.length < 2) return { problem: 'A string needs a pin at each end.' }
   if (input.points.length > LIMITS.stringPins) return { problem: `A string takes ${LIMITS.stringPins} pins at most.` }
-  if (!input.points.every((p) => isPoint(p, map.worldSize))) return { problem: 'Every pin must be inside the map.' }
+  if (!input.points.every((p) => isReach(p, map))) return { problem: 'Every pin must be inside the map.' }
   return { value: { map: map.worldName, points: (input.points as Point[]).map(([x, y]) => [Math.round(x), Math.round(y)]) } }
 }
 

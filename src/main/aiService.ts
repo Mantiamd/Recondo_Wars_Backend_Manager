@@ -6,7 +6,9 @@ import { firstCycleOf } from '../shared/mission'
 import { StoryStore } from './storage/storyStore'
 import { checkSetup, readSetup, resolveAreaName, setupCampaignRequest } from '../shared/aiSetup'
 import { mapLabel } from '../shared/maps'
-import { draftMissionRequest, draftToMission, readDraft, runMapTool, type MapLookups } from '../shared/aiDraft'
+import { draftMissionRequest, draftToMission, readDraft, runJoinedMapTool, runMapTool, type MapLookups } from '../shared/aiDraft'
+import { joinedMapsView } from '../shared/mapLayout'
+import { joined } from '../shared/mapSets'
 import {
   checkProposal,
   cleanCycleLimit,
@@ -172,6 +174,18 @@ export class AiService {
     }
   }
 
+  // The map tools for a job across the campaign's joined maps (mapSets.ts): the job's own map for "", or another of the
+  // campaign's maps joined to it that has map data.
+  private joinedLookups(campaign: CampaignSummary, mapName: string): (map: string) => MapLookups | string {
+    return (which) => {
+      if (which === '' || which.toLowerCase() === mapName.toLowerCase()) return this.mapLookups(mapName)
+      const map = campaign.maps.find((m) => m.toLowerCase() === which.toLowerCase())
+      if (!map || !joined(map, mapName)) return `"${which}" is not one of the joined maps given. Use one of their world names, or "" for ${mapName}.`
+      if (!this.maps.get(map)) return `${mapLabel(map)} has no map data in the Map Library yet, so it cannot be read. Place things there only where you know the ground from what you were given.`
+      return this.mapLookups(map)
+    }
+  }
+
   private setting(campaignId: string, key: string): string | undefined {
     return this.campaigns.withDb(campaignId, (db) => (db.prepare('SELECT value FROM setting WHERE key = ?').get(key) as { value: string } | undefined)?.value)
   }
@@ -237,7 +251,7 @@ export class AiService {
     read: (text: string) => T | undefined,
     summaryOf: (value: T) => string,
     now: Date,
-    lookups?: MapLookups
+    lookups?: MapLookups | ((map: string) => MapLookups | string)
   ): Promise<{ ok: true; value: T; runId: number; cost: number } | { ok: false; message: string }> {
     const settings = this.access.settings()
     const base = { at: now.toISOString(), cycle: campaign.cycle, job: request.job, effort: settings.effort, prompt: `${request.system}\n\n---\n\n${request.user}` }
@@ -248,7 +262,7 @@ export class AiService {
         model: settings.model,
         effort: settings.effort,
         request,
-        ...(lookups ? { runTool: (name: string, input: unknown) => runMapTool(lookups, name, input) } : {})
+        ...(lookups ? { runTool: (name: string, input: unknown) => (typeof lookups === 'function' ? runJoinedMapTool(lookups, name, input) : runMapTool(lookups, name, input)) } : {})
       })
       const cost = estimateCost(reply.model, reply.usage)
       const value = reply.problem ? undefined : read(reply.text)
@@ -306,6 +320,7 @@ export class AiService {
       assets: this.campaigns.assets(campaign.id)!,
       state,
       profileId: campaign.profileId,
+      ...(joinedMapsView(campaign.maps) ? { joinedMaps: joinedMapsView(campaign.maps) } : {}),
       story: gmStoryOf(this.story.all(campaign.id)),
       rules: { gameMaster: ruleTexts(campaign.profileId, 'gameMaster'), bluforToc: ruleTexts(campaign.profileId, 'bluforToc'), opforCommander: ruleTexts(campaign.profileId, 'opforCommander') },
       // Each role's ideas go to one job here: the game master's to advanceWorld, the TOC's to findOpportunities.
@@ -349,7 +364,7 @@ export class AiService {
         { ...kept, kind: 'turn', title: `The enemy’s turn after cycle ${campaign.cycle}`, text: `${turn.value.assessment.trim()}${orders ? `\n\n${orders}` : ''}`.slice(0, 6000) },
         ...(turn.value.standingPlan?.trim() ? [{ ...kept, kind: 'plan' as const, title: 'The enemy commander’s standing plan', text: turn.value.standingPlan.trim().slice(0, 6000) }] : [])
       ])
-      const advance = await this.ask(campaign, advanceWorldRequest(forGameMaster, turn.value), readEvaluation, (v) => v.summary, now, this.mapLookups(mapName))
+      const advance = await this.ask(campaign, advanceWorldRequest(forGameMaster, turn.value), readEvaluation, (v) => v.summary, now, input.joinedMaps ? this.joinedLookups(campaign, mapName) : this.mapLookups(mapName))
       if (!advance.ok) return fail(`The enemy's turn was decided, but the world could not be advanced: ${advance.message}`)
 
       const data = this.world.data(campaignId, now)!
@@ -550,6 +565,7 @@ export class AiService {
     const settings = this.access.settings()
     const request = evaluateResultsRequest({
       campaign: { name: campaign.name, cycle: latest.mission.cycle, gameTime: latest.mission.time ?? campaign.gameTime, blufor: getProfile(campaign.profileId).label, enemy: getAggressor(campaign.aggressorId).label, ...(theaterView.theater ? { theater: theaterView.theater } : {}) },
+      ...(joinedMapsView(campaign.maps) ? { joinedMaps: joinedMapsView(campaign.maps) } : {}),
       mission: latest.mission,
       results: latest.rows,
       enablerReports: this.enablerReports(campaignId, campaign, latest.mission.cycle),
@@ -628,6 +644,7 @@ export class AiService {
     const request = draftMissionRequest({
       campaign: { name: campaign.name, cycle: mission.cycle, gameTime: this.clock(campaignId, campaign), blufor: getProfile(campaign.profileId).label, enemy: getAggressor(campaign.aggressorId).label },
       team: this.teamName(campaignId, now),
+      campaignMaps: campaign.maps,
       mission,
       assets,
       state,
@@ -739,6 +756,7 @@ export class AiService {
         ideas: ideaTexts(campaign.profileId, 'gameMaster', { job: 'setupCampaign' }),
         profileId: campaign.profileId,
         places: placesForAi(name, map.places),
+        campaignMaps: campaign.maps,
         guidance: typeof guidance === 'string' ? guidance.slice(0, 2000) : undefined
       })
       const asked = await this.ask(campaign, request, readSetup, (v) => v.summary, now, this.mapLookups(name))

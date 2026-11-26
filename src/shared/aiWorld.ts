@@ -1,4 +1,4 @@
-import { MAP_TOOLS } from './aiDraft'
+import { JOINED_MAP_TOOLS, MAP_TOOLS } from './aiDraft'
 import { EVALUATION_SCHEMA, storyView, type AiRequest, type EvaluationReply, type GmStory, type OpforStory } from './aiJobs'
 import { assetsFor } from './assets'
 import type { CampaignAssets } from './assets/campaign'
@@ -7,6 +7,7 @@ import type { BriefingGuidance } from './guidance'
 import type { BrieferRole, ProfileId } from './profiles'
 import prompts from './prompts.json'
 import { ideasView } from './ideas'
+import type { joinedMapsView } from './mapLayout'
 import type { RuleRole } from './rules'
 import { enemyKnowledge, gmSystemsView } from './systemGuidance'
 import type { PastMission } from './variety'
@@ -45,6 +46,8 @@ export interface WorldInput {
   story?: GmStory
   // The enemy commander's own record of its earlier turns. For the enemy commander's request.
   opforStory?: OpforStory
+  // How the campaign's maps join (mapLayout.ts), when two or more are one stretch of country. Geography only.
+  joinedMaps?: ReturnType<typeof joinedMapsView>
 }
 
 const current = (state: WorldState, side: string) => state.knowledge.filter((k) => k.values.side === side && k.values.status !== 'superseded')
@@ -128,6 +131,7 @@ export function opforTurnRequest(input: WorldInput): AiRequest {
     rulesFromTheCampaignAuthor: input.rules?.opforCommander ?? [],
     ...ideasView(input.ideas?.opforCommander),
     dateAndTime: input.campaign.gameTime,
+    ...(input.joinedMaps ? { theCountry: input.joinedMaps } : {}),
     hoursSinceYouLastTookStock: input.hours,
     yourForces: factionsOf(input.assets),
     // The author's enemyKnows text only: the enemy's own knowledge of its means and of what the Americans come for.
@@ -162,6 +166,7 @@ export function advanceWorldRequest(input: WorldInput, opfor: OpforReply): AiReq
     ...ideasView(input.ideas?.gameMaster),
     ...storyView(input.story),
     hoursPassing: input.hours,
+    ...(input.joinedMaps ? { joinedMaps: input.joinedMaps } : {}),
     ...(input.night ? { theNightAfter: { dayOfTheTeamsMission: input.night.day, theTeamWasWorkingAround: input.night.around } } : {}),
     enemyForces: factionsOf(input.assets),
     rw2Systems: gmSystemsView(input.profileId),
@@ -178,7 +183,7 @@ export function advanceWorldRequest(input: WorldInput, opfor: OpforReply): AiReq
     system: prompts.advanceWorld.system.join('\n'),
     user: `Advance the world by ${input.hours} hours.\n\n${JSON.stringify(view, null, 1)}`,
     schema: EVALUATION_SCHEMA,
-    tools: MAP_TOOLS
+    tools: input.joinedMaps ? JOINED_MAP_TOOLS : MAP_TOOLS
   }
 }
 

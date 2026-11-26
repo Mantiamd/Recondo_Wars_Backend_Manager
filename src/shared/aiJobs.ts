@@ -3,6 +3,7 @@ import type { Autonomy } from './autonomy'
 import type { NewIntelReport, NewMissionItem } from './briefing'
 import type { Mission, ResultRow } from './mission'
 import { entityBaseProblem } from './homeBases'
+import { joined } from './mapSets'
 import { ideasView } from './ideas'
 import prompts from './prompts.json'
 import { APP_ENTITY_KINDS, applyChange, ChangeRefused, find, nameOf, STRENGTHS, WORLD, type Change, type FieldValue, type WorldData, type WorldState } from './world'
@@ -203,6 +204,9 @@ export interface ProposedChange {
   kind: string | null
   areaId: number | null
   grid: string | null
+  // The map the grid is on, when the campaign's maps join (mapSets.ts): one of them by world name, or "" for the map
+  // this job is about. Older answers have none.
+  map?: string
   description: string | null
   // update_entity and add_entity.
   status: string | null
@@ -235,7 +239,7 @@ export const EVALUATION_SCHEMA = {
       items: {
         type: 'object',
         additionalProperties: false,
-        required: ['action', 'entityId', 'name', 'kind', 'areaId', 'grid', 'description', 'status', 'strength', 'number', 'resultId', 'side', 'belief', 'beliefStatus', 'source', 'reason'],
+        required: ['action', 'entityId', 'name', 'kind', 'areaId', 'grid', 'map', 'description', 'status', 'strength', 'number', 'resultId', 'side', 'belief', 'beliefStatus', 'source', 'reason'],
         properties: {
           action: { type: 'string', enum: ['update_entity', 'add_entity', 'add_belief'] },
           entityId: nullable({ type: 'integer', description: 'An id from the world entities given. Required for update_entity; optional subject for add_belief.' }),
@@ -243,6 +247,7 @@ export const EVALUATION_SCHEMA = {
           kind: nullable({ type: 'string', enum: [...AI_ENTITY_KINDS] }),
           areaId: nullable({ type: 'integer', description: 'An id from the areas given. add_entity: the area it lies in. update_entity: the area it moves to.' }),
           grid: nullable({ type: 'string', description: '8-digit grid. add_entity: where it is. update_entity: where it moves to. add_belief: the place the belief is about, when it is about one.' }),
+          map: { type: 'string', description: 'The map the grid is on: the world name of one of the joined maps given, when the campaign has them; "" for the map this job is about.' },
           description: nullable({ type: 'string' }),
           status: nullable({ type: 'string', enum: [...choices('status')] }),
           strength: nullable({ type: 'string', enum: [...STRENGTHS] }),
@@ -262,6 +267,8 @@ export const EVALUATION_SCHEMA = {
 export interface EvaluationInput {
   // `theater` is given when the campaign has more than one: the request then holds that theater's part of the world.
   campaign: { name: string; cycle: number; gameTime: string; blufor: string; enemy: string; theater?: string }
+  // How the campaign's maps join (mapLayout.ts joinedMapsView), when they do, so a change can name the map it is on.
+  joinedMaps?: unknown
   mission: Mission
   results: ResultRow[]
   // Reports written by people supporting the team from outside it, for this mission.
@@ -299,6 +306,7 @@ export function evaluateResultsRequest(input: EvaluationInput): AiRequest {
     rulesFromTheCampaignAuthor: input.rules ?? [],
     ...ideasView(input.ideas),
     ...storyView(input.story),
+    ...(input.joinedMaps ? { joinedMaps: input.joinedMaps } : {}),
     mission: {
       title: mission.title,
       map: mission.map,
@@ -372,6 +380,14 @@ export function checkProposal(
   const { state } = data
   let change: Change
   let problem: string | undefined
+  // The map a grid is on: the one the model names, which must be a map of the campaign joined to the one the
+  // change is about (mapSets.ts), or this job's map.
+  const named = typeof proposed.map === 'string' ? proposed.map.trim() : ''
+  const target = named === '' ? map : campaign.maps.find((m) => m.toLowerCase() === named.toLowerCase())
+  const own = proposed.action === 'update_entity' ? find(state, 'entity', proposed.entityId)?.values.map : undefined
+  const anchors = [map, ...(typeof own === 'string' && own !== '' ? [own] : [])]
+  if (named !== '' && (!target || !anchors.some((a) => joined(target, a)))) problem = `It names the map "${named}", which is not one of this campaign's maps joined to ${map}.`
+  const onTarget = target ?? map
   if (proposed.action === 'update_entity') {
     const entity = find(state, 'entity', proposed.entityId)
     change = {
@@ -380,9 +396,17 @@ export function checkProposal(
       id: proposed.entityId ?? 0,
       values: defined({ status: proposed.status, strength: proposed.strength, number: proposed.number, description: proposed.description, area: proposed.areaId, grid: proposed.grid })
     }
-    // A move to a grid puts the entity on the mission's map if it had none.
-    if (proposed.grid && entity && entity.values.map === '') change.values.map = map
-    if (!entity) problem = 'It names a world entity that does not exist.'
+    // A move to a grid puts the entity on the map named, or on the job's map if it had none. A move to another map
+    // is only to one joined to the map it is on.
+    const from = typeof entity?.values.map === 'string' ? entity.values.map : ''
+    if (proposed.grid && entity && (from === '' || (named !== '' && from.toLowerCase() !== onTarget.toLowerCase()))) change.values.map = onTarget
+    if (entity && named !== '' && from !== '' && from.toLowerCase() !== onTarget.toLowerCase()) {
+      if (!proposed.grid) problem ??= 'It moves an entity to another map without saying where on it.'
+      else if (!joined(from, onTarget)) problem ??= `It moves an entity from ${from} to ${onTarget}, maps that do not join.`
+    }
+    if (problem) {
+      // Kept as it is: the map's problem is the one to report.
+    } else if (!entity) problem = 'It names a world entity that does not exist.'
     else if (entity.values.side === 'blufor') problem = 'It would change something of your own side, which only you do, in the debrief.'
     else if (entity.values.kind === 'wreck') problem = 'It would change a wreck site. Wrecks stay as they are; the app keeps them.'
     else if (entity.values.status === 'destroyed' && proposed.status && proposed.status !== 'destroyed') problem = 'It would bring back something that was destroyed.'
@@ -400,15 +424,15 @@ export function checkProposal(
     change = {
       op: 'create',
       table: 'entity',
-      values: defined({ name: proposed.name, kind: proposed.kind, side: 'opfor', theater, area: proposed.areaId, map, grid: proposed.grid, status: proposed.status ?? 'active', strength: proposed.strength, number: proposed.number, description: proposed.description, instructionId: proposed.resultId && resultIds.includes(proposed.resultId) ? proposed.resultId : null })
+      values: defined({ name: proposed.name, kind: proposed.kind, side: 'opfor', theater, area: proposed.areaId, map: onTarget, grid: proposed.grid, status: proposed.status ?? 'active', strength: proposed.strength, number: proposed.number, description: proposed.description, instructionId: proposed.resultId && resultIds.includes(proposed.resultId) ? proposed.resultId : null })
     }
-    if (proposed.kind && APP_ENTITY_KINDS.includes(proposed.kind)) problem = 'Wreck sites are kept by the app from the results, never proposed.'
+    if (proposed.kind && APP_ENTITY_KINDS.includes(proposed.kind)) problem ??= 'Wreck sites are kept by the app from the results, never proposed.'
     problem ??= entityBaseProblem(change.values, state, campaign.maps.length)
   } else if (proposed.action === 'add_belief') {
     change = {
       op: 'create',
       table: 'knowledge',
-      values: defined({ side: proposed.side, belief: proposed.belief, subject: proposed.entityId, status: proposed.beliefStatus ?? 'reported', source: proposed.source, ...(proposed.grid ? { grid: proposed.grid, map } : {}) })
+      values: defined({ side: proposed.side, belief: proposed.belief, subject: proposed.entityId, status: proposed.beliefStatus ?? 'reported', source: proposed.source, ...(proposed.grid ? { grid: proposed.grid, map: onTarget } : {}) })
     }
   } else {
     return { change: { op: 'create', table: 'knowledge', values: {} }, summary: 'An unknown kind of change.', reason: proposed.reason, problem: 'The app does not know this kind of change.' }

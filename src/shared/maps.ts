@@ -10,6 +10,9 @@ export interface MapInfo {
   label: string
   description: string
   verified: boolean
+  // Listed before RW_2 has scanned it: the app ships no Map Index for it yet, so until one is imported the AI cannot
+  // plan on it. Taken off once resources/maps holds its index.
+  awaitingIndex?: boolean
 }
 
 export const MAPS: readonly MapInfo[] = catalogue

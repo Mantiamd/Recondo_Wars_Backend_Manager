@@ -15,6 +15,7 @@ import { forbiddenSystems, isObjective, type RuleHistory } from './rules'
 import { baseProblem, insideBase, keptFromBases, outOfBases, spreadOf } from './homeBases'
 import { newInstruction, type Mission } from './mission'
 import { ideasView } from './ideas'
+import { acrossTheEdges, joinedMapsView } from './mapLayout'
 import prompts from './prompts.json'
 import { normalizeGrid } from './rw2/contract'
 import { systemFor } from './rw2/registry'
@@ -320,6 +321,11 @@ export const MAP_TOOLS: AiTool[] = [
   })
 ]
 
+// The same tools for a job that works across a campaign's joined maps (mapSets.ts, mapLayout.ts): each names the map
+// it reads, "" for the map the job is about. runJoinedMapTool answers them.
+const MAP_ARG = { type: 'string', description: 'Which map to read: the world name of one of the joined maps given, or "" for the map this job is about.' }
+export const JOINED_MAP_TOOLS: AiTool[] = MAP_TOOLS.map((t) => tool(t.name, `${t.description} Give the map it is on.`, { ...((t.schema as { properties: Record<string, unknown> }).properties), map: MAP_ARG }))
+
 // What the map tools need from the map library. The main process supplies it; tests supply a stand-in.
 export interface MapLookups {
   squares(): SquareSummary[]
@@ -353,6 +359,13 @@ const inWords = (byKind: Record<string, number>) => Object.fromEntries(Object.en
 
 // Runs one tool call and returns what the model reads back. A bad call returns a plain message, not an error, so
 // the model can correct itself.
+// Answers a joined map tool: `pick` gives the named map's lookups, or why it cannot be read.
+export function runJoinedMapTool(pick: (map: string) => MapLookups | string, name: string, input: unknown): string {
+  const args = (typeof input === 'object' && input !== null ? input : {}) as Record<string, unknown>
+  const maps = pick(typeof args.map === 'string' ? args.map.trim() : '')
+  return typeof maps === 'string' ? maps : runMapTool(maps, name, input)
+}
+
 export function runMapTool(maps: MapLookups, name: string, input: unknown): string {
   const args = (typeof input === 'object' && input !== null ? input : {}) as Record<string, unknown>
   const point = (key: string): Point | string => gridToPoint(String(args[key] ?? '')) ?? `"${String(args[key])}" is not an 8-digit grid.`
@@ -531,6 +544,8 @@ export interface DraftInput {
   sites?: Record<number, string>
   // A single mission: there is no campaign world, so the whole enemy picture is made for this mission alone.
   standAlone?: boolean
+  // The campaign's maps, so a mission on one of a set of joined maps knows the others and what lies across its edges.
+  campaignMaps?: string[]
 }
 
 export function draftMissionRequest(input: DraftInput): AiRequest {
@@ -543,6 +558,9 @@ export function draftMissionRequest(input: DraftInput): AiRequest {
   const view = {
     campaign: input.campaign,
     map: { worldName: mission.map, metresAcross: input.worldSize ?? 'unknown' },
+    // The maps this one joins and what of the world lies just across its edges: for knowing the country around, never
+    // to place anything on another map. The mission is played on this map only.
+    ...(joinedMapsView(input.campaignMaps ?? []) ? { joinedMaps: joinedMapsView(input.campaignMaps!), acrossThisMapsEdges: acrossTheEdges(state, mission.map, 2000, input.worldSize) } : {}),
     rulesFromTheCampaignAuthor: input.rules ?? [],
     ...ideasView(input.ideas),
     ...storyView(input.story),

@@ -252,7 +252,8 @@ describe('bundled maps', () => {
   it('every file shipped in resources/maps loads and is a map in the catalogue', async () => {
     const shipped = fileURLToPath(new URL('../resources/maps/', import.meta.url))
     const loaded = await seedBundledMaps(store, shipped)
-    expect([...loaded].sort()).toEqual(MAPS.map((m) => m.worldName).sort())
+    // A map listed before RW_2 has scanned it ships without its index until the scan comes in (maps.json awaitingIndex).
+    expect([...loaded].sort()).toEqual(MAPS.filter((m) => !m.awaitingIndex).map((m) => m.worldName).sort())
     for (const worldName of loaded) expect(MAPS.map((m) => m.worldName)).toContain(worldName)
   })
 })

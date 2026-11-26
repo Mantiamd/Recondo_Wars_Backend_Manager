@@ -1,6 +1,7 @@
 import type { BoardSources } from '../shared/board'
 import { getGuidance } from '../shared/guidance'
 import { mapLabel } from '../shared/maps'
+import { knownSize } from '../shared/mapSets'
 import { getProfile } from '../shared/profiles'
 import type { MissionService } from './missionService'
 import { BriefingStore } from './storage/briefingStore'
@@ -29,7 +30,7 @@ export function boardSources(campaigns: CampaignStore, maps: Pick<MapStore, 'get
     reports,
     items,
     operations: missions.operations(campaignId),
-    maps: campaign.maps.map((worldName) => ({ worldName, label: mapLabel(worldName), worldSize: maps.get(worldName)?.worldSize ?? DEFAULT_WORLD_SIZE })),
+    maps: campaign.maps.map((worldName) => ({ worldName, label: mapLabel(worldName), worldSize: maps.get(worldName)?.worldSize ?? knownSize(worldName) ?? DEFAULT_WORLD_SIZE })),
     pins: toc.pins(campaignId),
     strokes: toc.strokes(campaignId),
     strings: toc.strings(campaignId),

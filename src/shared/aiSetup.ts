@@ -6,6 +6,7 @@ import type { CampaignAssets } from './assets/campaign'
 import type { ProfileId } from './profiles'
 import { entityBaseProblem } from './homeBases'
 import { ideasView } from './ideas'
+import { acrossTheEdges, joinedMapsView } from './mapLayout'
 import prompts from './prompts.json'
 import { gmSystemsView } from './systemGuidance'
 import { APP_ENTITY_KINDS, applyChange, ChangeRefused, STRENGTHS, WORLD, type Change, type WorldData, type WorldState } from './world'
@@ -28,6 +29,8 @@ export interface SetupInput {
   places: PlaceForAi[]
   // Anything the user wants the picture to reflect.
   guidance?: string
+  // The campaign's maps, so a map of a set of joined maps is laid out knowing its neighbours.
+  campaignMaps?: string[]
 }
 
 export interface SetupReply {
@@ -108,6 +111,9 @@ export function setupCampaignRequest(input: SetupInput): AiRequest {
     rulesFromTheCampaignAuthor: input.rules ?? [],
     ...ideasView(input.ideas),
     map: input.map,
+    // The maps this one joins, and what is already laid out just across its edges, so the picture carries on across
+    // them. Everything proposed here is on this map.
+    ...(joinedMapsView(input.campaignMaps ?? []) ? { joinedMaps: joinedMapsView(input.campaignMaps!), alreadyAcrossThisMapsEdges: acrossTheEdges(state, input.map.worldName, 2000, input.map.metresAcross) } : {}),
     whatTheUserAsksFor: input.guidance?.trim() || 'Nothing further. Use your judgement.',
     enemy: input.assets.map((f) => {
       const source = assetsFor(f.faction)

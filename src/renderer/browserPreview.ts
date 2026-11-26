@@ -15,6 +15,7 @@ import { cleanNewCampaign, deleteConfirmed, makeCampaignId, type CampaignSummary
 import { error } from '../shared/rw2/issues'
 import { getGuidance } from '../shared/guidance'
 import { mapLabel } from '../shared/maps'
+import { knownSize } from '../shared/mapSets'
 import { takeHomeBases } from '../shared/homeBases'
 import { operationsOf, type MapString, type PinnedNote, type Stroke } from '../shared/tocMap'
 import { tocMapApi } from '../shared/tocMapService'
@@ -168,7 +169,7 @@ export function installBrowserPreview(): void {
       const b = snapshot(id)
       return { campaign, profile: getProfile(campaign.profileId), guidance: getGuidance(campaign.profileId), state: worldOf(campaign).state, reports: b.reports, items: b.missions, operations: operationsOf(held ? [held.mission] : []).map((mission) => ({ mission })) }
     },
-    maps: (id) => (campaigns.find((c) => c.id === id)?.maps ?? []).map((worldName) => ({ worldName, label: mapLabel(worldName), worldSize: 20480 })),
+    maps: (id) => (campaigns.find((c) => c.id === id)?.maps ?? []).map((worldName) => ({ worldName, label: mapLabel(worldName), worldSize: knownSize(worldName) ?? 20480 })),
     isGm: (id) => entered.get(id) !== 'player',
     pins: (id) => [...(pins.get(id) ?? [])],
     addPin: (id, pin) => void pins.set(id, [...(pins.get(id) ?? []), { ...pin, id: nextMapId++ }]),

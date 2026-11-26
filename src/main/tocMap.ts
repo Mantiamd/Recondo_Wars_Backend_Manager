@@ -1,6 +1,7 @@
 import { ipcMain } from 'electron'
 import { getGuidance } from '../shared/guidance'
 import { mapLabel } from '../shared/maps'
+import { knownSize } from '../shared/mapSets'
 import { getProfile } from '../shared/profiles'
 import { tocMapApi, type TocMapRepo } from '../shared/tocMapService'
 import type { AccessService } from './access'
@@ -28,7 +29,7 @@ export function tocMapRepo(campaigns: CampaignStore, maps: Pick<MapStore, 'get'>
       const { reports, missions: items } = briefing.get(id)
       return { campaign, profile: getProfile(campaign.profileId), guidance: getGuidance(campaign.profileId), state, reports, items, operations: missions.operations(id), workingTeam: missions.workingTeamOf(id), leadCycle: missions.leadCycle(id) }
     },
-    maps: (id) => (campaigns.get(id)?.maps ?? []).map((worldName) => ({ worldName, label: mapLabel(worldName), worldSize: maps.get(worldName)?.worldSize ?? DEFAULT_WORLD_SIZE })),
+    maps: (id) => (campaigns.get(id)?.maps ?? []).map((worldName) => ({ worldName, label: mapLabel(worldName), worldSize: maps.get(worldName)?.worldSize ?? knownSize(worldName) ?? DEFAULT_WORLD_SIZE })),
     isGm,
     pins: (id) => store.pins(id),
     addPin: (id, pin) => store.addPin(id, pin),

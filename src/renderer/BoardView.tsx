@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState, type CSSProperties, type PointerEvent, type ReactNode } from 'react'
 import type { TeamBoard } from '../shared/board'
 import { MARK_LIMITS, MARK_PAPERS, MARK_PENS, markLength, thinLine, type MapMark, type MarkPoint } from '../shared/mapMark'
-import { mapSheet } from './mapImages'
+import { fromSet, setsIn, tileOffset } from '../shared/mapSets'
+import { mapSheet, setSheet } from './mapImages'
 
 // A team's board as a player reads it. The same component is the Player Access try-out in the app and the players'
 // web page (src/web), so the try-out shows exactly what the players get.
@@ -88,18 +89,23 @@ interface View {
   y: number
 }
 
+// The frame's size on screen, in pixels.
+interface Box {
+  w: number
+  h: number
+}
+
 // Keeps the zoomed sheet covering the frame: no empty edge is ever pulled into view.
-function clampView(view: View, size: number): View {
+function clampView(view: View, box: Box): View {
   const zoom = Math.min(MAX_ZOOM, Math.max(1, view.zoom))
-  const low = size - size * zoom
-  return { zoom, x: Math.min(0, Math.max(low, view.x)), y: Math.min(0, Math.max(low, view.y)) }
+  return { zoom, x: Math.min(0, Math.max(box.w - box.w * zoom, view.x)), y: Math.min(0, Math.max(box.h - box.h * zoom, view.y)) }
 }
 
 // Zooms by `factor` about a point of the frame (in pixels from its top left), keeping that point where it is.
-function zoomAbout(view: View, factor: number, cx: number, cy: number, size: number): View {
+function zoomAbout(view: View, factor: number, cx: number, cy: number, box: Box): View {
   const zoom = Math.min(MAX_ZOOM, Math.max(1, view.zoom * factor))
   const k = zoom / view.zoom
-  return clampView({ zoom, x: cx - (cx - view.x) * k, y: cy - (cy - view.y) * k }, size)
+  return clampView({ zoom, x: cx - (cx - view.x) * k, y: cy - (cy - view.y) * k }, box)
 }
 
 // Distances, bearings and grids as the in-app Operations Map writes them (TocMap.tsx, gridOf and bearing in
@@ -147,7 +153,9 @@ function PaperNote({ at, zoom, size, paper, tilt, className, title, children, on
 const legsOf = (points: MarkPoint[]) => points.slice(1).map((to, i) => ({ from: points[i]!, to, distance: Math.hypot(to[0] - points[i]![0], to[1] - points[i]![1]), bearing: bearingOf(points[i]!, to) }))
 
 function BoardMap({ board, onMark }: { board: TeamBoard; onMark?: SendMark }) {
-  const [mapName, setMapName] = useState(board.map.maps[0]?.worldName)
+  // A map set the campaign has two or more maps of (mapSets.ts) is offered whole, joined into one sheet, first.
+  const sets = setsIn(board.map.maps.map((m) => m.worldName))
+  const [mapName, setMapName] = useState(sets[0] ? `set:${sets[0].set.id}` : board.map.maps[0]?.worldName)
   const [showOld, setShowOld] = useState(false)
   const [open, setOpen] = useState<string>()
   const [tool, setTool] = useState<Tool>('look')
@@ -171,7 +179,10 @@ function BoardMap({ board, onMark }: { board: TeamBoard; onMark?: SendMark }) {
   const sheetRef = useRef<HTMLDivElement>(null)
   const fingers = useRef(new Map<number, { x: number; y: number }>())
   const gesture = useRef<{ pinch?: { dist: number; mx: number; my: number }; pinched: boolean; start?: { x: number; y: number }; last?: { x: number; y: number } }>({ pinched: false })
-  const sizeOf = () => frameRef.current?.getBoundingClientRect().width ?? 1
+  const sizeOf = (): Box => {
+    const box = frameRef.current?.getBoundingClientRect()
+    return { w: box?.width ?? 1, h: box?.height ?? 1 }
+  }
   useEffect(() => {
     // The wheel zooms the map, not the page: React's own wheel listener cannot stop the page scrolling.
     const el = frameRef.current
@@ -179,30 +190,68 @@ function BoardMap({ board, onMark }: { board: TeamBoard; onMark?: SendMark }) {
     const wheel = (e: WheelEvent) => {
       e.preventDefault()
       const box = el.getBoundingClientRect()
-      setView((v) => zoomAbout(v, e.deltaY < 0 ? 1.25 : 0.8, e.clientX - box.left, e.clientY - box.top, box.width))
+      setView((v) => zoomAbout(v, e.deltaY < 0 ? 1.25 : 0.8, e.clientX - box.left, e.clientY - box.top, { w: box.width, h: box.height }))
     }
     el.addEventListener('wheel', wheel, { passive: false })
     return () => el.removeEventListener('wheel', wheel)
   }, [mapName])
   useEffect(() => setView({ zoom: 1, x: 0, y: 0 }), [mapName])
-  const map = board.map.maps.find((m) => m.worldName === mapName)
-  if (!map) return null
-  const sheet = mapSheet(map.worldName)
+  // What is shown: one map, or a map set's maps joined into one sheet. Everything is drawn in the shown sheet's
+  // metres (on a set, each map's own metres moved by where that map lies in it); what the player adds is kept on
+  // the map it lies on, in that map's metres, as the app keeps it.
+  const set = mapName?.startsWith('set:') ? sets.find((x) => x.set.id === mapName.slice(4))?.set : undefined
+  const setMaps = set ? board.map.maps.filter((m) => set.tiles.some((t) => t.map.toLowerCase() === m.worldName.toLowerCase())) : []
+  const tile = setMaps[0]?.worldSize ?? 8192
+  const map = set ? undefined : board.map.maps.find((m) => m.worldName === mapName)
+  if (!set && !map) return null
+  const W = set ? tile * set.columns : map!.worldSize
+  const H = set ? tile * set.rows : map!.worldSize
+  const sheet = set ? setSheet(set.id) : mapSheet(map!.worldName)
+  const label = set ? set.label : map!.label
+  const onWall = (m: string) => (set ? setMaps.some((x) => x.worldName.toLowerCase() === m.toLowerCase()) : m === map!.worldName)
+  const shift = (m: string, p: MarkPoint): MarkPoint => {
+    if (!set) return p
+    const [x, y] = tileOffset(m, tile)
+    return [p[0] + x, p[1] + y]
+  }
+  // A point of the shown sheet as the map it lies on and that map's metres; undefined off every map of the campaign.
+  const placeAt = (p: MarkPoint): { map: string; pos: MarkPoint } | undefined => {
+    if (!set) return { map: map!.worldName, pos: p }
+    const at = fromSet(set, p, tile)
+    const on = at && setMaps.find((x) => x.worldName.toLowerCase() === at.map.toLowerCase())
+    return at && on ? { map: on.worldName, pos: [at.pos[0], at.pos[1]] } : undefined
+  }
+  // A line or string is kept on the map its first point is on (running past that map's edge if it crosses one).
+  const keptOn = (points: MarkPoint[]): { map: string; points: MarkPoint[] } | undefined => {
+    const first = points[0] && placeAt(points[0])
+    if (!first) return undefined
+    const [x, y] = set ? tileOffset(first.map, tile) : [0, 0]
+    return { map: first.map, points: points.map((p): MarkPoint => [Math.round(p[0] - x), Math.round(p[1] - y)]) }
+  }
+  // A grid read off the shown sheet; on a set, with the map it is on.
+  const wallGrid = (p: MarkPoint) => {
+    if (!set) return gridText(p)
+    const at = placeAt(p)
+    const name = at ? board.map.maps.find((m) => m.worldName === at.map)?.label.replace(/^.* - /, '') : undefined
+    return at ? `${name ?? ''} ${gridText(at.pos)}`.trim() : 'off the map'
+  }
   const frame = sheet?.frame ?? { left: 0, top: 0, right: 1, bottom: 1 }
   // Map metres to fractions of the sheet image, north up.
-  const fx = (x: number) => frame.left + (x / map.worldSize) * (frame.right - frame.left)
-  const fy = (y: number) => frame.top + (1 - y / map.worldSize) * (frame.bottom - frame.top)
+  const fx = (x: number) => frame.left + (x / W) * (frame.right - frame.left)
+  const fy = (y: number) => frame.top + (1 - y / H) * (frame.bottom - frame.top)
   const line = (points: MarkPoint[]) => points.map(([x, y]) => `${fx(x)},${fy(y)}`).join(' ')
-  // Where the pointer is, in map metres, kept inside the terrain. The sheet's own box is measured as zoomed and
+  // Where the pointer is, in the shown sheet's metres, kept inside it. The sheet's own box is measured as zoomed and
   // panned, so this holds at any zoom.
   const metresAt = (e: { clientX: number; clientY: number }): MarkPoint => {
     const box = sheetRef.current!.getBoundingClientRect()
     const u = (e.clientX - box.left) / box.width
     const v = (e.clientY - box.top) / box.height
-    const clamp = (n: number) => Math.min(map.worldSize, Math.max(0, n))
-    return [clamp(((u - frame.left) / (frame.right - frame.left)) * map.worldSize), clamp((1 - (v - frame.top) / (frame.bottom - frame.top)) * map.worldSize)]
+    const clamp = (n: number, most: number) => Math.min(most, Math.max(0, n))
+    return [clamp(((u - frame.left) / (frame.right - frame.left)) * W, W), clamp((1 - (v - frame.top) / (frame.bottom - frame.top)) * H, H)]
   }
-  const notes = board.map.notes.filter((n) => n.map === map.worldName && (showOld || !n.old))
+  const notes = board.map.notes
+    .filter((n) => onWall(n.map) && (showOld || !n.old))
+    .map((n) => (set ? { ...n, pos: shift(n.map, n.pos as MarkPoint), ...(n.area ? { area: { sw: shift(n.map, n.area.sw as MarkPoint), ne: shift(n.map, n.area.ne as MarkPoint) } } : {}) } : n))
   const note = board.map.notes.find((n) => n.key === open)
 
   const choose = (next: Tool) => {
@@ -248,7 +297,7 @@ function BoardMap({ board, onMark }: { board: TeamBoard; onMark?: SendMark }) {
       const mx = (a!.x + b!.x) / 2 - box.left
       const my = (a!.y + b!.y) / 2 - box.top
       const last = g.pinch
-      setView((v) => zoomAbout({ ...v, x: v.x + mx - last.mx, y: v.y + my - last.my }, last.dist > 0 ? dist / last.dist : 1, mx, my, box.width))
+      setView((v) => zoomAbout({ ...v, x: v.x + mx - last.mx, y: v.y + my - last.my }, last.dist > 0 ? dist / last.dist : 1, mx, my, { w: box.width, h: box.height }))
       g.pinch = { dist, mx, my }
       return
     }
@@ -275,47 +324,52 @@ function BoardMap({ board, onMark }: { board: TeamBoard; onMark?: SendMark }) {
     g.start = undefined
     g.last = undefined
     if (drawing) {
-      const kept = thinLine(drawing, map.worldSize / (800 * view.zoom)).slice(0, MARK_LIMITS.strokePoints)
-      if (kept.length >= 2) setLines([...lines, { map: map.worldName, sheet: sheetId, pen, points: kept }])
+      const thin = thinLine(drawing, (set ? tile : W) / (800 * view.zoom)).slice(0, MARK_LIMITS.strokePoints)
+      const kept = keptOn(thin)
+      if (kept && kept.points.length >= 2) setLines([...lines, { map: kept.map, sheet: sheetId, pen, points: kept.points }])
       setDrawing(undefined)
       return
     }
     if (!onMark || !tapped) return
     const at = metresAt(e)
+    if (!placeAt(at)) return
     if (tool === 'pin') setPinAt(at)
     else if (tool === 'string' && pins.length < MARK_LIMITS.stringPins) setPins([...pins, at])
   }
   const zoomBy = (factor: number) => {
-    const size = sizeOf()
-    setView((v) => zoomAbout(v, factor, size / 2, size / 2, size))
+    const box = sizeOf()
+    setView((v) => zoomAbout(v, factor, box.w / 2, box.h / 2, box))
   }
   // Notes are small on the whole sheet and grow as the map is zoomed in, as on the in-app map.
   const noteSize = Math.round(42 + 50 * Math.min(1, Math.log(view.zoom) / Math.log(4)))
   const stacks = new Map<string, typeof notes>()
-  for (const n of notes) if (!n.area) stacks.set(n.grid, [...(stacks.get(n.grid) ?? []), n])
+  // On a map set two maps may have a note at the same grid: the map is part of the place.
+  for (const n of notes) if (!n.area) stacks.set(`${n.map}:${n.grid}`, [...(stacks.get(`${n.map}:${n.grid}`) ?? []), n])
   // Where a point of the map sits on the sheet, as CSS.
   const at = ([x, y]: MarkPoint) => ({ left: `${fx(x) * 100}%`, top: `${fy(y) * 100}%` })
   // The strings on this map: those up on the board, those waiting to be sent, and the one being run now.
   const shownStrings: { key: string; points: MarkPoint[]; draft: boolean }[] = [
-    ...board.map.strings.filter((str) => str.map === map.worldName).map((str) => ({ key: `s${str.id}`, points: str.points as MarkPoint[], draft: false })),
-    ...strings.filter((str) => str.map === map.worldName).map((str, i) => ({ key: `d${i}`, points: str.points, draft: true })),
+    ...board.map.strings.filter((str) => onWall(str.map)).map((str) => ({ key: `s${str.id}`, points: (str.points as MarkPoint[]).map((p) => shift(str.map, p)), draft: false })),
+    ...strings.flatMap((str, i) => (onWall(str.map) ? [{ key: `d${i}`, points: str.points.map((p) => shift(str.map, p)), draft: true }] : [])),
     ...(pins.length > 0 ? [{ key: 'hand', points: pins, draft: true }] : [])
   ]
   // The string being run now counts as waiting once it has two pins.
-  const allStrings = [...strings, ...(pins.length >= 2 ? [{ map: map.worldName, points: pins }] : [])]
+  const inHand = pins.length >= 2 ? keptOn(pins) : undefined
+  const allStrings = [...strings, ...(inHand ? [inHand] : [])]
   const waiting = [draftNotes.length ? count(draftNotes.length, 'note') : '', lines.length ? count(lines.length, 'line') : '', allStrings.length ? count(allStrings.length, 'string') : '']
     .filter(Boolean)
     .join(', ')
   const keepNote = () => {
-    if (!pinAt) return
+    const at = pinAt && placeAt(pinAt)
+    if (!at) return
     if (pinText.title.trim() === '') return setMarkMessage({ ok: false, text: 'Give the note a title.' })
-    setDraftNotes([...draftNotes, { map: map.worldName, pos: pinAt, paper: pinText.paper, title: pinText.title.trim(), body: pinText.body.trim() }])
+    setDraftNotes([...draftNotes, { map: at.map, pos: [Math.round(at.pos[0]), Math.round(at.pos[1])], paper: pinText.paper, title: pinText.title.trim(), body: pinText.body.trim() }])
     setPinAt(undefined)
     setPinText({ ...pinText, title: '', body: '' })
     setMarkMessage(undefined)
   }
   const newString = () => {
-    if (pins.length >= 2) setStrings([...strings, { map: map.worldName, points: pins }])
+    if (inHand) setStrings([...strings, inHand])
     setPins([])
   }
   const discard = () => {
@@ -379,6 +433,11 @@ function BoardMap({ board, onMark }: { board: TeamBoard; onMark?: SendMark }) {
       )}
       {onMark && tool !== 'look' && <p className="muted">{TOOLS.find((t) => t.id === tool)!.hint} What you send shows on the board once the Game Master&apos;s app has taken it in and published.</p>}
       <div className="button-row">
+        {sets.map(({ set: x }) => (
+          <button key={x.id} className={mapName === `set:${x.id}` ? '' : 'secondary'} onClick={() => setMapName(`set:${x.id}`)}>
+            {x.label}
+          </button>
+        ))}
         {board.map.maps.length > 1 &&
           board.map.maps.map((m) => (
             <button key={m.worldName} className={m.worldName === mapName ? '' : 'secondary'} onClick={() => setMapName(m.worldName)}>
@@ -399,7 +458,7 @@ function BoardMap({ board, onMark }: { board: TeamBoard; onMark?: SendMark }) {
           position: 'relative',
           width: '100%',
           maxWidth: 1000,
-          aspectRatio: '1 / 1',
+          aspectRatio: `${W} / ${H}`,
           background: '#efe9d8',
           overflow: 'hidden',
           // Unzoomed in Look, a finger on the map still scrolls the page; otherwise the map takes the gestures.
@@ -408,15 +467,15 @@ function BoardMap({ board, onMark }: { board: TeamBoard; onMark?: SendMark }) {
         }}
       >
         <div ref={sheetRef} style={{ position: 'absolute', inset: 0, transformOrigin: '0 0', transform: `translate(${view.x}px, ${view.y}px) scale(${view.zoom})` }}>
-        {sheet && <img draggable={false} src={sheet.src} alt={`Map sheet of ${map.label}`} style={{ position: 'absolute', inset: 0, width: '100%', height: '100%' }} />}
+        {sheet && <img draggable={false} src={sheet.src} alt={`Map sheet of ${label}`} style={{ position: 'absolute', inset: 0, width: '100%', height: '100%' }} />}
         <svg viewBox="0 0 1 1" preserveAspectRatio="none" style={{ position: 'absolute', inset: 0, width: '100%', height: '100%' }}>
           {board.map.strokes
-            .filter((s) => s.map === map.worldName)
+            .filter((s) => onWall(s.map))
             .map((s) => (
-              <polyline key={s.id} points={s.points.map(([x, y]) => `${fx(x)},${fy(y)}`).join(' ')} fill="none" stroke={PEN_COLOURS[s.pen] ?? '#000'} strokeWidth={2} vectorEffect="non-scaling-stroke" />
+              <polyline key={s.id} points={line((s.points as MarkPoint[]).map((p) => shift(s.map, p)))} fill="none" stroke={PEN_COLOURS[s.pen] ?? '#000'} strokeWidth={2} vectorEffect="non-scaling-stroke" />
             ))}
           {/* What the player has drawn but not sent yet. */}
-          {[...lines.filter((l) => l.map === map.worldName), ...(drawing ? [{ pen, points: drawing }] : [])].map((l, i) => (
+          {[...lines.filter((l) => onWall(l.map)).map((l) => ({ pen: l.pen, points: l.points.map((p) => shift(l.map, p)) })), ...(drawing ? [{ pen, points: drawing }] : [])].map((l, i) => (
             <polyline key={`new${i}`} points={line(l.points)} fill="none" stroke={PEN_COLOURS[l.pen] ?? '#000'} strokeWidth={2.5} strokeOpacity={0.75} vectorEffect="non-scaling-stroke" />
           ))}
         </svg>
@@ -481,7 +540,7 @@ function BoardMap({ board, onMark }: { board: TeamBoard; onMark?: SendMark }) {
                         ))
                       ) : (
                         <span>
-                          from {gridText(legs[0]!.from)} to {gridText(legs[0]!.to)}
+                          from {wallGrid(legs[0]!.from)} to {wallGrid(legs[0]!.to)}
                         </span>
                       )}
                       {str.draft && <span>Not sent yet</span>}
@@ -497,7 +556,7 @@ function BoardMap({ board, onMark }: { board: TeamBoard; onMark?: SendMark }) {
         {notes
           .filter((n) => !n.area)
           .map((n) => {
-            const stack = stacks.get(n.grid) ?? [n]
+            const stack = stacks.get(`${n.map}:${n.grid}`) ?? [n]
             const fan = stack.length > 1 ? (stack.indexOf(n) - (stack.length - 1) / 2) * Math.min(26, 70 / (stack.length - 1)) : 0
             return (
               <PaperNote
@@ -518,9 +577,9 @@ function BoardMap({ board, onMark }: { board: TeamBoard; onMark?: SendMark }) {
             )
           })}
         {draftNotes
-          .filter((n) => n.map === map.worldName)
+          .filter((n) => onWall(n.map))
           .map((n, i) => (
-            <PaperNote key={`draft${i}`} at={at(n.pos)} zoom={view.zoom} size={noteSize} paper={n.paper} tilt={tiltOf(`draft${i}${n.title}`)} className="draft" title={`${n.title} (not sent yet)`}>
+            <PaperNote key={`draft${i}`} at={at(shift(n.map, n.pos))} zoom={view.zoom} size={noteSize} paper={n.paper} tilt={tiltOf(`draft${i}${n.title}`)} className="draft" title={`${n.title} (not sent yet)`}>
               <span className="toc-note-text">{n.title}</span>
               <span className="toc-note-grid">{gridText(n.pos)}</span>
             </PaperNote>

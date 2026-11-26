@@ -20,7 +20,9 @@ import {
   type TocMapView,
   type TocNote
 } from '../../shared/tocMap'
-import { mapSheet } from '../mapImages'
+import { mapLabel } from '../../shared/maps'
+import { fromSet, setsIn, tileOffset, type MapSet } from '../../shared/mapSets'
+import { mapSheet, setSheet } from '../mapImages'
 import { SCREENS, screenLabel, type Mode } from '../navigation'
 
 // The Tactical Operations Map: the map on the wall of the TOC. The sheet is the base. Every grid the team has been
@@ -58,22 +60,25 @@ interface Cam {
 // Where the terrain sits inside the sheet image, in metres: the image is `span` by `spanY` metres and the terrain's
 // north-west corner is (offX, offY) in from the image's top left.
 interface Geometry {
+  // The terrain's width and height in metres: a map is square, a map set (mapSets.ts) is as many maps wide and high
+  // as it has columns and rows.
   size: number
+  height: number
   span: number
   spanY: number
   offX: number
   offY: number
 }
 
-function geometryOf(size: number, frame: { left: number; top: number; right: number; bottom: number }): Geometry {
+function geometryOf(size: number, height: number, frame: { left: number; top: number; right: number; bottom: number }): Geometry {
   const span = size / (frame.right - frame.left)
-  const spanY = size / (frame.bottom - frame.top)
-  return { size, span, spanY, offX: frame.left * span, offY: frame.top * spanY }
+  const spanY = height / (frame.bottom - frame.top)
+  return { size, height, span, spanY, offX: frame.left * span, offY: frame.top * spanY }
 }
-const toWorld = (g: Geometry, cam: Cam, sx: number, sy: number): Point => [(sx - cam.x) / cam.k - g.offX, g.size - ((sy - cam.y) / cam.k - g.offY)]
-const toScreen = (g: Geometry, cam: Cam, [wx, wy]: Point): Point => [cam.x + (wx + g.offX) * cam.k, cam.y + (g.size - wy + g.offY) * cam.k]
-const inside = (g: Geometry, [x, y]: Point) => x >= 0 && y >= 0 && x <= g.size && y <= g.size
-const clampTo = (g: Geometry, [x, y]: Point): Point => [Math.max(0, Math.min(g.size, x)), Math.max(0, Math.min(g.size, y))]
+const toWorld = (g: Geometry, cam: Cam, sx: number, sy: number): Point => [(sx - cam.x) / cam.k - g.offX, g.height - ((sy - cam.y) / cam.k - g.offY)]
+const toScreen = (g: Geometry, cam: Cam, [wx, wy]: Point): Point => [cam.x + (wx + g.offX) * cam.k, cam.y + (g.height - wy + g.offY) * cam.k]
+const inside = (g: Geometry, [x, y]: Point) => x >= 0 && y >= 0 && x <= g.size && y <= g.height
+const clampTo = (g: Geometry, [x, y]: Point): Point => [Math.max(0, Math.min(g.size, x)), Math.max(0, Math.min(g.height, y))]
 
 const spaced = (grid: string) => `${grid.slice(0, 4)} ${grid.slice(4)}`
 const metres = (m: number) => (m >= 1000 ? `${(m / 1000).toFixed(m >= 10000 ? 1 : 2)} km` : `${Math.round(m)} m`)
@@ -107,9 +112,11 @@ function pathOf(points: Point[]): string {
 const NotesLayer = memo(function NotesLayer({ notes, geometry, selected, onOpen }: { notes: TocNote[]; geometry: Geometry; selected?: string; onOpen: (key: string) => void }) {
   // Notes pinned at the same grid share a pin and fan out from it.
   const stacks = new Map<string, TocNote[]>()
-  for (const note of notes) stacks.set(note.grid, [...(stacks.get(note.grid) ?? []), note])
+  // On a map set two maps may have a note at the same grid: the map is part of the place.
+  const placeOf = (note: TocNote) => `${note.map}:${note.grid}`
+  for (const note of notes) stacks.set(placeOf(note), [...(stacks.get(placeOf(note)) ?? []), note])
   const across = (x: number) => `${((x + geometry.offX) / geometry.span) * 100}%`
-  const down = (y: number) => `${((geometry.size - y + geometry.offY) / geometry.spanY) * 100}%`
+  const down = (y: number) => `${((geometry.height - y + geometry.offY) / geometry.spanY) * 100}%`
   return (
     <>
       {notes.flatMap((note) =>
@@ -124,11 +131,11 @@ const NotesLayer = memo(function NotesLayer({ notes, geometry, selected, onOpen 
           : []
       )}
       {notes.map((note) => {
-        const stack = stacks.get(note.grid)!
+        const stack = stacks.get(placeOf(note))!
         const fan = stack.length > 1 ? (stack.indexOf(note) - (stack.length - 1) / 2) * Math.min(26, 70 / (stack.length - 1)) : 0
         const style = {
           left: `${((note.pos[0] + geometry.offX) / geometry.span) * 100}%`,
-          top: `${((geometry.size - note.pos[1] + geometry.offY) / geometry.spanY) * 100}%`,
+          top: `${((geometry.height - note.pos[1] + geometry.offY) / geometry.spanY) * 100}%`,
           '--tilt': `${tiltOf(note.key) + fan}deg`
         } as CSSProperties
         return (
@@ -439,9 +446,54 @@ export function TocMap({ campaign, profile, mode, focus, onGo }: { campaign: Cam
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [campaign.id])
 
-  const info = view?.maps.find((m) => m.worldName === mapName)
-  const sheetImage = mapSheet(mapName)
-  const geometry = useMemo(() => geometryOf(info?.worldSize ?? 20480, sheetImage?.frame ?? FULL_FRAME), [info?.worldSize, sheetImage])
+  // What is on the wall: one map, or a map set's maps joined into one sheet (`set:<id>`, mapSets.ts). On a set,
+  // everything is shown in the set's metres (each map's own metres moved by where that map lies in the set) and
+  // turned back into the map it lies on, and that map's metres, when it is kept.
+  const sets = useMemo(() => setsIn((view?.maps ?? []).map((m) => m.worldName)), [view])
+  const set: MapSet | undefined = mapName.startsWith('set:') ? sets.find((s) => s.set.id === mapName.slice(4))?.set : undefined
+  const setMaps = useMemo(() => (set ? (view?.maps ?? []).filter((m) => set.tiles.some((t) => t.map.toLowerCase() === m.worldName.toLowerCase())) : []), [set, view])
+  const tile = setMaps[0]?.worldSize ?? 8192
+  const info = set ? undefined : view?.maps.find((m) => m.worldName === mapName)
+  const sheetImage = set ? setSheet(set.id) : mapSheet(mapName)
+  const geometry = useMemo(
+    () => (set ? geometryOf(tile * set.columns, tile * set.rows, sheetImage?.frame ?? FULL_FRAME) : geometryOf(info?.worldSize ?? 20480, info?.worldSize ?? 20480, sheetImage?.frame ?? FULL_FRAME)),
+    [set, tile, info?.worldSize, sheetImage]
+  )
+  const onWall = useCallback((map: string) => (set ? setMaps.some((m) => m.worldName.toLowerCase() === map.toLowerCase()) : map.toLowerCase() === mapName.toLowerCase()), [set, setMaps, mapName])
+  const shift = useCallback(
+    (map: string, p: Point): Point => {
+      if (!set) return p
+      const [x, y] = tileOffset(map, tile)
+      return [p[0] + x, p[1] + y]
+    },
+    [set, tile]
+  )
+  // A point on the wall as the map it lies on and that map's metres; undefined off every map of the campaign.
+  const placeAt = (p: Point): { map: string; pos: Point } | undefined => {
+    if (!set) return inside(geometry, p) ? { map: mapName, pos: p } : undefined
+    const at = fromSet(set, p, tile)
+    const map = at && setMaps.find((m) => m.worldName.toLowerCase() === at.map.toLowerCase())
+    return at && map ? { map: map.worldName, pos: at.pos } : undefined
+  }
+  // A line or string is kept on the map its first point is on, in that map's metres (running past its edge if it
+  // crosses one; mapSets.ts reachOf).
+  const keptOn = (points: Point[]): { map: string; points: Point[] } | undefined => {
+    const first = points[0] && placeAt(points[0])
+    if (!first) return undefined
+    if (!set) return { map: first.map, points }
+    const [x, y] = tileOffset(first.map, tile)
+    return { map: first.map, points: points.map((p): Point => [Math.round(p[0] - x), Math.round(p[1] - y)]) }
+  }
+  const unshifted = (s: Stroke): Stroke => {
+    if (!set) return s
+    const [x, y] = tileOffset(s.map, tile)
+    return { ...s, points: s.points.map((p): Point => [p[0] - x, p[1] - y]) }
+  }
+  const gridText = (p: Point) => {
+    if (!set) return spaced(gridOf(clampTo(geometry, p)))
+    const at = placeAt(p)
+    return at ? `${mapLabel(at.map).replace(/^.* - /, '')} ${spaced(gridOf(at.pos))}` : 'off the map'
+  }
 
   // The window the map is seen through.
   useEffect(() => {
@@ -470,7 +522,7 @@ export function TocMap({ campaign, profile, mode, focus, onGo }: { campaign: Cam
   )
 
   const centredOn = useCallback(
-    (pos: Point, k: number): Cam => ({ k, x: box.w / 2 - (pos[0] + geometry.offX) * k, y: box.h / 2 - (geometry.size - pos[1] + geometry.offY) * k }),
+    (pos: Point, k: number): Cam => ({ k, x: box.w / 2 - (pos[0] + geometry.offX) * k, y: box.h / 2 - (geometry.height - pos[1] + geometry.offY) * k }),
     [box.w, box.h, geometry]
   )
   const fit = useCallback((): Cam => ({ k: fitScale, x: (box.w - geometry.span * fitScale) / 2, y: (box.h - geometry.spanY * fitScale) / 2 }), [fitScale, box.w, box.h, geometry])
@@ -479,7 +531,7 @@ export function TocMap({ campaign, profile, mode, focus, onGo }: { campaign: Cam
   const framed = useRef('')
   useEffect(() => {
     if (!view || fitScale === 0) return
-    const frameKey = `${mapName}:${geometry.size}`
+    const frameKey = `${mapName}:${geometry.size}:${geometry.height}`
     if (framed.current === frameKey) return
     framed.current = frameKey
     const wanted = wantFocus.current ? view.notes.find((n) => n.key === wantFocus.current && n.map === mapName) : undefined
@@ -489,7 +541,7 @@ export function TocMap({ campaign, profile, mode, focus, onGo }: { campaign: Cam
     setLoose(undefined)
     setOpenString(undefined)
     setLive(undefined)
-  }, [view, mapName, geometry.size, fitScale, maxScale, fit, settle, centredOn])
+  }, [view, mapName, geometry.size, geometry.height, fitScale, maxScale, fit, settle, centredOn])
 
   // The wheel zooms about the pointer. Registered by hand because React's wheel listener cannot stop the page scrolling.
   useEffect(() => {
@@ -513,20 +565,32 @@ export function TocMap({ campaign, profile, mode, focus, onGo }: { campaign: Cam
   const zoomBy = (factor: number) => setCam((c) => (c ? settle({ k: c.k * factor, x: box.w / 2 - ((box.w / 2 - c.x) / c.k) * c.k * factor, y: box.h / 2 - ((box.h / 2 - c.y) / c.k) * c.k * factor }) : c))
 
   // What is on this map and switched on.
-  const notes = useMemo(() => (view?.notes ?? []).filter((n) => n.map === mapName && shown[n.source] && (showOld || !n.old)), [view, mapName, shown, showOld])
+  const notes = useMemo(
+    () =>
+      (view?.notes ?? [])
+        .filter((n) => onWall(n.map) && shown[n.source] && (showOld || !n.old))
+        .map((n) => (set ? { ...n, pos: shift(n.map, n.pos), ...(n.area ? { area: { sw: shift(n.map, n.area.sw), ne: shift(n.map, n.area.ne) } } : {}) } : n)),
+    [view, onWall, shift, set, shown, showOld]
+  )
   const sheets = useMemo(() => (view?.sheets ?? []).filter((s) => showOld || !s.old), [view, showOld])
   const drawingSheet = sheets.find((s) => s.id === chosenSheet)?.id ?? (sheets.some((s) => s.id === view?.workingSheet) ? view!.workingSheet : 'standing')
   const strokes = useMemo(() => {
     const visible = new Set(sheets.filter((s) => !hiddenSheets.includes(s.id)).map((s) => s.id))
     const known = new Set((view?.sheets ?? []).map((s) => s.id))
     // A line on a sheet that is no longer listed (its mission was abandoned) is finished business too.
-    return (view?.strokes ?? []).filter((s) => s.map.toLowerCase() === mapName.toLowerCase() && (visible.has(s.sheet) || (showOld && !known.has(s.sheet))))
-  }, [view, mapName, sheets, hiddenSheets, showOld])
+    return (view?.strokes ?? [])
+      .filter((s) => onWall(s.map) && (visible.has(s.sheet) || (showOld && !known.has(s.sheet))))
+      .map((s) => (set ? { ...s, points: s.points.map((p) => shift(s.map, p)) } : s))
+  }, [view, onWall, shift, set, sheets, hiddenSheets, showOld])
 
-  const strings = useMemo(() => (showStrings ? (view?.strings ?? []).filter((s) => s.map.toLowerCase() === mapName.toLowerCase()) : []), [view, mapName, showStrings])
+  const strings = useMemo(
+    () => (showStrings ? (view?.strings ?? []).filter((s) => onWall(s.map)).map((s) => (set ? { ...s, points: s.points.map((p) => shift(s.map, p)) } : s)) : []),
+    [view, onWall, shift, set, showStrings]
+  )
 
   const note = selected ? view?.notes.find((n) => n.key === selected) : undefined
-  const others = useMemo(() => (note ? notes.filter((n) => n.key !== note.key && distance(n.pos, note.pos) <= 150) : []), [note, notes])
+  const noteHere = note ? notes.find((n) => n.key === note.key) : undefined
+  const others = useMemo(() => (noteHere ? notes.filter((n) => n.key !== noteHere.key && distance(n.pos, noteHere.pos) <= 150) : []), [noteHere, notes])
 
   // What the ground is like where the open note is pinned. Terrain only: nothing of either side.
   useEffect(() => {
@@ -576,7 +640,14 @@ export function TocMap({ campaign, profile, mode, focus, onGo }: { campaign: Cam
     setSelected(undefined)
   }
 
-  const moveNote = async (id: number, pos: Point) => {
+  const moveNote = async (id: number, to: Point) => {
+    const at = placeAt(to)
+    const pinned = view?.notes.find((n) => n.pin?.id === id)?.pin
+    if (!at || (pinned && pinned.map.toLowerCase() !== at.map.toLowerCase())) {
+      setMoving(undefined)
+      return setMessage('A note stays on its own map. Take it down and pin a new one on the other map.')
+    }
+    const pos: Point = [Math.round(at.pos[0]), Math.round(at.pos[1])]
     const result = await window.rwbm.changeMapNote(campaign.id, id, { pos })
     say(result)
     setMoving(undefined)
@@ -588,11 +659,13 @@ export function TocMap({ campaign, profile, mode, focus, onGo }: { campaign: Cam
     let line = thinLine(points, step).slice(0, LIMITS.strokePoints)
     // A tap leaves a dot.
     if (line.length < 2) line = [line[0]!, clampTo(geometry, [line[0]![0] + 1, line[0]![1]])]
+    const kept = keptOn(line)
+    if (!kept) return
     const had = new Set((view?.strokes ?? []).map((s) => s.id))
     if (hiddenSheets.includes(drawingSheet)) setHiddenSheets((h) => h.filter((s) => s !== drawingSheet))
     // Shown at once; the stored line takes its place when the call returns.
-    setStrokes([...(view?.strokes ?? []), { id: -Date.now(), map: mapName, sheet: drawingSheet, pen, points: line, createdAt: '' }])
-    const result = await window.rwbm.drawOnMap(campaign.id, [{ map: mapName, sheet: drawingSheet, pen, points: line }])
+    setStrokes([...(view?.strokes ?? []), { id: -Date.now(), map: kept.map, sheet: drawingSheet, pen, points: kept.points, createdAt: '' }])
+    const result = await window.rwbm.drawOnMap(campaign.id, [{ map: kept.map, sheet: drawingSheet, pen, points: kept.points }])
     say(result)
     if (!result.ok) return setStrokes((view?.strokes ?? []).filter((s) => s.id > 0))
     setStrokes(result.strokes)
@@ -607,11 +680,11 @@ export function TocMap({ campaign, profile, mode, focus, onGo }: { campaign: Cam
 
   // The string is tied off at its last pin and stays on the map. One pin alone measures nothing and comes out.
   const tieOff = async () => {
-    const points = inHand
+    const kept = keptOn(inHand)
     dropString()
-    if (points.length < 2) return
+    if (!kept || kept.points.length < 2) return
     const had = new Set((view?.strings ?? []).map((s) => s.id))
-    const result = await window.rwbm.stringOnMap(campaign.id, { map: mapName, points })
+    const result = await window.rwbm.stringOnMap(campaign.id, { map: kept.map, points: kept.points })
     say(result)
     if (!result.ok) return
     setStrings(result.strings)
@@ -632,7 +705,8 @@ export function TocMap({ campaign, profile, mode, focus, onGo }: { campaign: Cam
     say(result)
     if (!result.ok) return
     setStrokes(result.strokes)
-    setUndo((u) => [...u.slice(-49), { kind: 'erased', strokes: erased }])
+    // Kept in the map's own metres, so Undo draws them back where they were.
+    setUndo((u) => [...u.slice(-49), { kind: 'erased', strokes: erased.map(unshifted) }])
   }
 
   const undoLast = async () => {
@@ -649,11 +723,14 @@ export function TocMap({ campaign, profile, mode, focus, onGo }: { campaign: Cam
     const mine = strokes.filter((s) => s.sheet === drawingSheet)
     if (mine.length === 0) return setMessage(`There is nothing drawn on "${label}" on this map.`)
     if (!window.confirm(`Wipe everything drawn on "${label}" on this map? ${mine.length} ${mine.length === 1 ? 'line' : 'lines'} will be rubbed out.`)) return
-    const result = await window.rwbm.wipeMapSheet(campaign.id, mapName, drawingSheet)
+    // On a map set, every map of the set that has something on this overlay is wiped.
+    const wiped = [...new Set(mine.map((s) => s.map))]
+    let result = await window.rwbm.wipeMapSheet(campaign.id, wiped[0]!, drawingSheet)
+    for (const map of wiped.slice(1)) if (result.ok) result = await window.rwbm.wipeMapSheet(campaign.id, map, drawingSheet)
     say(result)
     if (!result.ok) return
     setStrokes(result.strokes)
-    setUndo((u) => [...u.slice(-49), { kind: 'erased', strokes: mine }])
+    setUndo((u) => [...u.slice(-49), { kind: 'erased', strokes: mine.map(unshifted) }])
   }
 
   // Ctrl+Z takes back the last line or rub-out, or the last pin of the string in hand; Enter ties the string off;
@@ -704,7 +781,7 @@ export function TocMap({ campaign, profile, mode, focus, onGo }: { campaign: Cam
     e.currentTarget.setPointerCapture(e.pointerId)
     const d: Drag = { kind: 'pan', sx, sy, cam, moved: false, points: [], erased: [] }
     if (e.button === 0 && moving === undefined) {
-      if (tool === 'pen' && inside(geometry, world)) {
+      if (tool === 'pen' && placeAt(world)) {
         d.kind = 'pen'
         d.points = [world]
         setLive([world])
@@ -720,7 +797,7 @@ export function TocMap({ campaign, profile, mode, focus, onGo }: { campaign: Cam
     if (!cam) return
     const { sx, sy } = pointOf(e)
     const world = toWorld(geometry, cam, sx, sy)
-    if (readout.current) readout.current.textContent = inside(geometry, world) ? `Grid ${spaced(gridOf(world))}` : 'Off the map'
+    if (readout.current) readout.current.textContent = placeAt(world) ? `Grid ${gridText(world)}` : 'Off the map'
     if (tool === 'ruler' && inHand.length > 0) setLoose(world)
     const d = drag.current
     if (!d) return
@@ -751,22 +828,23 @@ export function TocMap({ campaign, profile, mode, focus, onGo }: { campaign: Cam
     } else if (!d.moved && d.click) {
       // A plain click on the sheet.
       if (moving !== undefined) {
-        if (inside(geometry, d.click)) void moveNote(moving, d.click)
+        if (placeAt(d.click)) void moveNote(moving, d.click)
       } else if (tool === 'ruler') {
         // A click on the last pin (the second click of a double-click lands there) ties the string off.
         const last = inHand[inHand.length - 1]
         if (last && cam && distance(last, d.click) * cam.k <= 8) return void tieOff()
-        if (!inside(geometry, d.click)) return
+        if (!placeAt(d.click)) return
         if (inHand.length >= LIMITS.stringPins) return setMessage(`A string takes ${LIMITS.stringPins} pins at most. Tie this one off and start another.`)
         setMessage(undefined)
         setOpenString(undefined)
         setInHand([...inHand, [Math.round(d.click[0]), Math.round(d.click[1])]])
         setLoose(d.click)
       } else if (tool === 'pin') {
-        if (!inside(geometry, d.click)) return
+        const at = placeAt(d.click)
+        if (!at) return
         setSelected(undefined)
         setMessage(undefined)
-        setDraft({ map: mapName, pos: [Math.round(d.click[0]), Math.round(d.click[1])], title: '', body: '', author: loadAuthor(), paper: mode === 'dev' ? 'white' : 'pink', asGm: mode === 'dev' })
+        setDraft({ map: at.map, pos: [Math.round(at.pos[0]), Math.round(at.pos[1])], title: '', body: '', author: loadAuthor(), paper: mode === 'dev' ? 'white' : 'pink', asGm: mode === 'dev' })
       } else if (!draft) {
         setSelected(undefined)
         setOpenString(undefined)
@@ -786,7 +864,7 @@ export function TocMap({ campaign, profile, mode, focus, onGo }: { campaign: Cam
     ['--note' as string]: `${Math.round(52 + 54 * Math.max(0, Math.min(1, Math.log(cam.k / fitScale) / Math.log(4))))}px`
   }
   // Map metres to window pixels, north up.
-  const matrix = cam ? `matrix(${cam.k} 0 0 ${-cam.k} ${cam.x + geometry.offX * cam.k} ${cam.y + (geometry.size + geometry.offY) * cam.k})` : undefined
+  const matrix = cam ? `matrix(${cam.k} 0 0 ${-cam.k} ${cam.x + geometry.offX * cam.k} ${cam.y + (geometry.height + geometry.offY) * cam.k})` : undefined
   const ink = Math.max(3, Math.min(7, 3 * Math.sqrt((cam?.k ?? fitScale) / (fitScale || 1))))
   // The string in hand runs through its pins to wherever the loose end is held.
   const held = inHand.length > 0 ? [...inHand, ...(loose ? [loose] : [])] : undefined
@@ -799,11 +877,11 @@ export function TocMap({ campaign, profile, mode, focus, onGo }: { campaign: Cam
     return { left, top }
   }
   const middle = (a: Point, b: Point): Point => [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2]
-  const stringsHere = view.strings.filter((s) => s.map.toLowerCase() === mapName.toLowerCase()).length
-  const draftAt = cam && draft ? toScreen(geometry, cam, draft.pos) : undefined
-  const count = (source: NoteSource) => view.notes.filter((n) => n.map === mapName && n.source === source && (showOld || !n.old)).length
+  const stringsHere = view.strings.filter((s) => onWall(s.map)).length
+  const draftAt = cam && draft ? toScreen(geometry, cam, shift(draft.map, draft.pos)) : undefined
+  const count = (source: NoteSource) => view.notes.filter((n) => onWall(n.map) && n.source === source && (showOld || !n.old)).length
   const hint = moving !== undefined ? 'Click the map where the pin should go. Escape to leave it where it is.' : TOOLS.find((t) => t.id === tool)!.hint
-  const oldCount = view.notes.filter((n) => n.map === mapName && n.old).length
+  const oldCount = view.notes.filter((n) => onWall(n.map) && n.old).length
 
   return (
     <div className="toc-map">
@@ -811,8 +889,13 @@ export function TocMap({ campaign, profile, mode, focus, onGo }: { campaign: Cam
         <h1>Tactical Operations Map</h1>
         {view.maps.length > 1 && (
           <div className="toc-tabs" role="tablist" aria-label="Map sheet">
+            {sets.map(({ set: s }) => (
+              <button key={s.id} type="button" role="tab" aria-selected={mapName === `set:${s.id}`} className={mapName === `set:${s.id}` ? 'active' : undefined} title="Its maps joined into one sheet" onClick={() => { setMapName(`set:${s.id}`); setSelected(undefined); setDraft(undefined); setMoving(undefined) }}>
+                {s.label}
+              </button>
+            ))}
             {view.maps.map((m) => (
-              <button key={m.worldName} type="button" role="tab" aria-selected={m.worldName === mapName} className={m.worldName === mapName ? 'active' : undefined} onClick={() => { setMapName(m.worldName); setSelected(undefined); setDraft(undefined) }}>
+              <button key={m.worldName} type="button" role="tab" aria-selected={m.worldName === mapName} className={m.worldName === mapName ? 'active' : undefined} onClick={() => { setMapName(m.worldName); setSelected(undefined); setDraft(undefined); setMoving(undefined) }}>
                 {m.label}
               </button>
             ))}
@@ -905,7 +988,7 @@ export function TocMap({ campaign, profile, mode, focus, onGo }: { campaign: Cam
           {cam && (
             <>
               <div className={sheetImage ? 'toc-board' : 'toc-board blank'} style={boardStyle}>
-                {sheetImage && <img src={sheetImage.src} alt={`Map sheet of ${info?.label ?? mapName}`} draggable={false} />}
+                {sheetImage && <img src={sheetImage.src} alt={`Map sheet of ${set?.label ?? info?.label ?? mapName}`} draggable={false} />}
                 <NotesLayer notes={notes} geometry={geometry} selected={selected} onOpen={open} />
               </div>
               <svg className="toc-acetate" width={box.w} height={box.h} aria-hidden="true">
@@ -919,7 +1002,11 @@ export function TocMap({ campaign, profile, mode, focus, onGo }: { campaign: Cam
                   </filter>
                 </defs>
                 <g filter="url(#toc-wax)">
-                  <g transform={matrix} className="toc-strokes" style={{ strokeWidth: ink }}>
+                  {/* A line carried over an edge from the joined map stops at this map's edge. */}
+                  <clipPath id="toc-terrain" clipPathUnits="userSpaceOnUse">
+                    <rect x={0} y={0} width={geometry.size} height={geometry.height} />
+                  </clipPath>
+                  <g transform={matrix} className="toc-strokes" style={{ strokeWidth: ink }} clipPath="url(#toc-terrain)">
                     <StrokesLayer strokes={strokes} />
                     {live && <path d={pathOf(live)} stroke={PEN_INK[pen]} vectorEffect="non-scaling-stroke" />}
                   </g>
@@ -960,7 +1047,7 @@ export function TocMap({ campaign, profile, mode, focus, onGo }: { campaign: Cam
                           </small>
                         ) : (
                           <small>
-                            from {spaced(gridOf(s.points[0]!))} to {spaced(gridOf(s.points[1]!))}
+                            from {gridText(s.points[0]!)} to {gridText(s.points[1]!)}
                           </small>
                         )}
                         <button type="button" className="link" onClick={() => void pullString(s.id)}>
@@ -992,7 +1079,7 @@ export function TocMap({ campaign, profile, mode, focus, onGo }: { campaign: Cam
                       <small>
                         {heldLegs.length > 1 && <span>{metres(stringLength(held))} along the string, {inHand.length} pins</span>}
                         <span>
-                          from {spaced(gridOf(clampTo(geometry, liveLeg.from)))} to {spaced(gridOf(clampTo(geometry, liveLeg.to)))}
+                          from {gridText(liveLeg.from)} to {gridText(liveLeg.to)}
                         </span>
                       </small>
                     </div>
