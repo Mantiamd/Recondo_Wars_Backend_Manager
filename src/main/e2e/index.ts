@@ -40,6 +40,7 @@ import { analysePerf, judgeRow, parsePerf, perfMarkdown, perfRowName, type PerfA
 import { perfCoverage, perfDraft, perfMapOf, type PerfCoverage } from '../../shared/e2e/perfMission'
 import { draftToMission } from '../../shared/aiDraft'
 import { writeSqf } from '../../shared/sqf/codec'
+import { mapSet } from '../../shared/mapSets'
 import { MapTools } from '../mapTools'
 import { filesOf, packPbo } from './pbo'
 import { checkServer, CONFIG_FILE, connectFiles, loadServerConfig, playOnServer, type Sealer, type ServerConfig } from './server'
@@ -50,7 +51,13 @@ interface Options {
   // rw2: RW_2's runner in Arma on this PC; rw2-server: the same mission played on a dedicated server (server.ts).
   game: 'simulated' | 'rw2' | 'rw2-server'
   rw2: string
+  // The campaign's maps (--maps: a list, or a joined set's id such as mo_cay); `map` is the first, where the world is
+  // laid out first and a performance run plays. With several, the world is laid out on each of `worldMaps` and each
+  // mission is put on the next of `missionMaps` in turn (the S-3 Shop's area of operations).
   map: string
+  maps: string[]
+  worldMaps: string[]
+  missionMaps: string[]
   profile: ProfileId
   aggressor: AggressorId
   missions: number
@@ -94,10 +101,27 @@ function options(argv: string[]): Options {
   const flag = (name: string) => argv.includes(`--${name}`)
   const given = arg('game')
   const game = given === 'rw2' || given === 'rw2-server' ? given : 'simulated'
+  // A list of maps, or a joined set's id standing for its tiles.
+  const listOf = (text: string | undefined) =>
+    (text ?? '')
+      .split(',')
+      .map((x) => x.trim())
+      .filter(Boolean)
+      .flatMap((x) => mapSet(x)?.tiles.map((t) => t.map) ?? [x])
+  const maps = listOf(arg('maps'))
+  const map = arg('map') ?? maps[0] ?? 'rtbf_tien_giang'
+  const all = maps.length > 0 ? [map, ...maps.filter((m) => m !== map)] : [map]
+  const pick = (name: string) => {
+    const chosen = listOf(arg(name))
+    return chosen.length > 0 ? chosen : all
+  }
   return {
     game,
     rw2: resolve(arg('rw2') ?? process.env.RW2_PATH ?? join(process.cwd(), '..', 'RW_2')),
-    map: arg('map') ?? 'rtbf_tien_giang',
+    map,
+    maps: all,
+    worldMaps: pick('world-maps'),
+    missionMaps: pick('mission-maps'),
     profile: (arg('profile') ?? 'seal') as ProfileId,
     // A performance run fields both enemies unless one is named, so every faction's classnames are spawned.
     aggressor: (arg('aggressor') ?? (flag('perf') ? 'nva_vc' : 'vc')) as AggressorId,
@@ -184,6 +208,8 @@ interface Report {
   party?: number[]
   // Wreck sites standing when each mission began, by mission number.
   wrecksBefore: Record<number, number>
+  // The maps the world has been laid out on so far, in order.
+  worldLaid?: string[]
   // A performance run: which RW_2 systems it covers and how, and what could not be placed.
   perf?: { coverage: PerfCoverage[]; skipped: string[]; helpers: string[]; notes: string[] }
 }
@@ -198,7 +224,7 @@ function markdown(r: Report): string {
   lines.push(r.perf ? `# Performance test ${r.runId}` : `# End-to-end campaign test ${r.runId}`, '')
   const gameName: Record<string, string> = { rw2: 'RW_2 in Arma (test-run.ps1 -Mode import)', 'rw2-server': 'RW_2 on the dedicated server (test-run.ps1 -PrepareOnly, SFTP and RCon)', simulated: 'simulated (no Arma)' }
   lines.push(`- Game: **${gameName[r.options.game] ?? r.options.game}**`)
-  lines.push(`- Campaign: ${r.campaignName ?? '-'} (${r.campaignId ?? '-'}), ${r.options.profile} vs ${r.options.aggressor} on ${r.options.map}`)
+  lines.push(`- Campaign: ${r.campaignName ?? '-'} (${r.campaignId ?? '-'}), ${r.options.profile} vs ${r.options.aggressor} on ${(r.options.maps ?? [r.options.map]).join(', ')}${(r.options.maps ?? []).length > 1 ? ` (${r.options.maps.length} maps in one campaign)` : ''}`)
   lines.push(`- Started ${r.started}, finished ${r.finished ?? '-'}`)
   lines.push(`- AI cost: $${r.totalCost.toFixed(2)} (cap $${r.options.cap})`)
   lines.push(`- Checks: ${count('pass')} pass, ${count('fail')} fail, ${count('warn')} warn, ${count('info')} info`)
@@ -325,6 +351,8 @@ async function main(): Promise<number> {
       ...(given('preset') ? { preset: opt.preset } : {})
     }
     Object.assign(opt, report.options)
+    // A run started before --maps was one map.
+    if (!report.options.maps) Object.assign(opt, { maps: [opt.map], worldMaps: [opt.map], missionMaps: [opt.map] })
     delete report.stopped
     delete report.finished
   }
@@ -427,7 +455,7 @@ async function main(): Promise<number> {
       name,
       profileId: opt.profile,
       aggressorId: opt.aggressor,
-      maps: [opt.map],
+      maps: opt.maps,
       assets: startingCampaignAssets(opt.aggressor),
       gameTime: startingGameTime(profile.period.start)
     })
@@ -482,15 +510,34 @@ async function main(): Promise<number> {
   }
   const cap = () => stop(`The spending cap of $${opt.cap} was reached ($${report.totalCost.toFixed(2)}).`)
 
-  // ---- The world, laid out once
+  // ---- The world, laid out once on each map (Campaign Setup's "Add more to it" with the next map chosen)
   const enemiesNow = async () => (await api.world(id))!.state.entity.filter((e) => e.values.side === 'opfor').length
-  if ((await enemiesNow()) === 0) {
+  // A run from before worldLaid was kept had its one map laid out already if it had enemies.
+  if (!report.worldLaid) report.worldLaid = (await enemiesNow()) > 0 ? [opt.map] : []
+  // Which map a record lies on: its own map field, or its area's.
+  const mapOfRecord = (state: Awaited<ReturnType<typeof api.world>> & object, values: Record<string, unknown>) => {
+    if (typeof values.map === 'string' && values.map) return values.map
+    const area = state.state.area.find((a) => a.id === values.area)
+    return typeof area?.values.map === 'string' ? area.values.map : ''
+  }
+  for (const worldMap of opt.worldMaps) {
+    if (report.worldLaid.includes(worldMap)) continue
     if (await capReached()) return cap()
-    const world = await stage('Lay out the world and write the background', (say) => buildWorld(api, id, opt.map, opt.guidance, say))
-    if (!world.ok) return stop(`The world could not be laid out: ${world.message}`)
-    const state = (await api.world(id))!.state
-    const enemies = state.entity.filter((e) => e.values.side === 'opfor').length
-    report.setup.push({ level: state.area.length > 0 && enemies > 0 ? 'pass' : 'fail', what: `World laid out: ${state.area.length} areas, ${enemies} enemy entities, ${state.entity.length} entities in all.` })
+    const first = report.worldLaid.length === 0
+    const label = first ? `Lay out the world and write the background (${worldMap})` : `Lay out the world on ${worldMap}`
+    const world = await stage(label, (say) => buildWorld(api, id, worldMap, opt.guidance, say))
+    if (!world.ok) return stop(`The world could not be laid out on ${worldMap}: ${world.message}`)
+    const view = (await api.world(id))!
+    const state = view.state
+    const areasHere = state.area.filter((a) => a.values.map === worldMap).length
+    const enemiesHere = state.entity.filter((e) => e.values.side === 'opfor' && mapOfRecord(view, e.values) === worldMap).length
+    report.setup.push({
+      level: areasHere > 0 && enemiesHere > 0 ? 'pass' : 'fail',
+      what: `World laid out on ${worldMap}: ${areasHere} areas and ${enemiesHere} enemy entities there (${state.area.length} areas, ${state.entity.filter((e) => e.values.side === 'opfor').length} enemy entities in all).`
+    })
+    // The campaign's maps are one world: one theater for a joined set.
+    if (opt.maps.length > 1 && !first) report.setup.push({ level: 'info', what: `Theaters after ${worldMap}: ${state.theater.length}.` })
+    report.worldLaid.push(worldMap)
     save()
   }
 
@@ -513,6 +560,18 @@ async function main(): Promise<number> {
         if (m.team !== teamId || (m.party ?? []).length === 0) {
           const partySet = await api.setMissionParty(id, teamId, party)
           if (!partySet.ok) return stop(`The party could not be set: ${partySet.message}`)
+        }
+        // With several maps the S-3 Shop asks for the area of operations before the mission is planned: each mission
+        // goes on the next of the mission maps in turn.
+        if (opt.maps.length > 1 && m.instructions.length === 0) {
+          const aoMap = opt.missionMaps[(missionNo - 1) % opt.missionMaps.length]!
+          const now = (await api.mission(id))!.mission
+          if (now.map !== aoMap) {
+            const moved = await api.saveMission(id, { ...now, map: aoMap })
+            if (!moved.ok) return stop(`Mission ${missionNo} could not be put on ${aoMap}: ${moved.message}`)
+          }
+          report.setup.push({ level: 'info', what: `Mission ${missionNo} is on ${aoMap}.` })
+          save()
         }
         report.wrecksBefore[missionNo] = (await api.world(id))!.state.entity.filter((e) => e.values.kind === 'wreck').length
         let prepared = await stage(`Mission ${missionNo}: reports, tasking, plan and order`, (say) => prepareMission(api, id, words, say))

@@ -173,6 +173,9 @@ Options:
 | `--cap <dollars>` | AI spending cap for the run (default 20). The run stops when it is reached. |
 | `--cycle-limit <dollars>` | The campaign's own per-cycle limit, a safety net under the cap (default 8; 0 for none). |
 | `--profile`, `--aggressor`, `--map` | Default `seal`, `vc`, `rtbf_tien_giang`. |
+| `--maps` | A campaign of several maps: a comma list, or a joined set's id (`mo_cay` for all six). `--map` is the first, where the world is laid out first. |
+| `--world-maps` | The maps the world is laid out on, one setup job each (about $0.45 each). Default: every map of the campaign. |
+| `--mission-maps` | The maps the missions go on, in turn (mission 1 on the first, and so on, round again). Default: the campaign's maps in order. |
 | `--resume <runId>` | Carry on a run that stopped. Nothing already done, or paid for, is done again. |
 | `--rw2 <path>` | Where RW_2 is (default `..\RW_2`, or `RW2_PATH`). |
 | `--build` | Let RW_2's runner rebuild the mod. By default the run uses the build already in `Finished\RW_2`. |
