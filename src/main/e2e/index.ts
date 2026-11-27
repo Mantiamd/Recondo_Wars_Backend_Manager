@@ -91,6 +91,9 @@ interface Options {
   // On the first day of the first mission with a RON, the test player emplaces a claymore and a mine (directive
   // `emplace`), so the next day tests Emplaced Munitions carried over the night.
   emplace: boolean
+  // perf: the time of day the game starts (HH:MM), and the seconds between Logistics Route loads.
+  time?: string
+  loadInterval?: number
 }
 
 function options(argv: string[]): Options {
@@ -148,7 +151,9 @@ function options(argv: string[]): Options {
     dwell: Math.max(25, Number(arg('dwell') ?? 60) || 60),
     contactDwell: Math.max(25, Number(arg('contact-dwell') ?? 120) || 120),
     asPlanner: flag('as-planner'),
-    emplace: flag('emplace')
+    emplace: flag('emplace'),
+    time: /^\d{2}:\d{2}$/.test(arg('time') ?? '') ? arg('time') : undefined,
+    loadInterval: Number(arg('load-interval')) >= 60 ? Number(arg('load-interval')) : undefined
   }
 }
 
@@ -733,6 +738,14 @@ async function main(): Promise<number> {
         report.perf.skipped.push(`${systems.join(', ')}: nothing could be built.`)
         continue
       }
+      // --time: the game starts at that time of day (the weather section's defaultTime, written at issue from the
+      // mission's clock), e.g. 22:00 for systems RW_2 runs only at night. --load-interval: seconds between supply loads.
+      if (opt.time) {
+        const day = (view.campaign?.gameTime ?? startingGameTime(profile.period.start)).slice(0, 10)
+        mission.time = `${day}T${opt.time}`
+        mission.sections = { ...mission.sections, weather: { defaultWeather: 'clear', ...(mission.sections.weather ?? {}) } }
+      }
+      if (opt.loadInterval) mission.instructions = mission.instructions.map((i) => (i.type === 'logisticsRoute' ? { ...i, overrides: { ...i.overrides, loadInterval: opt.loadInterval! } } : i))
       const saved = await api.saveMission(id, mission)
       if (!saved.ok) return stop(`The test mission could not be saved: ${saved.message}`)
       const partySet = await api.setMissionParty(id, teamId, party)

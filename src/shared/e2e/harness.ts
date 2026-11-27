@@ -257,8 +257,10 @@ export const NO_RESULT = ['landAnimals', 'ambientSound'] as const
 export const DESTROYABLE = ['destroy', 'destroyComms', 'pooSite'] as const
 // Systems whose task RW_2's "complete" directive finishes through the system's own path.
 export const COMPLETABLE = ['photograph', 'soilSample', 'wiretap', 'pow', 'brightlight', 'sr71'] as const
-// Groups the "kill" directive can wipe out, whose export reports groupSize, so the next day leaves them off.
-export const KILLABLE = ['footPatrol', 'areaPatrol', 'tracker', 'nearAmbush', 'waterwayAmbush'] as const
+// Groups the "kill" directive can wipe out, whose export reports groupSize, so the next day leaves them off. Not the
+// Waterway Ambush: it springs only on players on the water in its kill zone (RW_2 fn_wySpring), and the runner
+// stands the test player on dry ground, so it never has units to kill (2026-11-27, Tien Giang).
+export const KILLABLE = ['footPatrol', 'areaPatrol', 'tracker', 'nearAmbush'] as const
 const GROUP_SIZE = 8
 
 // What the export should say of an instruction after a directive, for the report. undefined: nothing to check.
