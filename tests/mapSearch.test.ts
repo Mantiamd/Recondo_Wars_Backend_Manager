@@ -328,8 +328,14 @@ describe('the official maps', () => {
 
   it('all load', () => {
     expect(store.list().map((m) => [m.worldName, m.worldSize])).toEqual([
+      ['rtbf_an_dinh', 8192],
+      ['rtbf_co_chien', 8192],
+      ['rtbf_dinh_thuy', 8192],
+      ['rtbf_ham_luong', 8192],
+      ['rtbf_nhuan_phu_tan', 8192],
       ['rtbf_november_seven', 10240],
       ['rtbf_oscar_eight', 20480],
+      ['rtbf_thanh_thoi', 8192],
       ['rtbf_tien_giang', 10240],
       ['rtbf_u_minh_forest', 10240]
     ])

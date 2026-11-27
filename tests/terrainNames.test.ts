@@ -6,7 +6,7 @@ import maps from '../src/shared/maps.json'
 import data from '../src/shared/terrainNames.json'
 import { placesForAi, terrainPlaces } from '../src/shared/terrainNames'
 
-const WORLD_SIZE: Record<string, number> = { rtbf_tien_giang: 10240, rtbf_oscar_eight: 20480 }
+const WORLD_SIZE: Record<string, number> = { rtbf_tien_giang: 10240, rtbf_oscar_eight: 20480, rtbf_co_chien: 8192, rtbf_thanh_thoi: 8192, rtbf_an_dinh: 8192, rtbf_nhuan_phu_tan: 8192, rtbf_dinh_thuy: 8192, rtbf_ham_luong: 8192 }
 
 // The villages RW_2's Map Index already names, read from the bundled export.
 function villageNames(worldName: string): Set<string> {

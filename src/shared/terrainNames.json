@@ -22,6 +22,43 @@
     "rtbf_oscar_eight": [
       { "name": "LAUNCH SITE", "kind": "base", "pos": [18025, 20337], "across": 2120, "notes": "The launch site in the north-east." },
       { "name": "BANGHIANG RIVER", "kind": "waterway", "pos": [18436, 5561], "across": 3850, "notes": "The river along the valley floor in the south." }
+    ],
+    "rtbf_co_chien": [
+      { "name": "Co Chien Outpost", "kind": "base", "pos": [4345, 4455], "across": 300, "notes": "A small fortified outpost in open ground beside the road or the river, with a cleared field of view around it." },
+      { "name": "Vuon Dua Vinh Nghia", "kind": "landmark", "pos": [4174, 3022], "across": 500, "notes": "A coconut grove: raised planting beds between water ditches, close cover and short views. Slow on foot across the ditches." },
+      { "name": "Song Co Chien", "kind": "waterway", "pos": [4590, 4908], "across": 4000, "notes": "The Co Chien, a wide navigable river of the Mekong. Large boats can use it; anything on it is seen from both banks, which are lined with nipa palm." },
+      { "name": "Rach Hiep Bao", "kind": "waterway", "pos": [1042, 1392], "across": 1500, "notes": "A canal (rach) winding through paddies and coconut groves. Small boats can use it; on foot it is followed along its banks and crossed at footbridges." },
+      { "name": "Rach Duc Vinh", "kind": "waterway", "pos": [1498, 3506], "across": 1500, "notes": "A canal (rach) winding through paddies and coconut groves. Small boats can use it; on foot it is followed along its banks and crossed at footbridges." }
+    ],
+    "rtbf_thanh_thoi": [
+      { "name": "Thanh Thoi Outpost", "kind": "base", "pos": [2825, 2265], "across": 300, "notes": "A small fortified outpost in open ground beside the road or the river, with a cleared field of view around it." },
+      { "name": "Song Co Chien", "kind": "waterway", "pos": [1342, 1234], "across": 4000, "notes": "The Co Chien, a wide navigable river of the Mekong. Large boats can use it; anything on it is seen from both banks, which are lined with nipa palm." },
+      { "name": "Rach Dinh Tay", "kind": "waterway", "pos": [5880, 4256], "across": 1500, "notes": "A canal (rach) winding through paddies and coconut groves. Small boats can use it; on foot it is followed along its banks and crossed at footbridges." },
+      { "name": "Rach Trung Hoa", "kind": "waterway", "pos": [5134, 2646], "across": 1500, "notes": "A canal (rach) winding through paddies and coconut groves. Small boats can use it; on foot it is followed along its banks and crossed at footbridges." }
+    ],
+    "rtbf_an_dinh": [
+      { "name": "An Dinh Outpost", "kind": "base", "pos": [6225, 6035], "across": 300, "notes": "A small fortified outpost in open ground beside the road or the river, with a cleared field of view around it." },
+      { "name": "Song Ham Luong", "kind": "waterway", "pos": [6608, 6358], "across": 4000, "notes": "The Ham Luong, a wide navigable river of the Mekong. Large boats can use it; anything on it is seen from both banks, which are lined with nipa palm." },
+      { "name": "Rach Long Dong", "kind": "waterway", "pos": [2004, 6100], "across": 1500, "notes": "A canal (rach) winding through paddies and coconut groves. Small boats can use it; on foot it is followed along its banks and crossed at footbridges." },
+      { "name": "Rach Thanh Dong", "kind": "waterway", "pos": [4152, 5260], "across": 1500, "notes": "A canal (rach) winding through paddies and coconut groves. Small boats can use it; on foot it is followed along its banks and crossed at footbridges." }
+    ],
+    "rtbf_nhuan_phu_tan": [
+      { "name": "Firebase Nhuan Phu Tan", "kind": "base", "pos": [5069, 5115], "across": 500, "notes": "A terraced artillery firebase with gun pits on both banks of a creek and a pier at river level." },
+      { "name": "Song Co Chien", "kind": "waterway", "pos": [2226, 2626], "across": 4000, "notes": "The Co Chien, a wide navigable river of the Mekong. Large boats can use it; anything on it is seen from both banks, which are lined with nipa palm." },
+      { "name": "Rach Son Hung", "kind": "waterway", "pos": [6832, 4348], "across": 1500, "notes": "A canal (rach) winding through paddies and coconut groves. Small boats can use it; on foot it is followed along its banks and crossed at footbridges." },
+      { "name": "Rach Dinh Quoi", "kind": "waterway", "pos": [7326, 906], "across": 1500, "notes": "A canal (rach) winding through paddies and coconut groves. Small boats can use it; on foot it is followed along its banks and crossed at footbridges." }
+    ],
+    "rtbf_dinh_thuy": [
+      { "name": "Dinh Thuy Outpost", "kind": "base", "pos": [3755, 7875], "across": 300, "notes": "A small fortified outpost in open ground beside the road or the river, with a cleared field of view around it." },
+      { "name": "Rach Hau Hiep", "kind": "waterway", "pos": [5658, 4958], "across": 1500, "notes": "A canal (rach) winding through paddies and coconut groves. Small boats can use it; on foot it is followed along its banks and crossed at footbridges." },
+      { "name": "Rach Tan Hau", "kind": "waterway", "pos": [1052, 2262], "across": 1500, "notes": "A canal (rach) winding through paddies and coconut groves. Small boats can use it; on foot it is followed along its banks and crossed at footbridges." }
+    ],
+    "rtbf_ham_luong": [
+      { "name": "Ham Luong Outpost", "kind": "base", "pos": [4745, 1925], "across": 300, "notes": "A small fortified outpost in open ground beside the road or the river, with a cleared field of view around it." },
+      { "name": "Song Ham Luong", "kind": "waterway", "pos": [2844, 2522], "across": 4000, "notes": "The Ham Luong, a wide navigable river of the Mekong. Large boats can use it; anything on it is seen from both banks, which are lined with nipa palm." },
+      { "name": "Song Ben Tre", "kind": "waterway", "pos": [8044.64, 7231.55], "across": 4000, "notes": "The Ben Tre river, a navigable branch running off the Ham Luong at the edge of the map." },
+      { "name": "Rach Loc Long", "kind": "waterway", "pos": [5504, 7590], "across": 1500, "notes": "A canal (rach) winding through paddies and coconut groves. Small boats can use it; on foot it is followed along its banks and crossed at footbridges." },
+      { "name": "Rach Nhon Lap", "kind": "waterway", "pos": [5956, 6158], "across": 1500, "notes": "A canal (rach) winding through paddies and coconut groves. Small boats can use it; on foot it is followed along its banks and crossed at footbridges." }
     ]
   }
 }
