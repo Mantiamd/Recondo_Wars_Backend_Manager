@@ -102,6 +102,10 @@ export interface Mission {
   // export gave them (SQF array text of rows, passed through untouched). Set by nextDay, sent back to the game in
   // the emplacedMunitions settings section. The app never reads or edits the rows (docs/EMPLACED_MUNITIONS.md).
   emplaced?: string
+  // Where each player was when their group leader set a RON last session, as RW_2's RON System export gave them (SQF
+  // array text of save rows: uid, name, side, group, pos, dir, loadout; passed through untouched). Set by nextDay,
+  // sent back in the ron settings section so the leader can move the team to it. The app never reads or edits the rows.
+  ronSaves?: string
   issuedAt?: string
   resultsAt?: string
   closedAt?: string
@@ -197,6 +201,34 @@ export const emplacedCount = (mission: Mission): number => {
 // Whether the RW_2 this app was built against takes the section (the registry is generated from the mod).
 const takesEmplaced = (): boolean => systemFor('section', EMPLACED_SECTION) !== undefined
 
+// The RON System (RW_2 0.9.14, in place of Player Persistence): the saves a group leader made with "RON Here?" are
+// reported under the fixed result ID and taken back in the settings section, both as a list under `players`. A save
+// is exported only in the session it was made, so the next import carries only the last day's.
+export const RON_RESULT_ID = 'ron'
+export const RON_SECTION = 'ron'
+export const RON_KEY = 'players'
+const MAX_RON_TEXT = 400_000
+
+// The RON saves a day's export holds, as SQF array text, or undefined when there are none.
+export function ronSavesFrom(doc: ExportDocument | undefined): string | undefined {
+  const rows = doc?.results.get(RON_RESULT_ID)?.get(RON_KEY)
+  if (!Array.isArray(rows) || rows.length === 0) return undefined
+  const text = writeSqf(rows)
+  return text.length <= MAX_RON_TEXT ? text : undefined
+}
+
+export const ronSaveCount = (mission: Mission): number => {
+  if (!mission.ronSaves) return 0
+  try {
+    const rows = parseSqf(mission.ronSaves)
+    return Array.isArray(rows) ? rows.length : 0
+  } catch {
+    return 0
+  }
+}
+
+const takesRon = (): boolean => systemFor('section', RON_SECTION) !== undefined
+
 // The next day of a mission whose team remains in the field: the same mission under the next cycle, every
 // instruction sent again under its own ID with what was done kept done, in the next day's weather, at the date and
 // time the mission's own clock has reached. A group the day's results show wiped out is not sent again. The order and the tasking stand.
@@ -220,8 +252,10 @@ export function nextDay(mission: Mission, doc: ExportDocument | undefined, cycle
   // The munitions still in place come from this day's export alone: what went off or was lifted is not in it, and a
   // day that recorded none ends the record.
   const emplaced = emplacedFrom(doc)
-  const { issuedAt: _i, resultsAt: _r, closedAt: _c, ron: _ron, unfinished: _u, nightWorked: _n, emplaced: _e, ...rest } = mission
-  return withWeather({ ...rest, cycle, status: 'draft', day: dayOf(mission) + 1, firstCycle: firstCycleOf(mission), notes: '', instructions, ...(emplaced ? { emplaced } : {}), ...(night ? { time: night.time, nightHours: night.hours } : {}) }, night?.time)
+  // Likewise the RON saves: only the ones made that day are in its export, and RW_2 never exports a save again.
+  const ronSaves = ronSavesFrom(doc)
+  const { issuedAt: _i, resultsAt: _r, closedAt: _c, ron: _ron, unfinished: _u, nightWorked: _n, emplaced: _e, ronSaves: _s, ...rest } = mission
+  return withWeather({ ...rest, cycle, status: 'draft', day: dayOf(mission) + 1, firstCycle: firstCycleOf(mission), notes: '', instructions, ...(emplaced ? { emplaced } : {}), ...(ronSaves ? { ronSaves } : {}), ...(night ? { time: night.time, nightHours: night.hours } : {}) }, night?.time)
 }
 
 // What the user says when the team remains overnight: who was lost that day, and how long until play resumes.
@@ -445,6 +479,8 @@ export function checkMission(mission: Mission, ctx: MissionContext): Issue[] {
   }
 
   const left = emplacedCount(mission)
+  const saves = ronSaveCount(mission)
+  if (saves > 0 && !takesRon()) issues.push(warning(`${saves} player${saves === 1 ? '' : 's'} set a RON last session, but this RW_2 has no RON System, so the saves are not sent to the game.`))
   if (left > 0 && !takesEmplaced()) issues.push(warning(`The team left ${left} mine${left === 1 ? '' : 's'} or claymore${left === 1 ? '' : 's'} in place, but this RW_2 has no Emplaced Munitions system, so they are not sent to the game.`))
   return issues
 }
@@ -467,7 +503,8 @@ export function buildImport(campaignId: string, mission: Mission): ImportDocumen
     }),
     settings: new Map([
       ...Object.entries(mission.sections).map(([section, overrides]): [string, Map<string, SqfValue>] => [section, new Map(Object.entries(overrides).map(([k, v]) => [k, toSqf(v)]))]),
-      ...(mission.emplaced && takesEmplaced() ? [emplacedSection(mission, mission.emplaced)] : [])
+      ...(mission.emplaced && takesEmplaced() ? [emplacedSection(mission, mission.emplaced)] : []),
+      ...(mission.ronSaves && takesRon() ? [ronSection(mission, mission.ronSaves)] : [])
     ])
   }
 }
@@ -477,6 +514,13 @@ function emplacedSection(mission: Mission, text: string): [string, Map<string, S
   if (mission.debug) pairs.set('debug', true)
   pairs.set(EMPLACED_KEY, parseSqf(text))
   return [EMPLACED_SECTION, pairs]
+}
+
+function ronSection(mission: Mission, text: string): [string, Map<string, SqfValue>] {
+  const pairs = new Map<string, SqfValue>()
+  if (mission.debug) pairs.set('debug', true)
+  pairs.set(RON_KEY, parseSqf(text))
+  return [RON_SECTION, pairs]
 }
 
 // checkMission plus the checks on the document itself, as the mod would make them.

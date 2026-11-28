@@ -6623,7 +6623,7 @@
           "key": "pistolClassname",
           "eden": "PistolClassname",
           "type": "text",
-          "default": "hgun_Pistol_01_F",
+          "default": "vn_m1911",
           "label": "Pistol",
           "help": "Pistol a revealed mule draws."
         },
@@ -6631,7 +6631,7 @@
           "key": "pistolMagazine",
           "eden": "PistolMagazine",
           "type": "text",
-          "default": "10Rnd_9x21_Mag",
+          "default": "vn_m1911_mag",
           "label": "Pistol magazine",
           "help": ""
         },
@@ -11719,7 +11719,7 @@
       "category": "Core",
       "module": "RW_Core_EmplacedMunitions",
       "description": "Place one per mission. Mines and claymores that players placed through ACE are still in place and armed next session. Each claymore is linked again to the clacker of the player who placed it once that player is back with a matching detonator. A claymore whose owner is not there stays armed and unlinked and any player with a matching detonator can link it with the Connect emplaced explosive self-action. Timers and RW booby traps are not kept. If rw_import.txt has an emplacedMunitions settings section it replaces the Eden values. The munitions are reported under the ID emplaced.",
-      "importNotes": "Server-side init for the Emplaced Munitions module. One per mission. Settings come from the import file's emplacedMunitions section when it exists, otherwise from Eden.  Deviation: this is a settings-only system, built like Player Persistence. It does not take an instruction and it does not spawn. The explosives players placed are campaign state, so the import sends the last export back in that section and the export writes them under the fixed ID \"emplaced\". Every row is treated as a team that remained overnight: what the export records is put back by the next import. Debug writes the RPT and draws each munition as a debug map marker.  Only explosives placed by players through ACE are recorded. Booby traps (RW_bt) and anything else RW places are left out, and so are timers. ACE raises no event that says an explosive is on a timer, so a timer is recognised by the startTimer server event ACE sends when a client places one. A timer placed by the host machine itself is not seen, and if it is still waiting at #rwexport it is recorded and comes back unlinked.  A claymore's owner is the player whose ACE clacker list holds it. The owner is kept on the record, so it stays theirs after they leave, respawn or miss a session. The client init asks the server to link the owner's munitions once their unit exists, and gives everyone an ACE action to connect an unlinked one nearby.",
+      "importNotes": "Server-side init for the Emplaced Munitions module. One per mission. Settings come from the import file's emplacedMunitions section when it exists, otherwise from Eden.  Deviation: this is a settings-only system, built like the RON System. It does not take an instruction and it does not spawn. The explosives players placed are campaign state, so the import sends the last export back in that section and the export writes them under the fixed ID \"emplaced\". Every row is treated as a team that remained overnight: what the export records is put back by the next import. Debug writes the RPT and draws each munition as a debug map marker.  Only explosives placed by players through ACE are recorded. Booby traps (RW_bt) and anything else RW places are left out, and so are timers. ACE raises no event that says an explosive is on a timer, so a timer is recognised by the startTimer server event ACE sends when a client places one. A timer placed by the host machine itself is not seen, and if it is still waiting at #rwexport it is recorded and comes back unlinked.  A claymore's owner is the player whose ACE clacker list holds it. The owner is kept on the record, so it stays theirs after they leave, respawn or miss a session. The client init asks the server to link the owner's munitions once their unit exists, and gives everyone an ACE action to connect an unlinked one nearby.",
       "fields": [
         "munitions",
         "pos",
@@ -12025,34 +12025,6 @@
           "default": "acex_intelitems_notepad",
           "label": "Notebook item",
           "help": "Item a player must carry to open the notebook. Give notebook hands one to every player."
-        }
-      ]
-    },
-    {
-      "id": "playerPersistence",
-      "kind": "section",
-      "label": "Player Persistence",
-      "category": "Core",
-      "module": "RW_Core_PlayerPersistence",
-      "description": "Place one per mission. Saves position direction and loadout for each player and puts that player back next session or when they rejoin after disconnecting. A player who dies is dropped and comes back with the slot kit. A saved position in the water in the air or inside a vehicle sends them to a Home Base or leaves them at the mission start and still restores the gear. The save is applied only when they are on the same side. Players without a UID are not saved. Logged-in admins wipe a save with #rwwipe and a name or UID or with the ACE action on that player. The wiped player is saved again from the life they are playing if they are still in the session. If rw_import.txt has a playerPersistence settings section it replaces the Eden values. The saved players are reported under the ID players.",
-      "importNotes": "Server-side init for the Player Persistence module. One per mission. Settings come from the import file's playerPersistence section when it exists, otherwise from Eden.  Deviation: this is a settings-only system. It does not take an instruction and it does not spawn. Each player's position, direction and loadout are campaign state, so the import sends the last export back in that section and the export writes them under the fixed ID \"players\". Debug only writes the RPT, because a player is not a site. The client init is postInit: the restore request, the wipe command and the ACE action run on each player.  A dead player's record is removed. A player who leaves and comes back in the same session is restored from the disconnect snapshot. #rwexport refreshes anyone still connected before it sends the results.",
-      "fields": [
-        "dir",
-        "loadout",
-        "name",
-        "players",
-        "pos",
-        "side",
-        "uid"
-      ],
-      "settings": [
-        {
-          "key": "debug",
-          "eden": "Debug",
-          "type": "bool",
-          "default": false,
-          "label": "Debug",
-          "help": "Log saves restores wipes and dropped players to the server RPT."
         }
       ]
     },
@@ -12492,6 +12464,35 @@
       ]
     },
     {
+      "id": "ron",
+      "kind": "section",
+      "label": "RON System",
+      "category": "Core",
+      "module": "RW_Core_RON",
+      "description": "Remain Overnight. Place one per mission. A group leader uses the ACE self action RON Here? and confirms. Every player in the group is then saved as they stand: position, direction and loadout. Members in a vehicle, in water or in the air are not saved. The saves go out in the next #rwexport under the ID ron, and the backend sends them back in the ron settings section of rw_import.txt. Next session everyone starts at their slot. The leader uses Move Team to RON? and confirms, and each group member with a save on the same side is moved to their spot with their saved loadout. Members without a save stay. A save is used once and is used even if that player died or a new RON was set before the move. A save nobody moved to is not exported again. A player who dies loses the RON set this session. Logged-in admins wipe a save with #rwwipe and a name or UID or with the ACE action on that player.",
+      "importNotes": "Server-side init for the RON System module (Remain Overnight). One per mission. Settings come from the import file's ron section when it exists, otherwise from Eden.  Deviation: this is a settings-only system. It does not take an instruction and it does not spawn. A RON save is campaign state, so the import sends the last export back in that section and the export writes the saves under the fixed ID \"ron\". Debug only writes the RPT, because a player is not a site.  A group leader takes a RON with an ACE self action, and every player in the group is saved as they stand at that moment (RW_fnc_roTake). Next session everyone starts at their slot. The leader's \"Move Team to RON?\" action sends each group member who has an imported save to their spot with their saved loadout (RW_fnc_roMove).  The two kinds of save are kept apart, both keyed by UID: - RW_ro_imported: last session's saves. Only a move or an admin wipe removes one: a death or a new RON this session does not. They are never exported, so one nobody moved to is gone after this session. - RW_ro_saves: RONs set this session. These are what the export writes. A death or an admin wipe removes one. A disconnect does not, so a player can log off at the RON.",
+      "fields": [
+        "dir",
+        "group",
+        "loadout",
+        "name",
+        "players",
+        "pos",
+        "side",
+        "uid"
+      ],
+      "settings": [
+        {
+          "key": "debug",
+          "eden": "Debug",
+          "type": "bool",
+          "default": false,
+          "label": "Debug",
+          "help": "Log RONs set / teams moved / wipes and dropped saves to the server RPT."
+        }
+      ]
+    },
+    {
       "id": "sideChat",
       "kind": "section",
       "label": "Side Chat Control",
@@ -12791,9 +12792,9 @@
   "fixedResultIds": [
     "eldestSon",
     "emplaced",
-    "players",
     "psychWarfare",
     "radio",
+    "ron",
     "smarterAA",
     "weather"
   ]

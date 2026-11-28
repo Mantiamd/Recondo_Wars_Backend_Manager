@@ -475,8 +475,9 @@ export class MissionService {
       if (current.status !== 'draft') return 'This mission has been issued. Take it back to a draft before changing it.'
       const mission = cleanMission(input, current.cycle)
       if (!mission) return 'The mission could not be read.'
-      // The munitions left in place come only from the last day's export; an edit to the draft never changes them.
-      this.store(db, current.emplaced ? { ...mission, emplaced: current.emplaced } : mission, now)
+      // The munitions left in place and the RON saves come only from the last day's export; an edit to the draft never
+      // changes them.
+      this.store(db, { ...mission, ...(current.emplaced ? { emplaced: current.emplaced } : {}), ...(current.ronSaves ? { ronSaves: current.ronSaves } : {}) }, now)
     })
   }
 
