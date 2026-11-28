@@ -351,6 +351,7 @@ async function main(): Promise<number> {
       ...(given('game') ? { game: opt.game } : {}),
       ...(given('handoff') ? { handoff: true } : {}),
       ...(given('cap') ? { cap: opt.cap } : {}),
+      ...(given('missions') ? { missions: opt.missions } : {}),
       ...(given('rw2') ? { rw2: opt.rw2 } : {}),
       ...(given('build') ? { noBuild: false } : {}),
       ...(given('preset') ? { preset: opt.preset } : {})
