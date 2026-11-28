@@ -177,6 +177,8 @@ Options:
 | `--world-maps` | The maps the world is laid out on, one setup job each (about $0.45 each). Default: every map of the campaign. |
 | `--time`, `--load-interval` | Performance runs: the time of day the game starts (`HH:MM`, written as the weather section's `defaultTime`; `21:00` for systems RW_2 runs only at night) and the seconds between Logistics Route loads (60 or more). |
 | `--mission-maps` | The maps the missions go on, in turn (mission 1 on the first, and so on, round again). Default: the campaign's maps in order. |
+| `--set-ron` | On each day a night out follows, the test player sets a RON last (the runner's `ron` directive, at the first instruction's grid), and on the next day answers "Move Team to RON?" (`ronmove`) when the import carried a save. The day after checks the saves were carried. Needs RW_2's runner with those directives. |
+| `--single <type>` | No game: plan `--missions` single missions (default 2) of that mission type from the profile's `missionTypes`, through the Single Mission Generator's own steps, on `--mission-maps` in turn, and check each holds a system the type needs (`needsSystems`); one without the first of them (the HVT of a prisoner snatch) is a warning. Each is left in the list as `E2E SINGLE <runId> <n>`. |
 | `--resume <runId>` | Carry on a run that stopped. Nothing already done, or paid for, is done again. |
 | `--rw2 <path>` | Where RW_2 is (default `..\RW_2`, or `RW2_PATH`). |
 | `--build` | Let RW_2's runner rebuild the mod. By default the run uses the build already in `Finished\RW_2`. |

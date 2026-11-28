@@ -29,8 +29,9 @@ import type { AggressorId } from '../../shared/aggressors'
 import { getGuidance } from '../../shared/guidance'
 import { isStale } from '../../shared/briefing'
 import { getProfile, type ProfileId } from '../../shared/profiles'
-import { emplacedCount, firstCycleOf, startingGameTime, type Mission } from '../../shared/mission'
-import { buildWorld, closeCycle, prepareMission, remainOvernight, type RunResult, type Words } from '../../shared/runThrough'
+import { emplacedCount, firstCycleOf, ronSaveCount, startingGameTime, type Mission } from '../../shared/mission'
+import { buildWorld, closeCycle, generateSingle, prepareMission, remainOvernight, type RunResult, type Words } from '../../shared/runThrough'
+import { setUpSingle } from '../../shared/single'
 import { readImport, validateImport } from '../../shared/rw2/importDocument'
 import { checkExport, readExport } from '../../shared/rw2/exportDocument'
 import { FIXED_RESULT_IDS } from '../../shared/rw2/contract'
@@ -91,9 +92,13 @@ interface Options {
   // On the first day of the first mission with a RON, the test player emplaces a claymore and a mine (directive
   // `emplace`), so the next day tests Emplaced Munitions carried over the night.
   emplace: boolean
+  // --set-ron: the test player sets a RON at the end of each day a night out follows (the runner's `ron` directive)
+  // and answers "Move Team to RON?" on the next day (`ronmove`), so the RON saves are tested across the night.
+  setRon: boolean
   // perf: the time of day the game starts (HH:MM), and the seconds between Logistics Route loads.
   time?: string
   loadInterval?: number
+  single?: string
 }
 
 function options(argv: string[]): Options {
@@ -152,8 +157,12 @@ function options(argv: string[]): Options {
     contactDwell: Math.max(25, Number(arg('contact-dwell') ?? 120) || 120),
     asPlanner: flag('as-planner'),
     emplace: flag('emplace'),
+    setRon: flag('set-ron'),
     time: /^\d{2}:\d{2}$/.test(arg('time') ?? '') ? arg('time') : undefined,
-    loadInterval: Number(arg('load-interval')) >= 60 ? Number(arg('load-interval')) : undefined
+    loadInterval: Number(arg('load-interval')) >= 60 ? Number(arg('load-interval')) : undefined,
+    // --single <mission type>: plan that many single missions of the type (--missions, default 2) with no game, and
+    // check each holds a system the type needs (its needsSystems in guidance/<profile>.json).
+    single: arg('single')
   }
 }
 
@@ -443,6 +452,7 @@ async function main(): Promise<number> {
   const connection = await api.testAiConnection()
   if (!connection.ok) return stop(`The AI connection test failed: ${connection.message}`)
   if (!opt.resume) report.setup.push({ level: 'pass', what: `AI connected: ${ai.settings.model}, effort ${ai.settings.effort}.` })
+  if (opt.single) return await singleRun(opt.single)
 
   function stop(message: string): number {
     report.stopped = message
@@ -450,6 +460,51 @@ async function main(): Promise<number> {
     report.finished = new Date().toISOString()
     save()
     return 1
+  }
+
+  // ---- Single missions of one type, planned with no game (--single): does the planner field what the type needs?
+  async function singleRun(type: string): Promise<number> {
+    const guidance = getGuidance(opt.profile)
+    const choice = guidance.missionTypes.find((t) => t.id === type)
+    if (!choice) return stop(`No mission type "${type}" for ${opt.profile}: ${guidance.missionTypes.map((t) => t.id).join(', ')}.`)
+    const needs = choice.needsSystems ?? []
+    const profile = getProfile(opt.profile)
+    const words: Words = { briefer: profile.briefer.title, order: guidance.order.document }
+    let failed = 0
+    let planned = 0
+    for (let n = 1; n <= opt.missions; n++) {
+      if (report.totalCost >= opt.cap) {
+        log(`The cap ($${opt.cap}) is reached; stopping after ${n - 1} mission(s).`)
+        break
+      }
+      const map = opt.missionMaps[(n - 1) % opt.missionMaps.length]!
+      const created = await api.createCampaign({ name: `E2E SINGLE ${runId} ${n}`, profileId: opt.profile, aggressorId: opt.aggressor, maps: [map], assets: startingCampaignAssets(opt.aggressor), gameTime: startingGameTime(profile.period.start), kind: 'single' })
+      if (!created.ok) return stop(`Single mission ${n} could not be created: ${created.message}`)
+      id = created.campaign.id
+      const set = await setUpSingle(api, created.campaign, { missionType: type, notes: '', team: 'RT Test', members: ['Test One', 'Test Two'] })
+      if (!set.ok) return stop(`Single mission ${n} could not be set up: ${set.message}`)
+      await api.enterCampaign(id, 'dev')
+      log(`AI: single mission ${n} of ${opt.missions}, ${choice.label}, on ${map}`)
+      const r = await generateSingle(api, id, words, (line) => log(`  ${line}`))
+      report.totalCost = Math.round((report.totalCost + r.cost) * 100) / 100
+      log(`  -> ${r.ok ? 'ok' : 'FAILED'}: ${r.message} ($${r.cost.toFixed(2)}, total $${report.totalCost.toFixed(2)})`)
+      const mission = (await api.mission(id))!.mission
+      const types = mission.instructions.map((i) => i.type)
+      const counts = [...new Set(types)].map((t) => { const k = types.filter((x) => x === t).length; return k > 1 ? `${t} x${k}` : t }).join(', ')
+      const has = needs.length === 0 || needs.some((t) => types.includes(t))
+      // The first system a type needs is its own target (an HVT for a prisoner snatch): one with only the others is a warning.
+      const level: Level = !r.ok || !has ? 'fail' : needs.length > 0 && !types.includes(needs[0]!) ? 'warn' : 'pass'
+      if (level !== 'pass') failed++
+      planned++
+      const what = `Single mission ${n} on ${map} ("${mission.title}"): ${r.ok ? '' : `planning failed (${r.message}); `}${has ? 'has' : 'LACKS'} ${needs.join(' or ') || 'nothing needed'}. Systems: ${counts || 'none'}.`
+      report.setup.push({ level, what })
+      log(`  ${icon[level]} ${what}`)
+      save()
+    }
+    report.finished = new Date().toISOString()
+    save()
+    log(`Single ${type}: ${planned - failed} of ${planned} passed, $${report.totalCost.toFixed(2)}.`)
+    return failed ? 1 : 0
   }
 
   // ---- The campaign, made once
@@ -833,6 +888,11 @@ async function main(): Promise<number> {
         const carried = emplacedCount(mission)
         check(carried > 0 ? 'pass' : 'fail', `Emplaced Munitions: ${carried} munition(s) left on day ${day - 1} are carried to day ${day}.`)
       }
+      // Checked whenever a RON was set, even when the directive failed, since the export may still carry the save.
+      if (before.directives.some(([v]) => v === 'ron')) {
+        const saves = ronSaveCount(mission)
+        check(saves > 0 ? 'pass' : 'fail', `RON System: ${saves} RON save(s) from day ${day - 1} are carried to day ${day}.`)
+      }
       const kept = before.instructions.filter((i) => !before.directives.some(([v, t]) => v === 'kill' && t === i.id)).map((i) => i.id)
       const lost = kept.filter((k) => !mission.instructions.some((i) => i.id === k))
       check(lost.length === 0 ? 'pass' : 'warn', lost.length === 0 ? `Day ${day} keeps every instruction of day ${day - 1} under the same ID.` : `Day ${day} dropped instructions: ${lost.join(', ')}.`)
@@ -876,6 +936,15 @@ async function main(): Promise<number> {
     if (opt.emplace && !directives && missionNo === 1 && day === 1 && !lastDay) {
       const at = mission.instructions.find((i) => /^\d{8}$/.test(i.grid))?.grid
       if (at) s.directives.push(['emplace', at])
+    }
+    // RON System: on a day that ends in a night out, the player sets a RON last (it leaves them there); on the day
+    // after, they answer "Move Team to RON?" when the import carried a save.
+    if (opt.setRon && !directives) {
+      if (day > 1 && ronSaveCount(mission) > 0) s.directives.push(['ronmove', '-'])
+      if (!lastDay) {
+        const at = mission.instructions.find((i) => /^\d{8}$/.test(i.grid))?.grid
+        if (at) s.directives.push(['ron', at])
+      }
     }
     const directivesFile = join(folder, 'directives.txt')
     if (s.directives.length) {
@@ -1028,6 +1097,11 @@ async function main(): Promise<number> {
       const e = expectedAfter(verb, type, exp.doc.results.get(t))
       if (e) check(e.ok ? 'pass' : 'fail', `After "${verb}", the export reports ${t}: ${e.saw} (expected ${e.want}).`)
     }
+    if (s.directives.some(([v]) => v === 'ron')) {
+      const rows = exp.doc.results.get('ron')?.get('players')
+      const saves = Array.isArray(rows) ? rows.length : 0
+      check(saves > 0 ? 'pass' : 'fail', `After "ron", the export's ron result holds ${saves} RON save(s).`)
+    }
 
     // Back into the campaign.
     const pasted = await api.pasteExport(id, exportText)
@@ -1063,17 +1137,29 @@ async function main(): Promise<number> {
       return /^\d{8}$/.test(g) ? [Number(g.slice(0, 4)), Number(g.slice(4))] : undefined
     }
     const spots = mission.instructions.map((i) => pos(i.grid)).filter((p): p is number[] => p !== undefined)
-    const distance = (grid: string | undefined) => {
+    // On joined maps every map has its own grid, so a lead on another map is never the nearest.
+    const distance = (grid: string | undefined, map?: string) => {
       const p = pos(grid)
-      if (!p || spots.length === 0) return Infinity
+      if (!p || spots.length === 0 || (map !== undefined && map !== mission.map)) return Infinity
       return Math.min(...spots.map((sp) => Math.hypot(sp[0]! - p[0]!, sp[1]! - p[1]!)))
     }
     // The lead the mission was planned to is taken to be the live one nearest its grids (the planner is shown only
     // live ones). A stale lead nearer still is reported, since the plan may have been drawn to it.
-    const byDistance = (items: typeof open) => items.slice().sort((x, y) => distance(x.grid) - distance(y.grid))
+    const byDistance = (items: typeof open) =>
+      items.slice().sort((x, y) => {
+        const a = distance(x.grid, x.map)
+        const b = distance(y.grid, y.map)
+        return a === b ? 0 : a < b ? -1 : 1
+      })
+    // On joined maps: which maps the live leads are on, and a fail when none is on the mission's own map.
+    if (opt.maps.length > 1) {
+      const perMap = [...new Set(live.map((i) => i.map ?? '(none)'))].map((m) => `${m} ${live.filter((i) => (i.map ?? '(none)') === m).length}`).join(', ')
+      const here = live.filter((i) => i.map === undefined || i.map === mission.map).length
+      check(here > 0 ? 'pass' : 'fail', `Live leads by map: ${perMap}; ${here} on ${mission.map}, the mission's map.`)
+    }
     const nearest = byDistance(live)[0]!
     const nearestOpen = byDistance(open)[0]!
-    if (flow === 'leads' && nearestOpen !== nearest && distance(nearestOpen.grid) < distance(nearest.grid)) {
+    if (flow === 'leads' && nearestOpen !== nearest && distance(nearestOpen.grid, nearestOpen.map) < distance(nearest.grid, nearest.map)) {
       check('warn', `A stale lead (#${nearestOpen.id} ${nearestOpen.missionType}, "${nearestOpen.target}", open to cycle ${nearestOpen.expiresCycle}) lies nearer the mission than the lead selected, #${nearest.id}.`)
     }
     const chosen = flow === 'tasking' ? live : [nearest]

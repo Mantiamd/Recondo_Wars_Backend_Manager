@@ -231,7 +231,7 @@ export function runFolderOf(stdout: string): string | undefined {
 
 // `emplace` (after the tour, at a grid): the test player places a claymore and an APERS mine there through ACE, so
 // RW_2's Emplaced Munitions reports them under the result `emplaced` and the next day's import carries them back.
-export type Directive = [verb: 'destroy' | 'kill' | 'complete' | 'contact' | 'emplace', target: string]
+export type Directive = [verb: 'destroy' | 'kill' | 'complete' | 'contact' | 'emplace' | 'ron' | 'ronmove', target: string]
 
 // What RW_2's export reports, as its own code writes it (fn_objectiveResult.sqf and each system's report): every
 // objective result starts with type, status, progress, grid, completedBy, completedAt, detected, kia, enemyKilled,
@@ -265,7 +265,8 @@ const GROUP_SIZE = 8
 
 // What the export should say of an instruction after a directive, for the report. undefined: nothing to check.
 export function expectedAfter(verb: Directive[0], type: string, fields: Map<string, SqfValue> | undefined): { ok: boolean; saw: string; want: string } | undefined {
-  if (verb === 'contact' || verb === 'emplace') return undefined
+  // These target a grid (or nothing), not an instruction, so no instruction's result shows them.
+  if (verb === 'contact' || verb === 'emplace' || verb === 'ron' || verb === 'ronmove') return undefined
   if (!fields) return { ok: false, saw: 'no result', want: 'a result' }
   const status = fields.get('status')
   if (verb === 'destroy' || verb === 'complete') {
@@ -408,6 +409,14 @@ export function simulateGame(importText: string, directives: Directive[], runId:
       ]
       results.push(['emplaced', [['type', 'emplacedMunitions'], ['munitions', [row('ClaymoreDirectionalMine_Remote_Ammo', 'ClaymoreDirectionalMine_Remote_Mag', 'Command', 0, '76561190000000000'), row('APERSMine_Range_Ammo', 'APERSMine_Range_Mag', 'PressurePlate', 3, '')]]]])
       t(`RWT DIRECTIVE OK emplace ${target} : simulated`)
+      dirOut.push({ verb, id: target, ok: true, detail: 'simulated' })
+      continue
+    }
+    if (verb === 'ron' || verb === 'ronmove') {
+      // The RON System (after the tour): a save at the grid, reported under the fixed result ID; the next day's move
+      // uses it up. The stand-in reports a save for `ron` only.
+      if (verb === 'ron') results.push(['ron', [['type', 'ron'], ['players', [[['uid', '76561190000000000'], ['name', 'Test Player'], ['side', 'west'], ['group', 'Alpha 1-1'], ['pos', [0, 0, 0]], ['dir', 0], ['loadout', []]]]]]])
+      t(`RWT DIRECTIVE OK ${verb} ${target} : simulated`)
       dirOut.push({ verb, id: target, ok: true, detail: 'simulated' })
       continue
     }
