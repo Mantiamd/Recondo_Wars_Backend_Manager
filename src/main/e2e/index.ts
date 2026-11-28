@@ -334,7 +334,9 @@ async function main(): Promise<number> {
   }
   // --resume <runId> carries on a run that stopped (or handed a game over) where it left off: its campaign, its
   // report and its options stand, so nothing already paid for is paid for again.
-  const runId = opt.resume ?? new Date().toISOString().replace(/[-:]/g, '').replace('T', '_').slice(0, 15)
+  // Two runs started in the same second must not share a folder (one would write over the other's report): the
+  // folder is made at once, and a second run that finds it taken waits for the next second.
+  const runId = opt.resume ?? newRunId(join(root, 'e2e-runs'))
   const runDir = join(root, 'e2e-runs', runId)
   if (opt.resume && !existsSync(join(runDir, 'report.json'))) {
     console.error(`No run ${opt.resume} to resume in ${join(root, 'e2e-runs')}.`)
@@ -1156,6 +1158,11 @@ async function main(): Promise<number> {
       const perMap = [...new Set(live.map((i) => i.map ?? '(none)'))].map((m) => `${m} ${live.filter((i) => (i.map ?? '(none)') === m).length}`).join(', ')
       const here = live.filter((i) => i.map === undefined || i.map === mission.map).length
       check(here > 0 ? 'pass' : 'fail', `Live leads by map: ${perMap}; ${here} on ${mission.map}, the mission's map.`)
+      // A lead on another map is no lead for this mission: the team goes out with none rather than accept it.
+      if (here === 0 && flow === 'leads') {
+        log("  Selected no lead: none is on the mission's map.")
+        return 'none on the map'
+      }
     }
     const nearest = byDistance(live)[0]!
     const nearestOpen = byDistance(open)[0]!
@@ -1345,3 +1352,20 @@ app.whenReady().then(async () => {
   }
   app.exit(code)
 })
+
+// A run id from the clock whose folder this call creates, so it is no other run's.
+function newRunId(parent: string): string {
+  mkdirSync(parent, { recursive: true })
+  for (;;) {
+    const id = new Date().toISOString().replace(/[-:]/g, '').replace('T', '_').slice(0, 15)
+    try {
+      mkdirSync(join(parent, id))
+      return id
+    } catch {
+      const until = Date.now() + 250
+      while (Date.now() < until) {
+        // wait for the clock to move on
+      }
+    }
+  }
+}
