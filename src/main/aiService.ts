@@ -415,19 +415,19 @@ export class AiService {
     this.running.add(campaignId)
     try {
       const unfinished = this.missions.lastUnfinished(campaignId)
-      const request = findOpportunitiesRequest({ ...this.worldInput(campaign, 0, now), guidance, briefer, reports: have.reports, items: have.missions.filter((m) => forTeam(m, team)), room, leadCycle, unfinished, team: team === undefined ? undefined : nameOfTeam(team), otherTeams, recent: this.missions.recentFor(campaignId) })
+      const request = findOpportunitiesRequest({ ...this.worldInput(campaign, 0, now), guidance, briefer, reports: have.reports, items: have.missions.filter((m) => forTeam(m, team)), room, leadCycle, unfinished, team: team === undefined ? undefined : nameOfTeam(team), otherTeams, recent: this.missions.recentFor(campaignId), ...(campaign.maps.length > 1 ? { maps: campaign.maps, nextMissionMap: mapName } : {}) })
       const asked = await this.ask(campaign, request, readOpportunities, (v) => `${v.reports.length} reports and ${v.items.length} ${briefer.itemPlural} proposed.`, now)
       if (!asked.ok) return fail(asked.message)
 
       // Each is tried against the briefing rules now, so the user sees which ones the app would refuse.
       const proposals = [
         ...asked.value.reports.map((r) => {
-          const report = toReport(r, mapName)
+          const report = toReport(r, mapName, campaign.maps)
           const checked = prepareReport(report, campaign, now)
           return { change: { op: 'report' as const, report }, summary: `Intel report: ${r.subject}`, reason: r.reason, problem: 'problem' in checked ? checked.problem : undefined }
         }),
         ...asked.value.items.map((i, index) => {
-          const item = { ...toItem(i, mapName), ...(team !== undefined ? { team } : {}) }
+          const item = { ...toItem(i, mapName, campaign.maps), ...(team !== undefined ? { team } : {}) }
           const checked = prepareMission(item, campaign, have.missions, leadCycle, now)
           const close = tooCloseToOtherTeams(item.grid, otherGrids, campaign.profileId, 'bluforToc')
           const problem =

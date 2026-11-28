@@ -192,8 +192,9 @@ export type AdvanceReply = EvaluationReply
 // --- Opportunities -----------------------------------------------------------------------------------------------
 
 export interface OpportunitiesReply {
-  reports: { source: string; reliability: string; credibility: number; grid: string | null; subject: string; body: string; reason: string }[]
-  items: { missionType: string; target: string; grid: string | null; summary: string; reason: string }[]
+  // `map` only when the campaign has several maps (joined maps): the map the grid is on.
+  reports: { source: string; reliability: string; credibility: number; map?: string; grid: string | null; subject: string; body: string; reason: string }[]
+  items: { missionType: string; target: string; map?: string; grid: string | null; summary: string; reason: string }[]
 }
 
 export interface OpportunitiesInput extends WorldInput {
@@ -214,9 +215,16 @@ export interface OpportunitiesInput extends WorldInput {
   otherTeams?: { team: string; target?: string; grids: string[] }[]
   // The unit's last finished missions, so leads and taskings vary (variety.ts).
   recent?: PastMission[]
+  // A campaign of several maps (joined maps): its maps, so each report and lead names the map its grid is on, and
+  // the map the team's next mission is on, so there is something to plan there. Every map has its own grid from
+  // 0000 0000, so a grid alone does not say where a place is.
+  maps?: string[]
+  nextMissionMap?: string
 }
 
-function opportunitiesSchema(guidance: BriefingGuidance, missionTypes: GuidanceChoice[]): Record<string, unknown> {
+function opportunitiesSchema(guidance: BriefingGuidance, missionTypes: GuidanceChoice[], maps: string[] = []): Record<string, unknown> {
+  const several = maps.length > 1
+  const map = { type: 'string', enum: maps, description: 'The map the grid is on (each map has its own grid from 0000 0000). With no grid, the map it concerns.' }
   return {
     type: 'object',
     additionalProperties: false,
@@ -227,11 +235,12 @@ function opportunitiesSchema(guidance: BriefingGuidance, missionTypes: GuidanceC
         items: {
           type: 'object',
           additionalProperties: false,
-          required: ['source', 'reliability', 'credibility', 'grid', 'subject', 'body', 'reason'],
+          required: ['source', 'reliability', 'credibility', ...(several ? ['map'] : []), 'grid', 'subject', 'body', 'reason'],
           properties: {
             source: { type: 'string', enum: guidance.intelSources.map((s) => s.id) },
             reliability: { type: 'string', enum: RELIABILITY.map((r) => r.id), description: 'How reliable the source is: A completely, through F cannot be judged.' },
             credibility: { type: 'integer', enum: CREDIBILITY.map((c) => c.id), description: 'How credible this information is: 1 confirmed by other sources, through 6 cannot be judged.' },
+            ...(several ? { map } : {}),
             grid: nullable({ type: 'string', description: '8-digit grid the report concerns, if it names a place.' }),
             subject: { type: 'string', description: 'A short subject line.' },
             body: { type: 'string', description: 'The report as the players would read it, two to five sentences.' },
@@ -244,10 +253,11 @@ function opportunitiesSchema(guidance: BriefingGuidance, missionTypes: GuidanceC
         items: {
           type: 'object',
           additionalProperties: false,
-          required: ['missionType', 'target', 'grid', 'summary', 'reason'],
+          required: ['missionType', 'target', ...(several ? ['map'] : []), 'grid', 'summary', 'reason'],
           properties: {
             missionType: { type: 'string', enum: missionTypes.map((t) => t.id) },
             target: { type: 'string', description: 'The target or area, in a few words.' },
+            ...(several ? { map } : {}),
             grid: nullable({ type: 'string', description: '8-digit grid, if it has one.' }),
             summary: { type: 'string', description: 'What is wanted and why, as the briefing officer would put it, two to four sentences.' },
             reason: { type: 'string', description: 'For the game master only: which reports or beliefs this rests on.' }
@@ -276,10 +286,11 @@ export function findOpportunitiesRequest(input: OpportunitiesInput): AiRequest {
     ...((input.otherTeams ?? []).length > 0 ? { otherTeams: input.otherTeams } : {}),
     // What each was sent to and where; the enemy's layout is the planner's business and is left out here.
     ...((input.recent ?? []).length > 0 ? { recentMissionsOfTheUnit: input.recent!.map(({ enemyLayout: _layout, ...m }) => m) } : {}),
+    ...((input.maps ?? []).length > 1 && input.nextMissionMap ? { theTeamsNextMission: { map: input.nextMissionMap } } : {}),
     ...(input.unfinished ? { unfinishedFromTheLastMission: { cycle: input.unfinished.cycle, stillToDo: input.unfinished.unfinished } } : {}),
     whatThePlayersAlreadyHave: {
       beliefs: current(state, 'blufor').map((k) => ({ belief: k.values.belief, status: k.values.status, source: k.values.source })),
-      recentReports: input.reports.slice(-12).map((r) => ({ cycle: r.cycle, subject: r.subject, grade: `${r.reliability}-${r.credibility}`, grid: r.grid })),
+      recentReports: input.reports.slice(-12).map((r) => ({ cycle: r.cycle, subject: r.subject, grade: `${r.reliability}-${r.credibility}`, ...((input.maps ?? []).length > 1 && r.map ? { map: r.map } : {}), grid: r.grid })),
       [briefer.itemPlural]: input.items.map((m) => {
         const stale = isStale(m, input.leadCycle ?? input.campaign.cycle)
         return {
@@ -302,7 +313,7 @@ export function findOpportunitiesRequest(input: OpportunitiesInput): AiRequest {
     job: 'findOpportunities',
     system: prompts.findOpportunities.system.join('\n'),
     user: `Write the intel reports and ${briefer.itemPlural} for cycle ${input.campaign.cycle}.\n\n${JSON.stringify(view, null, 1)}`,
-    schema: opportunitiesSchema(guidance, missionTypes)
+    schema: opportunitiesSchema(guidance, missionTypes, input.maps)
   }
 }
 
@@ -318,20 +329,23 @@ export function readOpportunities(text: string): OpportunitiesReply | undefined 
 }
 
 // What a briefing proposal would add, as the briefing screens' own input shapes.
-export const toReport = (r: OpportunitiesReply['reports'][number], map: string): NewIntelReport => ({
+// The map a report or lead is on: the one the model named when it is one of the campaign's, else the mission's map.
+const mapOf = (named: string | undefined, map: string, maps: string[]): string => (named && maps.includes(named) ? named : map)
+
+export const toReport = (r: OpportunitiesReply['reports'][number], map: string, maps: string[] = []): NewIntelReport => ({
   source: r.source,
   reliability: r.reliability as NewIntelReport['reliability'],
   credibility: r.credibility as NewIntelReport['credibility'],
-  map: r.grid ? map : undefined,
+  map: r.grid ? mapOf(r.map, map, maps) : undefined,
   grid: r.grid ?? undefined,
   subject: r.subject,
   body: r.body
 })
 
-export const toItem = (i: OpportunitiesReply['items'][number], map: string): NewMissionItem => ({
+export const toItem = (i: OpportunitiesReply['items'][number], map: string, maps: string[] = []): NewMissionItem => ({
   missionType: i.missionType,
   target: i.target,
-  map: i.grid ? map : undefined,
+  map: i.grid ? mapOf(i.map, map, maps) : undefined,
   grid: i.grid ?? undefined,
   summary: i.summary,
   expiresCycle: undefined

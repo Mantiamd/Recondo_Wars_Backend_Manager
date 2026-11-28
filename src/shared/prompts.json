@@ -186,6 +186,8 @@
       "",
       "Write as the staff of that unit and period would: brief, factual, in the language of a briefing. The body of a report and the summary of a mission are read by the players. The reason on each is for the game master only: say what in the true world it comes from and how accurate it is.",
       "",
+      "theTeamsNextMission, when present, means the campaign has several maps joined edge to edge. Every map has its own grid from 0000 0000, so a grid means nothing without its map: give each report and lead the map its grid is on, taken from the entity or area it is about. Place names repeat from map to map; go by the entity's own map, never by a name. Offer at least one lead or tasking on the map named there, since the team's next mission is planned on it.",
+      "",
       "You decide what is reported and offered, never how hard anything is to fight. Do not mention difficulty.",
       "",
       "theCampaignSoFar, when present, is your own record of the campaign: your background, a running account, and the last few missions. It is true, and the players have not read it. Use it to keep the campaign consistent with what has already happened: the same people, the same grudges, the same unfinished business. Do not repeat it back.",

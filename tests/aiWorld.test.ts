@@ -13,7 +13,7 @@ import { MapStore } from '../src/main/storage/mapStore'
 import { WorldStore } from '../src/main/storage/worldStore'
 import { DEFAULT_AI_SETTINGS } from '../src/shared/ai'
 import { checkProposal, type ProposedChange } from '../src/shared/aiJobs'
-import { advanceWorldRequest, findOpportunitiesRequest, opforTurnRequest, readOpforTurn, readOpportunities, type OpforReply, type WorldInput } from '../src/shared/aiWorld'
+import { advanceWorldRequest, findOpportunitiesRequest, opforTurnRequest, readOpforTurn, readOpportunities, toItem, toReport, type OpforReply, type WorldInput } from '../src/shared/aiWorld'
 import { startingCampaignAssets } from '../src/shared/assets/campaign'
 import { getGuidance } from '../src/shared/guidance'
 import { advanceGameTime, hoursBetween } from '../src/shared/mission'
@@ -109,6 +109,27 @@ describe('what each role is shown', () => {
     const schema = request.schema as { properties: { reports: { items: { properties: { source: { enum: string[] } } } }; items: { items: { properties: { missionType: { enum: string[] } } } } } }
     expect(schema.properties.reports.items.properties.source.enum).toContain('covey')
     expect(schema.properties.items.items.properties.missionType.enum).toContain('wiretap')
+  })
+
+  it('on joined maps each report and lead names its map (overnight 2026-11-28: Thanh Thoi leads filed on Nhuan Phu Tan)', () => {
+    const maps = ['rtbf_thanh_thoi', 'rtbf_nhuan_phu_tan']
+    const request = findOpportunitiesRequest({ ...input(0), guidance: getGuidance('seal'), briefer: getProfile('seal').briefer, reports: [], items: [], room: 1, maps, nextMissionMap: 'rtbf_nhuan_phu_tan' })
+    const schema = request.schema as { properties: Record<'reports' | 'items', { items: { required: string[]; properties: { map: { enum: string[] } } } }> }
+    for (const part of ['reports', 'items'] as const) {
+      expect(schema.properties[part].items.required).toContain('map')
+      expect(schema.properties[part].items.properties.map.enum).toEqual(maps)
+    }
+    expect(JSON.parse(request.user.replace(/^[^{]*/, '')).theTeamsNextMission).toEqual({ map: 'rtbf_nhuan_phu_tan' })
+    expect(request.system).toContain('theTeamsNextMission')
+    // The map named is kept; one that is not the campaign's falls back to the mission's map.
+    const item = { missionType: 'raid', target: 'x', grid: '06500540', summary: 's', reason: 'r' }
+    expect(toItem({ ...item, map: 'rtbf_thanh_thoi' }, 'rtbf_nhuan_phu_tan', maps).map).toBe('rtbf_thanh_thoi')
+    expect(toItem({ ...item, map: 'rtbf_tien_giang' }, 'rtbf_nhuan_phu_tan', maps).map).toBe('rtbf_nhuan_phu_tan')
+    expect(toReport({ source: 'agent-net', reliability: 'C', credibility: 3, map: 'rtbf_thanh_thoi', grid: '06000345', subject: 's', body: 'b', reason: 'r' }, 'rtbf_nhuan_phu_tan', maps).map).toBe('rtbf_thanh_thoi')
+    // A campaign on one map is asked nothing new.
+    const single = findOpportunitiesRequest({ ...input(0), guidance: getGuidance('seal'), briefer: getProfile('seal').briefer, reports: [], items: [], room: 1 })
+    expect(JSON.stringify(single.schema)).not.toContain('"map"')
+    expect(single.user).not.toContain('theTeamsNextMission')
   })
 
   it('reads only answers of the shape asked for', () => {
