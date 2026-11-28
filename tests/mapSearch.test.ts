@@ -326,6 +326,17 @@ describe('the official maps', () => {
     if (pit) expect(pit.grid).not.toBe('05680440')
   })
 
+  it('takes a site out of a river too wide for the 300 m search (Ham Luong rerun 2026-11-27)', () => {
+    // RW_2 skipped an Area Patrol at 04400080, in the middle of the Ham Luong river (about 1 km wide there).
+    const at = gridToPoint('04400080')!
+    const spot = tools.clearSpot('rtbf_ham_luong', at, 0, 5)
+    expect(spot).toBeDefined()
+    expect(spot!.moved).toBeGreaterThan(300)
+    expect(spot!.moved).toBeLessThanOrEqual(1000)
+    // Where it lands is dry: a second search keeps it.
+    expect(tools.clearSpot('rtbf_ham_luong', spot!.pos, 0, 5)!.moved).toBe(0)
+  })
+
   it('all load', () => {
     expect(store.list().map((m) => [m.worldName, m.worldSize])).toEqual([
       ['rtbf_an_dinh', 8192],

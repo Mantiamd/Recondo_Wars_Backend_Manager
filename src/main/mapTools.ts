@@ -32,6 +32,9 @@ import {
 import type { MapFeature } from '../shared/rw2/mapIndex'
 import type { MapStore } from './storage/mapStore'
 
+// How far a site with nothing clear within 300 m may go to the nearest dry flat site (clearSpot).
+export const FAR_MOVE = 1000
+
 const num = (v: unknown): number => (typeof v === 'number' && Number.isFinite(v) ? v : 0)
 const round = (points: Point[]): Point[] => points.map(([x, y]) => [Math.round(x), Math.round(y)])
 
@@ -124,8 +127,17 @@ export class MapTools {
     const apart = siteClearOf(roads, water, radius, gap)
     const clear = (q: Point) =>
       apart(q) && buildings.every((b) => Math.hypot(b[0] - q[0], b[1] - q[1]) >= radius + 3) && avoid.every((a) => Math.hypot(a[0] - q[0], a[1] - q[1]) >= awayBy)
-    const flat = nearestFlatClearSpot(terrain.lists['flatAreas.sites'] ?? [], pos, clear, { maxMove })
-    return flat ?? (flatOnly ? undefined : nearestClearSpot(pos, clear, { maxMove }))
+    const sites = terrain.lists['flatAreas.sites'] ?? []
+    const flat = nearestFlatClearSpot(sites, pos, clear, { maxMove })
+    if (flat || flatOnly) return flat
+    const near = nearestClearSpot(pos, clear, { maxMove })
+    if (near) return near
+    // Nothing clear within 300 m: the grid is in the middle of something, such as a river a kilometre wide where
+    // RW_2 would skip the site. The nearest dry flat site further out, rather than leaving it on the water.
+    const wider = this.around(terrain, pos, FAR_MOVE + radius + gap + 200)
+    const apartFar = siteClearOf(wider.roads, wider.water, radius, gap)
+    const clearFar = (q: Point) => apartFar(q) && wider.buildings.every((b) => Math.hypot(b[0] - q[0], b[1] - q[1]) >= radius + 3)
+    return nearestFlatClearSpot(sites, pos, clearFar, { maxMove: FAR_MOVE })
   }
 
   // Wrecks lost on a road or route, set beside the road where each was lost (aftermath.ts), clear of water and of

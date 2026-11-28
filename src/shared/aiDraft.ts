@@ -880,7 +880,7 @@ export function draftToMission(reply: DraftReply, current: Mission, assets: Camp
       const off = 'roads, trails and water'
       if (spot && (spot.moved > 100 || trucks)) dropped.push(`${name}: moved ${spot.moved} m from ${grid} to ${spot.grid}, to stand clear of ${off}${trucks}.`)
       if (spot) grid = spot.grid
-      else dropped.push(`${name}: no spot within 300 m of ${grid} clear of ${off}${trucks}, so it stays where the planner put it.`)
+      else dropped.push(`${name}: no spot near ${grid} clear of ${off}${trucks}, so it stays where the planner put it.`)
     } else if (at && placed && site!.offRoad && options.offRoad) {
       dropped.push(`${name}: no spot near ${grid} ${site!.offRoad} m off a road or trail and clear of water and buildings, so it stays where the planner put it.`)
     }
