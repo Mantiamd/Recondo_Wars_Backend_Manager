@@ -74,6 +74,10 @@ export type NewMissionItem = Pick<MissionItem, 'missionType' | 'target' | 'map' 
 // Whether an item is this team's: its own, or one for no team in particular.
 export const forTeam = (item: Pick<MissionItem, 'team'>, team: number | undefined): boolean => team === undefined || item.team === undefined || item.team === team
 
+// Whether a lead or tasking is on a mission's map. Every map has its own grid, so in a campaign of several maps a lead
+// on another map is no lead for this mission. One with no map (older ones) counts for any.
+export const onMap = (item: Pick<MissionItem, 'map'>, map: string): boolean => item.map === undefined || item.map === '' || item.map === map
+
 export interface BriefingData {
   reports: IntelReport[]
   missions: MissionItem[]

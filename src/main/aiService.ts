@@ -29,7 +29,7 @@ import {
   type RunStatus
 } from '../shared/aiJobs'
 import { advanceWorldRequest, findOpportunitiesRequest, opforTurnRequest, readOpforTurn, readOpportunities, toItem, toReport, type WorldInput } from '../shared/aiWorld'
-import { isActive, prepareMission, prepareReport, forTeam } from '../shared/briefing'
+import { isActive, prepareMission, prepareReport, forTeam, onMap } from '../shared/briefing'
 import { getGuidance } from '../shared/guidance'
 import { dayOf, hoursBetween, RON_HOURS, type Mission } from '../shared/mission'
 import { isObjective, taskType, tooCloseToOtherTeams } from '../shared/rules'
@@ -401,7 +401,11 @@ export class AiService {
     const nameOfTeam = (id: number) => { const t = state.team.find((x) => x.id === id); return t ? nameOf('team', t.values) : `team ${id}` }
     // Leads are judged at the first cycle of the team's mission in hand, as the team will see them (see isStale).
     const leadCycle = this.missions.leadCycle(campaignId)
-    const room = Math.max(0, guidance.rules.maxActive - have.missions.filter((m) => isActive(m, leadCycle) && forTeam(m, team)).length)
+    const mine = have.missions.filter((m) => isActive(m, leadCycle) && forTeam(m, team))
+    const mapName = this.missions.view(campaignId)!.mission.map
+    // The limit is the team's, over every map; but a team whose leads all lie on other maps has room for one on the map
+    // of its next mission, since none of the others can be its next mission.
+    const room = Math.max(0, guidance.rules.maxActive - mine.length, mine.some((m) => onMap(m, mapName)) ? 0 : 1)
     const tasked = have.missions.filter((m) => isActive(m, leadCycle) && m.team !== undefined && m.team !== team)
     const out = this.missions.otherTeams(campaignId)
     const otherTeams = [...new Set([...tasked.map((m) => m.team!), ...out.map((m) => m.team)])].map((id) => ({
@@ -410,7 +414,6 @@ export class AiService {
       grids: [...tasked.filter((m) => m.team === id && m.grid).map((m) => m.grid!), ...(out.find((m) => m.team === id)?.grids ?? [])]
     }))
     const otherGrids = otherTeams.flatMap((t) => t.grids)
-    const mapName = this.missions.view(campaignId)!.mission.map
 
     this.running.add(campaignId)
     try {
@@ -629,7 +632,8 @@ export class AiService {
     if (mission.status !== 'draft') return fail('The mission has already been issued. Take it back to a draft before asking for a new one.')
     const briefing = this.briefing.get(campaignId)
     // Judged at the mission's own first cycle, so a lead the plan is built to is still live when the team selects it.
-    const openItems = briefing.missions.filter((m) => isActive(m, firstCycleOf(mission)) && forTeam(m, mission.team))
+    // Only the leads on this mission's map: another map's grid would put the plan on the wrong ground.
+    const openItems = briefing.missions.filter((m) => isActive(m, firstCycleOf(mission)) && forTeam(m, mission.team) && onMap(m, mission.map))
     const map = this.maps.get(mission.map)
     if (!map) return fail(`The AI places things from map data, and ${mission.map} is not in the Map Library yet. Import its Map Index first.`)
     const before = this.view(campaignId)!

@@ -573,6 +573,18 @@ describe('the manual loop', () => {
       expect(items.find((m) => m.team === 1)!.status).toBe('complete')
       expect(items.find((m) => m.team === 2)!.status).toBe('accepted')
     })
+
+    it("counts only the leads on the mission's own map, so a lead on another joined map does not stop new ones", () => {
+      twoTeams()
+      const briefing = new BriefingStore(campaigns)
+      const now = at(0).toISOString()
+      service.setWorkingTeam(id, 1)
+      const map = service.view(id)!.mission.map
+      briefing.addMission(id, { kind: 'leads', cycle: 0, team: 1, missionType: 'raid', target: 'Far cache', map: 'rtbf_some_other_map', summary: 'x', status: 'open', createdAt: now, updatedAt: now })
+      expect(service.view(id)!.activeItems).toBe(0)
+      briefing.addMission(id, { kind: 'leads', cycle: 0, team: 1, missionType: 'raid', target: 'Near cache', map, summary: 'x', status: 'open', createdAt: now, updatedAt: now })
+      expect(service.view(id)!.activeItems).toBe(1)
+    })
   })
 
   describe('a mission over several days', () => {

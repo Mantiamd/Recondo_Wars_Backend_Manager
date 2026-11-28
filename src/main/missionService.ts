@@ -5,7 +5,7 @@ import { playersDetectedIn, type RuleHistory } from '../shared/rules'
 import { entitySites, recentMissions, type PastMission } from '../shared/variety'
 import { afterActionReport, mergeReports, taskingOutcome, type AfterActionReport } from '../shared/afterAction'
 import { getProfile } from '../shared/profiles'
-import { isActive } from '../shared/briefing'
+import { isActive, onMap } from '../shared/briefing'
 import { isObjective, taskType } from '../shared/rules'
 import { BriefingStore } from './storage/briefingStore'
 import { createHash } from 'node:crypto'
@@ -357,7 +357,7 @@ export class MissionService {
           const where = !theirs ? 'at base' : theirs.status === 'draft' ? (dayOf(theirs) > 1 ? `in the field, day ${dayOf(theirs)} ready` : 'at base, mission being readied') : `out, day ${dayOf(theirs)}`
           return { id: t.id, name: nameOf('team', t.values), where }
         }),
-      activeItems: briefing.missions.filter((m) => isActive(m, firstCycleOf(mission)) && (workingTeam === undefined || m.team === undefined || m.team === workingTeam)).length,
+      activeItems: briefing.missions.filter((m) => isActive(m, firstCycleOf(mission)) && (workingTeam === undefined || m.team === undefined || m.team === workingTeam) && onMap(m, mission.map)).length,
       issues,
       folder,
       folderProblem: folder === undefined ? undefined : this.io.folderProblem(folder),
