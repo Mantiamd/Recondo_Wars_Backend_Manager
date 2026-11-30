@@ -263,5 +263,5 @@ describe('bundled maps', () => {
     // A map listed before RW_2 has scanned it ships without its index until the scan comes in (maps.json awaitingIndex).
     expect([...loaded].sort()).toEqual(MAPS.filter((m) => !m.awaitingIndex).map((m) => m.worldName).sort())
     for (const worldName of loaded) expect(MAPS.map((m) => m.worldName)).toContain(worldName)
-  })
+  }, 60_000) // ten full Map Indexes, several MB each: well past the 5 s default when the whole suite runs at once
 })
