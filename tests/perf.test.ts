@@ -229,4 +229,26 @@ describe('the performance mission on Tien Giang', () => {
     expect(plan.contacts).toHaveLength(3)
     expect(plan.skipped).toEqual(['nonsense: not a system the app can build from a grid.'])
   })
+
+  it('--at puts each system at the grids given, and the app moves each mortar off the water onto a flat site (test 2026-12-01)', () => {
+    // The grids queued for the mortar fix test: 07100070 failed on 2026-12-01; the rest are on Tien Giang's south
+    // river, where no flat site is clear within 300 m and the app now goes up to 1 km for one.
+    const grids = ['07100070', '01300430', '02200040', '03700040', '04600130', '05800040', '06400070', '09700040']
+    const terrain = tools.terrain('rtbf_tien_giang')!
+    const plan = perfDraft(perfMapOf(terrain), { systems: ['mobileMortar'], grids: [...grids, 'nonsense'] })
+    expect(plan.skipped).toEqual(['nonsense: not an 8-digit grid.'])
+    const asked = plan.reply.instructions.filter((i) => !plan.helpers.includes(i.name))
+    expect(asked.map((i) => i.grid)).toEqual(grids)
+    expect(new Set(asked.map((i) => i.name)).size).toBe(grids.length)
+    const { mission } = draftToMission(plan.reply, { ...emptyMission(1, 'rtbf_tien_giang'), guidance: '' }, startingCampaignAssets('nva_vc'), emptyWorld(), 'sog', undefined, {
+      random: () => 0,
+      everySystem: true,
+      clearSpot: (p, r, g) => tools.clearSpot('rtbf_tien_giang', p, r, g)
+    })
+    const flat = (terrain.lists['flatAreas.sites'] ?? []).map((f) => positionOf(f)!)
+    const mortars = mission.instructions.filter((i) => i.type === 'mobileMortar')
+    expect(mortars).toHaveLength(grids.length)
+    expect(mortars.map((m) => m.grid)).not.toContain('07280089')
+    for (const m of mortars) expect(flat.some((f) => distance(f, gridToPoint(m.grid)!) < 15), `${m.id} at ${m.grid}`).toBe(true)
+  })
 })

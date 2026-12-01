@@ -89,6 +89,9 @@ interface Options {
   contactDwell: number
   // perf: answer convoys and Logistics Routes as a planner would, so the app's road checks are what is tested.
   asPlanner: boolean
+  // perf --at a,b: put each system at these 8-digit grids instead of patches it suits, so the app's moves off roads
+  // and water are tested at ground chosen for it (the mortar-on-water fix, 2026-12-01).
+  at?: string[]
   // On the first day of the first mission with a RON, the test player emplaces a claymore and a mine (directive
   // `emplace`), so the next day tests Emplaced Munitions carried over the night.
   emplace: boolean
@@ -160,6 +163,7 @@ function options(argv: string[]): Options {
     dwell: Math.max(25, Number(arg('dwell') ?? 60) || 60),
     contactDwell: Math.max(25, Number(arg('contact-dwell') ?? 120) || 120),
     asPlanner: flag('as-planner'),
+    at: arg('at')?.split(',').map((x) => x.trim()).filter(Boolean),
     emplace: flag('emplace'),
     sensor: flag('sensor'),
     setRon: flag('set-ron'),
@@ -780,7 +784,7 @@ async function main(): Promise<number> {
     const runs = opt.isolated ? wanted.map((x) => [x]) : [wanted]
     log(`Performance test: ${wanted.length} system(s), ${opt.copies} of each, ${runs.length} run(s) on ${opt.game}.`)
     for (const [k, systems] of runs.entries()) {
-      const plan = perfDraft(perfMap, { systems, copies: opt.copies, spacing: opt.spacing, profileId: opt.profile, asPlanner: opt.asPlanner })
+      const plan = perfDraft(perfMap, { systems, copies: opt.copies, spacing: opt.spacing, profileId: opt.profile, asPlanner: opt.asPlanner, grids: opt.at })
       report.perf.skipped.push(...plan.skipped)
       report.perf.helpers.push(...plan.helpers)
       let view = (await api.mission(id))!

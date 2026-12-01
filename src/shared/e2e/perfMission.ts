@@ -177,6 +177,9 @@ export interface PerfOptions {
   // Convoys, Logistics Routes and Wiretaps answered roughly, as a planner would (straight-line points, a drop on any road, no
   // exit chosen), so draftToMission's road checks (onRoadChain, stagesOnRoads) do the fixing and are what is tested.
   asPlanner?: boolean
+  // Grids to put the systems at, as a planner would, in place of the patches: each system once at each grid (copies
+  // is then ignored), so the app's own moves off roads and water (clearSpot) are what is tested at ground chosen for it.
+  grids?: string[]
 }
 
 export interface PerfPlan {
@@ -190,6 +193,8 @@ export interface PerfPlan {
 }
 
 const g = (p: Point) => gridOf([Math.round(p[0]), Math.round(p[1])])
+// The middle of an 8-digit grid's 10 m square.
+const gridPoint = (grid: string): Point | undefined => (/^\d{8}$/.test(grid) ? [Number(grid.slice(0, 4)) * 10 + 5, Number(grid.slice(4)) * 10 + 5] : undefined)
 
 export function perfDraft(map: PerfMap, options: PerfOptions = {}): PerfPlan {
   const copies = Math.max(1, Math.floor(options.copies ?? 1))
@@ -212,6 +217,13 @@ export function perfDraft(map: PerfMap, options: PerfOptions = {}): PerfPlan {
   const order = ['edgeRoad', 'water', 'village', 'road', 'trail', 'flat', 'any']
   const queue = systems.flatMap((id) => Array.from({ length: copies }, (_, n) => ({ id, n: n + 1 }))).sort((a, b) => order.indexOf(GROUND[a.id] ?? 'any') - order.indexOf(GROUND[b.id] ?? 'any'))
   const placed: { id: string; n: number; at: Point; cell: Point }[] = []
+  const given = (options.grids ?? []).map((grid) => ({ grid, at: gridPoint(grid) }))
+  for (const bad of given.filter((x) => !x.at)) skipped.push(`${bad.grid}: not an 8-digit grid.`)
+  const pinned = given.filter((x): x is { grid: string; at: Point } => x.at !== undefined)
+  if (pinned.length > 0) {
+    queue.length = 0
+    for (const id of systems) for (const [n, x] of pinned.entries()) placed.push({ id, n: n + 1, at: x.at, cell: x.at })
+  }
   for (const item of queue) {
     const ground = options.asPlanner && item.id === 'logisticsRoute' ? 'road' : (GROUND[item.id] ?? 'any')
     let found: { i: number; at: Point } | undefined
@@ -244,7 +256,7 @@ export function perfDraft(map: PerfMap, options: PerfOptions = {}): PerfPlan {
     return d < 200 ? [p[0] + metres, p[1]] : [p[0] + (centre[0] - p[0]) * k, p[1] + (centre[1] - p[1]) * k]
   }
   for (const { id, n, at } of placed) {
-    const name = copies > 1 ? `Perf ${id} ${n}` : `Perf ${id}`
+    const name = copies > 1 || pinned.length > 1 ? `Perf ${id} ${n}` : `Perf ${id}`
     const base: DraftedInstruction = { system: id, name, grid: g(at), targetGrid: null, faction: null, tier: null, entityId: null, reason: 'Performance test.' }
     const route = (mode: 'vehicle' | 'boat') => map.route(at, away(at), mode)
     const along = (r: Route | undefined, count: number) => (r ? Array.from({ length: count }, (_, k) => r.points[Math.floor(((k + 1) * (r.points.length - 1)) / (count + 1))]!).map(g) : [])
