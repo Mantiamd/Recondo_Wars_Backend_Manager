@@ -435,6 +435,8 @@ export function simulateGame(importText: string, directives: Directive[], runId:
       dirOut.push({ verb, id: target, ok: false, detail: 'no such instruction' })
     }
   }
+  // The test mission has RW_2's Sensor System, which reports on every export: none planted, none lifted.
+  results.push(['sensors', [['type', 'sensorSystem'], ['sensors', []], ['removed', []]]])
   t(`RWT IMPORT summary: ${instructions.length} pass, 0 warn, 0 error, 0 skip`)
   const exportText = writeSqf([
     ['header', [['type', 'export'], ['campaignId', header.campaignId], ['map', header.map], ['cycle', header.cycle], ['formatVersion', 1]]],

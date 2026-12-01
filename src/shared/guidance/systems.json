@@ -245,6 +245,7 @@
     "ignoreAircraft": { "manualOnly": true },
     "playerOptions": { "manualOnly": true },
     "ron": { "manualOnly": true },
+    "sensorSystem": { "manualOnly": true },
     "psychWarfare": {
       "standsFor": "SEALs left calling cards on dead VC to show they had been there.",
       "use": "Together with other objectives.",

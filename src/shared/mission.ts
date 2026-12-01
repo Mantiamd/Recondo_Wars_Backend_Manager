@@ -12,6 +12,7 @@ import { fieldProblems } from './answers'
 import type { ExportDocument } from './rw2/exportDocument'
 import { parseSqf, writeSqf, type SqfValue } from './sqf/codec'
 import { find, nameOf, type WorldState } from './world'
+import { SENSOR_KEY, SENSOR_SECTION, takesSensors } from './sensors'
 
 // One mission per cycle: what the user asked for, the instructions that will be written to rw_import.txt, and what
 // came back. This file holds the rules, free of storage: building an instruction from the campaign's enemy
@@ -106,6 +107,10 @@ export interface Mission {
   // array text of save rows: uid, name, side, group, pos, dir, loadout; passed through untouched). Set by nextDay,
   // sent back in the ron settings section so the leader can move the team to it. The app never reads or edits the rows.
   ronSaves?: string
+  // The players' sensors in the ground on the mission's map when it was issued, as the rows RW_2's Sensor System
+  // reported them (SQF array text, untouched; sensors.ts). Stamped by MissionService.issue from the campaign's
+  // sensors and sent in the sensorSystem settings section; it also records which sensors this import carried.
+  sensors?: string
   issuedAt?: string
   resultsAt?: string
   closedAt?: string
@@ -254,7 +259,7 @@ export function nextDay(mission: Mission, doc: ExportDocument | undefined, cycle
   const emplaced = emplacedFrom(doc)
   // Likewise the RON saves: only the ones made that day are in its export, and RW_2 never exports a save again.
   const ronSaves = ronSavesFrom(doc)
-  const { issuedAt: _i, resultsAt: _r, closedAt: _c, ron: _ron, unfinished: _u, nightWorked: _n, emplaced: _e, ronSaves: _s, ...rest } = mission
+  const { issuedAt: _i, resultsAt: _r, closedAt: _c, ron: _ron, unfinished: _u, nightWorked: _n, emplaced: _e, ronSaves: _s, sensors: _sn, ...rest } = mission
   return withWeather({ ...rest, cycle, status: 'draft', day: dayOf(mission) + 1, firstCycle: firstCycleOf(mission), notes: '', instructions, ...(emplaced ? { emplaced } : {}), ...(ronSaves ? { ronSaves } : {}), ...(night ? { time: night.time, nightHours: night.hours } : {}) }, night?.time)
 }
 
@@ -504,7 +509,8 @@ export function buildImport(campaignId: string, mission: Mission): ImportDocumen
     settings: new Map([
       ...Object.entries(mission.sections).map(([section, overrides]): [string, Map<string, SqfValue>] => [section, new Map(Object.entries(overrides).map(([k, v]) => [k, toSqf(v)]))]),
       ...(mission.emplaced && takesEmplaced() ? [emplacedSection(mission, mission.emplaced)] : []),
-      ...(mission.ronSaves && takesRon() ? [ronSection(mission, mission.ronSaves)] : [])
+      ...(mission.ronSaves && takesRon() ? [ronSection(mission, mission.ronSaves)] : []),
+      ...(mission.sensors && takesSensors() ? [sensorSection(mission, mission.sensors)] : [])
     ])
   }
 }
@@ -514,6 +520,13 @@ function emplacedSection(mission: Mission, text: string): [string, Map<string, S
   if (mission.debug) pairs.set('debug', true)
   pairs.set(EMPLACED_KEY, parseSqf(text))
   return [EMPLACED_SECTION, pairs]
+}
+
+function sensorSection(mission: Mission, text: string): [string, Map<string, SqfValue>] {
+  const pairs = new Map<string, SqfValue>()
+  if (mission.debug) pairs.set('debug', true)
+  pairs.set(SENSOR_KEY, parseSqf(text))
+  return [SENSOR_SECTION, pairs]
 }
 
 function ronSection(mission: Mission, text: string): [string, Map<string, SqfValue>] {

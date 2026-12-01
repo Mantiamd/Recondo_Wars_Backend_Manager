@@ -580,6 +580,28 @@
           "help": "Lets LAMBS Danger send this group to help nearby friendly groups in contact."
         },
         {
+          "key": "footprints",
+          "eden": "Footprints",
+          "type": "bool",
+          "default": true,
+          "label": "Footprints",
+          "help": "The patrol leaves footprints that players can see within 30 m. They show best on bare ground and trails and are gone after 45 minutes. None on water or paved roads."
+        },
+        {
+          "key": "footwear",
+          "eden": "Footwear",
+          "type": "text",
+          "default": "auto",
+          "allowed": [
+            "auto",
+            "boot",
+            "sandal",
+            "bare"
+          ],
+          "label": "Footwear",
+          "help": "Auto: boots, or tire sandals or bare feet (50/50 per group) for a Viet Cong group."
+        },
+        {
           "key": "intelChance",
           "eden": "IntelChance",
           "type": "number",
@@ -4907,6 +4929,108 @@
           "default": true,
           "label": "LAMBS reinforce",
           "help": "Lets LAMBS Danger send this group to help nearby friendly groups in contact."
+        },
+        {
+          "key": "footprints",
+          "eden": "Footprints",
+          "type": "bool",
+          "default": true,
+          "label": "Footprints",
+          "help": "The patrol leaves footprints that players can see within 30 m. With Cached on it leaves them while it walks off the map too. They show best on bare ground and trails and are gone after 45 minutes. None on water or paved roads."
+        },
+        {
+          "key": "footwear",
+          "eden": "Footwear",
+          "type": "text",
+          "default": "auto",
+          "allowed": [
+            "auto",
+            "boot",
+            "sandal",
+            "bare"
+          ],
+          "label": "Footwear",
+          "help": "Auto: boots, or tire sandals or bare feet (50/50 per group) for a Viet Cong group."
+        },
+        {
+          "key": "breaks",
+          "eden": "Breaks",
+          "type": "bool",
+          "default": true,
+          "label": "Breaks",
+          "help": "While a player of the trigger side is close the patrol may stop for a lunch break or a class or a smoke break. The men stop and take their places until the time is up or contact breaks it up. Smoke breaks need the Glass mod and are skipped without it."
+        },
+        {
+          "key": "breakChance",
+          "eden": "BreakChance",
+          "type": "number",
+          "default": 20,
+          "label": "Break chance",
+          "help": "Percent chance that the patrol stops each time a player of the trigger side comes within the break distance. It rolls again only after every player has moved back out."
+        },
+        {
+          "key": "breakRadius",
+          "eden": "BreakRadius",
+          "type": "number",
+          "default": 75,
+          "label": "Break distance",
+          "help": "Meters from the patrol leader. The patrol never stops while no player is this close."
+        },
+        {
+          "key": "breakCooldown",
+          "eden": "BreakCooldown",
+          "type": "number",
+          "default": 1800,
+          "label": "Break cooldown",
+          "help": "Seconds after a break before the patrol can stop again."
+        },
+        {
+          "key": "lunchMin",
+          "eden": "LunchMin",
+          "type": "number",
+          "default": 240,
+          "label": "Minimum lunch",
+          "help": "Seconds."
+        },
+        {
+          "key": "lunchMax",
+          "eden": "LunchMax",
+          "type": "number",
+          "default": 480,
+          "label": "Maximum lunch",
+          "help": "Seconds."
+        },
+        {
+          "key": "classMin",
+          "eden": "ClassMin",
+          "type": "number",
+          "default": 180,
+          "label": "Minimum class",
+          "help": "Seconds. A class needs at least 3 men and is never held at night."
+        },
+        {
+          "key": "classMax",
+          "eden": "ClassMax",
+          "type": "number",
+          "default": 360,
+          "label": "Maximum class",
+          "help": "Seconds."
+        },
+        {
+          "key": "smokeMin",
+          "eden": "SmokeMin",
+          "type": "number",
+          "default": 180,
+          "label": "Minimum smoke break",
+          "help": "Seconds. The men stand in a circle and smoke with one or two off to the side looking out. Needs the Glass mod."
+        },
+        {
+          "key": "smokeMax",
+          "eden": "SmokeMax",
+          "type": "number",
+          "default": 360,
+          "label": "Maximum smoke break",
+          "help": "Seconds. A Glass cigarette lasts about 5 minutes."
         },
         {
           "key": "intelChance",
@@ -12493,6 +12617,29 @@
       ]
     },
     {
+      "id": "sensorSystem",
+      "kind": "section",
+      "label": "Sensor System",
+      "category": "Core",
+      "module": "RW_Core_SensorSystem",
+      "description": "Place one per mission. Needs the Glass mod. Records every Glass MINISID and relay MINISID sensor that players plant and reports its id, type, position, planter and the date and time it was planted under the ID sensors. Sensors recovered or destroyed this session are listed as removed with how and by whom and when. The backend decides what intel each sensor gives so Glass sensor reports to receivers and the relay log are turned off. Sensors still in place come back next session when rw_import.txt sends them in its sensorSystem settings section. Sensors placed in Eden are not recorded.",
+      "importNotes": "Server-side init for the Sensor System module. One per mission. Settings come from the import file's sensorSystem section when it exists, otherwise from Eden.  Deviation: this is a settings-only system, built like Emplaced Munitions. It does not take an instruction and it does not spawn. The sensors players planted are campaign state, so the import sends the last export back in that section and the export writes them under the fixed ID \"sensors\". RW_2 only reports where each sensor is. The backend decides what intel a sensor produces.  The sensors are the Glass mod's MINISID and relay MINISID (gls_sensor_minisid_obj and its subclass gls_sensor_relay_obj). Glass is not a required addon, so without it this module warns and does nothing. Glass plants and recovers them through its own ACE actions; RW_2 only watches the objects on the server. A sensor placed in Eden or present before this module ran is mission content and is not recorded, because the mission places it again every session.",
+      "fields": [
+        "pos",
+        "sensors"
+      ],
+      "settings": [
+        {
+          "key": "debug",
+          "eden": "Debug",
+          "type": "bool",
+          "default": false,
+          "label": "Debug",
+          "help": "Log each recorded and restored sensor to the server RPT and draw each sensor as a debug map marker. Admins show the markers with the rwdebug chat command or the ACE menu."
+        }
+      ]
+    },
+    {
       "id": "sideChat",
       "kind": "section",
       "label": "Side Chat Control",
@@ -12795,6 +12942,7 @@
     "psychWarfare",
     "radio",
     "ron",
+    "sensors",
     "smarterAA",
     "weather"
   ]

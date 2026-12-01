@@ -426,7 +426,7 @@ export function checkProposal(
       table: 'entity',
       values: defined({ name: proposed.name, kind: proposed.kind, side: 'opfor', theater, area: proposed.areaId, map: onTarget, grid: proposed.grid, status: proposed.status ?? 'active', strength: proposed.strength, number: proposed.number, description: proposed.description, instructionId: proposed.resultId && resultIds.includes(proposed.resultId) ? proposed.resultId : null })
     }
-    if (proposed.kind && APP_ENTITY_KINDS.includes(proposed.kind)) problem ??= 'Wreck sites are kept by the app from the results, never proposed.'
+    if (proposed.kind && APP_ENTITY_KINDS.includes(proposed.kind)) problem ??= `A ${proposed.kind} is kept by the app from the results, never proposed.`
     problem ??= entityBaseProblem(change.values, state, campaign.maps.length)
   } else if (proposed.action === 'add_belief') {
     change = {

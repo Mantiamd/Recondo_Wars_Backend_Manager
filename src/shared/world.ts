@@ -54,8 +54,9 @@ const NAME: FieldDef = { key: 'name', label: 'Name', type: 'text', required: tru
 const WRECK = ['wreck'] as const
 export const HOWS = ['demolition', 'airStrike', 'artillery', 'smallArms', 'fire', 'unknown'] as const
 
-// Entity kinds the app makes itself and the AI may never propose.
-export const APP_ENTITY_KINDS: readonly string[] = WRECK
+// Entity kinds the app makes itself and the AI may never propose or change: wreck sites (wreckSites.ts) and the
+// players' sensors (sensors.ts).
+export const APP_ENTITY_KINDS: readonly string[] = [...WRECK, 'sensor']
 const GAME_TIME = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/
 export const MAX_LIST = 200
 
@@ -91,7 +92,7 @@ export const WORLD: Record<WorldTable, TableDef> = {
         key: 'kind',
         label: 'Kind',
         type: 'choice',
-        choices: ['force', 'camp', 'cache', 'base', 'installation', 'route', 'village', 'character', 'wreck', 'other'],
+        choices: ['force', 'camp', 'cache', 'base', 'installation', 'route', 'village', 'character', 'wreck', 'sensor', 'other'],
         required: true,
         list: true
       },

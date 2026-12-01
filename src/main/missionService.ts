@@ -39,6 +39,8 @@ import { checkExport, readExport, type ExportDocument } from '../shared/rw2/expo
 import { readImport, writeImport } from '../shared/rw2/importDocument'
 import { hasErrors, type Issue } from '../shared/rw2/issues'
 import { isWreckScenery, wreckScenery, wreckSitesFrom } from '../shared/wreckSites'
+import { mergeSensors, readSensorStore, SENSOR_SETTING, sensorEntityChanges, sensorRowsFor, sensorsFrom, takesSensors, type SensorStore } from '../shared/sensors'
+import { writeSqf } from '../shared/sqf/codec'
 import { answeredQuestions, cleanAnswers, debriefBeliefs, debriefPrefill, debriefWrecks, DESTROYED_THINGS, HOW_WORDS, questionsFor, type DebriefAnswers } from '../shared/debrief'
 import { MapTools } from './mapTools'
 import type { CampaignStore } from './storage/campaignStore'
@@ -116,6 +118,22 @@ export class MissionService {
     const kept = { ...mission, instructions: mission.instructions.filter((i) => !isWreckScenery(i, state)) }
     const scenery = wreckScenery(wrecks, kept, time, (losses, how, stage, seed) => this.tools.roadside(mission.map, losses, how, stage, seed))
     return { ...kept, instructions: [...kept.instructions, ...scenery] }
+  }
+
+  // The players' sensors (sensors.ts): the store in the campaign file, with the rows RW_2 takes back.
+  private sensorStore(db: DatabaseSync): SensorStore {
+    return readSensorStore(this.setting(db, SENSOR_SETTING))
+  }
+
+  // The sensor entities on a map brought into line with the store, through the change service. A change that cannot
+  // be written is left out; it never stops the results being taken.
+  private keepSensors(campaignId: string, map: string, cycle: number, now: Date): void {
+    const state = this.world.state(campaignId, now)
+    if (!state) return
+    const store = this.campaigns.withDb(campaignId, (db) => this.sensorStore(db))
+    for (const change of sensorEntityChanges(state, store, map)) {
+      this.world.apply(campaignId, change, { actor: 'app', reason: `The sensors the results for cycle ${cycle} report.` }, now)
+    }
   }
 
   private setting(db: DatabaseSync, key: string): string | undefined {
@@ -514,6 +532,10 @@ export class MissionService {
       // home behind the others catches up. The game is started at that date and time.
       const time = mission.time ?? campaign.gameTime
       mission = withWeather({ ...mission, time }, time)
+      // The sensors in the ground on this map go back into the game, as RW_2 last reported each.
+      const { sensors: _old, ...unstamped } = mission
+      const rows = takesSensors() ? sensorRowsFor(this.sensorStore(db), mission.map) : []
+      mission = rows.length > 0 ? { ...unstamped, sensors: writeSqf(rows) } : unstamped
       const text = writeImport(buildImport(campaign.id, mission))
       // The text must read back as what was meant, or it is not written.
       const back = readImport(text)
@@ -609,6 +631,7 @@ export class MissionService {
     if (text.length > 10 * 1024 * 1024) return fail('This text is too large to be an export.')
     const trimmed = text.trim()
     let message = ''
+    let sensorsOn: { map: string; cycle: number } | undefined
     const result = this.step(campaignId, (db, campaign, mission) => {
       if (mission.status !== 'issued' && mission.status !== 'results') return 'There is no mission in play to take results for.'
       const { doc, issues } = readExport(trimmed)
@@ -627,8 +650,15 @@ export class MissionService {
         all.map((i) => i.message).join(' ')
       )
       this.store(db, { ...mission, status: 'results', resultsAt: now.toISOString() }, now)
+      const sensors = sensorsFrom(doc)
+      if (sensors) {
+        const merged = mergeSensors(this.sensorStore(db), mission.map, sensors, mission.cycle)
+        db.prepare('INSERT INTO setting (key, value) VALUES (?, ?) ON CONFLICT (key) DO UPDATE SET value = excluded.value').run(SENSOR_SETTING, JSON.stringify(merged))
+        sensorsOn = { map: mission.map, cycle: mission.cycle }
+      }
       message = last ? 'This export replaces the one pasted earlier for this cycle.' : ''
     })
+    if (result.ok && sensorsOn) this.keepSensors(campaignId, sensorsOn.map, sensorsOn.cycle, now)
     return result.ok && message ? { ...result, message } : result
   }
 
