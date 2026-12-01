@@ -32,7 +32,7 @@ import {
 import type { MapFeature } from '../shared/rw2/mapIndex'
 import type { MapStore } from './storage/mapStore'
 
-// How far a site with nothing clear within 300 m may go to the nearest dry flat site (clearSpot).
+// How far a site with no flat site clear within 300 m may go to the nearest dry flat site (clearSpot).
 export const FAR_MOVE = 1000
 
 const num = (v: unknown): number => (typeof v === 'number' && Number.isFinite(v) ? v : 0)
@@ -115,7 +115,8 @@ export class MapTools {
   // The nearest spot to a point where a site of this radius has its edge `gap` metres from every road, trail and
   // waterway, and no building in its cleared ground (the mod never clears buildings). A flat site from the Map Index
   // comes first, because RW_2 measured it on dry ground and the water list misses ponds and shallow or narrow water
-  // (the mod skips an objective whose grid is on water); any clear grid square only when no flat site in reach is.
+  // (the mod skips an objective whose grid is on water): within 300 m, then out to FAR_MOVE; any clear grid square
+  // within 300 m only when no flat site within FAR_MOVE passes.
   // `avoid`: spots already taken (another gun of the same pair), which the result keeps `apart` metres from.
   // `flatOnly`: only the Map Index's flat sites, which RW_2 measured on dry ground (the water list misses ponds and
   // hollows), never a plain grid square; undefined when none in reach passes.
@@ -130,14 +131,20 @@ export class MapTools {
     const sites = terrain.lists['flatAreas.sites'] ?? []
     const flat = nearestFlatClearSpot(sites, pos, clear, { maxMove })
     if (flat || flatOnly) return flat
-    const near = nearestClearSpot(pos, clear, { maxMove })
-    if (near) return near
-    // Nothing clear within 300 m: the grid is in the middle of something, such as a river a kilometre wide where
-    // RW_2 would skip the site. The nearest dry flat site further out, rather than leaving it on the water.
+    // No flat site clear within 300 m: the nearest dry flat site out to a kilometre comes before any plain grid
+    // square, since a plain square may be a pond or hollow RW_2 sees as water and the index does not (a Mobile
+    // Mortar moved to such a square at 07280089 on Tien Giang was skipped, test of 2026-12-01). This also takes a
+    // grid out of a river a kilometre wide.
     const wider = this.around(terrain, pos, FAR_MOVE + radius + gap + 200)
     const apartFar = siteClearOf(wider.roads, wider.water, radius, gap)
-    const clearFar = (q: Point) => apartFar(q) && wider.buildings.every((b) => Math.hypot(b[0] - q[0], b[1] - q[1]) >= radius + 3)
-    return nearestFlatClearSpot(sites, pos, clearFar, { maxMove: FAR_MOVE })
+    const clearFar = (q: Point) =>
+      apartFar(q) &&
+      wider.buildings.every((b) => Math.hypot(b[0] - q[0], b[1] - q[1]) >= radius + 3) &&
+      avoid.every((a) => Math.hypot(a[0] - q[0], a[1] - q[1]) >= awayBy)
+    const far = nearestFlatClearSpot(sites, pos, clearFar, { maxMove: FAR_MOVE })
+    if (far) return far
+    // No flat site within a kilometre either: any clear grid square within 300 m, the last resort.
+    return nearestClearSpot(pos, clear, { maxMove })
   }
 
   // Wrecks lost on a road or route, set beside the road where each was lost (aftermath.ts), clear of water and of

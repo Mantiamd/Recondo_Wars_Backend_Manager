@@ -414,7 +414,8 @@ describe('the official maps', () => {
         const spot = tools.clearSpot(worldName, on, 15, 5)
         if (!spot) continue
         placed++
-        expect(spot.moved).toBeLessThanOrEqual(300)
+        // A flat site out to FAR_MOVE comes before a plain grid square within 300 m.
+        expect(spot.moved).toBeLessThanOrEqual(1000)
         for (const w of terrain.lists['water.lines'] ?? []) expect(distanceTo(w, spot.pos)!).toBeGreaterThanOrEqual(Number(w.data.avgWidth) / 2 + 20)
         for (const r of terrain.lists['roads.lines'] ?? []) expect(distanceTo(r, spot.pos)!).toBeGreaterThanOrEqual(Number(r.data.width) / 2 + 20)
       }
@@ -430,6 +431,16 @@ describe('the official maps', () => {
     expect(spot.grid).not.toBe('04270360')
     expect(flat.some((f) => distance(positionOf(f)!, spot.pos) < 1)).toBe(true)
     expect(spot.moved).toBeLessThanOrEqual(300)
+  })
+
+  it('Tien Giang: a Mobile Mortar with no flat site in 300 m goes to a flat site further out, not a plain square (test 2026-12-01)', () => {
+    // The planner put it at 07100070; the plain-square fallback moved it to 07280089, which RW_2 saw as water.
+    const flat = tools.terrain('rtbf_tien_giang')!.lists['flatAreas.sites'] ?? []
+    const spot = tools.clearSpot('rtbf_tien_giang', gridToPoint('07100070')!, 10, 5)!
+    expect(spot).toBeDefined()
+    expect(spot.grid).not.toBe('07280089')
+    expect(flat.some((f) => distance(positionOf(f)!, spot.pos) < 1)).toBe(true)
+    expect(spot.moved).toBeLessThanOrEqual(1000)
   })
 
   it('Tien Giang: a convoy RW_2 skipped overnight is moved onto one stretch of road, and so is every other', () => {
