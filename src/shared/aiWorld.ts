@@ -12,6 +12,11 @@ import type { RuleRole } from './rules'
 import { enemyKnowledge, gmSystemsView } from './systemGuidance'
 import type { PastMission } from './variety'
 import type { WorldState } from './world'
+import { SENSOR_SOURCE } from './sensors'
+
+// The sources the briefing officer's staff may cite. A sensor's reports are filed by the app from what it picked up
+// (sensors.ts), never written by the staff.
+const staffSources = (guidance: BriefingGuidance): GuidanceChoice[] => guidance.intelSources.filter((s) => s.id !== SENSOR_SOURCE)
 
 // The living world: what happens between missions. Three jobs, each given a different view of the campaign.
 //
@@ -237,7 +242,7 @@ function opportunitiesSchema(guidance: BriefingGuidance, missionTypes: GuidanceC
           additionalProperties: false,
           required: ['source', 'reliability', 'credibility', ...(several ? ['map'] : []), 'grid', 'subject', 'body', 'reason'],
           properties: {
-            source: { type: 'string', enum: guidance.intelSources.map((s) => s.id) },
+            source: { type: 'string', enum: staffSources(guidance).map((s) => s.id) },
             reliability: { type: 'string', enum: RELIABILITY.map((r) => r.id), description: 'How reliable the source is: A completely, through F cannot be judged.' },
             credibility: { type: 'integer', enum: CREDIBILITY.map((c) => c.id), description: 'How credible this information is: 1 confirmed by other sources, through 6 cannot be judged.' },
             ...(several ? { map } : {}),
@@ -276,7 +281,7 @@ export function findOpportunitiesRequest(input: OpportunitiesInput): AiRequest {
   const view = {
     campaign: input.campaign,
     briefingOfficer: { title: briefer.fullTitle, gives: briefer.itemPlural, howItWorks: briefer.flow === 'leads' ? 'Offers leads; the team chooses which to take.' : 'Assigns a tasking; the team accepts it or pushes back.' },
-    intelSources: guidance.intelSources,
+    intelSources: staffSources(guidance),
     missionTypes,
     rulesFromTheCampaignAuthor: [...guidance.guidance, ...(input.rules?.bluforToc ?? [])],
     ...ideasView(input.ideas?.bluforToc),

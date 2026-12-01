@@ -11,6 +11,7 @@ import { cleanNewCampaign, deleteConfirmed, isCampaignId } from '../shared/campa
 import { checkExportText, inspectImportFile } from './exchange'
 import { briefingApi } from '../shared/briefingService'
 import { BriefingStore } from './storage/briefingStore'
+import { SensorWatch } from './sensorWatch'
 import type { CampaignStore } from './storage/campaignStore'
 import { WorldStore, type ApplyResult } from './storage/worldStore'
 
@@ -67,6 +68,7 @@ export function registerIpc(campaigns: CampaignStore, workingTeam: (campaignId: 
 
   // The campaign's world. Every write goes through the change service and is recorded as made by a person.
   const world = new WorldStore(campaigns)
+  const sensorWatch = new SensorWatch(campaigns, world, new BriefingStore(campaigns))
   const asReason = (reason: unknown) => (typeof reason === 'string' ? reason : '')
 
   ipcMain.handle('world:state', (_event, id: unknown): WorldView | undefined => {
@@ -79,6 +81,8 @@ export function registerIpc(campaigns: CampaignStore, workingTeam: (campaignId: 
     if (!isCampaignId(id) || typeof change !== 'object' || change === null) return { ok: false, message: 'That change could not be read.' }
     const meta: ChangeMeta = { actor: 'human', reason: asReason(reason) }
     const result = roster?.applyFromCampaign(id, change as Change, meta) ?? world.apply(id, change as Change, meta)
+    // An enemy moved by hand past one of the players' sensors is picked up too.
+    if (result.ok) sensorWatch.sweep(id)
     return result.ok ? { ok: true, state: result.state, events: world.events(id) } : result
   })
 

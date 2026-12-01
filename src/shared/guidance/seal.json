@@ -38,6 +38,10 @@
     {
       "id": "toc-radio",
       "label": "TOC radio watch"
+    },
+    {
+      "id": "sensor",
+      "label": "Seismic sensor (MINISID)"
     }
   ],
   "missionTypes": [

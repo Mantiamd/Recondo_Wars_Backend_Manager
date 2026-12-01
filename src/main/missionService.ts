@@ -652,7 +652,8 @@ export class MissionService {
       this.store(db, { ...mission, status: 'results', resultsAt: now.toISOString() }, now)
       const sensors = sensorsFrom(doc)
       if (sensors) {
-        const merged = mergeSensors(this.sensorStore(db), mission.map, sensors, mission.cycle)
+        const latest = Number((db.prepare('SELECT MAX(id) AS id FROM event').get() as { id: number | null }).id ?? 0)
+        const merged = mergeSensors(this.sensorStore(db), mission.map, sensors, mission.cycle, latest)
         db.prepare('INSERT INTO setting (key, value) VALUES (?, ?) ON CONFLICT (key) DO UPDATE SET value = excluded.value').run(SENSOR_SETTING, JSON.stringify(merged))
         sensorsOn = { map: mission.map, cycle: mission.cycle }
       }

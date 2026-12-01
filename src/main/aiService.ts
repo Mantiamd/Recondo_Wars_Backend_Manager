@@ -45,6 +45,7 @@ import { getProfile } from '../shared/profiles'
 import type { AiProvider } from './ai/provider'
 import { MapTools } from './mapTools'
 import type { MissionService } from './missionService'
+import { SensorWatch } from './sensorWatch'
 import { BriefingStore } from './storage/briefingStore'
 import type { MapStore } from './storage/mapStore'
 import type { CampaignStore } from './storage/campaignStore'
@@ -155,11 +156,13 @@ export class AiService {
     this.mapTools = new MapTools(maps)
     this.briefing = new BriefingStore(campaigns)
     this.story = new StoryStore(campaigns)
+    this.sensors = new SensorWatch(campaigns, world, this.briefing)
   }
 
   private readonly mapTools: MapTools
   private readonly briefing: BriefingStore
   private readonly story: StoryStore
+  private readonly sensors: SensorWatch
 
   private mapLookups(mapName: string): MapLookups {
     return {
@@ -981,6 +984,8 @@ export class AiService {
     this.campaigns.withDb(campaignId, (db) =>
       db.prepare('UPDATE proposal SET status = ?, decided_at = ?, note = ?, event_id = ? WHERE id = ?').run(approve === true ? 'approved' : 'rejected', now.toISOString(), why, eventId, proposal.id)
     )
+    // An enemy that moved past one of the players' sensors is picked up at once.
+    if (eventId !== null) this.sensors.sweep(campaignId, now)
     return this.done(campaignId)
   }
 

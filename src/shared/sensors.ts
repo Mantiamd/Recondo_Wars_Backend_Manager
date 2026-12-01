@@ -1,7 +1,9 @@
+import type { NewIntelReport } from './briefing'
+import { normalizeGrid } from './rw2/contract'
 import type { ExportDocument } from './rw2/exportDocument'
 import { systemFor } from './rw2/registry'
 import { parseSqf, writeSqf, type SqfValue } from './sqf/codec'
-import { theaterOfMap, type Change, type FieldValue, type WorldState } from './world'
+import { theaterOfMap, type Change, type FieldValue, type WorldEvent, type WorldState } from './world'
 
 // RW_2's Sensor System (0.9.15): the Glass MINISID and relay MINISID sensors players plant. Unlike the mines a team
 // leaves overnight (Mission.emplaced), a sensor stays in the ground across missions and teams, so the app keeps
@@ -15,7 +17,10 @@ import { theaterOfMap, type Change, type FieldValue, type WorldState } from './w
 // is a BLUFOR world entity of kind `sensor` (the app's own kind, which no AI job may make or change) with its name,
 // grid, status and who planted it, written through the change service by `sensorEntityChanges`.
 //
-// RW_2 makes no intelligence from a sensor: what one picks up is the backend's to decide (not built yet).
+// RW_2 makes no intelligence from a sensor: the app decides what one picks up (`sensorHits`, the user's choice of
+// 30 November 2026). Every enemy force or route the world moves past a sensor in the ground, within its range, is
+// an activation, and the activations go straight to the S-2 Shop as intel reports (`sensorReports`). The enemy
+// never finds a sensor between missions (for now): only what RW_2 reports in game removes one.
 
 export const SENSOR_RESULT_ID = 'sensors'
 export const SENSOR_SECTION = 'sensorSystem'
@@ -43,7 +48,10 @@ export interface KeptSensor {
   row: string
   // The cycle whose export reported it last.
   cycle: number
-  removed?: { how: RemovedHow; by: string; date: string; time: string; cycle: number }
+  // The last world event when the app first kept it: it picks up only what moves after that.
+  since: number
+  // `event`: the last world event when it was reported removed; it picks up nothing after that.
+  removed?: { how: RemovedHow; by: string; date: string; time: string; cycle: number; event: number }
 }
 
 export interface SensorStore {
@@ -120,7 +128,8 @@ const sameMap = (a: string, b: string) => a.toLowerCase() === b.toLowerCase()
 // list: another team's session on the same map may have reported sensors this one never saw. A sensor reported in
 // place is added or moved to where it is now; one reported removed is marked so, and stays removed, so a later
 // export of a session that started before it was lifted cannot put it back.
-export function mergeSensors(store: SensorStore, map: string, report: SensorReport, cycle: number): SensorStore {
+// `latestEvent` is the world's last event now, which bounds what each sensor picks up.
+export function mergeSensors(store: SensorStore, map: string, report: SensorReport, cycle: number, latestEvent = 0): SensorStore {
   const byId = new Map(store.sensors.map((s) => [s.id, s]))
   for (const row of report.inPlace) {
     const had = byId.get(row.id)
@@ -136,7 +145,8 @@ export function mergeSensors(store: SensorStore, map: string, report: SensorRepo
       plantedTime: text(row.fields.get('plantedTime')),
       plantedBy: text(row.fields.get('plantedBy')),
       row: rowText,
-      cycle
+      cycle,
+      since: had?.since ?? latestEvent
     })
   }
   for (const row of report.removed) {
@@ -152,7 +162,8 @@ export function mergeSensors(store: SensorStore, map: string, report: SensorRepo
       plantedBy: had?.plantedBy ?? '',
       row: '',
       cycle: had?.cycle ?? cycle,
-      removed: { how: row.how, by: row.by, date: row.date, time: row.time, cycle }
+      since: had?.since ?? latestEvent,
+      removed: { how: row.how, by: row.by, date: row.date, time: row.time, cycle, event: latestEvent }
     })
   }
   // The oldest removed ones go first if the list ever grows past the limit.
@@ -191,7 +202,7 @@ export function readSensorStore(value: string | undefined): SensorStore {
       (s): s is KeptSensor =>
         typeof s === 'object' && s !== null && typeof (s as KeptSensor).id === 'string' && typeof (s as KeptSensor).map === 'string' && typeof (s as KeptSensor).row === 'string' && vector((s as KeptSensor).pos as SqfValue) !== undefined
     )
-    return { sensors: sensors.slice(0, MAX_SENSORS) }
+    return { sensors: sensors.slice(0, MAX_SENSORS).map((x) => ({ ...x, since: typeof x.since === 'number' ? x.since : 0 })) }
   } catch {
     return emptySensors()
   }
@@ -242,4 +253,102 @@ export function sensorEntityChanges(state: WorldState, store: SensorStore, map: 
     }
   }
   return changes
+}
+
+// --- What a sensor picks up ----------------------------------------------------------------------------------------
+
+// The intel source a sensor's report is filed under (guidance/<profile>.json). Only the app files under it: it is
+// kept out of what the briefing officer's staff may cite (aiWorld.ts).
+export const SENSOR_SOURCE = 'sensor'
+// The setting holding the last world event the app has read for sensors.
+export const SENSOR_READ_SETTING = 'sensors:readUpTo'
+// How close something must pass for a MINISID to pick it up, in metres: men on foot, vehicles.
+export const SENSOR_RANGE = { foot: 30, vehicle: 100 } as const
+// What moves on foot and what on wheels, by world entity kind. Camps, caches and the rest stand still.
+const MOVES: Record<string, keyof typeof SENSOR_RANGE> = { force: 'foot', route: 'vehicle' }
+
+export interface SensorHit {
+  sensor: KeptSensor
+  mode: keyof typeof SENSOR_RANGE
+  metres: number
+  // The way it was going, as a compass point, when the world moved it from one grid to another.
+  heading?: string
+  event: number
+}
+
+type Point = [number, number]
+const pointOf = (grid: FieldValue | undefined): Point | undefined => {
+  const g = typeof grid === 'string' ? normalizeGrid(grid) : undefined
+  return g ? [Number(g.slice(0, 4)) * 10 + 5, Number(g.slice(4)) * 10 + 5] : undefined
+}
+
+// The shortest distance from p to the line a-b.
+function toSegment(p: Point, a: Point, b: Point): number {
+  const dx = b[0] - a[0]
+  const dy = b[1] - a[1]
+  const length = dx * dx + dy * dy
+  const t = length === 0 ? 0 : Math.max(0, Math.min(1, ((p[0] - a[0]) * dx + (p[1] - a[1]) * dy) / length))
+  return Math.hypot(p[0] - (a[0] + t * dx), p[1] - (a[1] + t * dy))
+}
+
+const POINTS = ['north', 'north-east', 'east', 'south-east', 'south', 'south-west', 'west', 'north-west']
+const headingOf = (a: Point, b: Point): string => POINTS[Math.round(((Math.atan2(b[0] - a[0], b[1] - a[1]) * 180) / Math.PI + 360) / 45) % 8]!
+
+// Every activation in the world's history after event `after`: an enemy force (on foot) or route (vehicles) put on
+// the map (or moved onto it from a joined map), or moved from one grid to another, passing within range of a sensor that was in the ground then. An
+// entity with no map is on the campaign's map when it has only one.
+export function sensorHits(events: readonly WorldEvent[], store: SensorStore, after: number, maps: readonly string[]): SensorHit[] {
+  const hits: SensorHit[] = []
+  for (const event of events) {
+    // A move later undone, and the undoing itself, are not movement.
+    if (event.id <= after || event.table !== 'entity' || event.correctedBy !== null || event.corrects !== null || (event.kind !== 'create' && event.kind !== 'update')) continue
+    const now = event.after
+    if (!now || now.side !== 'opfor') continue
+    const mode = MOVES[String(now.kind)]
+    const to = pointOf(now.grid)
+    if (!mode || !to) continue
+    const map = typeof now.map === 'string' && now.map !== '' ? now.map : maps.length === 1 ? maps[0]! : ''
+    const was = event.before?.map
+    const mapBefore = typeof was === 'string' && was !== '' ? was : maps.length === 1 ? maps[0]! : ''
+    // Every map has its own grid, so a move from a joined map is an arrival at its new grid, not a line across this one.
+    const crossed = event.kind === 'update' && !sameMap(mapBefore, map)
+    const from = event.kind === 'update' && !crossed ? pointOf(event.before?.grid) : undefined
+    if (event.kind === 'update' && !crossed && (!from || (from[0] === to[0] && from[1] === to[1]))) continue
+    for (const sensor of store.sensors) {
+      if (!sameMap(sensor.map, map) || sensor.since >= event.id || (sensor.removed && sensor.removed.event < event.id)) continue
+      const at: Point = [sensor.pos[0], sensor.pos[1]]
+      const metres = Math.round(from ? toSegment(at, from, to) : Math.hypot(at[0] - to[0], at[1] - to[1]))
+      if (metres <= SENSOR_RANGE[mode]) hits.push({ sensor, mode, metres, ...(from ? { heading: headingOf(from, to) } : {}), event: event.id })
+    }
+  }
+  return hits
+}
+
+const spaced = (grid: string) => `${grid.slice(0, 4)} ${grid.slice(4)}`
+const MODE_WORDS = { foot: 'movement on foot', vehicle: 'vehicle movement' }
+const capital = (t: string) => `${t[0]!.toUpperCase()}${t.slice(1)}`
+
+// One intel report per sensor that picked something up: what kind of movement, how close and which way, as a seismic
+// sensor would give it. Never what it was: the sensor cannot tell a platoon from a pair of scouts.
+export function sensorReports(hits: readonly SensorHit[]): NewIntelReport[] {
+  const bySensor = new Map<string, SensorHit[]>()
+  for (const hit of hits) bySensor.set(hit.sensor.id, [...(bySensor.get(hit.sensor.id) ?? []), hit])
+  return [...bySensor.values()].map((list) => {
+    const sensor = list[0]!.sensor
+    const grid = gridOf(sensor.pos)
+    const name = `${sensorTypeName(sensor.type)} ${sensor.id}`
+    const lines = list.map((h) => `${capital(MODE_WORDS[h.mode])} about ${Math.max(10, Math.round(h.metres / 10) * 10)} m from the sensor${h.heading ? `, heading ${h.heading}` : ''}.`)
+    const modes = [...new Set(list.map((h) => h.mode))]
+    const what = list.length === 1 ? MODE_WORDS[list[0]!.mode] : `${list.length} activations (${modes.map((m) => MODE_WORDS[m]).join(', ')})`
+    return {
+      source: SENSOR_SOURCE,
+      reliability: 'A' as const,
+      // A seismic sensor also picks up animals and falling trees.
+      credibility: 2 as const,
+      map: sensor.map,
+      grid,
+      subject: `${name}: ${what}`.slice(0, 120),
+      body: `${name} at grid ${spaced(grid)} registered ${list.length === 1 ? 'an activation' : `${list.length} activations`}. ${lines.join(' ')}`.slice(0, 2000)
+    }
+  })
 }
