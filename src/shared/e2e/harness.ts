@@ -22,6 +22,9 @@ export interface DirectiveOutcome {
   verb: string
   target: string
   ok: boolean
+  // RW_2's runner marks a directive WARN when it worked but something it set up did not last (`emplacecheck`: a
+  // munition gone before the export). A WARN is not ok.
+  warn?: boolean
   detail: string
 }
 
@@ -126,7 +129,7 @@ export function parseRpt(rpt: string): RptRun {
       }
       const warnings = status === 'WARN' ? detail.split(' || ').map((w) => w.trim()).filter(Boolean) : []
       run.instructions.push({ id, type, status, detail, warnings })
-    } else if ((m = line.match(/^RWT DIRECTIVE (OK|FAIL) (\S+) (\S+) : ?(.*)$/))) run.directives.push({ verb: m[2]!, target: m[3]!, ok: m[1] === 'OK', detail: m[4]! })
+    } else if ((m = line.match(/^RWT DIRECTIVE (OK|WARN|FAIL) (\S+) (\S+) : ?(.*)$/))) run.directives.push({ verb: m[2]!, target: m[3]!, ok: m[1] === 'OK', ...(m[1] === 'WARN' ? { warn: true } : {}), detail: m[4]! })
     else if ((m = line.match(/^RWT IMPORT GLOBALWARN : ?(.*)$/))) run.globalWarnings.push(m[1]!)
     else if ((m = line.match(/^RWT IMPORT TESTPLAYER (.+)$/))) run.testPlayer = m[1]!.trim()
     else if ((m = line.match(/^RWT IMPORT summary: (.*)$/))) run.summary = m[1]
@@ -435,6 +438,7 @@ export function simulateGame(importText: string, directives: Directive[], runId:
       ]
       results.push(['emplaced', [['type', 'emplacedMunitions'], ['munitions', [row('ClaymoreDirectionalMine_Remote_Ammo', 'ClaymoreDirectionalMine_Remote_Mag', 'Command', 0, '76561190000000000'), row('APERSMine_Range_Ammo', 'APERSMine_Range_Mag', 'PressurePlate', 3, '')]]]])
       t(`RWT DIRECTIVE OK emplace ${target} : simulated`)
+      t(`RWT DIRECTIVE OK emplacecheck ${target} : 2 of 2 placed munition(s) still in place before the export`)
       dirOut.push({ verb, id: target, ok: true, detail: 'simulated' })
       continue
     }

@@ -87,8 +87,29 @@ describe('rules checked against a mission', () => {
     expect(issues[0]!.message).toMatch(/^Out on its own: it is 2500 m from the nearest objective\. Rule: "Place every patrol within 1000 metres/)
   })
 
+  it('tell the order writer and the game master that a night out is authorised, never an overrun', () => {
+    for (const profile of ['seal', 'sog'] as const) {
+      for (const role of ['gameMaster', 'bluforToc'] as const) {
+        expect(ruleTexts(profile, role).some((t) => /remain overnight \(RON\).*always authorised.*Never record a night out as an overrun/.test(t))).toBe(true)
+      }
+    }
+    expect(ruleTexts('seal', 'opforCommander').some((t) => /RON/.test(t))).toBe(false)
+  })
+
+  it('flags a mission that gives the team no task of its own, such as a mortar crew alone', () => {
+    const noTask = (m: (ReturnType<typeof ins> & { scenery?: boolean })[]) => ruleIssues(m, 'seal').filter((i) => /no task of its own/.test(i.message))
+    const mortar = [ins('mobileMortar', 'Mortar crew', '1100 0800'), ins('areaPatrol', 'Screen', '1150 0850')]
+    expect(noTask(mortar)).toHaveLength(1)
+    expect(noTask(mortar)[0]!.message).toMatch(/^The mission gives the team no task of its own \(Mortar crew is not something the team is sent to do\)\. Rule: "Every mission gives the team/)
+    expect(noTask([...mortar, ins('destroy', 'Firing site', '1120 0800')])).toEqual([])
+    // A Generic Composition placed as scenery is not a task either.
+    expect(noTask([...mortar, { ...ins('generic', 'Wreck', '1120 0800'), scenery: true }])).toHaveLength(1)
+    expect(ruleIssues([], 'seal')).toEqual([])
+  })
+
   it('cannot judge the patrol rule in a mission with no objective', () => {
-    expect(ruleIssues([ins('footPatrol', 'Patrol', '1100 0800'), ins('areaPatrol', 'Another', '1900 1900')], 'seal')).toEqual([])
+    // Only the rule that every mission gives the team a task speaks.
+    expect(ruleIssues([ins('footPatrol', 'Patrol', '1100 0800'), ins('areaPatrol', 'Another', '1900 1900')], 'seal').map((i) => i.message)).toEqual([expect.stringMatching(/^The mission gives the team no task of its own\. /)])
   })
 
   it('shows up under the mission check as warnings, which do not stop the mission being sent', () => {

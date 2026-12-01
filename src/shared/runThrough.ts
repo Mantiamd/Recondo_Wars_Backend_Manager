@@ -78,6 +78,12 @@ export async function prepareMission(api: Api, id: string, words: Words, say: (l
     if (mission.mission.instructions.length === 0) {
       await stage(api, id, say, 'The mission is being planned… this can take a few minutes', () => api.aiDraftMission(id))
       mission = (await api.mission(id)) ?? mission
+      // Now and then a plan comes back empty (the planner answers with nothing, or nothing it drafted could be placed):
+      // it is planned once more before the player is asked to try again.
+      if (mission.mission.instructions.length === 0) {
+        await stage(api, id, say, 'The first plan came back empty. Planning again…', () => api.aiDraftMission(id))
+        mission = (await api.mission(id)) ?? mission
+      }
     }
     const problems = mission.issues.filter((i) => i.level === 'error').length
     if (mission.mission.instructions.length === 0) return done(false, 'No mission could be planned. Try again.')
@@ -117,6 +123,12 @@ export async function generateSingle(api: SingleApi, id: string, words: Words, s
     if (mission.mission.instructions.length === 0) {
       await stage(api, id, say, 'The mission is being planned… this can take a few minutes', () => api.aiDraftMission(id))
       mission = (await api.mission(id)) ?? mission
+      // Now and then a plan comes back empty (the planner answers with nothing, or nothing it drafted could be placed):
+      // it is planned once more before the player is asked to try again.
+      if (mission.mission.instructions.length === 0) {
+        await stage(api, id, say, 'The first plan came back empty. Planning again…', () => api.aiDraftMission(id))
+        mission = (await api.mission(id)) ?? mission
+      }
     }
     const problems = mission.issues.filter((i) => i.level === 'error').length
     if (mission.mission.instructions.length === 0) return done(false, 'No mission could be planned. Try again.')

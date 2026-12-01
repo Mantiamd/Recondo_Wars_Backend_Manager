@@ -5,8 +5,9 @@ import { buildWorld, closeCycle, prepareMission, remainOvernight, type Api } fro
 
 // A stand-in for the app: it records which jobs were asked for and behaves as the real one does in outline.
 // No model is called.
-function fake(start: { activeItems?: number; cycle?: number; ready?: boolean; worldDue?: boolean; instructions?: number; errors?: number; brief?: boolean; status?: string; results?: number; ran?: AiJob[]; fail?: AiJob } = {}) {
+function fake(start: { activeItems?: number; cycle?: number; ready?: boolean; worldDue?: boolean; instructions?: number; errors?: number; brief?: boolean; status?: string; results?: number; ran?: AiJob[]; fail?: AiJob; emptyPlans?: number } = {}) {
   const calls: string[] = []
+  let emptyPlans = start.emptyPlans ?? 0
   const cycle = start.cycle ?? 0
   const runs: AiRun[] = (start.ran ?? []).map((job, i) => ({ id: i + 1, job, status: 'ok', cycle, cost: 0.1 }) as AiRun)
   const state = {
@@ -42,7 +43,7 @@ function fake(start: { activeItems?: number; cycle?: number; ready?: boolean; wo
     },
     aiAdvanceWorld: job('advanceWorld', 0.2, () => (state.worldDue = false)),
     aiFindOpportunities: job('findOpportunities', 0.1, () => {}),
-    aiDraftMission: job('draftMission', 0.16, () => (state.instructions = 9)),
+    aiDraftMission: job('draftMission', 0.16, () => (state.instructions = emptyPlans-- > 0 ? 0 : 9)),
     aiWriteOpord: job('writeOpord', 0.08, () => (state.brief = true)),
     aiSetupCampaign: job('setupCampaign', 0.33, () => {}),
     aiEvaluateResults: job('evaluateResults', 0.04, () => {}),
@@ -97,6 +98,17 @@ describe('getting the next mission', () => {
     const { api, jobs } = fake({ fail: 'draftMission' })
     expect(await prepareMission(api, 'RW_TEST', WORDS, () => {})).toEqual({ ok: false, message: 'draftMission failed.', cost: 0.1 })
     expect(jobs()).toEqual(['findOpportunities', 'draftMission'])
+  })
+
+  it('plans once more when a plan comes back empty, and asks the player to try again only after two', async () => {
+    const once = fake({ activeItems: 1, emptyPlans: 1 })
+    const lines: string[] = []
+    expect(await prepareMission(once.api, 'RW_TEST', WORDS, (line) => lines.push(line))).toMatchObject({ ok: true, message: 'The Operation Order is ready.' })
+    expect(once.jobs()).toEqual(['draftMission', 'draftMission', 'writeOpord'])
+    expect(lines).toContain('The first plan came back empty. Planning again…')
+    const twice = fake({ activeItems: 1, emptyPlans: 2 })
+    expect(await prepareMission(twice.api, 'RW_TEST', WORDS, () => {})).toMatchObject({ ok: false, message: 'No mission could be planned. Try again.' })
+    expect(twice.jobs()).toEqual(['draftMission', 'draftMission'])
   })
 
   it('sends a mission with problems to the game master rather than describing them', async () => {

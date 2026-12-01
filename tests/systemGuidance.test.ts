@@ -125,8 +125,9 @@ describe('the new checks', () => {
     expect(ruleIssues([cache, ins('camp', 'Camp', '1150 0800')], 'seal')).toEqual([])
     expect(ruleIssues([cache, ins('camp', 'Camp', '1101 0800')], 'seal')).toEqual([])
     expect(ruleIssues([cache, ins('camp', 'Camp', '1400 0800')], 'seal')[0]!.message).toMatch(/^Camp: it is 3000 m from the nearest objective\./)
-    // A camp is itself an objective; it is never measured against itself, and with nothing else there is nothing to judge.
-    expect(ruleIssues([ins('camp', 'Camp', '1100 0800')], 'seal')).toEqual([])
+    // A camp is itself an objective; it is never measured against itself, and with nothing else there is nothing to judge
+    // but that it gives the team no task.
+    expect(ruleIssues([ins('camp', 'Camp', '1100 0800')], 'seal').map((i) => i.message)).toEqual([expect.stringMatching(/^The mission gives the team no task of its own \(Camp /)])
     const three = [cache, ins('camp', 'A', '1150 0800'), ins('camp', 'B', '1100 0850'), ins('camp', 'C', '1050 0800')]
     expect(ruleIssues(three, 'seal').map((i) => i.message)).toContain('The mission has 3 of Camp, more than 2. Rule: "Place a camp within 2 kilometres of the mission\'s other objectives, and put no more than two camps in a mission."')
   })

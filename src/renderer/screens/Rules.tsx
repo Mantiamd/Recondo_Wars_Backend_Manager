@@ -30,6 +30,7 @@ function enforced(rule: Rule): string | undefined {
   const count = rule.enforce?.maxCount
   if (count) parts.push(`the app flags a mission with more than ${count.max} ${label(count.systems, ' or ')}`)
   if (rule.enforce?.alone?.length) parts.push(`the app flags ${label(rule.enforce.alone, ' or ')} in a mission with any other objective`)
+  if (rule.enforce?.needsTask) parts.push('the app flags a mission that gives the team no task of its own')
   if (rule.enforce?.onlyAfterDetected?.length) parts.push(`the app holds ${label(rule.enforce.onlyAfterDetected, ', ')} back from the AI until a team has been detected, and flags it before then`)
   return parts.length > 0 ? parts.join('; ') : undefined
 }

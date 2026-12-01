@@ -566,7 +566,11 @@ async function main(): Promise<number> {
     const t = Date.now()
     let result: RunResult
     try {
-      result = await fn((l) => log(`  ${l}`))
+      result = await fn((l) => {
+        log(`  ${l}`)
+        // The app plans once more on its own when a plan comes back empty; the test still notes that it happened.
+        if (/plan came back empty/.test(l)) report.setup.push({ level: 'warn', what: `${label}: the planner returned an empty plan; the app planned again.` })
+      })
     } catch (e) {
       result = { ok: false, message: `Threw: ${(e as Error).stack ?? e}`, cost: 0 }
     }
@@ -1087,6 +1091,9 @@ async function main(): Promise<number> {
     for (const [verb, t] of s.directives) {
       const d = rpt.directives.find((x) => x.verb === verb && x.target === t)
       check(d?.ok ? 'pass' : 'fail', `Directive ${verb} ${t}: ${d ? (d.ok ? 'applied' : `failed: ${d.detail}`) : 'never logged'}.`)
+      // RW_2's runner looks again just before the export at what an emplace placed (its `emplacecheck` line).
+      const again = verb === 'emplace' ? rpt.directives.find((x) => x.verb === 'emplacecheck' && x.target === t) : undefined
+      if (again) check(again.ok ? 'pass' : again.warn ? 'warn' : 'fail', `Before the export, RW_2 looked again at what "emplace ${t}" placed: ${again.detail}.`)
     }
     if (results && results.instructions.length !== rpt.instructions.length) check('warn', `results.json lists ${results.instructions.length} instructions, the RPT ${rpt.instructions.length}.`)
 
@@ -1136,6 +1143,15 @@ async function main(): Promise<number> {
       const line = rptText.split(/\r?\n/).map((l) => l.replace(/^.*?(RWT IMPORT SENSORS)/, '$1')).find((l) => l.startsWith('RWT IMPORT SENSORS '))
       const placed = Number(line?.match(/^RWT IMPORT SENSORS (\d+)/)?.[1] ?? -1)
       check(placed === sentSensors.length ? 'pass' : 'fail', line ? `RW_2 put ${placed} of the ${sentSensors.length} sensor(s) sent back in place at load${/Glass loop off true/.test(line) ? ', with Glass\'s own loop off' : ''}.` : 'RW_2 logged no RWT IMPORT SENSORS line for the sensors sent back.', line)
+      // The export reports them again under the same IDs: the app must merge, not add a second record of each.
+      if (!s.directives.some(([v]) => v === 'sensor')) {
+        const records = ((await api.world(id))?.state.entity ?? []).filter((e) => e.values.kind === 'sensor')
+        const active = records.filter((e) => e.values.status === 'active')
+        check(active.length === sentSensors.length && records.length === active.length ? 'pass' : 'fail', `After the export, the app keeps ${active.length} sensor(s) in the ground and ${records.length} sensor record(s) in all (want ${sentSensors.length} and ${sentSensors.length}: the same sensors, merged by ID).`, records.map((e) => `${String(e.values.name)}: ${String(e.values.status)}`).join('\n') || undefined)
+        const b = await api.getBriefing(id)
+        const readings = b.ok ? b.briefing.reports.filter((r) => r.source === 'sensor') : []
+        check('info', `The S-2 Shop holds ${readings.length} sensor reading(s) so far (the test patrol's and any from the enemy's own moves between missions).`, readings.map((r) => r.subject).join('\n') || undefined)
+      }
     }
     if (s.directives.some(([v]) => v === 'sensor')) await checkSensors(check, exp.doc.results.get('sensors'))
     const notMatched = pasted.results.filter((r) => !r.known && !fixed.has(r.id))
@@ -1178,6 +1194,8 @@ async function main(): Promise<number> {
     check(reports.length > before ? 'pass' : 'fail', reports.length > before ? `A patrol walked past ${String(first.values.name)}: the S-2 Shop has the reading "${reports[0]!.subject}".` : `A patrol walked past ${String(first.values.name)}, but no sensor report was filed.`, reports[0]?.body)
     // Off the map again, so the test patrol plays no part in the campaign.
     await api.changeWorld(id, { op: 'update', table: 'entity', id: patrol, values: { status: 'withdrawn' } }, 'E2E: the test patrol is done.')
+    // The baseline for later sessions: any reading beyond these comes from the enemy's own moves.
+    check('info', `The test patrol's walk filed ${reports.length - before} reading(s); the S-2 Shop holds ${(await sensorReports()).length} sensor reading(s) in all now.`)
   }
 
   // ---- Accepting the tasking (every open one for the team) or selecting the lead the mission was planned to (the open

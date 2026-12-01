@@ -10,6 +10,21 @@ const importText = (ids: [string, string][]) =>
     .join(',')}]],["settings",[]]]`
 
 describe('end-to-end harness', () => {
+  it("reads RW_2's OK, WARN and FAIL directive lines, a WARN as not ok (the emplacecheck before the export)", () => {
+    const run = parseRpt(
+      [
+        ' 7:41:30 RWT DIRECTIVE OK emplacecheck 04420420 : 2 of 2 placed munition(s) still in place before the export',
+        ' 7:41:30 RWT DIRECTIVE WARN emplacecheck 04420420 : 1 of 2 placed munition(s) still in place before the export; gone: APERSMine_Range_Ammo at 04420424 at 312 s (10 s after placement)',
+        ' 7:41:30 RWT DIRECTIVE FAIL kill footPatrol_1_1 : no such instruction'
+      ].join('\n')
+    )
+    expect(run.directives).toEqual([
+      { verb: 'emplacecheck', target: '04420420', ok: true, detail: '2 of 2 placed munition(s) still in place before the export' },
+      { verb: 'emplacecheck', target: '04420420', ok: false, warn: true, detail: '1 of 2 placed munition(s) still in place before the export; gone: APERSMine_Range_Ammo at 04420424 at 312 s (10 s after placement)' },
+      { verb: 'kill', target: 'footPatrol_1_1', ok: false, detail: 'no such instruction' }
+    ])
+  })
+
   it('reads a simulated run back: instructions, directives and the export', () => {
     const sim = simulateGame(importText([['destroy', 'destroy_3_1'], ['footPatrol', 'footPatrol_3_1']]), [['destroy', 'destroy_3_1'], ['kill', 'footPatrol_3_1']], 'r1')
     const run = parseRpt(sim.rpt)
@@ -29,7 +44,8 @@ describe('end-to-end harness', () => {
   it('emplaces a claymore and a mine, reported under the result the next day takes back', () => {
     const sim = simulateGame(importText([['footPatrol', 'footPatrol_3_1']]), [['emplace', '04520873']], 'r2')
     const run = parseRpt(sim.rpt)
-    expect(run.directives).toEqual([expect.objectContaining({ verb: 'emplace', target: '04520873', ok: true })])
+    // RW_2's runner looks again before the export at what it placed (`emplacecheck`).
+    expect(run.directives).toEqual([expect.objectContaining({ verb: 'emplace', target: '04520873', ok: true }), expect.objectContaining({ verb: 'emplacecheck', target: '04520873', ok: true })])
     const rows = (parseSqf(emplacedFrom(readExport(run.export!).doc)!) as [string, unknown][][]).map((r) => new Map(r))
     expect(rows.map((r) => r.get('ammo'))).toEqual(['ClaymoreDirectionalMine_Remote_Ammo', 'APERSMine_Range_Ammo'])
     expect(rows[0]!.get('pos')).toEqual([4520, 8730, 0])
