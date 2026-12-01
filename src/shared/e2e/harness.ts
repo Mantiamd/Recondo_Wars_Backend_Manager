@@ -231,7 +231,10 @@ export function runFolderOf(stdout: string): string | undefined {
 
 // `emplace` (after the tour, at a grid): the test player places a claymore and an APERS mine there through ACE, so
 // RW_2's Emplaced Munitions reports them under the result `emplaced` and the next day's import carries them back.
-export type Directive = [verb: 'destroy' | 'kill' | 'complete' | 'contact' | 'emplace' | 'ron' | 'ronmove', target: string]
+// `sensor` (after the tour, at a grid): the test player plants a MINISID, a relay MINISID and a second MINISID there
+// with Glass's own events and recovers the second (RW_2's fn_sensor.sqf), so the export's `sensors` result lists two
+// in place and one removed, and the next import on the map sends the two back.
+export type Directive = [verb: 'destroy' | 'kill' | 'complete' | 'contact' | 'emplace' | 'sensor' | 'ron' | 'ronmove', target: string]
 
 // What RW_2's export reports, as its own code writes it (fn_objectiveResult.sqf and each system's report): every
 // objective result starts with type, status, progress, grid, completedBy, completedAt, detected, kia, enemyKilled,
@@ -266,7 +269,7 @@ const GROUP_SIZE = 8
 // What the export should say of an instruction after a directive, for the report. undefined: nothing to check.
 export function expectedAfter(verb: Directive[0], type: string, fields: Map<string, SqfValue> | undefined): { ok: boolean; saw: string; want: string } | undefined {
   // These target a grid (or nothing), not an instruction, so no instruction's result shows them.
-  if (verb === 'contact' || verb === 'emplace' || verb === 'ron' || verb === 'ronmove') return undefined
+  if (verb === 'contact' || verb === 'emplace' || verb === 'sensor' || verb === 'ron' || verb === 'ronmove') return undefined
   if (!fields) return { ok: false, saw: 'no result', want: 'a result' }
   const status = fields.get('status')
   if (verb === 'destroy' || verb === 'complete') {
@@ -350,6 +353,12 @@ export function simulateGame(importText: string, directives: Directive[], runId:
   }
   const { header, instructions } = doc
   t(`RWT IMPORT LOADED ${header.campaignId} ${header.cycle} ${instructions.length} instructions`)
+  {
+    // Sensor System's own line at load, as the runner logs it (fn_importRun.sqf).
+    const back = doc.settings.get('sensorSystem')?.get('sensors')
+    const n = Array.isArray(back) ? back.length : 0
+    t(`RWT IMPORT SENSORS ${n} sensor(s) in place at load: []; Glass loop off true`)
+  }
   perf('baseline', '-', '-')
   const byId = new Map(directives.map(([verb, target]) => [target, verb]))
   const results: SqfValue[] = []
@@ -398,7 +407,24 @@ export function simulateGame(importText: string, directives: Directive[], runId:
     t(`RWT IMPORT PASS ${ins.id} ${ins.type} : simulated, no warnings`)
     results.push([ins.id, fields])
   })
+  // The test mission has RW_2's Sensor System, which reports on every export.
+  // Sensors the import sent back are put in place again and reported as they were (fn_snRestore).
+  const carried = doc.settings.get('sensorSystem')?.get('sensors')
+  const sensorRows: SqfValue[] = Array.isArray(carried) ? [...carried] : []
+  const sensorsRemoved: SqfValue[] = []
   for (const [verb, target] of directives) {
+    if (verb === 'sensor') {
+      // Two left in the ground and the second MINISID recovered, as RW_2's tracker reports them (fn_snReport).
+      const half = target.length / 2
+      const at = [Number(target.slice(0, half)) * 10 ** (5 - half), Number(target.slice(half)) * 10 ** (5 - half)] as const
+      const uid = '76561190000000000'
+      const planted = (id: string, type: string, dx: number): SqfValue => [['id', id], ['type', type], ['pos', [at[0] + dx, at[1] + 0.7, 0.05]], ['plantedDate', '1968-03-01'], ['plantedTime', '10:00'], ['plantedBy', 'Test Player'], ['plantedByUid', uid]]
+      sensorRows.push(planted(`S${header.cycle}-1`, 'gls_sensor_minisid', 0), planted(`S${header.cycle}-2`, 'gls_sensor_relay', 3))
+      sensorsRemoved.push([['id', `S${header.cycle}-3`], ['type', 'gls_sensor_minisid'], ['pos', [at[0] + 6, at[1] + 0.7, 0.05]], ['how', 'recovered'], ['by', 'Test Player'], ['byUid', uid], ['date', '1968-03-01'], ['time', '10:01']])
+      t(`RWT DIRECTIVE OK sensor ${target} : simulated`)
+      dirOut.push({ verb, id: target, ok: true, detail: 'simulated' })
+      continue
+    }
     if (verb === 'emplace') {
       // A claymore and a mine left armed beside the grid, as RW_2's tracker reports them.
       const half = target.length / 2
@@ -435,8 +461,7 @@ export function simulateGame(importText: string, directives: Directive[], runId:
       dirOut.push({ verb, id: target, ok: false, detail: 'no such instruction' })
     }
   }
-  // The test mission has RW_2's Sensor System, which reports on every export: none planted, none lifted.
-  results.push(['sensors', [['type', 'sensorSystem'], ['sensors', []], ['removed', []]]])
+  results.push(['sensors', [['type', 'sensorSystem'], ['sensors', sensorRows], ['removed', sensorsRemoved]]])
   t(`RWT IMPORT summary: ${instructions.length} pass, 0 warn, 0 error, 0 skip`)
   const exportText = writeSqf([
     ['header', [['type', 'export'], ['campaignId', header.campaignId], ['map', header.map], ['cycle', header.cycle], ['formatVersion', 1]]],

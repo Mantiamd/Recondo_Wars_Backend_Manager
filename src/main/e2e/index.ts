@@ -40,7 +40,7 @@ import { directivesFor, EXIT_CODES, expectedAfter, NO_RESULT, parseRpt, resultsF
 import { analysePerf, judgeRow, parsePerf, perfMarkdown, perfRowName, type PerfAnalysis } from '../../shared/e2e/perf'
 import { perfCoverage, perfDraft, perfMapOf, type PerfCoverage } from '../../shared/e2e/perfMission'
 import { draftToMission } from '../../shared/aiDraft'
-import { writeSqf } from '../../shared/sqf/codec'
+import { writeSqf, type SqfValue } from '../../shared/sqf/codec'
 import { mapSet } from '../../shared/mapSets'
 import { MapTools } from '../mapTools'
 import { filesOf, packPbo } from './pbo'
@@ -92,6 +92,10 @@ interface Options {
   // On the first day of the first mission with a RON, the test player emplaces a claymore and a mine (directive
   // `emplace`), so the next day tests Emplaced Munitions carried over the night.
   emplace: boolean
+  // --sensor: on the first day of the first mission the test player plants two MINISIDs and a relay and recovers one
+  // (directive `sensor`); the app must keep the two, file a reading when an enemy moves past one, and send them back
+  // in the next import on the map (the next day, or the next mission).
+  sensor: boolean
   // --set-ron: the test player sets a RON at the end of each day a night out follows (the runner's `ron` directive)
   // and answers "Move Team to RON?" on the next day (`ronmove`), so the RON saves are tested across the night.
   setRon: boolean
@@ -157,6 +161,7 @@ function options(argv: string[]): Options {
     contactDwell: Math.max(25, Number(arg('contact-dwell') ?? 120) || 120),
     asPlanner: flag('as-planner'),
     emplace: flag('emplace'),
+    sensor: flag('sensor'),
     setRon: flag('set-ron'),
     time: /^\d{2}:\d{2}$/.test(arg('time') ?? '') ? arg('time') : undefined,
     loadInterval: Number(arg('load-interval')) >= 60 ? Number(arg('load-interval')) : undefined,
@@ -809,7 +814,9 @@ async function main(): Promise<number> {
       const partySet = await api.setMissionParty(id, teamId, party)
       if (!partySet.ok) return stop(`The party could not be set: ${partySet.message}`)
       const contacts: Directive[] = plan.contacts.map((grid): Directive => ['contact', grid])
-      const s = await issueSession(report.sessions.length + 1, k + 1, 1, true, undefined, contacts)
+      // --sensor: planted in the first run; the next run on the map (--isolated) must send them back.
+      const plantAt = opt.sensor && k === 0 ? mission.instructions.find((i) => /^\d{8}$/.test(i.grid))?.grid : undefined
+      const s = await issueSession(report.sessions.length + 1, k + 1, 1, true, undefined, [...contacts, ...(plantAt ? [['sensor', plantAt] as Directive] : [])])
       dropped.forEach((d) => s.checks.push({ level: 'info', what: `While building: ${d}` }))
       // Longer visits and contacts need longer than the runner's usual timeout.
       const count = mission.instructions.length
@@ -928,6 +935,12 @@ async function main(): Promise<number> {
     const importIssues = [...read.issues, ...(read.doc ? validateImport(read.doc, { campaignId: id, map: mission.map, cycle: mission.cycle }) : [])]
     const importErrors = importIssues.filter((i) => i.level === 'error')
     check(importErrors.length ? 'fail' : 'pass', `rw_import.txt written (${importText.length} chars) and reads back${importErrors.length ? ' with errors' : ' cleanly'}.`, importIssues.map((i) => `${i.level}: ${i.message}`).join('\n') || undefined)
+    // Sensors planted in an earlier session go back into this import (the same map: the test's maps are one campaign).
+    if (report.sessions.some((x) => x.played && x.directives.some(([v]) => v === 'sensor'))) {
+      const rows = read.doc?.settings.get('sensorSystem')?.get('sensors')
+      const sent = Array.isArray(rows) ? rows.length : 0
+      check(sent >= 2 ? 'pass' : 'fail', `Sensor System: ${sent} sensor(s) planted earlier are sent back in this import (want 2: the recovered one stays out).`)
+    }
 
     // Scripted outcomes for the day.
     s.directives = directives ?? directivesFor(
@@ -938,6 +951,11 @@ async function main(): Promise<number> {
     if (opt.emplace && !directives && missionNo === 1 && day === 1 && !lastDay) {
       const at = mission.instructions.find((i) => /^\d{8}$/.test(i.grid))?.grid
       if (at) s.directives.push(['emplace', at])
+    }
+    // Sensor System: planted on day 1 of mission 1, at its first instruction's grid.
+    if (opt.sensor && !directives && missionNo === 1 && day === 1) {
+      const at = mission.instructions.find((i) => /^\d{8}$/.test(i.grid))?.grid
+      if (at) s.directives.push(['sensor', at])
     }
     // RON System: on a day that ends in a night out, the player sets a RON last (it leaves them there); on the day
     // after, they answer "Move Team to RON?" when the import carried a save.
@@ -1112,9 +1130,54 @@ async function main(): Promise<number> {
       return
     }
     check(pasted.results.length > 0 ? 'pass' : 'fail', `The app took the export: ${pasted.results.length} result rows, mission status ${pasted.mission.status}.`)
+    // An import that sent sensors back: RW_2 says what it put in place at load.
+    const sentSensors = readImport(importText).doc?.settings.get('sensorSystem')?.get('sensors')
+    if (Array.isArray(sentSensors) && sentSensors.length > 0) {
+      const line = rptText.split(/\r?\n/).map((l) => l.replace(/^.*?(RWT IMPORT SENSORS)/, '$1')).find((l) => l.startsWith('RWT IMPORT SENSORS '))
+      const placed = Number(line?.match(/^RWT IMPORT SENSORS (\d+)/)?.[1] ?? -1)
+      check(placed === sentSensors.length ? 'pass' : 'fail', line ? `RW_2 put ${placed} of the ${sentSensors.length} sensor(s) sent back in place at load${/Glass loop off true/.test(line) ? ', with Glass\'s own loop off' : ''}.` : 'RW_2 logged no RWT IMPORT SENSORS line for the sensors sent back.', line)
+    }
+    if (s.directives.some(([v]) => v === 'sensor')) await checkSensors(check, exp.doc.results.get('sensors'))
     const notMatched = pasted.results.filter((r) => !r.known && !fixed.has(r.id))
     if (notMatched.length) check('warn', `${notMatched.length} result row(s) matched no instruction: ${notMatched.map((r) => r.id).join(", ")}.`)
     s.played = true
+  }
+
+  // ---- Sensor System: what the day's planting left in the export, in the campaign, and what a sensor picks up.
+  async function checkSensors(check: (level: Level, what: string, detail?: string) => void, result: Map<string, SqfValue> | undefined): Promise<void> {
+    const list = (key: string) => {
+      const v = result?.get(key)
+      return Array.isArray(v) ? v : []
+    }
+    const field = (row: SqfValue, key: string) => (Array.isArray(row) ? (row.find((p) => Array.isArray(p) && p[0] === key) as SqfValue[] | undefined)?.[1] : undefined)
+    const inPlace = list('sensors')
+    const recovered = list('removed').filter((r) => field(r, 'how') === 'recovered')
+    check(inPlace.length === 2 && recovered.length === 1 ? 'pass' : 'fail', `After "sensor", the export lists ${inPlace.length} sensor(s) in place and ${recovered.length} recovered (want 2 and 1).`, inPlace.map((r) => `${String(field(r, 'id'))} ${String(field(r, 'type'))} by ${String(field(r, 'plantedBy'))}`).join('\n') || undefined)
+    const state = (await api.world(id))?.state
+    const sensors = state?.entity.filter((e) => e.values.kind === 'sensor' && e.values.side === 'blufor' && e.values.status === 'active') ?? []
+    check(sensors.length === 2 ? 'pass' : 'fail', `The app keeps ${sensors.length} sensor(s) in the ground as friendly records (want 2).`, sensors.map((e) => `${String(e.values.name)} at ${String(e.values.grid)}: ${String(e.values.description)}`).join('\n') || undefined)
+    const leaked = JSON.stringify(state ?? {}).match(/7656119\d{10}/)
+    check(leaked ? 'fail' : 'pass', leaked ? 'A Steam UID reached the world records.' : 'No Steam UID reached the world records.')
+    // A reading: an enemy patrol put 300 m south of the first sensor and moved 300 m north, straight past it.
+    const first = sensors[0]
+    const grid = typeof first?.values.grid === 'string' ? first.values.grid : ''
+    if (!first || !/^\d{8}$/.test(grid)) return
+    const x = Number(grid.slice(0, 4))
+    const y = Number(grid.slice(4))
+    const at = (dy: number) => `${String(x).padStart(4, '0')}${String(Math.max(0, y + dy)).padStart(4, '0')}`
+    const sensorReports = async () => {
+      const b = await api.getBriefing(id)
+      return b.ok ? b.briefing.reports.filter((r) => r.source === 'sensor') : []
+    }
+    const before = (await sensorReports()).length
+    const made = await api.changeWorld(id, { op: 'create', table: 'entity', values: { name: 'E2E sensor test patrol', kind: 'force', side: 'opfor', theater: first.values.theater, map: first.values.map, grid: at(-30), status: 'active', strength: 'light' } }, 'E2E: an enemy patrol to walk past the sensor.')
+    if (!made.ok) return check('fail', `The test patrol could not be put on the map: ${made.message}`)
+    const patrol = made.state.entity.at(-1)!.id
+    await api.changeWorld(id, { op: 'update', table: 'entity', id: patrol, values: { grid: at(30) } }, 'E2E: the patrol walks north past the sensor.')
+    const reports = await sensorReports()
+    check(reports.length > before ? 'pass' : 'fail', reports.length > before ? `A patrol walked past ${String(first.values.name)}: the S-2 Shop has the reading "${reports[0]!.subject}".` : `A patrol walked past ${String(first.values.name)}, but no sensor report was filed.`, reports[0]?.body)
+    // Off the map again, so the test patrol plays no part in the campaign.
+    await api.changeWorld(id, { op: 'update', table: 'entity', id: patrol, values: { status: 'withdrawn' } }, 'E2E: the test patrol is done.')
   }
 
   // ---- Accepting the tasking (every open one for the team) or selecting the lead the mission was planned to (the open
