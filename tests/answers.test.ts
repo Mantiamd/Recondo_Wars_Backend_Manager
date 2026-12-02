@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { DRAFTABLE, draftMissionRequest, draftToMission, type DraftedInstruction, type DraftReply } from '../src/shared/aiDraft'
-import { ANSWERS, answersOf, fieldProblems, stagesProblem } from '../src/shared/answers'
+import { ANSWERS, answerSchema, answersOf, fieldProblems, stagesProblem } from '../src/shared/answers'
 import { startingCampaignAssets } from '../src/shared/assets/campaign'
 import catalog from '../src/shared/missionCatalog.json'
 import { buildImport, checkMission, emptyMission } from '../src/shared/mission'
@@ -32,7 +32,9 @@ describe('what the planner may answer', () => {
   it('the request asks for each answer, null where a system does not take it', () => {
     const request = draftMissionRequest({ campaign: { name: 'C', cycle: 1, gameTime: '', blufor: '', enemy: '' }, mission: current, assets, state, profileId: 'seal' })
     const item = (request.schema as { properties: { instructions: { items: { required: string[] } } } }).properties.instructions.items
-    expect(item.required).toEqual(expect.arrayContaining(['startGrid', 'endGrid', 'waypoints', 'haltAt', 'loop', 'stages', 'prisoners', 'informant']))
+    expect(item.required).toEqual(expect.arrayContaining(['startGrid', 'endGrid', 'waypoints', 'haltAt', 'loop', 'stages', 'people', 'informant']))
+    // No more fields than before the faces: the API refused the planner's schema as too large a grammar at 21.
+    expect(item.required).toHaveLength(19)
     expect(request.user).toContain('"answers"')
   })
 })
@@ -163,6 +165,31 @@ describe('HVT and Bright Light', () => {
     expect(bl.overrides.pilotName).toBe('Thomas Reed Malloy')
     expect(bl.people).toEqual([{ face: 'rtbf_cc_us_advisors_05', name: 'Thomas Reed Malloy', role: '1st Lieutenant, USAF, F-4 back-seater', as: 'pilot' }])
     if (!('pilotFace' in bl.overrides)) expect(bl.overrides.pilotSpeaker).toBeUndefined()
+  })
+})
+
+describe('the planner’s answer for a man', () => {
+  it('takes the man from people for an HVT and an informant, and an older answer’s object still', () => {
+    const { mission } = draft([
+      { system: 'hvt', faction: 'vc', people: [{ classname: '', person: 'rtbf_cc_vn_older_05', role: 'District party secretary' }] },
+      { system: 'kitCarson', faction: null, grid: '09000900', people: [{ classname: '', person: 'rtbf_cc_pru_01', role: 'Hamlet chief' }], informant: { lines: [{ id: 'a', ask: 'Q?', reply: 'A.', requires: [], payment: null, tipAbout: null }] } },
+      { system: 'brightlight', faction: 'vc', grid: '07000700', person: { person: 'rtbf_cc_us_advisors_05', role: 'F-4 back-seater' } }
+    ])
+    const [hvt, kc, bl] = mission.instructions
+    expect(hvt!.people).toEqual([{ face: 'rtbf_cc_vn_older_05', name: 'Võ Quốc Dư', role: 'District party secretary', as: 'hvt' }])
+    expect(kc!.people?.[0]).toMatchObject({ role: 'Hamlet chief' })
+    expect(kc!.overrides.name).toBe(kc!.people?.[0]?.name)
+    expect(bl!.overrides.pilotName).toBe('Thomas Reed Malloy')
+  })
+
+  it('asks for every man in one people list, so the planner’s grammar stays small', () => {
+    const schema = answerSchema('seal') as Record<string, { type: string; properties?: Record<string, unknown>; items?: { properties: Record<string, unknown> } }>
+    expect(Object.keys(schema)).not.toContain('person')
+    expect(Object.keys(schema)).not.toContain('prisoners')
+    expect(Object.keys(schema.informant!.properties!)).toEqual(['lines'])
+    expect(Object.keys(schema.people!.items!.properties)).toEqual(['classname', 'person', 'role'])
+    const { mission } = draft([{ system: 'pow', faction: 'vc', grid: '05000500', people: [{ classname: 'vn_b_men_aircrew_01', person: '', role: 'Navy pilot' }, { classname: 'not a class', person: '', role: '' }] }])
+    expect(parseSqf(mission.instructions[0]!.extra.prisoners!)).toHaveLength(1)
   })
 })
 

@@ -247,6 +247,12 @@
       "text": "MACV-SOG missions are mostly reconnaissance: reporting, bomb damage assessment, photographing NVA assets, soil samples, and finding bivouacs, convoys and other assets for air strikes to destroy. Teams usually insert at dawn or just before dark, intending to remain overnight, and a mission usually lasts three to five days. Shape leads, taskings and orders accordingly."
     },
     {
+      "id": "sog-assigned-targets",
+      "scope": "sog",
+      "role": "bluforToc",
+      "text": "MACV-SOG recon teams do not choose their targets. Targets come down from higher to the FOB, and the Ops Officer assigns the team one at a time; the team accepts it and goes, and pushes back only for a serious reason. A recon team is sent to find out, so a target may rest on thin, old or single-source intel: confirming or disproving it is the mission. Say plainly in the tasking what is known, how old it is and how sure."
+    },
+    {
       "id": "every-mission-has-a-task",
       "scope": "overall",
       "role": "gameMaster",
@@ -276,6 +282,18 @@
       "scope": "seal",
       "role": "bluforToc",
       "text": "SEAL Teams missions are mostly direct action: HVTs, POWs, ambushing enemy foot patrols, destroying weapon caches. Teams usually insert in darkness, hit hard targets just before first light, and extract within 24 hours of inserting, unless the patrol leader decides to remain overnight. Shape leads, taskings and orders accordingly."
+    },
+    {
+      "id": "seal-choice-of-leads",
+      "scope": "seal",
+      "role": "bluforToc",
+      "text": "The platoon chooses its own missions from the leads the NILO has on offer, and it chooses mostly by how good and how fresh the intel behind each one is. Keep two or three live leads on the map of the team's next mission, each resting on different intel, so there is a real choice: one may rest on a fresh, well-graded report, another on an older or thinner one. Make the grade and age of a lead's intel plain in its summary: who reported it, how long ago, how sure."
+    },
+    {
+      "id": "seal-fresh-intel",
+      "scope": "seal",
+      "role": "bluforToc",
+      "text": "SEALs seldom chase old intel. A target in the Delta moves within days, so a lead is worth most while its intel is new and accurate. Do not keep an old lead alive or offer it again unless a new report has come in about it; when one has, offer it again resting on that new report. A lead resting only on stale or poorly graded intel is still worth offering now and then, honestly described, since the team may take a chance on it."
     },
     {
       "id": "sog-enemy-strength",

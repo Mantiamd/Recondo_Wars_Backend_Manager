@@ -21,6 +21,8 @@ export interface RunResult {
   cost: number
   // The campaign as it stands afterwards, when the chain changed it.
   campaign?: CampaignSummary
+  // prepareMission only: the leads are in and the team must select one before the mission is planned (SEAL Teams).
+  choose?: boolean
 }
 
 // The words of the campaign's profile used in what the player is told.
@@ -71,10 +73,26 @@ export async function prepareMission(api: Api, id: string, words: Words, say: (l
 
     if (ai.worldDue) await stage(api, id, say, 'Bringing the situation up to date… this can take a few minutes', () => api.aiAdvanceWorld(id))
 
-    // Reports and a tasking are asked for when this team has none of its own. Another team's do not count.
-    if (view.activeItems === 0 && view.mission.instructions.length === 0) await stage(api, id, say, `The ${words.briefer} is going through the reports…`, () => api.aiFindOpportunities(id))
-
+    // Reports and a tasking are asked for when this team has none of its own. Another team's do not count. Where the
+    // team picks its own mission from leads, also when it has fewer to choose from than the guidance wants; then a
+    // failure does not stop it, since it has a lead to work to already.
     let mission = view
+    const wanted = view.choice ? view.choice.wanted > 0 : view.activeItems === 0
+    if (wanted && view.mission.instructions.length === 0) {
+      try {
+        await stage(api, id, say, `The ${words.briefer} is going through the reports…`, () => api.aiFindOpportunities(id))
+      } catch (e) {
+        if (!(e instanceof Stopped) || !view.choice || view.choice.live === 0) throw e
+      }
+      mission = (await api.mission(id)) ?? mission
+    }
+
+    // The team chooses which lead to run before anything is planned; with none on offer the planner picks.
+    if (mission.choice && !mission.choice.selected && mission.choice.live > 0 && mission.mission.instructions.length === 0) {
+      const n = mission.choice.live
+      return { ...(await done(true, `The ${words.briefer} has ${n === 1 ? 'one lead' : `${n} leads`} for you. Weigh the intel behind each, select the one to run, then report in again to plan it.`)), choose: true }
+    }
+
     if (mission.mission.instructions.length === 0) {
       await stage(api, id, say, 'The mission is being planned… this can take a few minutes', () => api.aiDraftMission(id))
       mission = (await api.mission(id)) ?? mission

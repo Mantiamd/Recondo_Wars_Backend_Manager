@@ -591,6 +591,14 @@ export interface DraftInput {
   cast?: Map<string, CastEntry>
 }
 
+// The planner's reports: the eight newest, and any report an open lead or tasking rests on, newest first.
+function reportsForPlanner(reports: IntelReport[], items: MissionItem[]): IntelReport[] {
+  const behind = new Set(items.flatMap((m) => m.basis ?? []))
+  const newest = [...reports].sort((a, b) => b.id - a.id)
+  const chosen = new Set([...newest.slice(0, 8), ...newest.filter((r) => behind.has(r.id))])
+  return newest.filter((r) => chosen.has(r))
+}
+
 export function draftMissionRequest(input: DraftInput): AiRequest {
   const { mission, state, assets } = input
   const systems = draftableFor(input.profileId, input.history)
@@ -622,8 +630,16 @@ export function draftMissionRequest(input: DraftInput): AiRequest {
           : (input.items ?? []).length > 0
           ? 'Nothing further. Work from the open tasking or lead.'
             : 'Nothing given, and no tasking or lead is open. The choice is yours: pick the area and the mission the campaign’s situation makes most sensible for this team, and say in the concept why.',
-    openTaskingsOrLeads: (input.items ?? []).map((m) => ({ type: m.missionType, target: m.target, grid: m.grid, summary: m.summary, status: m.status })),
-    intelReportsHeld: (input.reports ?? []).slice(-8).map((r) => ({ cycle: r.cycle, grade: `${r.reliability}-${r.credibility}`, grid: r.grid, subject: r.subject, body: r.body })),
+    openTaskingsOrLeads: (input.items ?? []).map((m) => ({
+      type: m.missionType,
+      target: m.target,
+      grid: m.grid,
+      summary: m.summary,
+      status: m.kind === 'leads' && m.status === 'accepted' ? 'selected by the team: plan the mission to this lead' : m.status,
+      ...((m.basis ?? []).length > 0 ? { restsOnReports: m.basis!.map((id) => `R${id}`) } : {})
+    })),
+    // The newest reports, and every report a lead or tasking rests on.
+    intelReportsHeld: reportsForPlanner(input.reports ?? [], input.items ?? []).map((r) => ({ ref: `R${r.id}`, cycle: r.cycle, grade: `${r.reliability}-${r.credibility}`, grid: r.grid, subject: r.subject, body: r.body })),
     ...(dayOf(mission) > 1
       ? {
           continuingTheMission: {

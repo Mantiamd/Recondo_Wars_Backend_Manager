@@ -27,7 +27,7 @@ import type { RwbmApi } from '../../shared/api'
 import { startingCampaignAssets } from '../../shared/assets/campaign'
 import type { AggressorId } from '../../shared/aggressors'
 import { getGuidance } from '../../shared/guidance'
-import { isStale } from '../../shared/briefing'
+import { gradeRank, intelBehind, isActive, isStale, onMap } from '../../shared/briefing'
 import { getProfile, type ProfileId } from '../../shared/profiles'
 import { emplacedCount, firstCycleOf, ronSaveCount, startingGameTime, type Mission } from '../../shared/mission'
 import { buildWorld, closeCycle, generateSingle, prepareMission, remainOvernight, type RunResult, type Words } from '../../shared/runThrough'
@@ -683,6 +683,13 @@ async function main(): Promise<number> {
           save()
         }
         let prepared = await stage(`Mission ${missionNo}: reports, tasking, plan and order`, (say) => prepareMission(api, id, words, say))
+        // SEAL Teams: the leads are in and the team selects one before the mission is planned, as the player does.
+        if (prepared.ok && prepared.choose) {
+          const picked = await selectLead(missionNo)
+          if (!picked) return stop(`Mission ${missionNo}: the leads came in but none could be selected.`)
+          prepared = await stage(`Mission ${missionNo}: plan the selected lead and write the order`, (say) => prepareMission(api, id, words, say))
+          if (prepared.ok && prepared.choose) return stop(`Mission ${missionNo}: a lead was selected but the app still asked for one.`)
+        }
         // The planner now and then answers with an empty plan; the player's way out is "Try again", so once here too.
         if (!prepared.ok && /No mission could be planned/.test(prepared.message)) {
           report.setup.push({ level: 'warn', what: `Mission ${missionNo}: the planner returned an empty plan; tried again.` })
@@ -1260,6 +1267,32 @@ async function main(): Promise<number> {
 
   // ---- Accepting the tasking (every open one for the team) or selecting the lead the mission was planned to (the open
   // lead nearest the mission's grids), as the player does on the briefing screen before playing.
+  // The lead a player weighing the intel would take: the one whose best report is best graded, then newest; a lead
+  // with no report behind it last. Recorded with the intel behind it.
+  async function selectLead(missionNo: number): Promise<string | undefined> {
+    const [briefing, view] = await Promise.all([api.getBriefing(id), api.mission(id)])
+    if (!briefing.ok || !view) return undefined
+    const { reports, missions, leadCycle } = briefing.briefing
+    const leads = missions.filter((i) => i.kind === 'leads' && i.status === 'open' && isActive(i, leadCycle) && (i.team === undefined || i.team === teamId) && onMap(i, view.mission.map))
+    const best = (i: (typeof leads)[number]) => intelBehind(i, reports)[0]
+    const ranked = leads.slice().sort((a, b) => {
+      const x = best(a)
+      const y = best(b)
+      if (!x || !y) return x ? -1 : y ? 1 : 0
+      return gradeRank(x) - gradeRank(y) || y.id - x.id
+    })
+    const chosen = ranked[0]
+    if (!chosen) return undefined
+    const r = await api.respondToMission(id, chosen.id, 'accepted', 'E2E test: selected on the intel before planning.')
+    if (!r.ok) return undefined
+    const intel = intelBehind(chosen, reports).map((x) => `${x.reliability}-${x.credibility}`).join(', ') || 'no report named'
+    const what = `Mission ${missionNo}: selected lead #${chosen.id} ${chosen.missionType} "${chosen.target}" of ${leads.length} on offer (intel: ${intel}).`
+    report.setup.push({ level: leads.length < 2 ? 'warn' : 'info', what: leads.length < 2 ? `${what} Fewer than two leads were on offer.` : what })
+    log(`  ${what}`)
+    save()
+    return what
+  }
+
   async function acceptItems(s: Session, mission: Mission, flow: 'leads' | 'tasking'): Promise<string> {
     const check = (level: Level, what: string) => {
       s.checks.push({ level, what })
@@ -1267,6 +1300,17 @@ async function main(): Promise<number> {
     }
     const briefing = await api.getBriefing(id)
     if (!briefing.ok) return `briefing not read: ${briefing.message}`
+    // Leads are selected before the mission is planned (selectLead): the plan should lie at the lead selected.
+    const selected = briefing.briefing.missions.find((i) => i.kind === 'leads' && i.status === 'accepted' && (i.team === undefined || i.team === teamId))
+    if (flow === 'leads' && selected) {
+      const g = (grid: string | undefined) => (/^\d{8}$/.test((grid ?? '').replace(/\s/g, '')) ? (grid ?? '').replace(/\s/g, '') : undefined)
+      const at = g(selected.grid)
+      const metres = at
+        ? Math.min(...mission.instructions.map((i) => g(i.grid)).filter((x): x is string => x !== undefined).map((x) => Math.hypot(Number(x.slice(0, 4)) - Number(at.slice(0, 4)), Number(x.slice(4)) - Number(at.slice(4))) * 10))
+        : Infinity
+      if (Number.isFinite(metres)) check(metres <= 3000 ? 'pass' : 'warn', `The plan's nearest placement is ${Math.round(metres)} m from the lead selected (#${selected.id}, ${selected.grid}).`)
+      return `Selected lead #${selected.id} ${selected.missionType} before planning.`
+    }
     // Judged at the lead cycle the app gives the screens, as the player sees them.
     const cycle = briefing.briefing.leadCycle
     const open = briefing.briefing.missions.filter((i) => i.status === 'open' && (i.team === undefined || i.team === teamId))

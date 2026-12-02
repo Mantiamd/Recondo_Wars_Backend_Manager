@@ -199,8 +199,16 @@ export type AdvanceReply = EvaluationReply
 export interface OpportunitiesReply {
   // `map` only when the campaign has several maps (joined maps): the map the grid is on.
   reports: { source: string; reliability: string; credibility: number; map?: string; grid: string | null; subject: string; body: string; reason: string }[]
-  items: { missionType: string; target: string; map?: string; grid: string | null; summary: string; reason: string }[]
+  // basedOn: the reports a lead or tasking rests on, as refs: "R12" for a report the players hold (as shown in the
+  // request), "N1" for the first report of this same answer.
+  // replaces: the id of an open lead or tasking of the players' this one takes the place of (a sharper offer on the same
+  // target, resting on newer intel), or 0. The app withdraws that one when this is approved.
+  items: { missionType: string; target: string; map?: string; grid: string | null; summary: string; basedOn: string[]; replaces?: number; reason: string }[]
 }
+
+// How many reports the staff are shown, newest first, and so how many a lead can name.
+export const REPORTS_SHOWN = 12
+const reportRef = (id: number) => `R${id}`
 
 export interface OpportunitiesInput extends WorldInput {
   guidance: BriefingGuidance
@@ -213,6 +221,9 @@ export interface OpportunitiesInput extends WorldInput {
   // The team has no live lead or tasking on the map of its next mission, which is about to be planned: the staff must
   // offer one (an overnight run of 2026-12-02 planned two missions to nothing when the old leads expired over a RON).
   nothingToWorkTo?: boolean
+  // Leads only: the team is about to choose its next mission and has fewer live leads on that map than the guidance
+  // wants on offer (minOnOffer), so the staff should offer more to choose from.
+  wantChoice?: { live: number; wanted: number }
   // The cycle leads are judged at (isStale in briefing.ts): a lead stale there is shown to the model as stale, not
   // open, or it would take the team to have it still and offer nothing new. The campaign's cycle when not given.
   leadCycle?: number
@@ -261,14 +272,20 @@ function opportunitiesSchema(guidance: BriefingGuidance, missionTypes: GuidanceC
         items: {
           type: 'object',
           additionalProperties: false,
-          required: ['missionType', 'target', ...(several ? ['map'] : []), 'grid', 'summary', 'reason'],
+          required: ['missionType', 'target', ...(several ? ['map'] : []), 'grid', 'summary', 'basedOn', 'replaces', 'reason'],
           properties: {
             missionType: { type: 'string', enum: missionTypes.map((t) => t.id) },
             target: { type: 'string', description: 'The target or area, in a few words.' },
             ...(several ? { map } : {}),
             grid: nullable({ type: 'string', description: '8-digit grid, if it has one.' }),
             summary: { type: 'string', description: 'What is wanted and why, as the briefing officer would put it, two to four sentences.' },
-            reason: { type: 'string', description: 'For the game master only: which reports or beliefs this rests on.' }
+            basedOn: {
+              type: 'array',
+              items: { type: 'string' },
+              description: 'Every intel report this rests on, by ref: "R12" for a report in whatThePlayersAlreadyHave.recentReports, "N1" for the first report of this answer, "N2" the second. The team is shown these reports with their grade and age beside the lead. Empty only when it rests on no report.'
+            },
+            replaces: { type: 'integer', description: 'When this is a newer offer on the same target as one the players still have open (whatThePlayersAlreadyHave, by its id), that id: the old one is withdrawn when this is issued. 0 otherwise.' },
+            reason: { type: 'string', description: 'For the game master only: which reports or beliefs this rests on, and what in the true world lies behind it.' }
           }
         }
       }
@@ -290,6 +307,7 @@ export function findOpportunitiesRequest(input: OpportunitiesInput): AiRequest {
     ...ideasView(input.ideas?.bluforToc),
     roomForNew: { [briefer.itemPlural]: input.room },
     ...(input.nothingToWorkTo ? { theTeamHasNothingToWorkTo: true } : {}),
+    ...(input.wantChoice ? { theTeamWantsAChoice: { liveLeadsOnTheNextMissionsMap: input.wantChoice.live, offerAtLeast: input.wantChoice.wanted } } : {}),
     ...storyView(input.story),
     ...(input.team ? { forTheTeam: input.team } : {}),
     ...((input.otherTeams ?? []).length > 0 ? { otherTeams: input.otherTeams } : {}),
@@ -299,15 +317,18 @@ export function findOpportunitiesRequest(input: OpportunitiesInput): AiRequest {
     ...(input.unfinished ? { unfinishedFromTheLastMission: { cycle: input.unfinished.cycle, stillToDo: input.unfinished.unfinished } } : {}),
     whatThePlayersAlreadyHave: {
       beliefs: current(state, 'blufor').map((k) => ({ belief: k.values.belief, status: k.values.status, source: k.values.source })),
-      recentReports: input.reports.slice(-12).map((r) => ({ cycle: r.cycle, subject: r.subject, grade: `${r.reliability}-${r.credibility}`, ...((input.maps ?? []).length > 1 && r.map ? { map: r.map } : {}), grid: r.grid })),
+      // The newest, whatever order the reports were given in.
+      recentReports: newestReports(input.reports).map((r) => ({ ref: reportRef(r.id), cycle: r.cycle, ...(r.gameTime ? { filed: r.gameTime } : {}), subject: r.subject, grade: `${r.reliability}-${r.credibility}`, ...((input.maps ?? []).length > 1 && r.map ? { map: r.map } : {}), grid: r.grid })),
       [briefer.itemPlural]: input.items.map((m) => {
         const stale = isStale(m, input.leadCycle ?? input.campaign.cycle)
         return {
+          id: m.id,
           cycle: m.cycle,
           type: m.missionType,
           target: m.target,
           status: stale ? 'stale: expired untaken, no longer on offer' : m.status,
           ...(!stale && m.status === 'open' && m.expiresCycle !== undefined ? { openUntilCycle: m.expiresCycle } : {}),
+          ...((m.basis ?? []).length > 0 ? { restsOn: m.basis!.map(reportRef) } : {}),
           ...(m.response ? { outcome: m.response } : {})
         }
       })
@@ -331,6 +352,20 @@ export function askAgainForWork(request: AiRequest): AiRequest {
   return { ...request, user: `${request.user}
 
 ${prompts.findOpportunities.nothingToWorkToAgain}` }
+}
+
+// The open lead or tasking of the team's a new one replaces (its `replaces`), when that is one the staff were shown
+// and it is still open there; anything else is ignored. `items` are the team's own.
+export function replacedItem(i: Pick<OpportunitiesReply['items'][number], 'replaces'>, items: MissionItem[], leadCycle: number): MissionItem | undefined {
+  const id = typeof i.replaces === 'number' && Number.isInteger(i.replaces) && i.replaces > 0 ? i.replaces : undefined
+  return id === undefined ? undefined : items.find((m) => m.id === id && m.status === 'open' && !isStale(m, leadCycle))
+}
+
+// The same request again, for an answer that left the team too few leads to choose from (theTeamWantsAChoice).
+export function askAgainForChoice(request: AiRequest): AiRequest {
+  return { ...request, user: `${request.user}
+
+${prompts.findOpportunities.fewChoicesAgain}` }
 }
 
 export function readOpportunities(text: string): OpportunitiesReply | undefined {
@@ -358,11 +393,42 @@ export const toReport = (r: OpportunitiesReply['reports'][number], map: string, 
   body: r.body
 })
 
-export const toItem = (i: OpportunitiesReply['items'][number], map: string, maps: string[] = []): NewMissionItem => ({
-  missionType: i.missionType,
-  target: i.target,
-  map: i.grid ? mapOf(i.map, map, maps) : undefined,
-  grid: i.grid ?? undefined,
-  summary: i.summary,
-  expiresCycle: undefined
-})
+// `held` are the reports the request showed (newestReports): a ref to any other is dropped, so a lead never points
+// at a report the staff did not see.
+export const toItem = (i: OpportunitiesReply['items'][number], map: string, maps: string[] = [], held: IntelReport[] = []): NewMissionItem => {
+  const shown = new Set(newestReports(held).map((r) => r.id))
+  const basis = [...new Set(refsOf(i, 'R').filter((id) => shown.has(id)))]
+  return {
+    missionType: i.missionType,
+    target: i.target,
+    map: i.grid ? mapOf(i.map, map, maps) : undefined,
+    grid: i.grid ?? undefined,
+    summary: i.summary,
+    ...(basis.length > 0 ? { basis } : {}),
+    expiresCycle: undefined
+  }
+}
+
+// The reports of the same answer a lead rests on ("N1" is the first), by their subject and text. They have no id
+// until they are approved, so the lead is tied to them when it is approved (AiService.decide, matchNewBasis); one that
+// was rejected or is still held is then simply not found.
+export function newBasisOf(i: Pick<OpportunitiesReply['items'][number], 'basedOn'>, reports: OpportunitiesReply['reports']): { subject: string; body: string }[] {
+  return [...new Set(refsOf(i, 'N'))].flatMap((n) => (reports[n - 1] ? [{ subject: reports[n - 1]!.subject.trim(), body: reports[n - 1]!.body.trim() }] : []))
+}
+
+// The ids of reports held now that match the reports a lead was proposed with, newest first if one was filed twice.
+export function matchNewBasis(wanted: { subject: string; body: string }[] | undefined, held: IntelReport[]): number[] {
+  return (wanted ?? []).flatMap((w) => {
+    const found = held.filter((r) => r.subject === w.subject && r.body === w.body).sort((a, b) => b.id - a.id)[0]
+    return found ? [found.id] : []
+  })
+}
+
+export const newestReports = (reports: IntelReport[]): IntelReport[] => [...reports].sort((a, b) => b.id - a.id).slice(0, REPORTS_SHOWN)
+
+function refsOf(i: Pick<OpportunitiesReply['items'][number], 'basedOn'>, kind: 'R' | 'N'): number[] {
+  return (Array.isArray(i.basedOn) ? i.basedOn : []).flatMap((ref) => {
+    const m = typeof ref === 'string' ? (kind === 'R' ? /^\s*R\s*(\d+)\s*$/i : /^\s*N\s*(\d+)\s*$/i).exec(ref) : null
+    return m ? [Number(m[1])] : []
+  })
+}

@@ -180,7 +180,13 @@
       "",
       "Leads and taskings. From the reports and what the players already believe, propose missions of the types given. Each must rest on reports or beliefs the players actually have, so that reading the briefing explains why the mission is being offered; a report you write in this same answer counts, since the players read it with the lead. Do not propose more than there is room for; if there is no room, propose none. Follow the author's rules where they are given.",
       "",
-      "Nothing to work to. When the request has theTeamHasNothingToWorkTo, every lead or tasking the team had has expired or been finished, and its next mission is about to be planned: offer at least one now, even when the team still has a lead on another map. When nothing the players have yet points to a mission, write the report that would, and rest the lead or tasking on it. None is not a valid answer then.",
+      "The intel behind each lead. Name in basedOn every report a lead or tasking rests on: the ref of a report the players hold (R12, from recentReports) or of one in your own answer (N1 for your first report, N2 the second). The players are shown those reports, with their grade and age, beside the lead, and weigh the leads by them. So grade honestly: a fresh, well-graded report should usually prove right on the ground, and an old or poorly graded one may find the target moved, changed or never there. The reason says which.",
+  "",
+  "Replacing a lead. When newer intel sharpens a target the players already have open, offer it again as a new lead or tasking resting on the new report, and give in replaces the id of the old one: the app withdraws the old one, so the players never see the same target offered twice. Give 0 when it is a new target.",
+  "",
+  "A choice for the team. When the request has theTeamWantsAChoice, the team picks its own next mission from the leads on offer and has fewer than offerAtLeast on the map of its next mission: offer enough new ones there to make up the difference, within the room you have, each a different mission resting on different intel. When nothing the players have yet would support one, write the report that would.",
+  "",
+  "Nothing to work to. When the request has theTeamHasNothingToWorkTo, every lead or tasking the team had has expired or been finished, and its next mission is about to be planned: offer at least one now, even when the team still has a lead on another map. When nothing the players have yet points to a mission, write the report that would, and rest the lead or tasking on it. None is not a valid answer then.",
       "",
       "Follow-ups. When the request has unfinishedFromTheLastMission, the team did not finish what it was sent to do. Make your first lead or tasking the follow-up that sends it back to finish the work listed there, at the same places, unless what has happened since makes it pointless; then say why in its reason. Its summary should say plainly that it finishes the earlier mission and what is left.",
       "",
@@ -200,7 +206,8 @@
       "",
       "The request may carry rules from the campaign's author. They come from the person who runs this campaign and outrank your own judgement: follow every one of them, and where a rule stops you doing something the request seems to want, keep the rule and say so."
     ],
-    "nothingToWorkToAgain": "Your answer offered no lead or tasking, but the team has nothing to work to and its next mission is about to be planned (theTeamHasNothingToWorkTo). Answer again in full: the same reports or better, and at least one lead or tasking resting on them."
+    "fewChoicesAgain": "Your answer left the team fewer leads to choose from than it needs on the map of its next mission (theTeamWantsAChoice). Answer again in full: the same reports or better, and enough leads there to make up the difference, each resting on its own intel.",
+  "nothingToWorkToAgain": "Your answer offered no lead or tasking, but the team has nothing to work to and its next mission is about to be planned (theTeamHasNothingToWorkTo). Answer again in full: the same reports or better, and at least one lead or tasking resting on them."
   },
   "writeOpord": {
     "standAlone": "This is a single mission with no campaign behind it: there are no intel reports, no tasking and no earlier operations to draw on. Write the order from the type of mission, the tasks the team is sent to do, the operating area, the weather and the team. In the situation paragraph say what little is held and that nothing further is known; do not invent a history.",

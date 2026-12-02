@@ -51,6 +51,8 @@ export interface GuideInput {
   }
   // Taskings or leads issued and not yet answered by the team.
   openItems: number
+  // Leads only: what the team has to choose from for its next mission (MissionView.choice).
+  choice?: { live: number; selected: boolean; wanted: number }
   // The profile's words: who briefs ("Ops Officer", "NILO"), whether it issues taskings or offers leads, what one
   // is called, and what the order is called.
   briefer: string
@@ -73,6 +75,8 @@ export const BUTTONS = {
   world: 'Build the Campaign World',
   folder: 'Choose Folder…',
   mission: (briefer: string) => `Report to the ${briefer} for the Next Mission`,
+  // Leads (SEAL Teams): once the team has selected a lead in the S-3 Shop.
+  plan: 'Plan the Selected Lead',
   issue: 'Write rw_import.txt',
   saveAs: 'Save rw_import.txt As…',
   saveCopy: 'Save a Copy of rw_import.txt…',
@@ -90,6 +94,9 @@ export function guideSteps(input: GuideInput): GuideStep[] {
   const drafted = mission.instructions > 0
   // Without the AI a mission built by hand needs no order to count as ready.
   const missionReady = drafted && mission.errors === 0 && (mission.hasOrder || !input.aiReady)
+  // Leads: the team selects its lead in the S-3 Shop before the mission is planned, so there is no accepting after.
+  const choosing = !drafted && input.choice !== undefined && input.choice.live > 0 && input.choice.wanted === 0 && !input.choice.selected
+  const planSelected = !drafted && input.choice?.selected === true
 
   // Each step knows whether it is finished. The list is in the order a cycle runs.
   // aside: a step that is offered but never made the next one, because nothing waits on it.
@@ -143,9 +150,15 @@ export function guideSteps(input: GuideInput): GuideStep[] {
       detail:
         drafted && mission.errors > 0
           ? 'A mission was planned, but something in it has to be fixed before it can be sent to the game. That needs Dev mode: Game Master → Mission Builder, which shows the enemy’s placements.'
-          : `Choose the team going out and who goes, then report to the ${input.briefer}. Behind the scenes time moves on, the reports come in and the mission is planned; you get the ${input.order} to read. It takes a few minutes.`,
+          : choosing
+            ? `The ${input.briefer}’s leads are in. Weigh the intel behind each (who reported it, how sure, how long ago) and select the one to run. Then press “${BUTTONS.plan}” to have it planned; you get the ${input.order} to read.`
+            : planSelected
+              ? `The lead is selected. Have it planned; you get the ${input.order} to read. It takes a few minutes.`
+              : input.flow === 'leads'
+                ? `Choose the team going out and who goes, then report to the ${input.briefer}. Behind the scenes time moves on and the reports come in; the ${input.briefer} offers leads, and you select the one to run. It takes a few minutes.`
+                : `Choose the team going out and who goes, then report to the ${input.briefer}. Behind the scenes time moves on, the reports come in and the mission is planned; you get the ${input.order} to read. It takes a few minutes.`,
       screen: 'blufor',
-      press: BUTTONS.mission(input.briefer),
+      press: choosing ? BUTTONS.accept('leads') : planSelected ? BUTTONS.plan : BUTTONS.mission(input.briefer),
       optional: false,
       done: inPlay || missionReady
     },
@@ -196,16 +209,22 @@ export function guideSteps(input: GuideInput): GuideStep[] {
           }
         ]
       : []),
-    {
-      id: 'accept',
-      phase: 'The mission',
-      title: `Accept the ${input.item} from the ${input.briefer}, then play`,
-      detail: `Before you play, read the ${input.item} the ${input.briefer} has issued and ${input.flow === 'leads' ? 'select it' : 'accept it'}. Then load the mission in Arma and play it.`,
-      screen: 'blufor-briefer',
-      press: BUTTONS.accept(input.flow),
-      optional: false,
-      done: inPlay && input.openItems === 0
-    },
+    // Leads are selected in the S-3 Shop before the mission is planned (the mission step), so only a tasking is
+    // accepted here.
+    ...(input.flow === 'leads'
+      ? []
+      : [
+          {
+            id: 'accept',
+            phase: 'The mission' as const,
+            title: `Accept the ${input.item} from the ${input.briefer}, then play`,
+            detail: `Before you play, read the ${input.item} the ${input.briefer} has issued and accept it. Then load the mission in Arma and play it.`,
+            screen: 'blufor-briefer',
+            press: BUTTONS.accept(input.flow),
+            optional: false,
+            done: inPlay && input.openItems === 0
+          }
+        ]),
     {
       id: 'results',
       phase: 'After the mission',

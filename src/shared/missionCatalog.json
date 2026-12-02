@@ -83,16 +83,16 @@
     },
     {
       "id": "hvt",
-      "placement": "Flat ground or a village. An objective: a person to capture or kill. The mission must already hold a Home Base for extraction. person is who he is: a Vietnamese face from people, and the role he has in this campaign.",
+      "placement": "Flat ground or a village. An objective: a person to capture or kill. The mission must already hold a Home Base for extraction. people holds one entry for him: who he is (a Vietnamese face from people) and the role he has in this campaign.",
       "answers": [
-        "person"
+        "people"
       ]
     },
     {
       "id": "brightlight",
-      "placement": "Any ground. An objective: a downed aircraft and its crew to recover. person is the downed airman: an American face from people, and his role (his service, rank and seat in the aircraft).",
+      "placement": "Any ground. An objective: a downed aircraft and its crew to recover. people holds one entry for the downed airman: an American face from people, and his service, rank and seat in the aircraft as his role.",
       "answers": [
-        "person"
+        "people"
       ]
     },
     {
@@ -152,15 +152,16 @@
     },
     {
       "id": "pow",
-      "placement": "A prisoner camp: an objective, the prisoners to be recovered. Flat ground, hidden, away from trails. prisoners are who is held there, at least one: each a classname from the list given (what he is, and whether he is American or Vietnamese), the person he is from people (an American face for an American, a Vietnamese one for an ARVN soldier or a local source) and his role. One camp may hold both.",
+      "placement": "A prisoner camp: an objective, the prisoners to be recovered. Flat ground, hidden, away from trails. people are who is held there, at least one: each a classname from the list given (what he is, and whether he is American or Vietnamese), the person he is from people (an American face for an American, a Vietnamese one for an ARVN soldier or a local source) and his role. One camp may hold both.",
       "answers": [
-        "prisoners"
+        "people"
       ]
     },
     {
       "id": "kitCarson",
-      "placement": "An informant the players can talk to: in or at the edge of a village, never within 300 m of an objective. informant is who he is (a Vietnamese face from people, and his role) and what he can tell: each line is a question the players ask and his reply. A line can point the players at one of this mission's own objectives (tipAbout: that instruction's name), can need an earlier line first (requires: its id), and can ask for a payment from the list given.",
+      "placement": "An informant the players can talk to: in or at the edge of a village, never within 300 m of an objective. people holds one entry for him (a Vietnamese face from people, and what he is as his role); informant is what he can tell: each line is a question the players ask and his reply. A line can point the players at one of this mission's own objectives (tipAbout: that instruction's name), can need an earlier line first (requires: its id), and can ask for a payment from the list given.",
       "answers": [
+        "people",
         "informant"
       ]
     },

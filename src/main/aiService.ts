@@ -28,7 +28,7 @@ import {
   type ProposalJob,
   type RunStatus
 } from '../shared/aiJobs'
-import { advanceWorldRequest, askAgainForWork, findOpportunitiesRequest, opforTurnRequest, readOpforTurn, readOpportunities, toItem, toReport, type OpportunitiesReply, type WorldInput } from '../shared/aiWorld'
+import { advanceWorldRequest, askAgainForChoice, askAgainForWork, findOpportunitiesRequest, matchNewBasis, newBasisOf, replacedItem, opforTurnRequest, readOpforTurn, readOpportunities, toItem, toReport, type OpportunitiesReply, type WorldInput } from '../shared/aiWorld'
 import { isActive, prepareMission, prepareReport, forTeam, onMap } from '../shared/briefing'
 import { getGuidance } from '../shared/guidance'
 import { dayOf, hoursBetween, RON_HOURS, type Mission } from '../shared/mission'
@@ -421,17 +421,28 @@ export class AiService {
     this.running.add(campaignId)
     try {
       const unfinished = this.missions.lastUnfinished(campaignId)
+      const theirs = have.missions.filter((m) => forTeam(m, team))
       // No live lead or tasking on this map: the mission about to be planned would have nothing to work to.
       const nothingToWorkTo = room > 0 && !mine.some((m) => onMap(m, mapName))
-      const request = findOpportunitiesRequest({ ...this.worldInput(campaign, 0, now), guidance, briefer, reports: have.reports, items: have.missions.filter((m) => forTeam(m, team)), room, nothingToWorkTo, leadCycle, unfinished, team: team === undefined ? undefined : nameOfTeam(team), otherTeams, recent: this.missions.recentFor(campaignId), ...(campaign.maps.length > 1 ? { maps: campaign.maps, nextMissionMap: mapName } : {}) })
+      // Leads: the team chooses its own next mission, so it should have a few to choose from on this map (minOnOffer),
+      // unless it has already selected one.
+      const here = mine.filter((m) => onMap(m, mapName))
+      const short = briefer.flow === 'leads' && !here.some((m) => m.status === 'accepted') ? (guidance.rules.minOnOffer ?? 0) - here.filter((m) => m.status === 'open').length : 0
+      const wantChoice = short > 0 && room > 0 ? { live: here.filter((m) => m.status === 'open').length, wanted: Math.min(short, room) } : undefined
+      const request = findOpportunitiesRequest({ ...this.worldInput(campaign, 0, now), guidance, briefer, reports: have.reports, items: have.missions.filter((m) => forTeam(m, team)), room, nothingToWorkTo, wantChoice, leadCycle, unfinished, team: team === undefined ? undefined : nameOfTeam(team), otherTeams, recent: this.missions.recentFor(campaignId), ...(campaign.maps.length > 1 ? { maps: campaign.maps, nextMissionMap: mapName } : {}) })
       const summaryOf = (v: OpportunitiesReply) => `${v.reports.length} reports and ${v.items.length} ${briefer.itemPlural} proposed.`
       let asked = await this.ask(campaign, request, readOpportunities, summaryOf, now)
       if (!asked.ok) return fail(asked.message)
-      // The staff offered nothing to work to when the team has nothing: asked once more, saying so. If that fails the
-      // first answer stands, and the player's flow says no lead came.
+      // The staff offered nothing to work to when the team has nothing, or too few leads to choose from: asked once
+      // more, saying so. If that fails, or does no better, the first answer stands.
+      // A lead that replaces an open one adds nothing to the choice.
+      const offeredHere = (v: OpportunitiesReply) => v.items.filter((i) => !replacedItem(i, theirs, leadCycle)).slice(0, room).filter((i) => toItem(i, mapName, campaign.maps).map === undefined || toItem(i, mapName, campaign.maps).map === mapName).length
       if (nothingToWorkTo && asked.value.items.length === 0) {
         const again = await this.ask(campaign, askAgainForWork(request), readOpportunities, summaryOf, now)
         if (again.ok) asked = again
+      } else if (wantChoice && offeredHere(asked.value) < wantChoice.wanted) {
+        const again = await this.ask(campaign, askAgainForChoice(request), readOpportunities, summaryOf, now)
+        if (again.ok && offeredHere(again.value) > offeredHere(asked.value)) asked = again
       }
 
       // Each is tried against the briefing rules now, so the user sees which ones the app would refuse.
@@ -441,9 +452,21 @@ export class AiService {
           const checked = prepareReport(report, campaign, now)
           return { change: { op: 'report' as const, report }, summary: `Intel report: ${r.subject}`, reason: r.reason, problem: 'problem' in checked ? checked.problem : undefined }
         }),
-        ...asked.value.items.map((i, index) => {
-          const item = { ...toItem(i, mapName, campaign.maps), ...(team !== undefined ? { team } : {}) }
-          const checked = prepareMission(item, campaign, have.missions, leadCycle, now)
+        ...(() => {
+          // A lead that replaces an open one of the team's (once each) takes its place, so it needs no room of its own.
+          const replacing = new Set<number>()
+          let fresh = 0
+          return asked.value.items.map((i) => {
+            const old = replacedItem(i, theirs, leadCycle)
+            const replaces = old && !replacing.has(old.id) ? old.id : undefined
+            if (replaces !== undefined) replacing.add(replaces)
+            const index = replaces === undefined ? fresh++ : -1
+            return { i, index, replaces }
+          })
+        })().map(({ i, index, replaces }) => {
+          const item = { ...toItem(i, mapName, campaign.maps, have.reports), ...(team !== undefined ? { team } : {}) }
+          const newBasis = newBasisOf(i, asked.value.reports)
+          const checked = prepareMission(item, campaign, have.missions.filter((m) => m.id !== replaces), leadCycle, now)
           const close = tooCloseToOtherTeams(item.grid, otherGrids, campaign.profileId, 'bluforToc')
           const problem =
             'problem' in checked
@@ -453,10 +476,17 @@ export class AiService {
                 : close
                   ? `It is ${close.metres} m from where another team is working; teams are kept at least ${close.rule.enforce!.apart!.minMetres / 1000} km apart.`
                   : undefined
-          return { change: { op: 'lead' as const, item }, summary: `New ${briefer.item}: ${i.target}`, reason: i.reason, problem }
+          return {
+            change: { op: 'lead' as const, item, ...(newBasis.length > 0 ? { newBasis } : {}), ...(replaces !== undefined ? { replaces } : {}) },
+            summary: `New ${briefer.item}: ${i.target}${replaces !== undefined ? ` (replaces #${replaces})` : ''}`,
+            reason: i.reason,
+            problem
+          }
         })
       ]
       this.propose(campaign, asked.runId, 'findOpportunities', proposals, now)
+      // Asked once for this mission's choice of leads: a short answer is not asked for again on every press.
+      if (wantChoice) this.missions.markLeadsAsked(campaignId)
       return this.done(campaignId, proposals.length === 0 ? `The AI found nothing new to report (about ${formatCost(asked.cost)}).` : `The AI proposed ${asked.value.reports.length} reports and ${asked.value.items.length} ${briefer.itemPlural} (about ${formatCost(asked.cost)}). They are waiting below.`)
     } finally {
       this.running.delete(campaignId)
@@ -645,7 +675,10 @@ export class AiService {
     const briefing = this.briefing.get(campaignId)
     // Judged at the mission's own first cycle, so a lead the plan is built to is still live when the team selects it.
     // Only the leads on this mission's map: another map's grid would put the plan on the wrong ground.
-    const openItems = briefing.missions.filter((m) => isActive(m, firstCycleOf(mission)) && forTeam(m, mission.team) && onMap(m, mission.map))
+    const live = briefing.missions.filter((m) => isActive(m, firstCycleOf(mission)) && forTeam(m, mission.team) && onMap(m, mission.map))
+    // Leads: once the team has selected one, the mission is planned to that one alone; the others stay on offer.
+    const selected = live.filter((m) => m.kind === 'leads' && m.status === 'accepted')
+    const openItems = selected.length > 0 ? selected : live
     const map = this.maps.get(mission.map)
     if (!map) return fail(`The AI places things from map data, and ${mission.map} is not in the Map Library yet. Import its Map Index first.`)
     const before = this.view(campaignId)!
@@ -982,13 +1015,24 @@ export class AiService {
         // A report or a lead goes onto the briefing officer's screens, through the same checks as one typed in.
         const campaign = this.campaigns.get(campaignId)!
         if (change.op === 'report') {
-          const checked = prepareReport(change.report, campaign, now)
+          // Dated by the clock of the team's mission, so the team can tell how fresh it is.
+          const checked = prepareReport(change.report, campaign, now, this.clock(campaignId, campaign))
           if ('problem' in checked) return fail(checked.problem)
           this.briefing.addReport(campaignId, checked.value)
         } else {
-          const checked = prepareMission(change.item, campaign, this.briefing.get(campaignId).missions, this.missions.leadCycle(campaignId), now)
+          // The reports of the same answer it rests on are tied to it now, if they were approved.
+          const held = this.briefing.get(campaignId)
+          const basis = [...new Set([...(change.item.basis ?? []), ...matchNewBasis(change.newBasis, held.reports)])]
+          // The lead it replaces is withdrawn, if it is still open (the team may have selected it meanwhile).
+          const leadCycle = this.missions.leadCycle(campaignId)
+          const old = change.replaces ? replacedItem({ replaces: change.replaces }, held.missions.filter((m) => forTeam(m, change.item.team)), leadCycle) : undefined
+          const checked = prepareMission({ ...change.item, basis }, campaign, held.missions.filter((m) => m.id !== old?.id), leadCycle, now)
           if ('problem' in checked) return fail(checked.problem)
           this.briefing.addMission(campaignId, checked.value)
+          if (old) {
+            const { briefer } = getProfile(campaign.profileId)
+            this.briefing.updateMission(campaignId, old.id, { status: 'cancelled', response: `Replaced by a newer ${briefer.item} on newer intel: ${checked.value.target}.`.slice(0, 500), updatedAt: now.toISOString() })
+          }
         }
       }
     }

@@ -73,6 +73,7 @@ export function useGuide(campaign: CampaignSummary | undefined, profile: Campaig
         openItems: briefing.ok ? briefing.briefing.missions.filter((item) => item.status === 'open' && !isStale(item, briefing.briefing.leadCycle) && forTeam(item, mission.workingTeam)).length : 0,
         briefer: profile.briefer.title,
         flow: profile.briefer.flow === 'leads' ? 'leads' : 'tasking',
+        ...(mission.choice ? { choice: mission.choice } : {}),
         item: profile.briefer.item,
         order: getGuidance(campaign.profileId).order.document,
         ...(boards?.configured ? { boards: { configured: true, upToDate: boards.upToDate, auto: boards.auto } } : {}),

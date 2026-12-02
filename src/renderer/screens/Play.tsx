@@ -2,11 +2,11 @@ import { useEffect, useState, type ReactNode } from 'react'
 import type { AfterActionReport } from '../../shared/afterAction'
 import { isEmptyReport } from '../../shared/afterAction'
 import type { AiView } from '../../shared/aiJobs'
-import { CREDIBILITY, LIMITS, RELIABILITY, type Credibility, type Reliability } from '../../shared/briefing'
+import { CREDIBILITY, forTeam, intelLines, isActive, LIMITS, onMap, RELIABILITY, type BriefingView, type Credibility, type Reliability } from '../../shared/briefing'
 import type { MissionView, WorldView } from '../../shared/api'
 import type { CampaignSummary } from '../../shared/campaign'
 import { BUTTONS } from '../../shared/guide'
-import { getGuidance } from '../../shared/guidance'
+import { choiceLabel, getGuidance } from '../../shared/guidance'
 import { mapLabel } from '../../shared/maps'
 import { dayOf, DEFAULT_HOURS, firstCycleOf, formatGameTime, partyOf, RON_HOURS, supportOf, WEATHER_LABELS, weatherOn } from '../../shared/mission'
 import { getProfile, type CampaignProfile } from '../../shared/profiles'
@@ -21,6 +21,7 @@ import { TeamDebriefs } from '../TeamDebriefs'
 import type { DebriefAnswers } from '../../shared/debrief'
 import { useWorld, WorldRecords } from '../WorldRecords'
 import { BriefBody, CopyButton } from './Brief'
+import { IntelBehind } from './Briefing'
 import { MissingMapData } from './MapLibrary'
 import { AiSettings, CampaignPasswords } from './Settings'
 import { Busy } from '../Hourglass'
@@ -452,6 +453,57 @@ function OtherTeams({ mission, campaign, onSwitched }: { mission: MissionView; c
   )
 }
 
+// Leads (SEAL Teams): the leads on offer for the team's next mission, with the intel behind each, to select the one to
+// run before it is planned. Selecting can be undone until the mission is planned.
+function LeadChoice({ campaign, mission, onChanged }: { campaign: CampaignSummary; mission: MissionView; onChanged: () => Promise<void> }) {
+  const [briefing, setBriefing] = useState<BriefingView>()
+  const [problem, setProblem] = useState<string>()
+  const guidance = getGuidance(campaign.profileId)
+  const m = mission.mission
+  useEffect(() => {
+    void window.rwbm.getBriefing(campaign.id).then((r) => setBriefing(r.ok ? r.briefing : undefined))
+  }, [campaign.id, mission])
+  if (!briefing) return null
+  const leads = briefing.missions.filter((i) => i.kind === 'leads' && (i.status === 'open' || i.status === 'accepted') && isActive(i, briefing.leadCycle) && forTeam(i, mission.workingTeam) && onMap(i, m.map))
+  if (leads.length === 0) return null
+  const planned = m.instructions.length > 0
+  const answer = async (id: number, status: 'accepted' | 'open') => {
+    const r = await window.rwbm.respondToMission(campaign.id, id, status, status === 'accepted' ? 'Selected in the S-3 Shop.' : '')
+    setProblem(r.ok ? undefined : r.message)
+    await onChanged()
+    campaignChanged()
+  }
+  return (
+    <>
+      <h2>Leads on offer</h2>
+      <p className="muted">Weigh the intel behind each: who reported it, how sure they were and how long ago. Select the one to run; the others stay on offer until they go stale.</p>
+      {leads.map((item) => (
+        <article key={item.id} className="brief-card">
+          <header>
+            {item.status === 'accepted' && <span className="tag status-selected">Selected</span>}
+            <strong>{choiceLabel(guidance.missionTypes, item.missionType)}</strong>
+            <span>· {item.target}</span>
+            {item.grid && <span className="muted">· {item.grid.slice(0, 4)} {item.grid.slice(4)}</span>}
+          </header>
+          <p className="brief-body">{item.summary}</p>
+          <IntelBehind lines={intelLines(item, briefing.reports, { gameTime: mission.time, cycle: briefing.leadCycle })} />
+          {!planned && (
+            <div className="button-row">
+              {item.status === 'open' && !mission.choice?.selected && <button onClick={() => void answer(item.id, 'accepted')}>{BUTTONS.accept('leads')}</button>}
+              {item.status === 'accepted' && (
+                <button className="secondary" onClick={() => void answer(item.id, 'open')}>
+                  Choose Another
+                </button>
+              )}
+            </div>
+          )}
+        </article>
+      ))}
+      {problem && <p className="error-text">✗ {problem}</p>}
+    </>
+  )
+}
+
 // S-3 Shop: where the team gets its mission, reads the order and sends the mission to the game.
 export function MissionRoom({ campaign, profile, onCampaign, onGo }: Props) {
   const { mission, ai, reload } = usePlay(campaign)
@@ -470,6 +522,9 @@ export function MissionRoom({ campaign, profile, onCampaign, onGo }: Props) {
   const worldReady = world.state.entity.some((e) => e.values.side === 'opfor')
   const teamChosen = m.team !== undefined && (m.party ?? []).length > 0
   const going = world.state.team.find((t) => t.id === m.team)
+  // Leads: enough leads are in and none is selected yet, so there is nothing to plan. With fewer than the guidance
+  // wants, reporting in asks the briefing officer for more first.
+  const choosing = mission.choice !== undefined && mission.choice.live > 0 && mission.choice.wanted === 0 && !mission.choice.selected && m.instructions.length === 0 && dayOf(m) === 1
 
   const report = async () => {
     await run((say) => prepareMission(window.rwbm, campaign.id, { briefer, order }, say))
@@ -483,9 +538,14 @@ export function MissionRoom({ campaign, profile, onCampaign, onGo }: Props) {
     campaignChanged()
     setNote({
       ok: true,
-      text: saveAs
-        ? `rw_import.txt is saved. Put it into the mission folder under that name (or send it to whoever hosts the mission), accept the ${profile.briefer.item} under ${briefingTitle}, then load the mission in Arma and play it.`
-        : `rw_import.txt is written. Next, accept the ${profile.briefer.item} under ${briefingTitle}; then load the mission in Arma and play it.`
+      text:
+        profile.briefer.flow === 'leads'
+          ? saveAs
+            ? 'rw_import.txt is saved. Put it into the mission folder under that name (or send it to whoever hosts the mission), then load the mission in Arma and play it.'
+            : 'rw_import.txt is written. Load the mission in Arma and play it.'
+          : saveAs
+            ? `rw_import.txt is saved. Put it into the mission folder under that name (or send it to whoever hosts the mission), accept the ${profile.briefer.item} under ${briefingTitle}, then load the mission in Arma and play it.`
+            : `rw_import.txt is written. Next, accept the ${profile.briefer.item} under ${briefingTitle}; then load the mission in Arma and play it.`
     })
   }
   const saveCopy = async () => {
@@ -513,11 +573,17 @@ export function MissionRoom({ campaign, profile, onCampaign, onGo }: Props) {
         )}
         {inPlay ? (
           <p>
-            Cycle {m.cycle} is in play. Before you play,{' '}
-            <button className="link" onClick={() => onGo('blufor-briefer')}>
-              accept the {profile.briefer.item} under {briefingTitle}
-            </button>
-            . When the session is over, go to{' '}
+            Cycle {m.cycle} is in play.{' '}
+            {profile.briefer.flow === 'tasking' && (
+              <>
+                Before you play,{' '}
+                <button className="link" onClick={() => onGo('blufor-briefer')}>
+                  accept the {profile.briefer.item} under {briefingTitle}
+                </button>
+                .{' '}
+              </>
+            )}
+            When the session is over, go to{' '}
             <button className="link" onClick={() => onGo('after')}>
               After Action
             </button>
@@ -535,8 +601,9 @@ export function MissionRoom({ campaign, profile, onCampaign, onGo }: Props) {
         ) : (
           <>
             <p className="muted">
-              No {order} has been issued for the next mission yet. Report in and the {briefer} will have one for you: behind the scenes time moves on, the reports
-              come in and the mission is planned. It takes a few minutes and is billed to your API key.
+              {profile.briefer.flow === 'leads'
+                ? `No ${order} has been issued for the next mission yet. Report in and the ${briefer} will have leads for you: behind the scenes time moves on and the reports come in. Select the lead to run, and report in again to have it planned and the ${order} written. Each step takes a few minutes and is billed to your API key.`
+                : `No ${order} has been issued for the next mission yet. Report in and the ${briefer} will have one for you: behind the scenes time moves on, the reports come in and the mission is planned. It takes a few minutes and is billed to your API key.`}
             </p>
             {!worldReady && (
               <p className="warning-text">
@@ -579,11 +646,13 @@ export function MissionRoom({ campaign, profile, onCampaign, onGo }: Props) {
             )}
             <h2>Team going out</h2>
             <PartyPicker campaign={campaign} mission={mission} world={world} onSaved={reload} onWorld={setWorld} />
+            {mission.choice && dayOf(m) === 1 && <LeadChoice campaign={campaign} mission={mission} onChanged={reload} />}
             <div className="button-row">
-              <button onClick={() => void report()} disabled={busy !== undefined || !ai.ready || !worldReady || !teamChosen}>
-                {BUTTONS.mission(briefer)}
+              <button onClick={() => void report()} disabled={busy !== undefined || !ai.ready || !worldReady || !teamChosen || choosing}>
+                {mission.choice?.selected && m.instructions.length === 0 ? BUTTONS.plan : BUTTONS.mission(briefer)}
               </button>
               {!teamChosen && worldReady && <span className="warning-text">Choose the team going out and save it first.</span>}
+              {teamChosen && choosing && <span className="warning-text">Select one of the leads above first.</span>}
               {!ai.ready && <span className="warning-text">{ai.notReady}</span>}
             </div>
           </>

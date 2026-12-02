@@ -77,6 +77,10 @@ export interface MissionView {
   teams: { id: number; name: string; where: string }[]
   // Leads or taskings active for the working team.
   activeItems: number
+  // Leads only (SEAL Teams): the team picks its next mission from the leads on offer on the mission's map before it
+  // is planned. live: open leads there; selected: one is selected; wanted: how many more the briefing officer should
+  // offer first (minOnOffer in the guidance), 0 once one is selected.
+  choice?: { live: number; selected: boolean; wanted: number }
   // What is wrong with a draft. Empty once it is issued.
   issues: Issue[]
   // The mission folder chosen for the mission's map, and why it cannot be used, if it cannot.

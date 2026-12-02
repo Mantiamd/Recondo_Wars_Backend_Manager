@@ -1,5 +1,5 @@
 import type { DatabaseSync } from 'node:sqlite'
-import type { BriefingData, IntelReport, MissionItem } from '../../shared/briefing'
+import { cleanBasis, type BriefingData, type IntelReport, type MissionItem } from '../../shared/briefing'
 import type { CampaignStore } from './campaignStore'
 
 // Persists the briefing officer's intel reports and leads / taskings in the campaign file (schema version 3).
@@ -16,6 +16,7 @@ interface ReportRow {
   grid: string | null
   subject: string
   body: string
+  game_time: string | null
   created_at: string
 }
 
@@ -30,6 +31,7 @@ interface MissionRow {
   grid: string | null
   summary: string
   expires_cycle: number | null
+  basis: string | null
   status: string
   response: string | null
   created_at: string
@@ -37,6 +39,15 @@ interface MissionRow {
 }
 
 const orUndefined = <T>(v: T | null): T | undefined => (v === null ? undefined : v)
+
+function basisOf(text: string | null): number[] | undefined {
+  if (!text) return undefined
+  try {
+    return cleanBasis(JSON.parse(text))
+  } catch {
+    return undefined
+  }
+}
 
 function toReport(r: ReportRow): IntelReport {
   return {
@@ -49,6 +60,7 @@ function toReport(r: ReportRow): IntelReport {
     grid: orUndefined(r.grid),
     subject: r.subject,
     body: r.body,
+    ...(r.game_time ? { gameTime: r.game_time } : {}),
     createdAt: r.created_at
   }
 }
@@ -65,6 +77,7 @@ function toMission(r: MissionRow): MissionItem {
     grid: orUndefined(r.grid),
     summary: r.summary,
     expiresCycle: orUndefined(r.expires_cycle),
+    ...(basisOf(r.basis) ? { basis: basisOf(r.basis) } : {}),
     status: r.status as MissionItem['status'],
     response: orUndefined(r.response),
     createdAt: r.created_at,
@@ -89,9 +102,9 @@ export class BriefingStore {
   addReport(campaignId: string, r: Omit<IntelReport, 'id'>): BriefingData {
     return this.campaigns.withDb(campaignId, (db) => {
       db.prepare(
-        `INSERT INTO intel_report (cycle, source, reliability, credibility, map, grid, subject, body, created_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`
-      ).run(r.cycle, r.source, r.reliability, r.credibility, r.map ?? null, r.grid ?? null, r.subject, r.body, r.createdAt)
+        `INSERT INTO intel_report (cycle, source, reliability, credibility, map, grid, subject, body, game_time, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+      ).run(r.cycle, r.source, r.reliability, r.credibility, r.map ?? null, r.grid ?? null, r.subject, r.body, r.gameTime ?? null, r.createdAt)
       return read(db)
     })
   }
@@ -99,8 +112,8 @@ export class BriefingStore {
   addMission(campaignId: string, m: Omit<MissionItem, 'id'>): BriefingData {
     return this.campaigns.withDb(campaignId, (db) => {
       db.prepare(
-        `INSERT INTO mission_item (kind, cycle, team, mission_type, target, map, grid, summary, expires_cycle, status, response, created_at, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+        `INSERT INTO mission_item (kind, cycle, team, mission_type, target, map, grid, summary, expires_cycle, basis, status, response, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
       ).run(
         m.kind,
         m.cycle,
@@ -111,6 +124,7 @@ export class BriefingStore {
         m.grid ?? null,
         m.summary,
         m.expiresCycle ?? null,
+        m.basis && m.basis.length > 0 ? JSON.stringify(m.basis) : null,
         m.status,
         m.response ?? null,
         m.createdAt,

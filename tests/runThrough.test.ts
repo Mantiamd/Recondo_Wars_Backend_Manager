@@ -5,7 +5,7 @@ import { buildWorld, closeCycle, prepareMission, remainOvernight, type Api } fro
 
 // A stand-in for the app: it records which jobs were asked for and behaves as the real one does in outline.
 // No model is called.
-function fake(start: { activeItems?: number; cycle?: number; ready?: boolean; worldDue?: boolean; instructions?: number; errors?: number; brief?: boolean; status?: string; results?: number; ran?: AiJob[]; fail?: AiJob; emptyPlans?: number } = {}) {
+function fake(start: { activeItems?: number; cycle?: number; ready?: boolean; worldDue?: boolean; instructions?: number; errors?: number; brief?: boolean; status?: string; results?: number; ran?: AiJob[]; fail?: AiJob; emptyPlans?: number; choice?: { live: number; selected: boolean; wanted: number }; leadsAdded?: number } = {}) {
   const calls: string[] = []
   let emptyPlans = start.emptyPlans ?? 0
   const cycle = start.cycle ?? 0
@@ -16,7 +16,9 @@ function fake(start: { activeItems?: number; cycle?: number; ready?: boolean; wo
     errors: start.errors ?? 0,
     brief: start.brief ?? false,
     status: start.status ?? 'draft',
-    results: start.results ?? 0
+    results: start.results ?? 0,
+    // Leads (SEAL Teams): what the team has to choose from, as MissionView.choice.
+    choice: start.choice ? { ...start.choice } : undefined
   }
   const ai = (): AiView => ({ ready: start.ready ?? true, notReady: start.ready === false ? 'No API key is saved. Add one under Settings.' : undefined, worldDue: state.worldDue, model: 'test', runs, proposals: [], cycle, cycleCost: 0, cycleLimit: null })
   const mission = (): MissionView =>
@@ -25,6 +27,7 @@ function fake(start: { activeItems?: number; cycle?: number; ready?: boolean; wo
       mission: { cycle: cycle + 1, status: state.status, instructions: Array.from({ length: state.instructions }, () => ({})), ...(state.brief ? { brief: {} } : {}) },
       issues: Array.from({ length: state.errors }, () => ({ level: 'error', message: 'x' })),
       activeItems: start.activeItems ?? 0,
+      ...(state.choice ? { choice: { ...state.choice } } : {}),
       results: Array.from({ length: state.results }, () => ({}))
     }) as unknown as MissionView
   const job = (name: AiJob, cost: number, then: () => void) => async (): Promise<AiResult> => {
@@ -42,7 +45,10 @@ function fake(start: { activeItems?: number; cycle?: number; ready?: boolean; wo
       return { ok: true, ...ai() }
     },
     aiAdvanceWorld: job('advanceWorld', 0.2, () => (state.worldDue = false)),
-    aiFindOpportunities: job('findOpportunities', 0.1, () => {}),
+    aiFindOpportunities: job('findOpportunities', 0.1, () => {
+      // The staff were asked once for this mission's choice, so no more are wanted whatever came in.
+      if (state.choice) state.choice = { ...state.choice, live: state.choice.live + (start.leadsAdded ?? 2), wanted: 0 }
+    }),
     aiDraftMission: job('draftMission', 0.16, () => (state.instructions = emptyPlans-- > 0 ? 0 : 9)),
     aiWriteOpord: job('writeOpord', 0.08, () => (state.brief = true)),
     aiSetupCampaign: job('setupCampaign', 0.33, () => {}),
@@ -126,6 +132,40 @@ describe('getting the next mission', () => {
     const playing = fake({ status: 'issued' })
     expect(await prepareMission(playing.api, 'RW_TEST', WORDS, () => {})).toMatchObject({ ok: false, message: 'The mission is already in play.' })
     expect([...off.calls, ...playing.calls]).toEqual([])
+  })
+})
+
+describe('a SEAL team choosing its lead', () => {
+  const SEAL = { briefer: 'NILO', order: "Patrol Leader's Order" }
+
+  it('stops once the leads are in, before anything is planned', async () => {
+    const { api, jobs } = fake({ choice: { live: 0, selected: false, wanted: 2 } })
+    const result = await prepareMission(api, 'RW_TEST', SEAL, () => {})
+    expect(result).toMatchObject({ ok: true, choose: true, message: expect.stringContaining('The NILO has 2 leads for you') })
+    expect(jobs()).toEqual(['findOpportunities'])
+  })
+
+  it('plans the selected lead without asking for more', async () => {
+    const { api, jobs } = fake({ choice: { live: 3, selected: true, wanted: 0 } })
+    const result = await prepareMission(api, 'RW_TEST', SEAL, () => {})
+    expect(result).toEqual({ ok: true, message: "The Patrol Leader's Order is ready.", cost: 0.24 })
+    expect(jobs()).toEqual(['draftMission', 'writeOpord'])
+  })
+
+  it('lets the team choose from what it has when the staff cannot be asked for more', async () => {
+    const { api, jobs } = fake({ choice: { live: 1, selected: false, wanted: 1 }, fail: 'findOpportunities' })
+    const result = await prepareMission(api, 'RW_TEST', SEAL, () => {})
+    expect(result).toMatchObject({ ok: true, choose: true, message: expect.stringContaining('one lead') })
+    expect(jobs()).toEqual(['findOpportunities'])
+    // With nothing on offer at all, the failure stops it as before.
+    const none = fake({ choice: { live: 0, selected: false, wanted: 2 }, fail: 'findOpportunities' })
+    expect(await prepareMission(none.api, 'RW_TEST', SEAL, () => {})).toMatchObject({ ok: false, message: 'findOpportunities failed.' })
+  })
+
+  it('plans with no lead when none came in, as before', async () => {
+    const { api, jobs } = fake({ choice: { live: 0, selected: false, wanted: 2 }, leadsAdded: 0 })
+    expect(await prepareMission(api, 'RW_TEST', SEAL, () => {})).toMatchObject({ ok: true })
+    expect(jobs()).toEqual(['findOpportunities', 'draftMission', 'writeOpord'])
   })
 })
 

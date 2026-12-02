@@ -478,7 +478,14 @@ export type ProposalStatus = 'pending' | 'approved' | 'rejected'
 
 // What an approved proposal does: a change to the world, or a new item on the briefing officer's screens.
 // A new entity may name its area by name (areaName) when that area is itself only proposed.
-export type ProposalChange = (Change & { areaName?: string }) | { op: 'report'; report: NewIntelReport } | { op: 'lead'; item: NewMissionItem }
+export type ProposalChange = (Change & { areaName?: string }) | { op: 'report'; report: NewIntelReport } | {
+      op: 'lead'
+      item: NewMissionItem
+      // Reports of the same answer the lead rests on, by subject and text: tied to the lead by id when it is approved.
+      newBasis?: { subject: string; body: string }[]
+      // The open lead or tasking this one takes the place of: withdrawn when this is approved, if still open then.
+      replaces?: number
+    }
 
 export const isWorldChange = (change: ProposalChange): change is Change & { areaName?: string } => change.op === 'create' || change.op === 'update' || change.op === 'remove'
 
@@ -537,7 +544,13 @@ export function proposalFields(proposal: Proposal, state: WorldState): { label: 
       { label: 'Mission type', before: '', after: m.missionType },
       { label: 'Target', before: '', after: m.target },
       { label: 'Grid', before: '', after: m.grid ?? '' },
-      { label: 'Summary', before: '', after: m.summary }
+      { label: 'Summary', before: '', after: m.summary },
+      {
+        label: 'Rests on',
+        before: '',
+        after: [...(m.basis ?? []).map((id) => `report #${id}`), ...(change.newBasis ?? []).map((r) => `“${r.subject}” (proposed with it; approve it first)`)].join(', ') || 'no report named'
+      },
+      ...(change.replaces ? [{ label: 'Replaces', before: '', after: `#${change.replaces}, withdrawn when this is approved` }] : [])
     ]
   }
   if (change.op === 'remove') return []

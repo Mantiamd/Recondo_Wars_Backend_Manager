@@ -79,7 +79,14 @@ export function writeOpordRequest(input: BriefInput): AiRequest {
   const { mission, state, profile, guidance } = input
   const onMap = (map: unknown) => typeof map === 'string' && (map === '' || map.toLowerCase() === mission.map.toLowerCase())
   // Judged at the mission's first cycle, as the planner judged them (see isStale in briefing.ts).
-  const open = input.items.filter((m) => isActive(m, firstCycleOf(mission)))
+  const live = input.items.filter((m) => isActive(m, firstCycleOf(mission)))
+  // Leads: the one the team selected is this mission; the others still on offer are not.
+  const selected = live.filter((m) => m.kind === 'leads' && m.status === 'accepted')
+  const open = selected.length > 0 ? selected : live
+  // The newest reports, and those the lead or tasking rests on.
+  const behind = new Set(open.flatMap((m) => m.basis ?? []))
+  const newest = [...input.reports].sort((a, b) => b.id - a.id)
+  const reports = newest.filter((r, i) => i < 10 || behind.has(r.id))
   const weather = mission.sections.weather
   const view = {
     unit: { name: profile.terms.force, team: profile.terms.team, base: profile.terms.base, briefingOfficer: profile.briefer.fullTitle },
@@ -115,7 +122,7 @@ export function writeOpordRequest(input: BriefInput): AiRequest {
     whatWeBelieve: state.knowledge
       .filter((k) => k.values.side === 'blufor' && k.values.status !== 'superseded')
       .map((k) => ({ belief: k.values.belief, status: k.values.status, source: k.values.source })),
-    intelReports: input.reports.slice(-10).map((r) => ({ cycle: r.cycle, source: choiceLabel(guidance.intelSources, r.source), grade: `${r.reliability}-${r.credibility}`, grid: r.grid, subject: r.subject, body: r.body })),
+    intelReports: reports.map((r) => ({ ...(behind.has(r.id) ? { behindTheMission: true } : {}), cycle: r.cycle, ...(r.gameTime ? { filed: formatGameTime(r.gameTime) } : {}), source: choiceLabel(guidance.intelSources, r.source), grade: `${r.reliability}-${r.credibility}`, grid: r.grid, subject: r.subject, body: r.body })),
     rulesFromTheCampaignAuthor: [...guidance.guidance, ...(input.rules ?? [])],
     ...ideasView(input.ideas)
   }

@@ -69,11 +69,22 @@ describe('the guide', () => {
     const press = Object.fromEntries(steps.map((s) => [s.id, s.press]))
     expect(press.mission).toBe('Report to the NILO for the Next Mission')
     expect(press.issue).toBe(BUTTONS.saveAs)
-    expect(press.accept).toBe('Select Lead')
-    expect(steps.find((s) => s.id === 'accept')!.title).toBe('Accept the lead from the NILO, then play')
+    // Leads are selected before the mission is planned, so there is no accepting after.
+    expect(press.accept).toBeUndefined()
     expect(guideSteps(fresh()).find((s) => s.id === 'accept')!.press).toBe('Accept')
     expect(press.close).toBe('Close Cycle 1')
-    expect(steps.find((s) => s.id === 'mission')!.detail).toContain("Patrol Leader's Order")
+    expect(steps.find((s) => s.id === 'mission')!.detail).toContain('select the one to run')
+  })
+
+  it('has a SEAL team select its lead before the mission is planned', () => {
+    const seal = { ...fresh(), aiReady: true, people: 3, worldReady: true, briefer: 'NILO', flow: 'leads' as const, item: 'lead', order: "Patrol Leader's Order" }
+    const mission = (input: GuideInput) => guideSteps(input).find((s) => s.id === 'mission')!
+    expect(mission({ ...seal, choice: { live: 0, selected: false, wanted: 2 } }).press).toBe('Report to the NILO for the Next Mission')
+    // Too few leads in: reporting in asks for more before the team chooses.
+    expect(mission({ ...seal, choice: { live: 1, selected: false, wanted: 1 } }).press).toBe('Report to the NILO for the Next Mission')
+    expect(mission({ ...seal, choice: { live: 3, selected: false, wanted: 0 } }).press).toBe(BUTTONS.accept('leads'))
+    expect(mission({ ...seal, choice: { live: 2, selected: true, wanted: 0 } }).press).toBe(BUTTONS.plan)
+    expect(next({ ...seal, choice: { live: 3, selected: false, wanted: 0 } })).toBe('mission')
   })
 
   it('passes over an optional step once something after it is done, and never a required one', () => {

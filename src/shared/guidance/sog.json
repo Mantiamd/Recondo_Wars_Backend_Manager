@@ -1,7 +1,7 @@
 {
   "profileId": "sog",
-  "status": "placeholder",
-  "summary": "Placeholder guidance. To be replaced with the rules for how the Ops Officer develops intel and assigns targets.",
+  "status": "active",
+  "summary": "Targets come down from higher to the FOB, and the Ops Officer assigns the team one at a time. The team accepts the target and goes; pushing back is rare. A recon team goes to find out, so a target may rest on thin or old intel: confirming it is the job.",
   "intelSources": [
     {
       "id": "covey",

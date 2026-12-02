@@ -8,6 +8,9 @@ import { CampaignStore, schemaVersion } from '../src/main/storage/campaignStore'
 import {
   allowedResponses,
   grade,
+  intelAge,
+  intelBehind,
+  intelLines,
   isStale,
   issueBlocked,
   prepareMission,
@@ -198,7 +201,7 @@ describe('briefing storage and API', () => {
   afterEach(() => rmSync(dir, { recursive: true, force: true }))
 
   it('is at schema version 8', () => {
-    expect(schemaVersion()).toBe(12)
+    expect(schemaVersion()).toBe(13)
   })
 
   it('saves, answers and deletes leads and reports in the campaign file', async () => {
@@ -221,6 +224,22 @@ describe('briefing storage and API', () => {
     expect(removed.ok && removed.briefing.missions).toEqual([])
   })
 
+  it('keeps the reports a lead rests on, and when each report was filed', async () => {
+    const first = await api.addIntelReport(id, report({ source: 'pru', map: 'rtbf_tien_giang', grid: '' }))
+    const held = first.ok ? first.briefing.reports[0]! : undefined
+    // Filed at the campaign's clock when typed in by hand.
+    expect(held).toMatchObject({ gameTime: '1966-02-01T06:00' })
+    const issued = await api.addMissionItem(id, { ...mission({ missionType: 'raid', map: 'rtbf_tien_giang' }), basis: [held!.id, held!.id, -3, 'x' as never] })
+    expect(issued.ok && issued.briefing.missions[0]!.basis).toEqual([held!.id])
+    // A selected lead can be put back on offer while the team changes its mind; a tasking cannot.
+    const lead = issued.ok ? issued.briefing.missions[0]! : undefined
+    await api.respondToMission(id, lead!.id, 'accepted')
+    expect(await api.respondToMission(id, lead!.id, 'open')).toMatchObject({ ok: true, briefing: { missions: [{ status: 'open' }] } })
+    // A deleted report is simply not found behind the lead.
+    const removed = await api.removeBriefingItem(id, 'report', held!.id)
+    expect(removed.ok && intelBehind(removed.briefing.missions[0]!, removed.briefing.reports)).toEqual([])
+  })
+
   it('refuses unknown campaigns and bad input without creating files', async () => {
     expect(await api.getBriefing('RW_NOPE_123')).toEqual({ ok: false, message: 'Campaign RW_NOPE_123 was not found.' })
     expect(campaigns.fileFor('RW_NOPE_123')).toBeUndefined()
@@ -237,8 +256,44 @@ describe('briefing storage and API', () => {
     db.close()
     expect(new BriefingStore(campaigns).get(id)).toEqual({ reports: [], missions: [] })
     const check = new DatabaseSync(file)
-    expect(check.prepare('PRAGMA user_version').get()).toEqual({ user_version: 12 })
+    expect(check.prepare('PRAGMA user_version').get()).toEqual({ user_version: 13 })
     check.close()
+  })
+})
+
+describe('the intel behind a lead', () => {
+  const filed = (id: number, o: Partial<NewIntelReport>, cycle: number, gameTime?: string) => {
+    const r = prepareReport(report(o), campaign('sog', cycle), new Date(), gameTime)
+    if (!('value' in r)) throw new Error(r.problem)
+    return { ...r.value, id }
+  }
+  const held = [
+    filed(4, { reliability: 'C', credibility: 3, subject: 'Old rumour' }, 1, '1968-03-01T06:00'),
+    filed(9, { reliability: 'B', credibility: 2, subject: 'Fresh sighting' }, 3, '1968-03-04T02:00'),
+    filed(11, { reliability: 'B', credibility: 2, subject: 'Unrelated' }, 3)
+  ]
+
+  it('lists the reports a lead rests on, best graded first, and how old each is', () => {
+    const lead = { basis: [4, 9] }
+    expect(intelBehind(lead, held).map((r) => r.subject)).toEqual(['Fresh sighting', 'Old rumour'])
+    const lines = intelLines(lead, held, { gameTime: '1968-03-04T08:00', cycle: 3 })
+    expect(lines).toEqual(['B-2, 6 hours old (filed 4 Mar 1968, 0200): Fresh sighting', 'C-3, 3 days old (filed 1 Mar 1968, 0600): Old rumour'])
+    // A report from before reports were dated is aged by cycle.
+    expect(intelAge({ cycle: 1 }, { gameTime: '1968-03-04T08:00', cycle: 3 })).toBe('2 cycles old')
+    expect(intelLines({}, held, { cycle: 3 })).toEqual([])
+  })
+
+  it('stamps a report with the clock it is filed at', () => {
+    const stamped = prepareReport(report(), campaign('sog'), new Date(), '1968-03-05T22:00')
+    expect('value' in stamped && stamped.value.gameTime).toBe('1968-03-05T22:00')
+    const byHand = prepareReport(report(), campaign('sog'))
+    expect('value' in byHand && byHand.value.gameTime).toBe('1968-03-01T06:00')
+  })
+
+  it('wants SEAL teams to have a choice of leads, and SOG one tasking at a time', () => {
+    expect(getGuidance('seal').rules.minOnOffer).toBe(2)
+    expect(getGuidance('sog').rules.minOnOffer).toBeUndefined()
+    expect(getGuidance('sog').rules.maxActive).toBe(1)
   })
 })
 

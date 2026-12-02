@@ -210,7 +210,11 @@ const MIGRATIONS: string[] = [
      map TEXT NOT NULL,
      points TEXT NOT NULL,
      created_at TEXT NOT NULL
-   )`
+   )`,
+  // 13: the intel behind a lead or tasking (the report ids it rests on, as a JSON list), and the game time each intel
+  // report was filed at, so the team can weigh how good and how fresh each lead's intel is.
+  `ALTER TABLE mission_item ADD COLUMN basis TEXT;
+   ALTER TABLE intel_report ADD COLUMN game_time TEXT`
 ]
 
 function writeAssets(db: DatabaseSync, assets: CampaignAssets, stamp: string): void {

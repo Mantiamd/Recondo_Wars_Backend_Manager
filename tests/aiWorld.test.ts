@@ -13,7 +13,7 @@ import { MapStore } from '../src/main/storage/mapStore'
 import { WorldStore } from '../src/main/storage/worldStore'
 import { DEFAULT_AI_SETTINGS } from '../src/shared/ai'
 import { checkProposal, type ProposedChange } from '../src/shared/aiJobs'
-import { advanceWorldRequest, findOpportunitiesRequest, opforTurnRequest, readOpforTurn, readOpportunities, toItem, toReport, type OpforReply, type WorldInput } from '../src/shared/aiWorld'
+import { advanceWorldRequest, findOpportunitiesRequest, matchNewBasis, newBasisOf, opforTurnRequest, readOpforTurn, readOpportunities, toItem, toReport, type OpforReply, type WorldInput } from '../src/shared/aiWorld'
 import { startingCampaignAssets } from '../src/shared/assets/campaign'
 import { getGuidance } from '../src/shared/guidance'
 import { advanceGameTime, hoursBetween } from '../src/shared/mission'
@@ -99,8 +99,8 @@ describe('what each role is shown', () => {
     const lead = (target: string, expiresCycle: number) => ({ id: expiresCycle, kind: 'leads' as const, cycle: 0, missionType: 'raid', target, summary: 'x', expiresCycle, status: 'open' as const, createdAt: '', updatedAt: '' })
     const leads = JSON.parse(findOpportunitiesRequest({ ...input(0), guidance: getGuidance('seal'), briefer: getProfile('seal').briefer, reports: [], items: [lead('Old', 2), lead('Fresh', 4)], room: 3, leadCycle: 3 }).user.replace(/^[^{]*/, ''))
     expect(leads.whatThePlayersAlreadyHave.leads).toEqual([
-      { cycle: 0, type: 'raid', target: 'Old', status: 'stale: expired untaken, no longer on offer' },
-      { cycle: 0, type: 'raid', target: 'Fresh', status: 'open', openUntilCycle: 4 }
+      { id: 2, cycle: 0, type: 'raid', target: 'Old', status: 'stale: expired untaken, no longer on offer' },
+      { id: 4, cycle: 0, type: 'raid', target: 'Fresh', status: 'open', openUntilCycle: 4 }
     ])
     expect(request.user).toContain('"taskings": 1')
     expect(request.user).toContain('cooking smoke')
@@ -122,7 +122,7 @@ describe('what each role is shown', () => {
     expect(JSON.parse(request.user.replace(/^[^{]*/, '')).theTeamsNextMission).toEqual({ map: 'rtbf_nhuan_phu_tan' })
     expect(request.system).toContain('theTeamsNextMission')
     // The map named is kept; one that is not the campaign's falls back to the mission's map.
-    const item = { missionType: 'raid', target: 'x', grid: '06500540', summary: 's', reason: 'r' }
+    const item = { missionType: 'raid', target: 'x', grid: '06500540', summary: 's', basedOn: [], reason: 'r' }
     expect(toItem({ ...item, map: 'rtbf_thanh_thoi' }, 'rtbf_nhuan_phu_tan', maps).map).toBe('rtbf_thanh_thoi')
     expect(toItem({ ...item, map: 'rtbf_tien_giang' }, 'rtbf_nhuan_phu_tan', maps).map).toBe('rtbf_nhuan_phu_tan')
     expect(toReport({ source: 'agent-net', reliability: 'C', credibility: 3, map: 'rtbf_thanh_thoi', grid: '06000345', subject: 's', body: 'b', reason: 'r' }, 'rtbf_nhuan_phu_tan', maps).map).toBe('rtbf_thanh_thoi')
@@ -138,6 +138,24 @@ describe('what each role is shown', () => {
     expect(readOpforTurn('Orders follow')).toBeUndefined()
     expect(readOpportunities('{"reports":[],"items":[]}')).toEqual({ reports: [], items: [] })
     expect(readOpportunities('{"reports":[{"subject":"x"}],"items":[]}')).toBeUndefined()
+  })
+
+  it('shows the staff the newest reports by ref, and ties a lead only to reports it was shown', () => {
+    const held = Array.from({ length: 14 }, (_, i) => ({ id: 14 - i, cycle: 1, source: 'pru', reliability: 'B' as const, credibility: 2 as const, subject: `Report ${14 - i}`, body: 'b', createdAt: '', gameTime: '1968-03-01T06:00' }))
+    const lead = { id: 1, kind: 'leads' as const, cycle: 1, missionType: 'raid', target: 'x', summary: 's', basis: [14], status: 'open' as const, createdAt: '', updatedAt: '' }
+    const view = JSON.parse(findOpportunitiesRequest({ ...input(0), guidance: getGuidance('seal'), briefer: getProfile('seal').briefer, reports: [...held].reverse(), items: [lead], room: 3, wantChoice: { live: 1, wanted: 1 } }).user.replace(/^[^{]*/, ''))
+    // The twelve newest, whatever order they came in, each with its ref and when it was filed.
+    expect(view.whatThePlayersAlreadyHave.recentReports.map((r: { ref: string }) => r.ref)).toEqual(held.slice(0, 12).map((r) => `R${r.id}`))
+    expect(view.whatThePlayersAlreadyHave.recentReports[0]).toMatchObject({ filed: '1968-03-01T06:00' })
+    expect(view.whatThePlayersAlreadyHave.leads[0].restsOn).toEqual(['R14'])
+    expect(view.theTeamWantsAChoice).toEqual({ liveLeadsOnTheNextMissionsMap: 1, offerAtLeast: 1 })
+    // R1 was not shown (too old), so it is dropped; N1 is the first report of the same answer.
+    const item = { missionType: 'raid', target: 'x', grid: null, summary: 's', basedOn: ['R14', ' r13 ', 'R1', 'N1', 'N5', 'nonsense'], reason: 'r' }
+    expect(toItem(item, 'rtbf_tien_giang', [], held).basis).toEqual([14, 13])
+    const reports = [{ source: 'pru', reliability: 'B', credibility: 2, grid: null, subject: ' Courier seen ', body: 'At the ferry.', reason: 'r' }]
+    expect(newBasisOf(item, reports)).toEqual([{ subject: 'Courier seen', body: 'At the ferry.' }])
+    expect(matchNewBasis(newBasisOf(item, reports), [{ ...held[0]!, id: 20, subject: 'Courier seen', body: 'At the ferry.' }])).toEqual([20])
+    expect(matchNewBasis(newBasisOf(item, reports), held)).toEqual([])
   })
 })
 
@@ -216,8 +234,8 @@ describe('the living world, run by the AI service', () => {
         JSON.stringify({
           reports: [{ source: 'covey', reliability: 'B', credibility: 3, grid: '11600812', subject: 'Movement on the trail', body: 'Covey saw fresh tracks east of the river.', reason: 'The patrol moved there; the count is a guess.' }],
           items: [
-            { missionType: 'area-recon', target: 'Trail east of the river', grid: '11600812', summary: 'Confirm the movement Covey reported.', reason: 'Rests on the Covey report.' },
-            { missionType: 'wiretap', target: 'Trail junction', grid: null, summary: 'Tap the line.', reason: 'A second one.' }
+            { missionType: 'area-recon', target: 'Trail east of the river', grid: '11600812', summary: 'Confirm the movement Covey reported.', basedOn: ['N1'], reason: 'Rests on the Covey report.' },
+            { missionType: 'wiretap', target: 'Trail junction', grid: null, summary: 'Tap the line.', basedOn: ['R99'], reason: 'A second one.' }
           ]
         })
     }
@@ -381,6 +399,9 @@ describe('the living world, run by the AI service', () => {
     const after = briefing.get(id)
     expect(after.reports).toMatchObject([{ source: 'covey', reliability: 'B', credibility: 3, grid: '11600812', map: 'rtbf_oscar_eight', subject: 'Movement on the trail' }])
     expect(after.missions).toMatchObject([{ kind: 'tasking', missionType: 'area-recon', target: 'Trail east of the river', status: 'open' }])
+    // The tasking rests on the report proposed with it, now that the report is filed; the report is dated by the clock.
+    expect(after.missions[0]!.basis).toEqual([after.reports[0]!.id])
+    expect(after.reports[0]!.gameTime).toBe(missions.view(id)!.time)
     // The game master's reasons stay with the proposal; they are not part of what the players read.
     expect(JSON.stringify(after)).not.toContain('the count is a guess')
     expect(service.view(id)!.proposals.map((p) => p.status)).toEqual(['approved', 'approved', 'pending'])
@@ -399,5 +420,68 @@ describe('the living world, run by the AI service', () => {
     // Without it the request says nothing of the kind.
     const plain = findOpportunitiesRequest({ ...input(0), guidance: getGuidance('sog'), briefer: getProfile('sog').briefer, reports: [], items: [], room: 1 })
     expect(plain.user).not.toContain('theTeamHasNothingToWorkTo')
+    // A tasking is assigned, not chosen: the Ops Officer is never asked for a choice.
+    expect(calls[0]!.request.user).not.toContain('theTeamWantsAChoice')
+  })
+
+  it('gives a SEAL team a choice of leads, asking once more when too few come', async () => {
+    const seal = campaigns.create({ name: 'Reed', profileId: 'seal', aggressorId: 'vc', maps: ['rtbf_tien_giang'] }).id
+    const lead = (target: string, basedOn: string[]) => ({ missionType: 'raid', target, grid: '04000400', summary: 'Hit it.', basedOn, reason: 'r' })
+    const report = { source: 'pru', reliability: 'B', credibility: 2, grid: '04000400', subject: 'Tax collector', body: 'Sleeps at the hamlet.', reason: 'r' }
+    answers.findOpportunities = (call) =>
+      JSON.stringify(call.request.user.includes('fewer leads to choose from') ? { reports: [report], items: [lead('Hamlet', ['N1']), lead('Ferry', [])] } : { reports: [report], items: [lead('Hamlet', ['N1'])] })
+    expect(missions.view(seal)!.choice).toEqual({ live: 0, selected: false, wanted: 2 })
+    expect(await service.findOpportunities(seal, at(1))).toMatchObject({ ok: true, message: expect.stringContaining('2 leads') })
+    expect(calls).toHaveLength(2)
+    expect(calls[0]!.request.user).toContain('"offerAtLeast": 2')
+    service.approveAll(seal, at(2))
+    expect(missions.view(seal)!.choice).toEqual({ live: 2, selected: false, wanted: 0 })
+    // Once the team selects one it is planned to that one alone, and no more are wanted.
+    const briefing = new BriefingStore(campaigns)
+    const hamlet = briefing.get(seal).missions.find((m) => m.target === 'Hamlet')!
+    expect(hamlet.basis).toEqual([briefing.get(seal).reports[0]!.id])
+    briefing.updateMission(seal, hamlet.id, { status: 'accepted', updatedAt: at(3).toISOString() })
+    expect(missions.view(seal)!.choice).toEqual({ live: 1, selected: true, wanted: 0 })
+  })
+
+  it('withdraws a lead when a newer one on the same target replaces it, and needs no room for it', async () => {
+    const seal = campaigns.create({ name: 'Reed', profileId: 'seal', aggressorId: 'vc', maps: ['rtbf_tien_giang'] }).id
+    const lead = (target: string, replaces: number) => ({ missionType: 'raid', target, grid: '04000400', summary: 'Hit it.', basedOn: ['N1'], replaces, reason: 'r' })
+    const report = (subject: string) => ({ source: 'pru', reliability: 'B', credibility: 2, grid: '04000400', subject, body: 'Seen at the hamlet.', reason: 'r' })
+    answers.findOpportunities = () => JSON.stringify({ reports: [report('Old sighting')], items: [lead('Hamlet', 0), lead('Ferry', 0)] })
+    await service.findOpportunities(seal, at(1))
+    service.approveAll(seal, at(2))
+    const briefing = new BriefingStore(campaigns)
+    const hamlet = briefing.get(seal).missions.find((m) => m.target === 'Hamlet')!
+    // Fill the NILO's room to the limit, so only a replacement could get in.
+    for (const t of ['A', 'B', 'C']) briefing.addMission(seal, { kind: 'leads', cycle: 0, missionType: 'raid', target: t, summary: 's', map: 'rtbf_tien_giang', grid: '09000900', expiresCycle: 5, status: 'open', createdAt: '', updatedAt: '' })
+    expect(briefing.get(seal).missions.filter((m) => m.status === 'open')).toHaveLength(5)
+
+    answers.findOpportunities = (call) => {
+      expect(call.request.user).toContain(`"id": ${hamlet.id}`)
+      return JSON.stringify({ reports: [report('Fresh sighting')], items: [lead('Hamlet, sharper', hamlet.id), lead('Elsewhere', 999)] })
+    }
+    await service.findOpportunities(seal, at(3))
+    const proposals = service.view(seal)!.proposals.filter((p) => p.status === 'pending')
+    expect(proposals.map((p) => [p.summary, p.problem])).toEqual([
+      ['Intel report: Fresh sighting', ''],
+      [`New lead: Hamlet, sharper (replaces #${hamlet.id})`, ''],
+      // An id that is no open lead of the team's is ignored: this one needs room, and there is none.
+      ['New lead: Elsewhere', 'The NILO already has 5 active leads (the guidance allows 5).']
+    ])
+    service.approveAll(seal, at(4))
+    const after = briefing.get(seal).missions
+    expect(after.find((m) => m.id === hamlet.id)).toMatchObject({ status: 'cancelled', response: 'Replaced by a newer lead on newer intel: Hamlet, sharper.' })
+    expect(after.find((m) => m.target === 'Hamlet, sharper')).toMatchObject({ status: 'open', basis: [briefing.get(seal).reports.find((r) => r.subject === 'Fresh sighting')!.id] })
+  })
+
+  it('asks the NILO for a choice once per mission, so a short answer is not paid for again on every press', async () => {
+    const seal = campaigns.create({ name: 'Reed', profileId: 'seal', aggressorId: 'vc', maps: ['rtbf_tien_giang'] }).id
+    answers.findOpportunities = () => JSON.stringify({ reports: [], items: [{ missionType: 'raid', target: 'Hamlet', grid: '04000400', summary: 'Hit it.', basedOn: [], reason: 'r' }] })
+    await service.findOpportunities(seal, at(1))
+    // Asked, and asked once more for the choice; one lead came both times.
+    expect(calls).toHaveLength(2)
+    service.approveAll(seal, at(2))
+    expect(missions.view(seal)!.choice).toEqual({ live: 1, selected: false, wanted: 0 })
   })
 })

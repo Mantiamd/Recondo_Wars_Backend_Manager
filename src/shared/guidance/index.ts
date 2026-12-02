@@ -10,6 +10,7 @@ import type { ProfileId } from '../profiles'
 //   missionTypes  what a lead or tasking can be
 //   rules         maxActive: open + accepted leads/taskings allowed at once
 //                 leadLifetimeCycles: cycles before an untaken lead goes stale (null = never; taskings don't expire)
+//                 minOnOffer: live leads the team should have to choose from (leads only)
 //   guidance      free-text rules and narrative direction, in order. Empty until the campaign author writes them.
 //   order         the form of the order given to the team: MACV-SOG and the SEAL Teams wrote theirs differently
 
@@ -39,7 +40,9 @@ export interface BriefingGuidance {
   // relay site) and report back to base while the team is in the field. A person writes these reports.
   enablers: string[]
   missionTypes: GuidanceChoice[]
-  rules: { maxActive: number; leadLifetimeCycles: number | null }
+  // minOnOffer (leads only): how many live leads the briefing officer tries to have on the mission's map when the team
+  // comes to choose, so the choice is a real one. The staff are asked again when fewer come in.
+  rules: { maxActive: number; leadLifetimeCycles: number | null; minOnOffer?: number }
   guidance: string[]
   // The form of the order the team is given before a mission, as that unit wrote it in the period.
   order: OrderFormat

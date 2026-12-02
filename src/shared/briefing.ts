@@ -1,6 +1,7 @@
 import type { CampaignSummary } from './campaign'
 import { getGuidance, type BriefingGuidance } from './guidance'
 import { getProfile, type BrieferRole } from './profiles'
+import { formatGameTime, hoursBetween, isGameTime } from './mission'
 import { normalizeGrid } from './rw2/contract'
 
 // Intel reports and missions from the briefing officer (NILO for SEAL Teams, Ops Officer for MACV-SOG; decision
@@ -40,6 +41,9 @@ export interface IntelReport {
   grid?: string
   subject: string
   body: string
+  // The game time it was filed at: the clock of the team's mission when the staff wrote it, else the campaign's.
+  // Missing on reports from before schema step 13; those are dated by cycle only.
+  gameTime?: string
   createdAt: string
 }
 export type NewIntelReport = Pick<IntelReport, 'source' | 'reliability' | 'credibility' | 'map' | 'grid' | 'subject' | 'body'>
@@ -61,6 +65,9 @@ export interface MissionItem {
   map?: string
   grid?: string
   summary: string
+  // The intel reports it rests on, by id (schema step 13), so the team can weigh the intel behind each lead. A report
+  // since deleted is simply not found.
+  basis?: number[]
   // Leads only: the last cycle the lead can still be picked up.
   expiresCycle?: number
   status: MissionStatus
@@ -69,7 +76,7 @@ export interface MissionItem {
   createdAt: string
   updatedAt: string
 }
-export type NewMissionItem = Pick<MissionItem, 'missionType' | 'target' | 'map' | 'grid' | 'summary' | 'expiresCycle' | 'team'>
+export type NewMissionItem = Pick<MissionItem, 'missionType' | 'target' | 'map' | 'grid' | 'summary' | 'expiresCycle' | 'team' | 'basis'>
 
 // Whether an item is this team's: its own, or one for no team in particular.
 export const forTeam = (item: Pick<MissionItem, 'team'>, team: number | undefined): boolean => team === undefined || item.team === undefined || item.team === team
@@ -119,6 +126,42 @@ export function grade(report: Pick<IntelReport, 'reliability' | 'credibility'>):
   return `${report.reliability}-${report.credibility}`
 }
 
+// How good a grade is, lower being better: reliability first, then credibility. F and 6 (cannot be judged) count
+// as the weakest of their kind.
+export const gradeRank = (report: Pick<IntelReport, 'reliability' | 'credibility'>): number =>
+  RELIABILITY.findIndex((r) => r.id === report.reliability) * 10 + report.credibility
+
+// The reports a lead or tasking rests on, best graded first, then newest. Reports since deleted are left out.
+export function intelBehind(item: Pick<MissionItem, 'basis'>, reports: IntelReport[]): IntelReport[] {
+  const ids = new Set(item.basis ?? [])
+  return reports.filter((r) => ids.has(r.id)).sort((a, b) => gradeRank(a) - gradeRank(b) || b.id - a.id)
+}
+
+// How old a report is, as the team would say it: by game time when both are known ("2 days old", "6 hours old"),
+// else by cycle.
+export function intelAge(report: Pick<IntelReport, 'gameTime' | 'cycle'>, now: { gameTime?: string; cycle: number }): string {
+  if (report.gameTime && now.gameTime && isGameTime(report.gameTime) && isGameTime(now.gameTime)) {
+    const hours = hoursBetween(report.gameTime, now.gameTime)
+    if (hours < 1) return 'new'
+    if (hours < 36) return `${hours} hour${hours === 1 ? '' : 's'} old`
+    return `${Math.round(hours / 24)} days old`
+  }
+  const cycles = now.cycle - report.cycle
+  return cycles <= 0 ? 'this cycle' : `${cycles} cycle${cycles === 1 ? '' : 's'} old`
+}
+
+// One line per report behind a lead, for the screens and the boards: "B-2, 2 days old (filed 3 Mar 1968, 0400): subject".
+export function intelLines(item: Pick<MissionItem, 'basis'>, reports: IntelReport[], now: { gameTime?: string; cycle: number }): string[] {
+  return intelBehind(item, reports).map((r) => `${grade(r)}, ${intelAge(r, now)}${r.gameTime ? ` (filed ${formatGameTime(r.gameTime)})` : ''}: ${r.subject}`)
+}
+
+// Report ids as stored: whole numbers above 0, each once, at most 12.
+export function cleanBasis(value: unknown): number[] | undefined {
+  if (!Array.isArray(value)) return undefined
+  const ids = [...new Set(value.filter((v): v is number => typeof v === 'number' && Number.isInteger(v) && v > 0))].slice(0, 12)
+  return ids.length > 0 ? ids : undefined
+}
+
 function text(value: unknown, label: string, max: number, required: boolean): Checked<string | undefined> {
   const s = typeof value === 'string' ? value.trim() : value === undefined || value === null ? '' : undefined
   if (s === undefined) return { problem: `${label} must be text.` }
@@ -146,7 +189,8 @@ function record(value: unknown): Record<string, unknown> | undefined {
   return typeof value === 'object' && value !== null ? (value as Record<string, unknown>) : undefined
 }
 
-export function prepareReport(value: unknown, campaign: CampaignSummary, now = new Date()): Checked<Omit<IntelReport, 'id'>> {
+// `gameTime` is the clock the report is filed at (the team's mission clock); the campaign's clock when not given.
+export function prepareReport(value: unknown, campaign: CampaignSummary, now = new Date(), gameTime?: string): Checked<Omit<IntelReport, 'id'>> {
   const input = record(value)
   if (!input) return { problem: 'No report was given.' }
   const guidance = getGuidance(campaign.profileId)
@@ -168,6 +212,7 @@ export function prepareReport(value: unknown, campaign: CampaignSummary, now = n
       ...where.value,
       subject: subject.value!,
       body: body.value!,
+      ...(isGameTime(gameTime ?? campaign.gameTime) ? { gameTime: gameTime ?? campaign.gameTime } : {}),
       createdAt: now.toISOString()
     }
   }
@@ -234,6 +279,7 @@ export function prepareMission(
       target: target.value!,
       ...where.value,
       summary: summary.value!,
+      ...(cleanBasis(input.basis) ? { basis: cleanBasis(input.basis) } : {}),
       expiresCycle,
       status: 'open',
       createdAt: stamp,
@@ -243,14 +289,15 @@ export function prepareMission(
 }
 
 // open → accepted / declined / cancelled; accepted → complete / cancelled; declined → open (reissued) / cancelled.
-// A stale lead can only be withdrawn.
+// A selected lead can be put back on offer (open) while the team changes its mind before the mission is planned; the
+// S-3 Shop offers that only then. A stale lead can only be withdrawn.
 export function allowedResponses(item: MissionItem, cycle: number): MissionStatus[] {
   if (isStale(item, cycle)) return ['cancelled']
   switch (item.status) {
     case 'open':
       return ['accepted', 'declined', 'cancelled']
     case 'accepted':
-      return ['complete', 'cancelled']
+      return item.kind === 'leads' ? ['complete', 'open', 'cancelled'] : ['complete', 'cancelled']
     case 'declined':
       return ['open', 'cancelled']
     default:

@@ -1,6 +1,6 @@
 import type { AfterActionReport } from './afterAction'
 import { journalOf, type StoryEntry } from './aiStory'
-import { forTeam, grade, isActive, statusLabel, type IntelReport, type MissionItem } from './briefing'
+import { forTeam, grade, intelLines, isActive, statusLabel, type IntelReport, type MissionItem } from './briefing'
 import type { CampaignSummary } from './campaign'
 import { DESTROYED_THINGS, HOW_WORDS, questionsFor, type DebriefQuestion } from './debrief'
 import { choiceLabel, type BriefingGuidance } from './guidance'
@@ -73,6 +73,8 @@ export interface BoardItem {
   issuedCycle: number
   expiresCycle?: number
   response?: string
+  // The reports it rests on, one line each: grade, age and subject (intelLines). Every report is on every board.
+  intel?: string[]
 }
 
 export interface BoardReport {
@@ -229,7 +231,8 @@ export function teamBoard(sources: BoardSources, team: number, stamp: BoardStamp
       active: isActive(item, leadCycle),
       issuedCycle: item.cycle,
       ...(item.expiresCycle !== undefined ? { expiresCycle: item.expiresCycle } : {}),
-      ...optional('response', item.response)
+      ...optional('response', item.response),
+      ...(intelLines(item, sources.reports, { gameTime: inHand?.time ?? campaign.gameTime, cycle: leadCycle }).length > 0 ? { intel: intelLines(item, sources.reports, { gameTime: inHand?.time ?? campaign.gameTime, cycle: leadCycle }) } : {})
     })),
     reports: sources.reports.map((r) => ({
       id: r.id,

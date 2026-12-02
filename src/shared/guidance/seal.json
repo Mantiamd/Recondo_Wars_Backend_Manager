@@ -1,7 +1,7 @@
 {
   "profileId": "seal",
-  "status": "placeholder",
-  "summary": "Placeholder guidance. To be replaced with the rules for how the NILO develops intel and offers leads.",
+  "status": "active",
+  "summary": "The NILO works up leads from the agent nets, ralliers, prisoners and river traffic and keeps a few on offer at once. The platoon chooses which to run, mostly by how good and how fresh the intel behind each one is; old intel is seldom chased.",
   "intelSources": [
     {
       "id": "agent-net",
@@ -73,7 +73,8 @@
   ],
   "rules": {
     "maxActive": 5,
-    "leadLifetimeCycles": 2
+    "leadLifetimeCycles": 2,
+    "minOnOffer": 2
   },
   "guidance": [],
   "order": {

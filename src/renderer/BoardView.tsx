@@ -757,6 +757,16 @@ export function BoardView({ board, onMark }: { board: TeamBoard; onMark?: SendMa
                 {item.expiresCycle !== undefined ? `, good until cycle ${item.expiresCycle}` : ''}
               </p>
               <p style={{ whiteSpace: 'pre-wrap' }}>{item.summary}</p>
+              {item.intel && item.intel.length > 0 && (
+                <div className="muted">
+                  Intel behind it:
+                  <ul>
+                    {item.intel.map((line, i) => (
+                      <li key={i}>{line}</li>
+                    ))}
+                  </ul>
+                </div>
+              )}
               {item.response && <p className="muted">{item.response}</p>}
             </div>
           ))

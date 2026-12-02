@@ -12,7 +12,7 @@ import { toPairs } from './sqf/pairs'
 // own fields and settings. missionCatalog.json says which answers each system takes (`answers`). The model gives
 // places and words; the app writes every field, checks it the way RW_2 will, and leaves out what would not work.
 
-export const ANSWERS = ['targetGrid', 'sites', 'startGrid', 'endGrid', 'waypoints', 'haltAt', 'loop', 'stages', 'prisoners', 'informant', 'person'] as const
+export const ANSWERS = ['targetGrid', 'sites', 'startGrid', 'endGrid', 'waypoints', 'haltAt', 'loop', 'stages', 'people', 'informant'] as const
 export type AnswerKind = (typeof ANSWERS)[number]
 
 const CATALOG = catalog.systems as { id: string; answers?: string[] }[]
@@ -32,7 +32,8 @@ export interface DraftedStage {
 }
 export interface DraftedPrisoner {
   classname: string
-  name: string | null
+  // Older answers only: a name for a prisoner with no face. The app no longer asks for one.
+  name?: string | null
   // A face id from the people given (cast.ts), and what he is in this campaign.
   person?: string | null
   role?: string | null
@@ -50,8 +51,10 @@ export interface DraftedLine {
   payment: string | null
   tipAbout: string | null
 }
+// Who the informant is comes in the instruction's own person answer (DraftedAnswers.person); person, role and name here
+// are read only from older answers.
 export interface DraftedInformant {
-  name: string
+  name?: string | null
   person?: string | null
   role?: string | null
   lines: DraftedLine[]
@@ -65,7 +68,11 @@ export interface DraftedAnswers {
   stages?: DraftedStage[] | null
   prisoners?: DraftedPrisoner[] | null
   informant?: DraftedInformant | null
-  person?: DraftedPerson | null
+  // The men with character faces: a POW camp's prisoners, one each; HVT, Bright Light and Kit Carson's own man, one
+  // entry with no classname. Older answers gave prisoners, and person as an object or with role, instead.
+  people?: DraftedPrisoner[] | null
+  person?: string | DraftedPerson | null
+  role?: string | null
 }
 
 // --- The data the author gives ------------------------------------------------------------------------------------
@@ -108,28 +115,20 @@ export function answerSchema(profileId?: ProfileId, stashCards: string[] = []): 
         waitSeconds: { type: 'integer', description: 'A drop only: seconds the truck waits. 0 otherwise.' }
       })
     },
-    prisoners: {
+    // One list for every man with a character face, so the planner's instruction holds no more fields than before the
+    // faces: with prisoners, person and role apart the API refused the schema as too large a grammar (simulated SEAL run
+    // of 2 December 2026). The class is plain text, checked by applyAnswers.
+    people: {
       type: 'array',
-      description: 'Only for POW: who is held, at least one. Empty for every other system.',
+      description: `Only for POW, HVT, Bright Light and Kit Carson; empty for every other system. POW: who is held, at least one, each with a classname. HVT, Bright Light, Kit Carson: one entry for the HVT, the downed airman or the informant, classname empty.`,
       items: obj({
-        classname: { type: 'string', enum: prisonersFor(profileId), description: `What he is, from the list: ${prisonerClasses(profileId).map((p) => `${p.classname} ${p.who} (${p.people})`).join('; ')}.` },
-        person: text('Who he is: a person id from people (an American face for an American, a Vietnamese one for a Vietnamese prisoner). Empty lets the app choose a new face.'),
-        role: text('What he is in this campaign, e.g. "Captain, US Army, district advisor" or "hamlet chief who passed us word". Empty for a returning person keeps the role he had.'),
-        name: text('Empty. Only used when no face is left for him.')
+        classname: text(`POW only: what he is, one classname from this list exactly as written: ${prisonerClasses(profileId).map((p) => `${p.classname} ${p.who} (${p.people})`).join('; ')}. Empty for the others.`),
+        person: text('Who he is: a person id from people (an American face for an American prisoner or a downed airman, a Vietnamese one for a Vietnamese prisoner, an HVT or an informant). Empty lets the app choose a new face.'),
+        role: text('What he is in this campaign: e.g. "Captain, US Army, district advisor"; for an HVT his post and standing; for a downed airman his service, rank and seat in the aircraft; for an informant what he is (a former VC who came over, a hamlet chief). Empty for a returning person keeps the role he had.')
       })
-    },
-    person: {
-      ...obj({
-        person: text('Who he is: a person id from people. Empty lets the app choose a new face.'),
-        role: text('What he is in this campaign: for an HVT his post and standing, for a downed airman his service, rank and seat in the aircraft. Empty for a returning person keeps the role he had.')
-      }),
-      description: 'Only for HVT and Bright Light: the HVT, or the downed airman. For every other system give empty text.'
     },
     informant: {
       ...obj({
-        name: text('Empty. Only used when no face is left for him.'),
-        person: text('Who he is: a Vietnamese person id from people. Empty lets the app choose a new face.'),
-        role: text('What he is: a former VC who came over, a hamlet chief, a fisherman who hears things... Empty for a returning person keeps the role he had.'),
         lines: {
           type: 'array',
           description: 'What the players can ask him and what he answers, in the order they open up.',
@@ -143,7 +142,7 @@ export function answerSchema(profileId?: ProfileId, stashCards: string[] = []): 
           })
         }
       }),
-      description: 'Only for Kit Carson: the informant. For every other system give an empty name and no lines.'
+      description: 'Only for Kit Carson: what the informant says. For every other system give no lines.'
     }
   }
 }
@@ -178,6 +177,10 @@ export interface Answered {
   // The people it holds who were given a character face.
   people?: CastPerson[]
 }
+
+// The instruction's own man (HVT, airman, informant), from the flat person and role, or an older answer's object.
+const whoOf = (answers: DraftedAnswers): { person?: string | null; role?: string | null } =>
+  answers.people?.[0] ?? (typeof answers.person === 'object' && answers.person !== null ? answers.person : { person: answers.person, role: answers.role })
 
 // One instruction's answers, as settings and fields.
 export function applyAnswers(system: string, answers: DraftedAnswers, ctx: AnswerContext): Answered {
@@ -222,10 +225,11 @@ export function applyAnswers(system: string, answers: DraftedAnswers, ctx: Answe
     if (chosen.person) people.push(chosen.person)
     return chosen
   }
-  if (takes.includes('prisoners')) {
+  if (takes.includes('people') && system === 'pow') {
     const classes = prisonerClasses(ctx.profileId)
-    const held = (answers.prisoners ?? []).filter((p) => classes.some((c) => c.classname === p.classname))
-    const unknown = (answers.prisoners ?? []).length - held.length
+    const given = answers.people ?? answers.prisoners ?? []
+    const held = given.filter((p) => classes.some((c) => c.classname === p.classname?.trim()))
+    const unknown = given.length - held.length
     if (unknown > 0) out.problems.push(`${unknown} prisoner(s) not in the list of who may be held were left out`)
     if (held.length === 0) out.fatal = 'a POW camp needs at least one prisoner from the list'
     else
@@ -247,9 +251,9 @@ export function applyAnswers(system: string, answers: DraftedAnswers, ctx: Answe
     else {
       const informants = INFORMANTS.length > 0 ? INFORMANTS : []
       if (informants.length > 0) out.overrides.class = informants[Math.floor(ctx.random() * informants.length) % informants.length]!
-      const chosen = chooseFor({ system }, informant, 'the informant')
+      const chosen = chooseFor({ system }, informant.person ? informant : whoOf(answers), 'the informant')
       const name = chosen.person?.name ?? (informant.name?.trim().slice(0, 60) || '')
-      if (!name) out.fatal = 'an informant needs a name and something to say'
+      if (!name) out.fatal = 'no face is left for the informant'
       else {
         out.overrides.name = name
         if (chosen.face && has(system, 'face')) out.overrides.face = chosen.face.face
@@ -263,7 +267,7 @@ export function applyAnswers(system: string, answers: DraftedAnswers, ctx: Answe
   const personKeys = system === 'hvt' ? ['hvtName', 'hvtFace', 'hvtSpeaker'] : system === 'brightlight' ? ['pilotName', 'pilotFace', 'pilotSpeaker'] : undefined
   if (personKeys) {
     const [nameKey, faceKey, speakerKey] = personKeys as [string, string, string]
-    const chosen = chooseFor({ system }, answers.person ?? {}, system === 'hvt' ? 'the HVT' : 'the airman')
+    const chosen = chooseFor({ system }, whoOf(answers), system === 'hvt' ? 'the HVT' : 'the airman')
     if (chosen.person && has(system, nameKey)) out.overrides[nameKey] = chosen.person.name
     if (chosen.face && has(system, faceKey)) out.overrides[faceKey] = chosen.face.face
     if (chosen.speaker && has(system, speakerKey)) out.overrides[speakerKey] = chosen.speaker

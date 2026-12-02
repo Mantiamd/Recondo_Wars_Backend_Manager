@@ -6,7 +6,8 @@ import { entitySites, recentMissions, type PastMission } from '../shared/variety
 import { castOf, type CastEntry } from '../shared/cast'
 import { afterActionReport, mergeReports, taskingOutcome, type AfterActionReport } from '../shared/afterAction'
 import { getProfile } from '../shared/profiles'
-import { isActive, onMap } from '../shared/briefing'
+import { isActive, onMap, type MissionItem } from '../shared/briefing'
+import { getGuidance } from '../shared/guidance'
 import { isObjective, taskType } from '../shared/rules'
 import { BriefingStore } from './storage/briefingStore'
 import { createHash } from 'node:crypto'
@@ -81,6 +82,11 @@ interface Row {
   status: Mission['status']
   data: string
 }
+
+// The setting that says the staff were asked for leads for one team's mission, and its value for a mission: the team,
+// the mission's first cycle and its map, so a new mission, another team or a change of map asks again.
+const LEADS_ASKED = 'leads:asked'
+const leadsAskedFor = (mission: Mission, team: number | undefined): string => `${team ?? ''}:${firstCycleOf(mission)}:${mission.map}`
 
 export class MissionService {
   constructor(
@@ -294,6 +300,30 @@ export class MissionService {
   }
 
   // Compares the Campaign ID on the mission's RW Core module with this campaign's.
+  // Leads only: what the team has to choose from on the mission's map (MissionView.choice). Judged at the mission's
+  // first cycle, as the planner judges them.
+  // The staff are asked for more once per mission (markLeadsAsked): when they came back short, the team chooses from
+  // what there is rather than paying to ask again on every press.
+  private choiceOf(db: DatabaseSync, campaign: CampaignSummary, mission: Mission, items: MissionItem[], team: number | undefined): { choice?: MissionView['choice'] } {
+    if (getProfile(campaign.profileId).briefer.flow !== 'leads' || campaign.kind === 'single') return {}
+    const here = items.filter((m) => isActive(m, firstCycleOf(mission)) && (team === undefined || m.team === undefined || m.team === team) && onMap(m, mission.map))
+    const live = here.filter((m) => m.status === 'open').length
+    const selected = here.some((m) => m.status === 'accepted')
+    const asked = live > 0 && this.setting(db, LEADS_ASKED) === leadsAskedFor(mission, team)
+    const wanted = selected || asked ? 0 : Math.max(0, (getGuidance(campaign.profileId).rules.minOnOffer ?? 1) - live)
+    return { choice: { live, selected, wanted } }
+  }
+
+  // The briefing officer has been asked for leads for the working team's mission in hand (see choiceOf).
+  markLeadsAsked(campaignId: string): void {
+    const campaign = this.campaigns.get(campaignId)
+    if (!campaign) return
+    this.campaigns.withDb(campaignId, (db) => {
+      const mission = this.load(db, campaign)
+      db.prepare('INSERT INTO setting (key, value) VALUES (?, ?) ON CONFLICT (key) DO UPDATE SET value = excluded.value').run(LEADS_ASKED, leadsAskedFor(mission, this.workingTeam(db, campaignId)))
+    })
+  }
+
   private campaignIdProblem(folder: string | undefined, campaignId: string): string | undefined {
     if (folder === undefined || this.io.folderProblem(folder)) return undefined
     const text = this.io.readMissionFile(folder)
@@ -388,6 +418,7 @@ export class MissionService {
           return { id: t.id, name: nameOf('team', t.values), where }
         }),
       activeItems: briefing.missions.filter((m) => isActive(m, firstCycleOf(mission)) && (workingTeam === undefined || m.team === undefined || m.team === workingTeam) && onMap(m, mission.map)).length,
+      ...this.choiceOf(db, campaign, mission, briefing.missions, workingTeam),
       issues,
       folder,
       folderProblem: folder === undefined ? undefined : this.io.folderProblem(folder),

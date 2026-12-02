@@ -4,6 +4,7 @@ import {
   CREDIBILITY,
   defaultExpiry,
   grade,
+  intelLines,
   issueBlocked,
   LIMITS,
   RELIABILITY,
@@ -231,8 +232,12 @@ const ACTION_LABELS: Record<'leads' | 'tasking', Partial<Record<MissionStatus, s
 // The team answers; the briefer (Dev mode) reissues, closes or cancels.
 const PLAYER_ACTIONS: MissionStatus[] = ['accepted', 'declined']
 
-function MissionCard({ item, leadCycle, guidance, mode, teamName, mine, onRespond, onDelete, onShowOnMap }: {
+function MissionCard({ item, leadCycle, guidance, mode, teamName, mine, intel, canSelect, onRespond, onDelete, onShowOnMap }: {
   onShowOnMap?: (noteKey: string) => void
+  // The reports it rests on, one line each (intelLines).
+  intel: string[]
+  // Leads: whether the team may select it now (none is selected for its mission yet).
+  canSelect: boolean
   // The cycle a lead is judged at (see isStale in briefing.ts).
   leadCycle: number
   // The team it is for, when there is more than one; and whether that is the team being worked as.
@@ -247,7 +252,7 @@ function MissionCard({ item, leadCycle, guidance, mode, teamName, mine, onRespon
   const [noteFor, setNoteFor] = useState<MissionStatus>()
   const [note, setNote] = useState('')
   // Only the team it is for answers it.
-  const actions = mine ? allowedResponses(item, leadCycle).filter((s) => mode === 'dev' || PLAYER_ACTIONS.includes(s)) : []
+  const actions = mine ? allowedResponses(item, leadCycle).filter((s) => (mode === 'dev' || PLAYER_ACTIONS.includes(s)) && (s !== 'accepted' || item.kind !== 'leads' || canSelect)) : []
   const status = statusLabel(item, leadCycle)
   const closed = item.status === 'complete' || item.status === 'cancelled' || status === 'Stale'
 
@@ -283,6 +288,7 @@ function MissionCard({ item, leadCycle, guidance, mode, teamName, mine, onRespon
         </p>
       )}
       <p className="brief-body">{item.summary}</p>
+      <IntelBehind lines={intel} />
       {item.response && <p className="brief-response">Team: {item.response}</p>}
       {noteFor && (
         <label className="field">
@@ -312,6 +318,21 @@ function MissionCard({ item, leadCycle, guidance, mode, teamName, mine, onRespon
   )
 }
 
+// The reports a lead or tasking rests on, with their grade and age, so the team can weigh the intel behind it.
+export function IntelBehind({ lines }: { lines: string[] }) {
+  if (lines.length === 0) return <p className="muted">Intel behind it: none named.</p>
+  return (
+    <div className="muted">
+      Intel behind it:
+      <ul>
+        {lines.map((line, i) => (
+          <li key={i}>{line}</li>
+        ))}
+      </ul>
+    </div>
+  )
+}
+
 export function BriefingMissions({ campaign, profile, mode, title, onShowOnMap }: ScreenProps & { title: string }) {
   const { briefer } = profile
   const guidance = getGuidance(campaign.profileId)
@@ -324,12 +345,19 @@ export function BriefingMissions({ campaign, profile, mode, title, onShowOnMap }
   const [expires, setExpires] = useState(String(defaultExpiry(guidance, campaign.cycle) ?? ''))
   const [teams, setTeams] = useState<{ id: number; name: string }[]>([])
   const [working, setWorking] = useState<number>()
+  // The working team's mission: its clock (how old each report is) and whether a lead may still be selected for it.
+  const [now, setNow] = useState<string>()
+  const [choosing, setChoosing] = useState(false)
   useEffect(() => {
     void window.rwbm.mission(campaign.id).then((view) => {
       setTeams(view?.teams ?? [])
       setWorking(view?.workingTeam)
+      setNow(view?.time)
+      // One lead per mission. The player's flow has it selected before planning; one planned without (by the game
+      // master, or with none on offer then) can still be marked as the one run.
+      setChoosing(view?.choice !== undefined && !view.choice.selected)
     })
-  }, [campaign.id])
+  }, [campaign.id, briefing])
   const blocked = issueBlocked(campaign, briefing.missions, working, briefing.leadCycle)
 
   const issue = async () => {
@@ -351,7 +379,7 @@ export function BriefingMissions({ campaign, profile, mode, title, onShowOnMap }
         <h1>{title}</h1>
         <p className="muted">
           {briefer.flow === 'leads'
-            ? `The ${briefer.title} brings leads, each with a ${briefer.packet}. Pick one to plan or pass with a reason; an untaken lead goes stale.`
+            ? `The ${briefer.title} brings leads, each with a ${briefer.packet} and the intel behind it. Select the one to run before the mission is planned, or pass with a reason; an untaken lead goes stale.`
             : `The ${briefer.title} assigns the target area and mission type in a ${briefer.packet}. Accept it, or push back with a reason.`}
         </p>
         {message && <p className="error-text">✗ {message}</p>}
@@ -366,6 +394,8 @@ export function BriefingMissions({ campaign, profile, mode, title, onShowOnMap }
             mode={mode}
             teamName={teams.length > 1 && item.team !== undefined ? teams.find((t) => t.id === item.team)?.name : undefined}
             mine={forTeam(item, working)}
+            intel={intelLines(item, briefing.reports, { gameTime: now, cycle: briefing.leadCycle })}
+            canSelect={choosing}
             onRespond={(status, note) => respond(item.id, status, note)}
             onDelete={() => remove(item.id)}
           />
