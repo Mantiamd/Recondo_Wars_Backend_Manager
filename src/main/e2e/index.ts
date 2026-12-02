@@ -39,6 +39,7 @@ import { systemFor } from '../../shared/rw2/registry'
 import { directivesFor, EXIT_CODES, expectedAfter, NO_RESULT, parseRpt, resultsFromRpt, runFolderOf, simulateGame, writeDirectives, type Directive, type HarnessResults, type RptRun } from '../../shared/e2e/harness'
 import { analysePerf, judgeRow, parsePerf, perfMarkdown, perfRowName, type PerfAnalysis } from '../../shared/e2e/perf'
 import { perfCoverage, perfDraft, perfMapOf, type PerfCoverage } from '../../shared/e2e/perfMission'
+import { compositionsIn } from '../../shared/compositions'
 import { draftToMission } from '../../shared/aiDraft'
 import { writeSqf, type SqfValue } from '../../shared/sqf/codec'
 import { mapSet } from '../../shared/mapSets'
@@ -89,6 +90,9 @@ interface Options {
   contactDwell: number
   // perf: answer convoys and Logistics Routes as a planner would, so the app's road checks are what is tested.
   asPlanner: boolean
+  // Compositions in the performance test: 'some' gives each system that takes one a composition that fits (the default),
+  // 'all' puts every composition the campaign may use on the map once, 'none' keeps the mod's own sites.
+  compositions: 'some' | 'all' | 'none'
   // perf --at a,b: put each system at these 8-digit grids instead of patches it suits, so the app's moves off roads
   // and water are tested at ground chosen for it (the mortar-on-water fix, 2026-12-01).
   at?: string[]
@@ -163,6 +167,7 @@ function options(argv: string[]): Options {
     dwell: Math.max(25, Number(arg('dwell') ?? 60) || 60),
     contactDwell: Math.max(25, Number(arg('contact-dwell') ?? 120) || 120),
     asPlanner: flag('as-planner'),
+    compositions: flag('no-compositions') ? 'none' : arg('compositions') === 'all' ? 'all' : 'some',
     at: arg('at')?.split(',').map((x) => x.trim()).filter(Boolean),
     emplace: flag('emplace'),
     sensor: flag('sensor'),
@@ -784,8 +789,18 @@ async function main(): Promise<number> {
     const runs = opt.isolated ? wanted.map((x) => [x]) : [wanted]
     log(`Performance test: ${wanted.length} system(s), ${opt.copies} of each, ${runs.length} run(s) on ${opt.game}.`)
     for (const [k, systems] of runs.entries()) {
-      const plan = perfDraft(perfMap, { systems, copies: opt.copies, spacing: opt.spacing, profileId: opt.profile, asPlanner: opt.asPlanner, grids: opt.at })
+      const plan = perfDraft(perfMap, {
+        systems,
+        copies: opt.copies,
+        spacing: opt.spacing,
+        profileId: opt.profile,
+        asPlanner: opt.asPlanner,
+        grids: opt.at,
+        library: opt.compositions === 'none' ? [] : compositionsIn(assets.map((f) => f.faction), opt.profile),
+        everyComposition: opt.compositions === 'all' && k === 0
+      })
       report.perf.skipped.push(...plan.skipped)
+      if (plan.compositions.length > 0) notes.push(`Run ${k + 1}, compositions from the library: ${plan.compositions.join('; ')}.`)
       report.perf.helpers.push(...plan.helpers)
       let view = (await api.mission(id))!
       if (view.mission.status !== 'draft') {

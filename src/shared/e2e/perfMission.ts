@@ -4,6 +4,7 @@ import { isExcluded } from '../assets'
 import { ROUTE_MODES } from '../mapLibrary'
 import { distance, findRoute, flatSitesNear, gridOf, nearest, positionOf, type Point, type Route, type Terrain } from '../mapSearch'
 import { prisonersFor } from '../answers'
+import { fitsSystem, GENERIC_COMPOSITION, type Composition } from '../compositions'
 import type { DraftedInstruction, DraftReply } from '../aiDraft'
 import type { ProfileId } from '../profiles'
 
@@ -180,6 +181,13 @@ export interface PerfOptions {
   // Grids to put the systems at, as a planner would, in place of the patches: each system once at each grid (copies
   // is then ignored), so the app's own moves off roads and water (clearSpot) are what is tested at ground chosen for it.
   grids?: string[]
+  // The compositions this campaign may use (compositionsIn). Each system that takes one is given one that fits, a
+  // different one for each copy or grid in turn, so the author's compositions are spawned as a planner would use them.
+  // Hand-made wrecks are left out, as the planner never gets them. Empty or absent: the mod's own sites throughout.
+  library?: Composition[]
+  // Every composition in the library on the map once: those not already given to a system above each go to a patch of
+  // their own, as the first system their card names (or a Generic Composition when it names none).
+  everyComposition?: boolean
 }
 
 export interface PerfPlan {
@@ -190,6 +198,8 @@ export interface PerfPlan {
   helpers: string[]
   // Systems asked for that could not be placed, and why.
   skipped: string[]
+  // Which composition each instruction was given, as "name: id".
+  compositions: string[]
 }
 
 const g = (p: Point) => gridOf([Math.round(p[0]), Math.round(p[1])])
@@ -215,14 +225,37 @@ export function perfDraft(map: PerfMap, options: PerfOptions = {}): PerfPlan {
   const used = new Set<number>()
   // The hardest grounds first, so water and villages get the patches that have them.
   const order = ['edgeRoad', 'water', 'village', 'road', 'trail', 'flat', 'any']
-  const queue = systems.flatMap((id) => Array.from({ length: copies }, (_, n) => ({ id, n: n + 1 }))).sort((a, b) => order.indexOf(GROUND[a.id] ?? 'any') - order.indexOf(GROUND[b.id] ?? 'any'))
-  const placed: { id: string; n: number; at: Point; cell: Point }[] = []
+  // The compositions a system may be given: those whose card names it, and for a Generic Composition any (those whose
+  // card names it first).
+  const library = (options.library ?? []).filter((c) => c.state !== 'destroyed')
+  const fitting = (id: string) =>
+    id === GENERIC_COMPOSITION.id ? [...library].sort((a, b) => Number(b.fits.includes(id)) - Number(a.fits.includes(id))) : library.filter((c) => fitsSystem(c, id))
+  const siteFor = (id: string, n: number): string | undefined => {
+    const list = fitting(id)
+    return list.length > 0 ? list[(n - 1) % list.length]!.id : undefined
+  }
+  type Item = { id: string; n: number; composition?: string }
+  const byGround = (a: Item, b: Item) => order.indexOf(GROUND[a.id] ?? 'any') - order.indexOf(GROUND[b.id] ?? 'any')
+  const queue: Item[] = systems.flatMap((id) => Array.from({ length: copies }, (_, n) => ({ id, n: n + 1, composition: siteFor(id, n + 1) }))).sort(byGround)
+  const placed: (Item & { at: Point; cell: Point })[] = []
   const given = (options.grids ?? []).map((grid) => ({ grid, at: gridPoint(grid) }))
   for (const bad of given.filter((x) => !x.at)) skipped.push(`${bad.grid}: not an 8-digit grid.`)
   const pinned = given.filter((x): x is { grid: string; at: Point } => x.at !== undefined)
   if (pinned.length > 0) {
     queue.length = 0
-    for (const id of systems) for (const [n, x] of pinned.entries()) placed.push({ id, n: n + 1, at: x.at, cell: x.at })
+    for (const id of systems) for (const [n, x] of pinned.entries()) placed.push({ id, n: n + 1, composition: siteFor(id, n + 1), at: x.at, cell: x.at })
+    if (options.everyComposition) skipped.push('Every composition: not with --at, which puts only the systems asked for at the grids given.')
+  } else if (options.everyComposition) {
+    // The rest of the library, each composition as the first system its card names that the app can build.
+    const taken = new Set(queue.map((x) => x.composition))
+    const counts = new Map(systems.map((id) => [id, copies]))
+    for (const c of library.filter((x) => !taken.has(x.id))) {
+      const id = c.fits.find((s) => PERF_TESTED.includes(s)) ?? GENERIC_COMPOSITION.id
+      const n = (counts.get(id) ?? 0) + 1
+      counts.set(id, n)
+      queue.push({ id, n, composition: c.id })
+    }
+    queue.sort(byGround)
   }
   for (const item of queue) {
     const ground = options.asPlanner && item.id === 'logisticsRoute' ? 'road' : (GROUND[item.id] ?? 'any')
@@ -242,8 +275,10 @@ export function perfDraft(map: PerfMap, options: PerfOptions = {}): PerfPlan {
     used.add(found.i)
     placed.push({ ...item, at: found.at, cell: cells[found.i]! })
   }
-  // The tour goes in the order the systems were asked for.
-  placed.sort((a, b) => systems.indexOf(a.id) - systems.indexOf(b.id) || a.n - b.n)
+  // The tour goes in the order the systems were asked for, then any added for the rest of the library.
+  const rank = (id: string) => (systems.includes(id) ? systems.indexOf(id) : systems.length + PERF_TESTED.indexOf(id))
+  placed.sort((a, b) => rank(a.id) - rank(b.id) || a.n - b.n)
+  const several = new Set(placed.filter((x, i) => placed.findIndex((y) => y.id === x.id) !== i).map((x) => x.id))
 
   const instructions: DraftedInstruction[] = []
   const contacts: string[] = []
@@ -255,9 +290,11 @@ export function perfDraft(map: PerfMap, options: PerfOptions = {}): PerfPlan {
     const k = Math.min(metres, d) / d
     return d < 200 ? [p[0] + metres, p[1]] : [p[0] + (centre[0] - p[0]) * k, p[1] + (centre[1] - p[1]) * k]
   }
-  for (const { id, n, at } of placed) {
-    const name = copies > 1 || pinned.length > 1 ? `Perf ${id} ${n}` : `Perf ${id}`
-    const base: DraftedInstruction = { system: id, name, grid: g(at), targetGrid: null, faction: null, tier: null, entityId: null, reason: 'Performance test.' }
+  const compositions: string[] = []
+  for (const { id, n, at, composition } of placed) {
+    const name = copies > 1 || pinned.length > 1 || several.has(id) ? `Perf ${id} ${n}` : `Perf ${id}`
+    const base: DraftedInstruction = { system: id, name, grid: g(at), targetGrid: null, faction: null, tier: null, entityId: null, composition: composition ?? null, compositionTarget: null, reason: 'Performance test.' }
+    if (composition) compositions.push(`${name}: ${composition}`)
     const route = (mode: 'vehicle' | 'boat') => map.route(at, away(at), mode)
     const along = (r: Route | undefined, count: number) => (r ? Array.from({ length: count }, (_, k) => r.points[Math.floor(((k + 1) * (r.points.length - 1)) / (count + 1))]!).map(g) : [])
     switch (id) {
@@ -325,13 +362,14 @@ export function perfDraft(map: PerfMap, options: PerfOptions = {}): PerfPlan {
       contacts.push(g(at))
       const helper = `${name} spotter`
       helpers.push(helper)
-      instructions.push({ ...base, system: SPOTTER, name: helper, grid: g([at[0] + 150, at[1]]) })
+      instructions.push({ ...base, system: SPOTTER, name: helper, grid: g([at[0] + 150, at[1]]), composition: null })
     }
   }
   return {
     reply: { title: 'Performance test', concept: `One of each RW_2 system${copies > 1 ? ` (${copies} copies each)` : ''}, visited in turn to measure the server's load.`, instructions },
     contacts,
     helpers,
-    skipped
+    skipped,
+    compositions
   }
 }

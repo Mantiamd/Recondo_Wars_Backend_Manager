@@ -126,6 +126,8 @@ the runner takes it, and the `-TimeoutMin` the run needs.
 | `--spacing <m>` | Metres between patches (default 1200). |
 | `--as-planner` | Convoys and Logistics Routes written roughly, as the AI planner would (straight-line convoy points, a drop on any road, no exit chosen), so the app's road checks fix them and are what the run tests. Without it the driver lays them out on good roads itself. |
 | `--at g1,g2` | Each system once at each of these 8-digit grids, as a planner might put it, instead of on ground the driver picked; `--copies` is ignored. The app's moves off roads and water (`clearSpot`) are then what the run tests. |
+| `--compositions all` | Every composition in the library that the campaign may use is put on the map once (each on its own patch, as the first system its card names, or a Generic Composition), besides the systems asked for. Without it each system that takes a composition is given one that fits, a different one per copy, and the report lists which. Not with `--at`. |
+| `--no-compositions` | The mod's own sites throughout, with no composition from the library. |
 | `--dwell <s>`, `--contact-dwell <s>` | Seconds at each visit (default 60) and each contact (default 120), when the runner takes `-PerfFile`. |
 
 Only `--game rw2-server` measures the server; single player measures this PC. The server-test rules above still

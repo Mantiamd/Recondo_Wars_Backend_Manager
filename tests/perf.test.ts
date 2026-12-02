@@ -14,6 +14,7 @@ import { writeImport } from '../src/shared/rw2/importDocument'
 import { emptyWorld } from '../src/shared/world'
 import { MapStore } from '../src/main/storage/mapStore'
 import { MapTools } from '../src/main/mapTools'
+import { compositionsIn } from '../src/shared/compositions'
 import { seedBundledMaps } from '../src/main/mapLibrary'
 
 // Lines as the dedicated server wrote them in run 20261124_045142 (day 1), cut down.
@@ -228,6 +229,47 @@ describe('the performance mission on Tien Giang', () => {
     expect(plan.reply.instructions.filter((i) => i.system === 'convoy')).toHaveLength(3)
     expect(plan.contacts).toHaveLength(3)
     expect(plan.skipped).toEqual(['nonsense: not a system the app can build from a grid.'])
+  })
+
+  it("gives each system that takes a composition one from the author's library, a different one per copy", () => {
+    const terrain = tools.terrain('rtbf_tien_giang')!
+    const library = compositionsIn(['nva', 'vc'], 'seal')
+    const plan = perfDraft(perfMapOf(terrain), { systems: ['destroy', 'footPatrol', 'generic'], copies: 3, library })
+    const destroys = plan.reply.instructions.filter((i) => i.system === 'destroy')
+    expect(new Set(destroys.map((i) => i.composition)).size).toBe(3)
+    for (const i of destroys) expect(library.find((c) => c.id === i.composition)?.fits).toContain('destroy')
+    expect(plan.reply.instructions.filter((i) => i.system === 'footPatrol').every((i) => i.composition === null)).toBe(true)
+    expect(plan.compositions).toHaveLength(6)
+    const { mission, dropped } = draftToMission(plan.reply, { ...emptyMission(1, 'rtbf_tien_giang'), guidance: '' }, startingCampaignAssets('nva_vc'), emptyWorld(), 'seal', undefined, {
+      random: () => 0,
+      everySystem: true,
+      clearSpot: (p, r, g) => tools.clearSpot('rtbf_tien_giang', p, r, g)
+    })
+    const sited = mission.instructions.filter((i) => i.composition)
+    expect(sited, dropped.join('; ')).toHaveLength(6)
+    for (const i of sited) expect(JSON.parse(i.extra.composition!).length).toBeGreaterThan(0)
+    // Without a library the mod's own sites, as before.
+    expect(perfDraft(perfMapOf(terrain), { systems: ['destroy'] }).reply.instructions.every((i) => i.composition === null)).toBe(true)
+  })
+
+  it('--compositions all puts every composition the campaign may use on the map once, and the app builds each one', () => {
+    const terrain = tools.terrain('rtbf_tien_giang')!
+    const library = compositionsIn(['nva', 'vc'], 'seal').filter((c) => c.state !== 'destroyed')
+    const plan = perfDraft(perfMapOf(terrain), { systems: ['footPatrol'], library, everyComposition: true })
+    expect(plan.skipped).toEqual([])
+    const given = plan.reply.instructions.map((i) => i.composition).filter(Boolean)
+    expect([...given].sort()).toEqual(library.map((c) => c.id).sort())
+    const assets = startingCampaignAssets('nva_vc')
+    const { mission, dropped } = draftToMission(plan.reply, { ...emptyMission(1, 'rtbf_tien_giang'), guidance: '' }, assets, emptyWorld(), 'seal', undefined, {
+      random: () => 0,
+      everySystem: true,
+      fields: (p, w) => tools.fields('rtbf_tien_giang', p, w),
+      clearSpot: (p, r, g) => tools.clearSpot('rtbf_tien_giang', p, r, g),
+      offRoad: (p, m, r, g) => tools.offRoad('rtbf_tien_giang', p, m, r, g)
+    })
+    expect(mission.instructions.map((i) => i.composition).filter(Boolean).sort(), dropped.join('; ')).toEqual(library.map((c) => c.id).sort())
+    const errors = checkMission(mission, { campaign: { id: 'c', maps: ['rtbf_tien_giang'] }, assets, profileId: 'seal' }).filter((i) => i.level === 'error')
+    expect(errors.map((e) => e.message)).toEqual([])
   })
 
   it('--at puts each system at the grids given, and the app moves each mortar off the water onto a flat site (test 2026-12-01)', () => {
