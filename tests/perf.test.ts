@@ -5,8 +5,8 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { analysePerf, bySystem, judgeRow, parsePerf, perfMarkdown, rankRows } from '../src/shared/e2e/perf'
 import { PERF_TESTED, perfCoverage, perfDraft, perfMapOf, TRIGGERED } from '../src/shared/e2e/perfMission'
 import { simulateGame, type Directive } from '../src/shared/e2e/harness'
-import { draftToMission, gridToPoint } from '../src/shared/aiDraft'
-import { distance, distanceTo, findRoute, gridOf, positionOf } from '../src/shared/mapSearch'
+import { draftToMission, dryRingOf, gridToPoint } from '../src/shared/aiDraft'
+import { distance, distanceTo, findRoute, flatSitesNear, gridOf, positionOf, ringReach } from '../src/shared/mapSearch'
 import { parseSqf } from '../src/shared/sqf/codec'
 import { startingCampaignAssets } from '../src/shared/assets/campaign'
 import { buildImport, checkMission, emptyMission } from '../src/shared/mission'
@@ -289,12 +289,30 @@ describe('the performance mission on Tien Giang', () => {
     const { mission } = draftToMission(plan.reply, { ...emptyMission(1, 'rtbf_tien_giang'), guidance: '' }, startingCampaignAssets('nva_vc'), emptyWorld(), 'sog', undefined, {
       random: () => 0,
       everySystem: true,
-      clearSpot: (p, r, g) => tools.clearSpot('rtbf_tien_giang', p, r, g)
+      clearSpot: (p, r, g, avoid, awayBy, flatOnly, ring) => tools.clearSpot('rtbf_tien_giang', p, r, g, avoid, awayBy, flatOnly, ring)
     })
     const flat = (terrain.lists['flatAreas.sites'] ?? []).map((f) => positionOf(f)!)
     const mortars = mission.instructions.filter((i) => i.type === 'mobileMortar')
     expect(mortars).toHaveLength(grids.length)
     expect(mortars.map((m) => m.grid)).not.toContain('07280089')
     for (const m of mortars) expect(flat.some((f) => distance(f, gridToPoint(m.grid)!) < 15), `${m.id} at ${m.grid}`).toBe(true)
+    // 06400070 went to 06260102 on 2026-12-01, whose ring the canals cut up: the mortar found no firing position.
+    expect(mortars.map((m) => m.grid)).not.toContain('06260102')
+  })
+
+  it('a mortar goes to the flat site with the most dry ground its crew can walk to in its firing ring (test 2026-12-02)', () => {
+    const ring = dryRingOf('mobileMortar', {})!
+    expect(ring).toEqual({ min: 200, max: 800 })
+    expect(dryRingOf('destroy', {})).toBeUndefined()
+    const terrain = tools.terrain('rtbf_tien_giang')!
+    const sites = terrain.lists['flatAreas.sites'] ?? []
+    const water = terrain.lists['water.lines'] ?? []
+    const at: [number, number] = [6405, 705]
+    const plain = tools.clearSpot('rtbf_tien_giang', at, 10, 5)!
+    const chosen = tools.clearSpot('rtbf_tien_giang', at, 10, 5, [], 0, false, ring)!
+    expect(plain.grid).toBe('06260102')
+    expect(ringReach(sites, water, chosen.pos, ring)).toBeGreaterThan(ringReach(sites, water, plain.pos, ring))
+    expect(chosen.moved).toBeLessThanOrEqual(1000)
+    expect(flatSitesNear(sites, chosen.pos, { within: 15 }).length).toBeGreaterThan(0)
   })
 })

@@ -210,6 +210,9 @@ export interface OpportunitiesInput extends WorldInput {
   items: MissionItem[]
   // How many more leads or taskings the briefing officer may have open.
   room: number
+  // The team has no live lead or tasking on the map of its next mission, which is about to be planned: the staff must
+  // offer one (an overnight run of 2026-12-02 planned two missions to nothing when the old leads expired over a RON).
+  nothingToWorkTo?: boolean
   // The cycle leads are judged at (isStale in briefing.ts): a lead stale there is shown to the model as stale, not
   // open, or it would take the team to have it still and offer nothing new. The campaign's cycle when not given.
   leadCycle?: number
@@ -286,6 +289,7 @@ export function findOpportunitiesRequest(input: OpportunitiesInput): AiRequest {
     rulesFromTheCampaignAuthor: [...guidance.guidance, ...(input.rules?.bluforToc ?? [])],
     ...ideasView(input.ideas?.bluforToc),
     roomForNew: { [briefer.itemPlural]: input.room },
+    ...(input.nothingToWorkTo ? { theTeamHasNothingToWorkTo: true } : {}),
     ...storyView(input.story),
     ...(input.team ? { forTheTeam: input.team } : {}),
     ...((input.otherTeams ?? []).length > 0 ? { otherTeams: input.otherTeams } : {}),
@@ -320,6 +324,13 @@ export function findOpportunitiesRequest(input: OpportunitiesInput): AiRequest {
     user: `Write the intel reports and ${briefer.itemPlural} for cycle ${input.campaign.cycle}.\n\n${JSON.stringify(view, null, 1)}`,
     schema: opportunitiesSchema(guidance, missionTypes, input.maps)
   }
+}
+
+// The same request again, for an answer that offered no lead or tasking when the team has nothing to work to.
+export function askAgainForWork(request: AiRequest): AiRequest {
+  return { ...request, user: `${request.user}
+
+${prompts.findOpportunities.nothingToWorkToAgain}` }
 }
 
 export function readOpportunities(text: string): OpportunitiesReply | undefined {

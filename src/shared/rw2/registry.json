@@ -6665,7 +6665,7 @@
           "type": "list",
           "default": [],
           "label": "Cargo items",
-          "help": "Item or weapon or magazine or backpack classnames placed in each boat and truck. When any are listed the default inventory is removed. Separate with commas or new lines."
+          "help": "Item or weapon or magazine or backpack classnames placed in each truck as its own cargo beside the load. The boats and trucks never keep their default inventory. Boats carry the load only in their men's packs. Separate with commas or new lines."
         },
         {
           "key": "muleClassnames",
@@ -6725,7 +6725,7 @@
             "vn_type56_mag"
           ],
           "label": "Pack items",
-          "help": "Magazine or item classes for the mule packs. Each mule fills his pack with one of these picked at random. Empty leaves the packs empty. Separate with commas or new lines."
+          "help": "Magazine or item classes for the load. A load is one pack per mule and each pack is filled with one of these picked at random. The packs are handed from carrier to carrier along the route and go loose into a truck's inventory. Empty leaves the packs empty. Separate with commas or new lines."
         },
         {
           "key": "revealDistance",
@@ -6774,9 +6774,9 @@
           "key": "stashTime",
           "eden": "StashTime",
           "type": "number",
-          "default": 300,
+          "default": 20,
           "label": "Stash time",
-          "help": "Seconds a load stays at each stash."
+          "help": "Seconds a load stays at each stash once its packs have been handed over."
         },
         {
           "key": "waitTime",

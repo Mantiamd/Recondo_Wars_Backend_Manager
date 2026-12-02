@@ -236,6 +236,11 @@ function InstructionEditor({
           <strong>Why the AI put it here:</strong> {instruction.note}
         </p>
       )}
+      {(instruction.people ?? []).length > 0 && (
+        <p className="muted">
+          <strong>People:</strong> {instruction.people!.map((p) => `${p.name}${p.role ? `, ${p.role}` : ''} (${p.as})`).join('; ')}
+        </p>
+      )}
       <h2>Settings changed from the mod&apos;s defaults</h2>
       {Object.keys(instruction.overrides).length === 0 && <p className="muted">None: every setting is left to the mod.</p>}
       {system.settings

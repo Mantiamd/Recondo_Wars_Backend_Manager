@@ -3,6 +3,7 @@ import { baseZones } from '../shared/homeBases'
 import { operationsOf } from '../shared/tocMap'
 import { playersDetectedIn, type RuleHistory } from '../shared/rules'
 import { entitySites, recentMissions, type PastMission } from '../shared/variety'
+import { castOf, type CastEntry } from '../shared/cast'
 import { afterActionReport, mergeReports, taskingOutcome, type AfterActionReport } from '../shared/afterAction'
 import { getProfile } from '../shared/profiles'
 import { isActive, onMap } from '../shared/briefing'
@@ -274,6 +275,13 @@ export class MissionService {
   // The composition each world entity was last given in a mission, so a site keeps its look.
   sitesFor(campaignId: string): Record<number, string> {
     return this.campaigns.get(campaignId) ? this.campaigns.withDb(campaignId, (db) => entitySites(this.all(db))) : {}
+  }
+
+  // Who each character face has been in the campaign's missions, and what became of him (cast.ts). The mission in
+  // hand is left out: its people are in its own draft.
+  castFor(campaignId: string): Map<string, CastEntry> {
+    const campaign = this.campaigns.get(campaignId)
+    return campaign ? this.campaigns.withDb(campaignId, (db) => castOf(this.all(db), this.load(db, campaign), (cycle) => this.exportOf(db, cycle))) : new Map()
   }
 
   private context(campaign: CampaignSummary, history?: RuleHistory): MissionContext {

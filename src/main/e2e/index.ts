@@ -854,7 +854,7 @@ async function main(): Promise<number> {
         everySystem: true,
         fields: (p, w) => mapTools.fields(opt.map, p, w),
         offRoad: (p, m, r, g) => mapTools.offRoad(opt.map, p, m, r, g),
-        clearSpot: (p, r, g, avoid, awayBy, flatOnly) => mapTools.clearSpot(opt.map, p, r, g, avoid, awayBy, flatOnly),
+        clearSpot: (p, r, g, avoid, awayBy, flatOnly, ring) => mapTools.clearSpot(opt.map, p, r, g, avoid, awayBy, flatOnly, ring),
         waterPath: (from, to) => mapTools.route(opt.map, from, to, 'boat')?.points,
         roadChain: (from, anchor, stops, to, options) => mapTools.roadChain(opt.map, from, anchor, stops, to, options),
         nearRoad: (pos, kinds, within) => mapTools.nearRoad(opt.map, pos, kinds, within),

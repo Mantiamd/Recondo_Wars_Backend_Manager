@@ -8,7 +8,7 @@ import { MapStore } from '../src/main/storage/mapStore'
 import { cleanPlace } from '../src/shared/mapLibrary'
 import { gridToPoint, onRoad, stagesOnRoads, type RoadChainLookup } from '../src/shared/aiDraft'
 import type { DraftedStage } from '../src/shared/answers'
-import { bearing, distance, distanceTo, findRoute, flatSitesNear, gridOf, nearest, nearestClearSpot, nearestFlatClearSpot, offRoadSpot, positionOf, roadChain, siteClearOf, summarizeArea, summarizeSquares, type Point, type Terrain } from '../src/shared/mapSearch'
+import { bearing, distance, distanceTo, findRoute, flatSitesNear, gridOf, nearest, nearestClearSpot, nearestFlatClearSpot, offRoadSpot, onFlatSite, positionOf, roadChain, siteClearOf, summarizeArea, summarizeSquares, type Point, type Terrain } from '../src/shared/mapSearch'
 import type { MapFeature } from '../src/shared/rw2/mapIndex'
 
 // A small network:   n0 --trail-- n1 --road-- n2      n3 --trail-- n4 (not connected to the rest)
@@ -396,9 +396,12 @@ describe('the official maps', () => {
         expect(distance(spot.pos, on)).toBeLessThanOrEqual(540)
         for (const w of terrain.lists['water.lines'] ?? []) expect(distanceTo(w, spot.pos)!).toBeGreaterThanOrEqual(Number(w.data.avgWidth) / 2 + 25)
         for (const r of terrain.lists['roads.lines'] ?? []) expect(distanceTo(r, spot.pos)!).toBeGreaterThanOrEqual(Number(r.data.width) / 2 + 25)
+        // Inside a flat site RW_2 measured on dry ground (a truck park in a hollow was skipped as on water, 2026-12-02).
+        expect(onFlatSite(terrain.lists['flatAreas.sites'] ?? [])(spot.pos), `${worldName} ${spot.grid}`).toBe(true)
       }
-      // The delta's paths mostly run on dikes between canals, so not every stretch there has dry ground beside it.
-      expect(placed / tried).toBeGreaterThan(worldName === 'rtbf_oscar_eight' ? 0.95 : 0.5)
+      // The delta's paths mostly run on dikes between canals, so not every stretch there has dry ground beside it; on
+      // Oscar Eight's hills a few stretches have no flat site that far off. The rest go to the nearest dry flat site.
+      expect(placed / tried).toBeGreaterThan(worldName === 'rtbf_oscar_eight' ? 0.85 : 0.5)
     }
   })
 

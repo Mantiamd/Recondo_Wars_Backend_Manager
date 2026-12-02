@@ -385,4 +385,19 @@ describe('the living world, run by the AI service', () => {
     expect(JSON.stringify(after)).not.toContain('the count is a guess')
     expect(service.view(id)!.proposals.map((p) => p.status)).toEqual(['approved', 'approved', 'pending'])
   })
+
+  it('asks once more when the team has nothing to work to and the answer offers none (overnight run 2026-12-02)', async () => {
+    const full = answers.findOpportunities!
+    const reportOnly = () => JSON.stringify({ ...JSON.parse(full({} as never)), items: [] })
+    answers.findOpportunities = (call) => (call.request.user.includes('Answer again in full') ? full(call) : reportOnly())
+    const result = await service.findOpportunities(id, at(1))
+    expect(result).toMatchObject({ ok: true, message: expect.stringContaining('1 reports and 2 taskings') })
+    expect(calls).toHaveLength(2)
+    expect(calls[0]!.request.user).toContain('"theTeamHasNothingToWorkTo": true')
+    expect(service.view(id)!.proposals.map((p) => p.summary)).toContain('New tasking: Trail east of the river')
+
+    // Without it the request says nothing of the kind.
+    const plain = findOpportunitiesRequest({ ...input(0), guidance: getGuidance('sog'), briefer: getProfile('sog').briefer, reports: [], items: [], room: 1 })
+    expect(plain.user).not.toContain('theTeamHasNothingToWorkTo')
+  })
 })

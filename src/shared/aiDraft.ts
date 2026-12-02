@@ -5,7 +5,7 @@ import { assetsFor } from './assets'
 import type { CampaignAssets } from './assets/campaign'
 import { storyView, type AiRequest, type AiTool, type GmStory } from './aiJobs'
 import type { MapProbe } from './mapLibrary'
-import { alongPath, gridOf, type ChainStop, type RoadChain, type RoadChainOptions, type ClearSpot, type FieldRow, type FlatSite, type OffRoadSpot, type Point, type Route, type SquareSummary } from './mapSearch'
+import { alongPath, gridOf, type ChainStop, type RoadChain, type RoadChainOptions, type ClearSpot, type Ring, type FieldRow, type FlatSite, type OffRoadSpot, type Point, type Route, type SquareSummary } from './mapSearch'
 import type { IntelReport, MissionItem } from './briefing'
 import { choiceLabel, getGuidance } from './guidance'
 import { cardView, compositionById, compositionFields, compositionsIn, fitsSystem, GENERIC_COMPOSITION, SITE_GAP, usableBy } from './compositions'
@@ -18,9 +18,10 @@ import { ideasView } from './ideas'
 import { acrossTheEdges, joinedMapsView } from './mapLayout'
 import prompts from './prompts.json'
 import { normalizeGrid } from './rw2/contract'
-import { systemFor } from './rw2/registry'
+import { systemFor, type SettingValue } from './rw2/registry'
 import { authorSettings, guidanceFor } from './systemGuidance'
 import { aaGunsOf, gunSites, STATIC_DEFENSE } from './staticDefense'
+import { castView, withDraft, type CastEntry } from './cast'
 import { answerSchema, answersOf, answersView, applyAnswers, conversationOf, type DraftedAnswers, type DraftedInformant, type DraftedStage } from './answers'
 import type { PastMission } from './variety'
 import { find, type WorldState } from './world'
@@ -363,10 +364,27 @@ export interface MapLookups {
   offRoad?(pos: Point, metres: number, radius: number, gap: number): OffRoadSpot | undefined
   // The nearest spot where any other composition's edge is `gap` metres from every road, trail and waterway, with
   // no building inside it. Optional: without these the composition stays at the planner's grid.
-  clearSpot?(pos: Point, radius: number, gap: number, avoid?: Point[], awayBy?: number, flatOnly?: boolean): ClearSpot | undefined
+  // `ring`: of the spots that pass, the one with the most flat, dry ground in this ring round it that a crew on foot
+  // can reach (missionCatalog dryRing: a Mobile Mortar's firing positions).
+  clearSpot?(pos: Point, radius: number, gap: number, avoid?: Point[], awayBy?: number, flatOnly?: boolean, ring?: Ring): ClearSpot | undefined
 }
 
 const round = (n: number) => Math.round(n)
+
+// The ring a system moves about round its site (missionCatalog dryRing), from its settings, the mod's defaults under
+// them; undefined for any other system.
+export function dryRingOf(type: string, settings: Record<string, SettingValue>): Ring | undefined {
+  const rule = catalog.dryRing
+  if (!rule.systems.includes(type)) return undefined
+  const defaults = Object.fromEntries((systemFor('instruction', type)?.settings ?? []).map((x) => [x.key, x.default]))
+  const value = (key: string) => {
+    const v = settings[key] ?? defaults[key]
+    return typeof v === 'number' && Number.isFinite(v) ? v : undefined
+  }
+  const min = value(rule.minKey)
+  const max = value(rule.maxKey)
+  return min !== undefined && max !== undefined && max > 0 ? { min: Math.max(0, min), max: Math.max(min, max) } : undefined
+}
 
 // The Map Index's road and trail types in plain words for the AI. HIDE is a trail that is on the ground but not drawn
 // on the map sheet; left as it is, the model took it for a place name ("the hide trail", "the Hide Line").
@@ -569,6 +587,8 @@ export interface DraftInput {
   standAlone?: boolean
   // The campaign's maps, so a mission on one of a set of joined maps knows the others and what lies across its edges.
   campaignMaps?: string[]
+  // The campaign's cast (cast.ts): who each character face has been, so a face stays one person.
+  cast?: Map<string, CastEntry>
 }
 
 export function draftMissionRequest(input: DraftInput): AiRequest {
@@ -608,11 +628,13 @@ export function draftMissionRequest(input: DraftInput): AiRequest {
       ? {
           continuingTheMission: {
             day: dayOf(mission),
-            carriedOver: mission.instructions.map((i) => ({ system: i.type, name: i.label, grid: i.grid, ...answersView(i), troops: [i.faction, i.tier].filter(Boolean).join(' '), standsForEntityId: i.entity, ...(typeof i.overrides.status === 'string' ? { stateFromYesterday: i.overrides.status } : {}) })),
+            carriedOver: mission.instructions.map((i) => ({ system: i.type, name: i.label, grid: i.grid, ...answersView(i), troops: [i.faction, i.tier].filter(Boolean).join(' '), standsForEntityId: i.entity, ...(i.people ? { people: i.people } : {}), ...(typeof i.overrides.status === 'string' ? { stateFromYesterday: i.overrides.status } : {}) })),
             forecast: mission.forecast ?? []
           }
         }
-      : { draftSoFar: mission.instructions.map((i) => ({ system: i.scenery ? GENERIC_COMPOSITION.id : i.type, name: i.label, grid: i.grid, ...answersView(i), troops: [i.faction, i.tier].filter(Boolean).join(' '), standsForEntityId: i.entity, ...(i.composition ? { composition: i.composition } : {}) })) }),
+      : { draftSoFar: mission.instructions.map((i) => ({ system: i.scenery ? GENERIC_COMPOSITION.id : i.type, name: i.label, grid: i.grid, ...answersView(i), troops: [i.faction, i.tier].filter(Boolean).join(' '), standsForEntityId: i.entity, ...(i.people ? { people: i.people } : {}), ...(i.composition ? { composition: i.composition } : {}) })) }),
+    // The people with character faces the planner may give a POW camp, a Bright Light, an HVT or an informant.
+    ...(castView(input.cast ?? new Map(), systems.map((s) => s.id)) ? { people: castView(input.cast ?? new Map(), systems.map((s) => s.id)) } : {}),
     // The object lists themselves are never sent: the model chooses by card.
     ...(library.length > 0 ? { compositionLibrary: library.map((c) => cardView(c, systems.map((s) => s.id))) } : {}),
     enemy: assets.map((f) => {
@@ -710,6 +732,8 @@ export interface DraftOptions {
   everySystem?: boolean
   // The map's size in metres, so a site moved out of a base stays on it.
   worldSize?: number
+  // The campaign's cast (cast.ts), so each character face stays one person.
+  cast?: Map<string, CastEntry>
 }
 
 export function draftToMission(reply: DraftReply, current: Mission, assets: CampaignAssets, state: WorldState, profileId?: ProfileId, history?: RuleHistory, options: DraftOptions = {}): { mission: Mission; dropped: string[] } {
@@ -726,6 +750,10 @@ export function draftToMission(reply: DraftReply, current: Mission, assets: Camp
     ? { ...current, concept: reply.concept.trim(), instructions: [...current.instructions] }
     : withWeather({ ...current, title: reply.title.trim().slice(0, 120), concept: reply.concept.trim(), instructions: [], ...(forecast ? { forecast } : {}) })
   const dropped: string[] = []
+  // The character faces already in the mission (a later day carries its people), so none is given twice.
+  const taken = new Set(mission.instructions.flatMap((i) => (i.people ?? []).map((p) => p.face)))
+  // A draft being revised: the men it already holds may be given again, keeping their roles.
+  const cast = continuing ? options.cast : withDraft(options.cast ?? new Map(), current.instructions, current.cycle)
   // The players' bases on this map: nothing of the enemy is placed within the rule's distance (homeBases.ts).
   const bases = history?.bases ?? []
   for (const drafted of reply.instructions) {
@@ -872,7 +900,7 @@ export function draftToMission(reply: DraftReply, current: Mission, assets: Camp
     } else if (at && options.clearSpot) {
       // Trucks with no spot that far off the road are still never left on it.
       const trucks = placed && site!.offRoad && options.offRoad ? ` (no spot ${site!.offRoad} m off a road or trail)` : ''
-      const found = options.clearSpot(at, radius, SITE_GAP)
+      const found = options.clearSpot(at, radius, SITE_GAP, undefined, undefined, undefined, dryRingOf(type, { ...made.overrides, ...authorSettings(type, profileId) }))
       // Never back inside a base it was just moved out of: it stays where it is instead.
       const backInBase = found && bases.length > 0 && keptFromBases({ type, scenery }) && outOfBases(found.grid, bases, reach, options.worldSize) !== found.grid
       if (backInBase) dropped.push(`${name}: the nearest spot clear of roads, trails and water (${found.grid}) is inside a base of the players, so it stays at ${grid}.`)
@@ -947,7 +975,7 @@ export function draftToMission(reply: DraftReply, current: Mission, assets: Camp
     }
     if (trucks) dropped.push(...trucks.notes.map((n) => `${name}: ${n}.`))
     const answers = steered ? { ...drafted, waypoints: steered.waypoints, haltAt: steered.haltAt } : roads ? { ...drafted, ...roads.answers } : trucks ? { ...drafted, stages: trucks.stages } : drafted
-    const answered = applyAnswers(type, answers, { profileId, grid, overrides: made.overrides, random, composition: compositionById, fields: options.fields })
+    const answered = applyAnswers(type, answers, { profileId, grid, overrides: made.overrides, random, composition: compositionById, fields: options.fields, cast, taken })
     if (answered.fatal) {
       dropped.push(`${name}: ${answered.fatal}.`)
       continue
@@ -965,6 +993,7 @@ export function draftToMission(reply: DraftReply, current: Mission, assets: Camp
       extra: { ...made.extra, ...(placed?.extra ?? {}), ...answered.extra },
       ...(placed ? { composition: site!.id } : {}),
       ...(scenery ? { scenery: true, faction: '', tier: '' } : {}),
+      ...(answered.people ? { people: answered.people } : {}),
       label: name.slice(0, 120),
       grid,
       entity: find(state, 'entity', drafted.entityId) ? drafted.entityId : null,

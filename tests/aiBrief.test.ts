@@ -107,6 +107,24 @@ describe('what the briefing officer is given', () => {
     expect(request.system).toContain('Do not mention difficulty')
   })
 
+  it('names the men the team is sent for, by their looks, and never an informant or the face itself', () => {
+    const m = mission()
+    m.instructions.push({ ...newInstruction('pow', m, assets, 'nva')!, label: 'Camp in the draw', grid: '1120 0820', extra: { prisoners: '[[["class", "vn_b_men_aircrew_01"], ["name", "Thomas Reed Malloy"], ["face", "rtbf_cc_us_advisors_05"]]]' }, people:[{ face: 'rtbf_cc_us_advisors_05', name: 'Thomas Reed Malloy', role: 'Sergeant, US Army', as: 'prisoner' }] })
+    m.instructions.push({ ...newInstruction('kitCarson', m, assets, '')!, label: 'Old man at the well', grid: '1080 0800', people: [{ face: 'rtbf_cc_vn_older_02', name: 'Trần Đức Thiện', role: 'Hamlet chief', as: 'informant' }] })
+    const request = writeOpordRequest({ ...input(), mission: m })
+    for (const known of ['Thomas Reed Malloy', 'Sergeant, US Army', 'light freckles']) expect(request.user, known).toContain(known)
+    for (const hidden of ['Trần Đức Thiện', 'Hamlet chief', 'rtbf_cc_']) expect(request.user, hidden).not.toContain(hidden)
+  })
+
+  it('describes a man by his looks only when the game is sent his face', () => {
+    const m = mission()
+    // A Bright Light's airman has his name in the game, but no face until RW_2 takes one.
+    m.instructions.push({ ...newInstruction('brightlight', m, assets, 'nva')!, label: 'Crash site', grid: '1120 0820', overrides: { pilotName: 'Thomas Reed Malloy' }, people: [{ face: 'rtbf_cc_us_advisors_05', name: 'Thomas Reed Malloy', role: '1LT, USAF', as: 'pilot' }] })
+    const request = writeOpordRequest({ ...input(), mission: m })
+    expect(request.user).toContain('Thomas Reed Malloy')
+    expect(request.user).not.toContain('light freckles')
+  })
+
   it('gives the operating area as a block of 1 km squares, never as the points inside it', () => {
     expect(operatingArea(mission())).toEqual({ southWest: '1007', northEast: '1209' })
     expect(operatingArea(emptyMission(1, 'rtbf_oscar_eight'))).toBeUndefined()

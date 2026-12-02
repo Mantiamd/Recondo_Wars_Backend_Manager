@@ -11,8 +11,11 @@ import {
   homesSpot,
   nearest,
   offRoadSpot,
+  onFlatSite,
   nearestClearSpot,
-  nearestFlatClearSpot,
+  flatClearSpots,
+  ringReach,
+  type Ring,
   siteClearOf,
   type ClearSpot,
   type OffRoadSpot,
@@ -34,6 +37,9 @@ import type { MapStore } from './storage/mapStore'
 
 // How far a site with no flat site clear within 300 m may go to the nearest dry flat site (clearSpot).
 export const FAR_MOVE = 1000
+
+// How many of the nearest clear flat sites a Mobile Mortar's ring is weighed at (clearSpot's `ring`).
+const RING_CHOICES = 40
 
 const num = (v: unknown): number => (typeof v === 'number' && Number.isFinite(v) ? v : 0)
 const round = (points: Point[]): Point[] => points.map(([x, y]) => [Math.round(x), Math.round(y)])
@@ -106,10 +112,23 @@ export class MapTools {
   offRoad(worldName: string, pos: Point, metres: number, radius: number, gap: number): OffRoadSpot | undefined {
     const terrain = this.terrain(worldName)
     if (!terrain) return undefined
-    const { roads, water, buildings } = this.around(terrain, pos, 500 + metres + radius + 200)
+    const reach = 500 + metres + radius + 200
+    const { roads, water, buildings } = this.around(terrain, pos, reach)
     const apart = siteClearOf(roads, water, radius, gap)
-    const clear = (q: Point) => apart(q) && buildings.every((b) => Math.hypot(b[0] - q[0], b[1] - q[1]) >= radius + 3)
-    return offRoadSpot(roads, pos, metres, { clear })
+    // On dry ground by the index's flat sites: the water list misses the hollows RW_2 sees as water (a truck park put
+    // 40 m off a road at 03040372 on Tien Giang, 63 m from any flat site, was skipped as on water, 2 December 2026).
+    // Where no square beside the nearest stretches is on one, the flat sites themselves that far off a road are tried.
+    const sites = (terrain.lists['flatAreas.sites'] ?? []).filter((f) => {
+      const at = positionOf(f)
+      return !!at && Math.hypot(at[0] - pos[0], at[1] - pos[1]) <= reach
+    })
+    const dry = onFlatSite(sites)
+    const clear = (q: Point) => apart(q) && dry(q) && buildings.every((b) => Math.hypot(b[0] - q[0], b[1] - q[1]) >= radius + 3)
+    const fallback = sites.flatMap((f) => {
+      const at = positionOf(f)
+      return at ? [at] : []
+    })
+    return offRoadSpot(roads, pos, metres, { clear, fallback })
   }
 
   // The nearest spot to a point where a site of this radius has its edge `gap` metres from every road, trail and
@@ -120,7 +139,11 @@ export class MapTools {
   // `avoid`: spots already taken (another gun of the same pair), which the result keeps `apart` metres from.
   // `flatOnly`: only the Map Index's flat sites, which RW_2 measured on dry ground (the water list misses ponds and
   // hollows), never a plain grid square; undefined when none in reach passes.
-  clearSpot(worldName: string, pos: Point, radius: number, gap: number, avoid: Point[] = [], awayBy = 0, flatOnly = false): ClearSpot | undefined {
+  // `ring`: for a Mobile Mortar, the ring RW_2 rolls its firing spots in. Of the flat sites that pass (the nearest
+  // RING_CHOICES within 300 m, or else within FAR_MOVE), the one with the most flat, dry ground in its ring that the
+  // crew can walk to without crossing a waterway (`ringReach`), the nearest of those that tie. A ranking, never a
+  // reason to move further or to leave a mortar out.
+  clearSpot(worldName: string, pos: Point, radius: number, gap: number, avoid: Point[] = [], awayBy = 0, flatOnly = false, ring?: Ring): ClearSpot | undefined {
     const terrain = this.terrain(worldName)
     if (!terrain) return undefined
     const maxMove = 300
@@ -129,7 +152,13 @@ export class MapTools {
     const clear = (q: Point) =>
       apart(q) && buildings.every((b) => Math.hypot(b[0] - q[0], b[1] - q[1]) >= radius + 3) && avoid.every((a) => Math.hypot(a[0] - q[0], a[1] - q[1]) >= awayBy)
     const sites = terrain.lists['flatAreas.sites'] ?? []
-    const flat = nearestFlatClearSpot(sites, pos, clear, { maxMove })
+    const best = (spots: ClearSpot[], within: number): ClearSpot | undefined => {
+      if (!ring || spots.length < 2) return spots[0]
+      const water = this.around(terrain, pos, within + ring.max).water
+      const scored = spots.map((spot) => ({ spot, reach: ringReach(sites, water, spot.pos, ring) }))
+      return scored.reduce((a, b) => (b.reach > a.reach ? b : a)).spot
+    }
+    const flat = best(flatClearSpots(sites, pos, clear, { maxMove, limit: ring ? RING_CHOICES : 1 }), maxMove)
     if (flat || flatOnly) return flat
     // No flat site clear within 300 m: the nearest dry flat site out to a kilometre comes before any plain grid
     // square, since a plain square may be a pond or hollow RW_2 sees as water and the index does not (a Mobile
@@ -141,7 +170,7 @@ export class MapTools {
       apartFar(q) &&
       wider.buildings.every((b) => Math.hypot(b[0] - q[0], b[1] - q[1]) >= radius + 3) &&
       avoid.every((a) => Math.hypot(a[0] - q[0], a[1] - q[1]) >= awayBy)
-    const far = nearestFlatClearSpot(sites, pos, clearFar, { maxMove: FAR_MOVE })
+    const far = best(flatClearSpots(sites, pos, clearFar, { maxMove: FAR_MOVE, limit: ring ? RING_CHOICES : 1 }), FAR_MOVE)
     if (far) return far
     // No flat site within a kilometre either: any clear grid square within 300 m, the last resort.
     return nearestClearSpot(pos, clear, { maxMove })

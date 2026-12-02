@@ -1,3 +1,4 @@
+import type { CastPerson } from './cast'
 import type { AnsweredQuestion, DebriefAnswers } from './debrief'
 import catalog from './missionCatalog.json'
 import { assetsFor, isExcluded, roleFor } from './assets'
@@ -49,6 +50,10 @@ export interface MissionInstruction {
   // A Generic Composition: a composition placed with no defenders and no task (missionCatalog.json). It is sent to
   // the game as a Generic objective but is not an objective or a player task anywhere in the app.
   scenery?: boolean
+  // The people it holds who have a character face (cast.ts): a POW camp's prisoners, a Bright Light's airman, an HVT,
+  // a Kit Carson informant. Their name, face and voice are in the instruction's own settings; this remembers who
+  // each one is in the campaign. Never sent to the game.
+  people?: CastPerson[]
 }
 
 export interface Mission {
@@ -555,6 +560,8 @@ export function checkImport(mission: Mission, ctx: MissionContext): Issue[] {
 
 // Checks a mission that has crossed into the main process: the right shape and nothing oversized. The rules of
 // what it may contain are checkMission's.
+const CAST_AS: CastPerson['as'][] = ['prisoner', 'pilot', 'hvt', 'informant']
+
 export function cleanMission(value: unknown, cycle: number): Mission | undefined {
   if (typeof value !== 'object' || value === null) return undefined
   const v = value as Record<string, unknown>
@@ -588,7 +595,13 @@ export function cleanMission(value: unknown, cycle: number): Mission | undefined
     const note = text(raw.note ?? '', MAX_GUIDANCE)
     const composition = text(raw.composition ?? '', 120)
     if (note === undefined || composition === undefined) return undefined
-    instructions.push({ type, id: id.trim(), label: label.trim(), entity: (raw.entity as number | null | undefined) ?? null, faction, tier, grid: grid.trim(), overrides, extra: extra as Record<string, string>, ...(note ? { note } : {}), ...(composition ? { composition } : {}), ...(raw.scenery === true ? { scenery: true } : {}) })
+    // Who its character faces are (cast.ts); anything that is not a person is dropped.
+    const people = (Array.isArray(raw.people) ? (raw.people as unknown[]) : []).flatMap((p): CastPerson[] => {
+      const q = (typeof p === 'object' && p !== null ? p : {}) as Record<string, unknown>
+      const [face, name, role] = [text(q.face, 80), text(q.name, 120), text(q.role ?? '', 120)]
+      return face && name && role !== undefined && CAST_AS.includes(q.as as CastPerson['as']) ? [{ face, name, role, as: q.as as CastPerson['as'] }] : []
+    })
+    instructions.push({ type, id: id.trim(), label: label.trim(), entity: (raw.entity as number | null | undefined) ?? null, faction, tier, grid: grid.trim(), overrides, extra: extra as Record<string, string>, ...(note ? { note } : {}), ...(composition ? { composition } : {}), ...(raw.scenery === true ? { scenery: true } : {}), ...(people.length > 0 ? { people } : {}) })
   }
   const sections: Record<string, Record<string, SettingValue>> = {}
   for (const [name, raw] of Object.entries((v.sections ?? {}) as Record<string, unknown>)) {

@@ -1,3 +1,4 @@
+import { choosePerson, prisonerClasses, type CastEntry, type CastPerson, type Chosen } from './cast'
 import type { Composition } from './compositions'
 import catalog from './missionCatalog.json'
 import type { FieldRow, Point } from './mapSearch'
@@ -11,7 +12,7 @@ import { toPairs } from './sqf/pairs'
 // own fields and settings. missionCatalog.json says which answers each system takes (`answers`). The model gives
 // places and words; the app writes every field, checks it the way RW_2 will, and leaves out what would not work.
 
-export const ANSWERS = ['targetGrid', 'sites', 'startGrid', 'endGrid', 'waypoints', 'haltAt', 'loop', 'stages', 'prisoners', 'informant'] as const
+export const ANSWERS = ['targetGrid', 'sites', 'startGrid', 'endGrid', 'waypoints', 'haltAt', 'loop', 'stages', 'prisoners', 'informant', 'person'] as const
 export type AnswerKind = (typeof ANSWERS)[number]
 
 const CATALOG = catalog.systems as { id: string; answers?: string[] }[]
@@ -32,6 +33,14 @@ export interface DraftedStage {
 export interface DraftedPrisoner {
   classname: string
   name: string | null
+  // A face id from the people given (cast.ts), and what he is in this campaign.
+  person?: string | null
+  role?: string | null
+}
+// Who an HVT or a Bright Light's airman is.
+export interface DraftedPerson {
+  person: string
+  role: string
 }
 export interface DraftedLine {
   id: string
@@ -43,6 +52,8 @@ export interface DraftedLine {
 }
 export interface DraftedInformant {
   name: string
+  person?: string | null
+  role?: string | null
   lines: DraftedLine[]
 }
 export interface DraftedAnswers {
@@ -54,13 +65,13 @@ export interface DraftedAnswers {
   stages?: DraftedStage[] | null
   prisoners?: DraftedPrisoner[] | null
   informant?: DraftedInformant | null
+  person?: DraftedPerson | null
 }
 
 // --- The data the author gives ------------------------------------------------------------------------------------
 
-const PRISONERS = catalog.powPrisoners as Record<string, string[]>
 const KIT_CARSON = catalog.kitCarson as { informants: string[]; payments: [string, string][] }
-export const prisonersFor = (profileId?: ProfileId): string[] => (profileId ? PRISONERS[profileId] : undefined) ?? [...new Set(Object.values(PRISONERS).flat())]
+export const prisonersFor = (profileId?: ProfileId): string[] => prisonerClasses(profileId).map((p) => p.classname)
 export const PAYMENTS = KIT_CARSON.payments
 export const INFORMANTS = KIT_CARSON.informants
 
@@ -100,11 +111,25 @@ export function answerSchema(profileId?: ProfileId, stashCards: string[] = []): 
     prisoners: {
       type: 'array',
       description: 'Only for POW: who is held, at least one. Empty for every other system.',
-      items: obj({ classname: { type: 'string', enum: prisonersFor(profileId), description: 'Who, from the list.' }, name: text('A name, when the campaign knows who; empty otherwise.') })
+      items: obj({
+        classname: { type: 'string', enum: prisonersFor(profileId), description: `What he is, from the list: ${prisonerClasses(profileId).map((p) => `${p.classname} ${p.who} (${p.people})`).join('; ')}.` },
+        person: text('Who he is: a person id from people (an American face for an American, a Vietnamese one for a Vietnamese prisoner). Empty lets the app choose a new face.'),
+        role: text('What he is in this campaign, e.g. "Captain, US Army, district advisor" or "hamlet chief who passed us word". Empty for a returning person keeps the role he had.'),
+        name: text('Empty. Only used when no face is left for him.')
+      })
+    },
+    person: {
+      ...obj({
+        person: text('Who he is: a person id from people. Empty lets the app choose a new face.'),
+        role: text('What he is in this campaign: for an HVT his post and standing, for a downed airman his service, rank and seat in the aircraft. Empty for a returning person keeps the role he had.')
+      }),
+      description: 'Only for HVT and Bright Light: the HVT, or the downed airman. For every other system give empty text.'
     },
     informant: {
       ...obj({
-        name: text('His name.'),
+        name: text('Empty. Only used when no face is left for him.'),
+        person: text('Who he is: a Vietnamese person id from people. Empty lets the app choose a new face.'),
+        role: text('What he is: a former VC who came over, a hamlet chief, a fisherman who hears things... Empty for a returning person keeps the role he had.'),
         lines: {
           type: 'array',
           description: 'What the players can ask him and what he answers, in the order they open up.',
@@ -137,6 +162,9 @@ export interface AnswerContext {
   random: () => number
   composition: (id: string | null | undefined) => Composition | undefined
   fields?: (pos: Point, within: number) => FieldRow[]
+  // The campaign's cast (cast.ts), and the faces already in this mission, so each face stays one person.
+  cast?: Map<string, CastEntry>
+  taken?: Set<string>
 }
 
 export interface Answered {
@@ -147,6 +175,8 @@ export interface Answered {
   fatal?: string
   // Kit Carson's informant, kept until every instruction is in so his tips can find theirs.
   informant?: DraftedInformant
+  // The people it holds who were given a character face.
+  people?: CastPerson[]
 }
 
 // One instruction's answers, as settings and fields.
@@ -182,32 +212,80 @@ export function applyAnswers(system: string, answers: DraftedAnswers, ctx: Answe
       out.problems.push(...built.problems)
     }
   }
+  const cast = ctx.cast ?? new Map<string, CastEntry>()
+  const taken = ctx.taken ?? new Set<string>()
+  const people: CastPerson[] = []
+  // Who fills a place, kept on the instruction, with why the planner's choice was not taken when it was not.
+  const chooseFor = (slot: Parameters<typeof choosePerson>[0], asked: Parameters<typeof choosePerson>[1], who: string): Chosen => {
+    const chosen = choosePerson(slot, asked, cast, taken, ctx.random)
+    if (chosen.problem) out.problems.push(`${who}: ${chosen.problem}`)
+    if (chosen.person) people.push(chosen.person)
+    return chosen
+  }
   if (takes.includes('prisoners')) {
-    const allowed = prisonersFor(ctx.profileId)
-    const held = (answers.prisoners ?? []).filter((p) => allowed.includes(p.classname))
+    const classes = prisonerClasses(ctx.profileId)
+    const held = (answers.prisoners ?? []).filter((p) => classes.some((c) => c.classname === p.classname))
     const unknown = (answers.prisoners ?? []).length - held.length
     if (unknown > 0) out.problems.push(`${unknown} prisoner(s) not in the list of who may be held were left out`)
     if (held.length === 0) out.fatal = 'a POW camp needs at least one prisoner from the list'
-    else out.extra.prisoners = writeSqf(held.map((p) => (p.name?.trim() ? [['class', p.classname], ['name', p.name.trim().slice(0, 60)]] : p.classname)))
+    else
+      out.extra.prisoners = writeSqf(
+        held.map((p, n) => {
+          const chosen = chooseFor({ system, people: classes.find((c) => c.classname === p.classname)!.people }, p, `prisoner ${n + 1}`)
+          const name = chosen.person?.name ?? (p.name?.trim().slice(0, 60) || '')
+          const pairs: [string, SqfValue][] = [['class', p.classname]]
+          if (name) pairs.push(['name', name])
+          if (chosen.face) pairs.push(['face', chosen.face.face])
+          if (chosen.speaker) pairs.push(['speaker', chosen.speaker])
+          return pairs.length === 1 ? p.classname : pairs
+        })
+      )
   }
   if (takes.includes('informant')) {
     const informant = answers.informant
-    if (!informant || !informant.name?.trim() || informant.lines.length === 0) out.fatal = 'an informant needs a name and something to say'
+    if (!informant || informant.lines.length === 0) out.fatal = 'an informant needs a name and something to say'
     else {
       const informants = INFORMANTS.length > 0 ? INFORMANTS : []
       if (informants.length > 0) out.overrides.class = informants[Math.floor(ctx.random() * informants.length) % informants.length]!
-      out.overrides.name = informant.name.trim().slice(0, 60)
-      out.informant = informant
+      const chosen = chooseFor({ system }, informant, 'the informant')
+      const name = chosen.person?.name ?? (informant.name?.trim().slice(0, 60) || '')
+      if (!name) out.fatal = 'an informant needs a name and something to say'
+      else {
+        out.overrides.name = name
+        if (chosen.face && has(system, 'face')) out.overrides.face = chosen.face.face
+        if (chosen.speaker && has(system, 'speaker')) out.overrides.speaker = chosen.speaker
+        out.informant = informant
+      }
     }
   }
+  // An HVT, and a Bright Light's downed airman. Bright Light takes a face and a voice only once RW_2 has them
+  // (docs/RW2_PILOT_FACE_REQUEST.md); until then he gets the name alone.
+  const personKeys = system === 'hvt' ? ['hvtName', 'hvtFace', 'hvtSpeaker'] : system === 'brightlight' ? ['pilotName', 'pilotFace', 'pilotSpeaker'] : undefined
+  if (personKeys) {
+    const [nameKey, faceKey, speakerKey] = personKeys as [string, string, string]
+    const chosen = chooseFor({ system }, answers.person ?? {}, system === 'hvt' ? 'the HVT' : 'the airman')
+    if (chosen.person && has(system, nameKey)) out.overrides[nameKey] = chosen.person.name
+    if (chosen.face && has(system, faceKey)) out.overrides[faceKey] = chosen.face.face
+    if (chosen.speaker && has(system, speakerKey)) out.overrides[speakerKey] = chosen.speaker
+  }
+  if (people.length > 0) out.people = people
   if (system === 'civilianActivity' && ctx.fields) {
+    // The Map Index's fields within 1 km, the reach RW_2 looks for farmland itself (RW_fnc_caCreate). A village with
+    // none (Tien Giang's index has few) sends nobody to work the land: RW_2 would give those residents other jobs
+    // anyway, but warn that the village "has no fields" (tests of 2 December 2026).
     const at = gridPoint(ctx.grid)
-    const radius = typeof ctx.overrides.radius === 'number' ? ctx.overrides.radius : 150
-    const found = at ? ctx.fields(at, radius + 400) : []
+    const found = at ? ctx.fields(at, FARMLAND_REACH) : []
     if (found.length > 0) out.extra.fields = writeSqf(found.map((f) => [['pos', [Math.round(f.pos[0]), Math.round(f.pos[1])]], ['size', [Math.round(f.size[0]), Math.round(f.size[1])]], ['dir', Math.round(f.dir)]]))
+    else if (at) {
+      if (has(system, 'fieldWorkerShare')) out.overrides.fieldWorkerShare = 0
+      if (has(system, 'spawnFieldObjects')) out.overrides.spawnFieldObjects = false
+    }
   }
   return out
 }
+
+// How far from a Civilian Activity village RW_2 looks for farmland (RW_fnc_caCreate: `[_pos, 1000] call RW_fnc_caFields`).
+const FARMLAND_REACH = 1000
 
 const gridPoint = (grid: string): Point | undefined => {
   const g = normalizeGrid(grid)

@@ -1,0 +1,549 @@
+{
+  "note": "TheDUDE's character faces in RW_2 (RW_2 docs/CHARACTERS.md, addons rtbf_campaign_*), plain faces only: the user does not want the camouflage-paint ones (_camo) used (2 December 2026). Each face is one person for the whole campaign (cast.ts). tests/faces.test.ts checks this list against the mod's configs.",
+  "sets": {
+    "usAdvisors": {
+      "label": "US Advisors",
+      "people": "american",
+      "addon": "rtbf_campaign_us_advisors"
+    },
+    "ldnn": {
+      "label": "South Vietnamese LDNN",
+      "people": "vietnamese",
+      "addon": "rtbf_campaign_ldnn"
+    },
+    "pru": {
+      "label": "South Vietnamese PRU",
+      "people": "vietnamese",
+      "addon": "rtbf_campaign_pru"
+    },
+    "vnYoung": {
+      "label": "Vietnamese, young",
+      "people": "vietnamese",
+      "addon": "rtbf_campaign_vn_young"
+    },
+    "vnMiddle": {
+      "label": "Vietnamese, middle age",
+      "people": "vietnamese",
+      "addon": "rtbf_campaign_vn_middle"
+    },
+    "vnOlder": {
+      "label": "Vietnamese, older",
+      "people": "vietnamese",
+      "addon": "rtbf_campaign_vn_older"
+    }
+  },
+  "voicesNote": "The voice each people is given (a CfgVoice speaker class). SOG Prairie Fire has no Vietnamese voices, so the Vietnamese faces get vanilla Arma's Chinese ones, as the user asked on 2 December 2026. An empty list keeps the unit's own voice. One person always keeps the same voice.",
+  "voices": {
+    "american": [],
+    "vietnamese": [
+      "Male01CHI",
+      "Male02CHI",
+      "Male03CHI"
+    ]
+  },
+  "usesNote": "Which faces each system may give, as the user set them on 2 December 2026: the US Advisors for prisoners of war and downed aircrew, the Vietnamese sets for HVTs, Kit Carson informants and Vietnamese prisoners (an ARVN officer or a local source; which prisoner is which people is in missionCatalog.json powPrisoners). preferAge guides who the app picks when the planner names nobody: a face of that age when one is free, any other when not.",
+  "uses": {
+    "pow": {
+      "as": "prisoner",
+      "sets": [
+        "usAdvisors",
+        "ldnn",
+        "pru",
+        "vnYoung",
+        "vnMiddle",
+        "vnOlder"
+      ]
+    },
+    "brightlight": {
+      "as": "pilot",
+      "sets": [
+        "usAdvisors"
+      ]
+    },
+    "hvt": {
+      "as": "hvt",
+      "sets": [
+        "ldnn",
+        "pru",
+        "vnYoung",
+        "vnMiddle",
+        "vnOlder"
+      ],
+      "preferAge": [
+        35,
+        75
+      ]
+    },
+    "kitCarson": {
+      "as": "informant",
+      "sets": [
+        "ldnn",
+        "pru",
+        "vnYoung",
+        "vnMiddle",
+        "vnOlder"
+      ],
+      "preferAge": [
+        16,
+        45
+      ]
+    }
+  },
+  "faces": [
+    {
+      "face": "rtbf_cc_us_rafael_ortega",
+      "set": "usAdvisors",
+      "name": "Rafael Luis Ortega",
+      "age": 32,
+      "looks": "Hispanic American; dark side part, clean-shaven, arched brows, small cheek mole"
+    },
+    {
+      "face": "rtbf_cc_us_advisors_02",
+      "set": "usAdvisors",
+      "name": "Walter James Brooks",
+      "age": 25,
+      "looks": "Black American; close crop, smooth cheeks, clean-shaven"
+    },
+    {
+      "face": "rtbf_cc_us_advisors_03",
+      "set": "usAdvisors",
+      "name": "Samuel Nathaniel Price",
+      "age": 34,
+      "looks": "Black American; fine forehead lines, broad cheeks, light stubble"
+    },
+    {
+      "face": "rtbf_cc_us_advisors_04",
+      "set": "usAdvisors",
+      "name": "Eddie Paul Coleman",
+      "age": 40,
+      "looks": "Black American; short hair with early gray, clean-shaven, lean jaw"
+    },
+    {
+      "face": "rtbf_cc_us_advisors_05",
+      "set": "usAdvisors",
+      "name": "Thomas Reed Malloy",
+      "age": 27,
+      "looks": "White American; short fair hair, light freckles, clean-shaven"
+    },
+    {
+      "face": "rtbf_cc_us_advisors_06",
+      "set": "usAdvisors",
+      "name": "Patrick Joseph Keane",
+      "age": 35,
+      "looks": "White American; brown side part, long face, light stubble"
+    },
+    {
+      "face": "rtbf_cc_us_advisors_07",
+      "set": "usAdvisors",
+      "name": "Richard Alan Whitcomb",
+      "age": 39,
+      "looks": "White American; dark hair receding slightly, clean-shaven"
+    },
+    {
+      "face": "rtbf_cc_us_advisors_08",
+      "set": "usAdvisors",
+      "name": "Miguel Antonio Salazar",
+      "age": 29,
+      "looks": "Hispanic American; dark combed hair, narrow face, light stubble"
+    },
+    {
+      "face": "rtbf_cc_us_advisors_09",
+      "set": "usAdvisors",
+      "name": "Peter Kalani Kealoha",
+      "age": 30,
+      "looks": "Native Hawaiian American; short side-combed hair, broad cheeks, clean-shaven"
+    },
+    {
+      "face": "rtbf_cc_us_advisors_10",
+      "set": "usAdvisors",
+      "name": "Daniel Iosefa Tuiasosopo",
+      "age": 37,
+      "looks": "Samoan American; close black hair, strong jaw, light stubble"
+    },
+    {
+      "face": "rtbf_cc_ldnn_01",
+      "set": "ldnn",
+      "name": "Nguyễn Hải Đăng",
+      "age": 22,
+      "looks": "Clean-shaven, smooth dark tan, compact black haircut"
+    },
+    {
+      "face": "rtbf_cc_ldnn_02",
+      "set": "ldnn",
+      "name": "Trần Quang Huy",
+      "age": 26,
+      "looks": "Clean-shaven, narrow cheeks, sloping straight brows"
+    },
+    {
+      "face": "rtbf_cc_ldnn_03",
+      "set": "ldnn",
+      "name": "Lê Đức Hoài",
+      "age": 31,
+      "looks": "Light stubble, broad forehead, short side part"
+    },
+    {
+      "face": "rtbf_cc_ldnn_04",
+      "set": "ldnn",
+      "name": "Phạm Hữu Dật",
+      "age": 36,
+      "looks": "Clean-shaven, angular cheeks, sun marks"
+    },
+    {
+      "face": "rtbf_cc_ldnn_05",
+      "set": "ldnn",
+      "name": "Võ Văn Khoa",
+      "age": 40,
+      "looks": "Fine eye creases, short graying temples, light jaw stubble"
+    },
+    {
+      "face": "rtbf_cc_pru_01",
+      "set": "pru",
+      "name": "Bùi Văn Hảo",
+      "age": 15,
+      "looks": "Adolescent proportions, soft clean-shaven cheeks, short plain hair"
+    },
+    {
+      "face": "rtbf_cc_pru_02",
+      "set": "pru",
+      "name": "Đỗ Quốc Dân",
+      "age": 18,
+      "looks": "Youthful oval face, fine brows, clean-shaven"
+    },
+    {
+      "face": "rtbf_cc_pru_03",
+      "set": "pru",
+      "name": "Hoàng Thanh Tiến",
+      "age": 21,
+      "looks": "Warm tan, angular chin, clean-shaven"
+    },
+    {
+      "face": "rtbf_cc_pru_04",
+      "set": "pru",
+      "name": "Ngô Văn Lành",
+      "age": 24,
+      "looks": "Broad cheeks, dark straight brows, clean-shaven"
+    },
+    {
+      "face": "rtbf_cc_pru_05",
+      "set": "pru",
+      "name": "Phan Minh Tấn",
+      "age": 28,
+      "looks": "Lean face, short coarse hair, faint jaw stubble"
+    },
+    {
+      "face": "rtbf_cc_pru_06",
+      "set": "pru",
+      "name": "Đặng Quốc Vượng",
+      "age": 31,
+      "looks": "Wide forehead, calm neutral face, clean-shaven"
+    },
+    {
+      "face": "rtbf_cc_pru_07",
+      "set": "pru",
+      "name": "Lý Văn Hỷ",
+      "age": 35,
+      "looks": "Dark tan, fine eye creases, short light stubble"
+    },
+    {
+      "face": "rtbf_cc_pru_08",
+      "set": "pru",
+      "name": "Trương Hữu Trực",
+      "age": 38,
+      "looks": "Full cheeks, slight recession, thin mustache"
+    },
+    {
+      "face": "rtbf_cc_pru_09",
+      "set": "pru",
+      "name": "Hồ Đức Trọng",
+      "age": 42,
+      "looks": "Square jaw, early gray temples, clean-shaven"
+    },
+    {
+      "face": "rtbf_cc_pru_10",
+      "set": "pru",
+      "name": "Mai Văn Dĩnh",
+      "age": 45,
+      "looks": "Weathered cheekbones, short graying hair, sparse jaw stubble"
+    },
+    {
+      "face": "rtbf_cc_vn_young_01",
+      "set": "vnYoung",
+      "name": "Nguyễn Thanh Bình",
+      "age": 16,
+      "looks": "Smooth narrow cheeks, straight fine brows, short black hair, clean-shaven"
+    },
+    {
+      "face": "rtbf_cc_vn_young_02",
+      "set": "vnYoung",
+      "name": "Trần Văn Đông",
+      "age": 17,
+      "looks": "Round cheeks, soft brows, thick short fringe, clean-shaven"
+    },
+    {
+      "face": "rtbf_cc_vn_young_03",
+      "set": "vnYoung",
+      "name": "Lê Hữu Phong",
+      "age": 18,
+      "looks": "Angular cheek shading, full brows, short side-combed hair"
+    },
+    {
+      "face": "rtbf_cc_vn_young_04",
+      "set": "vnYoung",
+      "name": "Phạm Quốc Bảo",
+      "age": 19,
+      "looks": "Golden complexion, narrow chin, faint freckles, clean-shaven"
+    },
+    {
+      "face": "rtbf_cc_vn_young_05",
+      "set": "vnYoung",
+      "name": "Võ Minh Khôi",
+      "age": 20,
+      "looks": "Broad jaw, low brows, compact crop, clean-shaven"
+    },
+    {
+      "face": "rtbf_cc_vn_young_06",
+      "set": "vnYoung",
+      "name": "Bùi Đức Hiệp",
+      "age": 21,
+      "looks": "Lean cheeks, slightly arched brows, small cheek mole"
+    },
+    {
+      "face": "rtbf_cc_vn_young_07",
+      "set": "vnYoung",
+      "name": "Đỗ Thanh Long",
+      "age": 22,
+      "looks": "Full lips, rounded chin, neat side part, clean-shaven"
+    },
+    {
+      "face": "rtbf_cc_vn_young_08",
+      "set": "vnYoung",
+      "name": "Hoàng Văn Hậu",
+      "age": 23,
+      "looks": "Deep tan, high cheekbones, thin brows, close haircut"
+    },
+    {
+      "face": "rtbf_cc_vn_young_09",
+      "set": "vnYoung",
+      "name": "Ngô Minh Hiếu",
+      "age": 24,
+      "looks": "Long face, straight dark brows, sparse acne marks"
+    },
+    {
+      "face": "rtbf_cc_vn_young_10",
+      "set": "vnYoung",
+      "name": "Phan Quốc Định",
+      "age": 25,
+      "looks": "Broad forehead, warm fair skin, short black hair"
+    },
+    {
+      "face": "rtbf_cc_vn_young_11",
+      "set": "vnYoung",
+      "name": "Đặng Văn Triều",
+      "age": 26,
+      "looks": "Rounded cheeks, faint smile lines, narrow upper lip"
+    },
+    {
+      "face": "rtbf_cc_vn_young_12",
+      "set": "vnYoung",
+      "name": "Lý Hữu Nam",
+      "age": 27,
+      "looks": "Lean oval face, dark complexion, neat sideburns"
+    },
+    {
+      "face": "rtbf_cc_vn_young_13",
+      "set": "vnYoung",
+      "name": "Trương Đức Duy",
+      "age": 28,
+      "looks": "Square jaw, gently curved brows, very light jaw stubble"
+    },
+    {
+      "face": "rtbf_cc_vn_young_14",
+      "set": "vnYoung",
+      "name": "Hồ Văn Sang",
+      "age": 29,
+      "looks": "Soft cheeks, thick brows, small chin cleft"
+    },
+    {
+      "face": "rtbf_cc_vn_young_15",
+      "set": "vnYoung",
+      "name": "Mai Thanh Tú",
+      "age": 19,
+      "looks": "Narrow nose shading, faint temple freckles, clean-shaven"
+    },
+    {
+      "face": "rtbf_cc_vn_middle_01",
+      "set": "vnMiddle",
+      "name": "Nguyễn Hữu Hạnh",
+      "age": 30,
+      "looks": "Clean-shaven oval face, dark short side part"
+    },
+    {
+      "face": "rtbf_cc_vn_middle_02",
+      "set": "vnMiddle",
+      "name": "Trần Quốc Khánh",
+      "age": 32,
+      "looks": "Broad cheekbones, mild frown lines, sparse upper-lip stubble"
+    },
+    {
+      "face": "rtbf_cc_vn_middle_03",
+      "set": "vnMiddle",
+      "name": "Lê Văn Nhuận",
+      "age": 34,
+      "looks": "Sun-darkened skin, straight brows, angular chin"
+    },
+    {
+      "face": "rtbf_cc_vn_middle_04",
+      "set": "vnMiddle",
+      "name": "Phạm Đức Nghiêm",
+      "age": 35,
+      "looks": "Full cheeks, close haircut, clean-shaven"
+    },
+    {
+      "face": "rtbf_cc_vn_middle_05",
+      "set": "vnMiddle",
+      "name": "Võ Thanh Liêm",
+      "age": 36,
+      "looks": "Narrow face, thin neat mustache, clear forehead"
+    },
+    {
+      "face": "rtbf_cc_vn_middle_06",
+      "set": "vnMiddle",
+      "name": "Bùi Quốc Thái",
+      "age": 38,
+      "looks": "Square jaw, short jaw stubble, lightly weathered skin"
+    },
+    {
+      "face": "rtbf_cc_vn_middle_07",
+      "set": "vnMiddle",
+      "name": "Đỗ Văn Tường",
+      "age": 39,
+      "looks": "Round cheeks, heavy eyebrows, gray flecks at temples"
+    },
+    {
+      "face": "rtbf_cc_vn_middle_08",
+      "set": "vnMiddle",
+      "name": "Hoàng Minh Nhựt",
+      "age": 40,
+      "looks": "Fine smile lines, short combed hair, clean-shaven"
+    },
+    {
+      "face": "rtbf_cc_vn_middle_09",
+      "set": "vnMiddle",
+      "name": "Ngô Đức Năng",
+      "age": 42,
+      "looks": "Lean face, receding corners, light mustache"
+    },
+    {
+      "face": "rtbf_cc_vn_middle_10",
+      "set": "vnMiddle",
+      "name": "Phan Văn Hòa",
+      "age": 43,
+      "looks": "Broad nose, dark tan, close chin whiskers"
+    },
+    {
+      "face": "rtbf_cc_vn_middle_11",
+      "set": "vnMiddle",
+      "name": "Đặng Hữu Lễ",
+      "age": 44,
+      "looks": "High forehead, slender brows, clean upper lip"
+    },
+    {
+      "face": "rtbf_cc_vn_middle_12",
+      "set": "vnMiddle",
+      "name": "Lý Thanh Tùng",
+      "age": 45,
+      "looks": "Round chin, salt-and-pepper sideburns, thin mustache"
+    },
+    {
+      "face": "rtbf_cc_vn_middle_13",
+      "set": "vnMiddle",
+      "name": "Trương Văn Sửu",
+      "age": 46,
+      "looks": "Rough outdoor skin, narrow chin, patchy stubble"
+    },
+    {
+      "face": "rtbf_cc_vn_middle_14",
+      "set": "vnMiddle",
+      "name": "Hồ Minh Chánh",
+      "age": 48,
+      "looks": "Full cheeks, sparse brows, gray temples, clean-shaven"
+    },
+    {
+      "face": "rtbf_cc_vn_middle_15",
+      "set": "vnMiddle",
+      "name": "Mai Quốc Chính",
+      "age": 49,
+      "looks": "Deep nasolabial folds, modest receding hairline, neat mustache"
+    },
+    {
+      "face": "rtbf_cc_vn_older_01",
+      "set": "vnOlder",
+      "name": "Nguyễn Văn Trạch",
+      "age": 50,
+      "looks": "Dark close hair, fine crow's feet, clean-shaven"
+    },
+    {
+      "face": "rtbf_cc_vn_older_02",
+      "set": "vnOlder",
+      "name": "Trần Đức Thiện",
+      "age": 53,
+      "looks": "High cheekbones, gray temples, sparse mustache"
+    },
+    {
+      "face": "rtbf_cc_vn_older_03",
+      "set": "vnOlder",
+      "name": "Lê Hữu Cẩn",
+      "age": 56,
+      "looks": "Round cheeks, thin silver brows, clean-shaven"
+    },
+    {
+      "face": "rtbf_cc_vn_older_04",
+      "set": "vnOlder",
+      "name": "Phạm Văn Kế",
+      "age": 59,
+      "looks": "Lean cheeks, silver-and-black crop, short chin whiskers"
+    },
+    {
+      "face": "rtbf_cc_vn_older_05",
+      "set": "vnOlder",
+      "name": "Võ Quốc Dư",
+      "age": 62,
+      "looks": "Broad forehead, weathered tan, fine gray mustache"
+    },
+    {
+      "face": "rtbf_cc_vn_older_06",
+      "set": "vnOlder",
+      "name": "Bùi Thanh Nghị",
+      "age": 65,
+      "looks": "Receding gray hair, deep smile lines, clean-shaven"
+    },
+    {
+      "face": "rtbf_cc_vn_older_07",
+      "set": "vnOlder",
+      "name": "Đỗ Hữu Thọ",
+      "age": 68,
+      "looks": "White close hair, angular jaw, sparse wispy chin hair"
+    },
+    {
+      "face": "rtbf_cc_vn_older_08",
+      "set": "vnOlder",
+      "name": "Hoàng Văn Tích",
+      "age": 70,
+      "looks": "Full cheeks, white temples, delicate thin mustache"
+    },
+    {
+      "face": "rtbf_cc_vn_older_09",
+      "set": "vnOlder",
+      "name": "Ngô Quốc Phổ",
+      "age": 73,
+      "looks": "Deep forehead folds, sparse silver brows, clean-shaven"
+    },
+    {
+      "face": "rtbf_cc_vn_older_10",
+      "set": "vnOlder",
+      "name": "Phan Đức Viễn",
+      "age": 75,
+      "looks": "Fine white hair, age spots, short white goatee"
+    }
+  ]
+}

@@ -83,11 +83,17 @@
     },
     {
       "id": "hvt",
-      "placement": "Flat ground or a village. An objective: a person to capture or kill. The mission must already hold a Home Base for extraction."
+      "placement": "Flat ground or a village. An objective: a person to capture or kill. The mission must already hold a Home Base for extraction. person is who he is: a Vietnamese face from people, and the role he has in this campaign.",
+      "answers": [
+        "person"
+      ]
     },
     {
       "id": "brightlight",
-      "placement": "Any ground. An objective: a downed aircraft and its crew to recover."
+      "placement": "Any ground. An objective: a downed aircraft and its crew to recover. person is the downed airman: an American face from people, and his role (his service, rank and seat in the aircraft).",
+      "answers": [
+        "person"
+      ]
     },
     {
       "id": "sr71",
@@ -146,14 +152,14 @@
     },
     {
       "id": "pow",
-      "placement": "A prisoner camp: an objective, the prisoners to be recovered. Flat ground, hidden, away from trails. prisoners are who is held there, at least one: each a classname from the list given, and a name when the campaign knows who they are.",
+      "placement": "A prisoner camp: an objective, the prisoners to be recovered. Flat ground, hidden, away from trails. prisoners are who is held there, at least one: each a classname from the list given (what he is, and whether he is American or Vietnamese), the person he is from people (an American face for an American, a Vietnamese one for an ARVN soldier or a local source) and his role. One camp may hold both.",
       "answers": [
         "prisoners"
       ]
     },
     {
       "id": "kitCarson",
-      "placement": "An informant the players can talk to: in or at the edge of a village, never within 300 m of an objective. informant is his name and what he can tell: each line is a question the players ask and his reply. A line can point the players at one of this mission's own objectives (tipAbout: that instruction's name), can need an earlier line first (requires: its id), and can ask for a payment from the list given.",
+      "placement": "An informant the players can talk to: in or at the edge of a village, never within 300 m of an objective. informant is who he is (a Vietnamese face from people, and his role) and what he can tell: each line is a question the players ask and his reply. A line can point the players at one of this mission's own objectives (tipAbout: that instruction's name), can need an earlier line first (requires: its id), and can ask for a payment from the list given.",
       "answers": [
         "informant"
       ]
@@ -192,6 +198,8 @@
   ],
   "dryGridNote": "Systems RW_2 skips when their grid is on water that are not sites of their own (objectives and compositions are already moved): the app moves each to the nearest flat site of the Map Index clear of roads, trails, water and buildings, since RW_2 measured those on dry ground and the water list misses ponds and low hollows.",
   "dryGrid": ["areaPatrol"],
+  "dryRingNote": "Systems RW_2 moves about a ring round their site (a Mobile Mortar rolls its firing positions between its minKey and maxKey settings from the site, and refuses one on water or one the crew cannot walk to). Of the dry flat sites the app may move such a system to, it picks the one with the most flat, dry ground in that ring the crew can reach without crossing a waterway (overnight 2026-12-02: a mortar on Tien Giang whose ring was cut up by canals found no firing position).",
+  "dryRing": { "systems": ["mobileMortar"], "minKey": "moveMin", "maxKey": "moveMax" },
   "onRoadNote": "Systems RW_2 builds on the road nearest their grid, within their snapRadius, over their roadTypes (a Wiretap's poles go along it), and skips when there is none: the app moves the grid onto the nearest road of those types when it is more than half the snap radius off, up to maxMove metres, and leaves the instruction out when there is none that near (overnight 2026-11-26: a wiretap 167 m from Oscar Eight's nearest trail).",
   "onRoad": { "systems": ["wiretap"], "maxMove": 500 },
   "onChannelNote": "Systems RW_2 builds on a river channel only of a certain width, measured where it stands (a Waterway Ambush: 4 to 55 m, RW_fnc_wyReach in fn_wyCreate), and skips otherwise: the app moves the grid onto the nearest waterway whose whole Map Index width lies inside that range (maxWidth at most maxWidth, minWidth at least minWidth), up to maxMove metres, and leaves the instruction out when there is none (overnight 2026-11-26: a 58 m channel on U Minh).",
@@ -219,15 +227,47 @@
     },
     "direction": 0
   },
-  "powPrisonersNote": "Who the planner may put in a POW camp, per profile: infantry classnames. The planner chooses from this list and may name them. The author kept these two (from RW_2's example) on 2026-11-22; add more here.",
+  "powPrisonersNote": "Who the planner may put in a POW camp, per profile: an infantry classname, what he is, and his people, which decides the face he is given (faces.json): American prisoners get a US Advisors face, Vietnamese ones (an ARVN officer or a local source) a Vietnamese face. One camp may hold both. The two American classes were kept from RW_2's example on 2026-11-22; the ARVN and civilian ones were approved by the author on 2026-12-02 (the ARVN roles as the Mike Force mission names them, the civilians as RW_2's Civilian Activity uses them). All are held on the civilian side (RW_2's prisonerSide default).",
   "powPrisoners": {
     "seal": [
-      "vn_b_men_aircrew_01",
-      "vn_b_men_sog_24"
+      { "classname": "vn_b_men_aircrew_01", "who": "American aircrew", "people": "american" },
+      { "classname": "vn_b_men_sog_24", "who": "American soldier (MACV-SOG recon)", "people": "american" },
+      { "classname": "vn_i_men_army_01", "who": "ARVN officer", "people": "vietnamese" },
+      { "classname": "vn_i_men_army_02", "who": "ARVN squad leader", "people": "vietnamese" },
+      { "classname": "vn_i_men_army_08", "who": "ARVN radioman", "people": "vietnamese" },
+      { "classname": "vn_i_men_army_22", "who": "Quan Canh (South Vietnamese military police)", "people": "vietnamese" },
+      { "classname": "vn_i_men_aircrew_01", "who": "South Vietnamese Air Force helicopter pilot", "people": "vietnamese" },
+      { "classname": "vn_i_men_jetpilot_01", "who": "South Vietnamese Air Force jet pilot", "people": "vietnamese" },
+      { "classname": "vn_c_men_01", "who": "Villager: a local source, hamlet chief or official", "people": "vietnamese" },
+      { "classname": "vn_c_men_02", "who": "Villager: a local source, hamlet chief or official", "people": "vietnamese" },
+      { "classname": "vn_c_men_03", "who": "Villager: a local source, hamlet chief or official", "people": "vietnamese" },
+      { "classname": "vn_c_men_04", "who": "Villager: a local source, hamlet chief or official", "people": "vietnamese" },
+      { "classname": "vn_c_men_13", "who": "Traveller: a courier, trader or source who moves about", "people": "vietnamese" },
+      { "classname": "vn_c_men_19", "who": "Traveller: a courier, trader or source who moves about", "people": "vietnamese" },
+      { "classname": "vn_c_men_23", "who": "Traveller: a courier, trader or source who moves about", "people": "vietnamese" },
+      { "classname": "vn_c_men_27", "who": "Traveller: a courier, trader or source who moves about", "people": "vietnamese" },
+      { "classname": "vn_c_men_05", "who": "Farmer: a local source who works the land", "people": "vietnamese" },
+      { "classname": "vn_c_men_08", "who": "Farmer: a local source who works the land", "people": "vietnamese" }
     ],
     "sog": [
-      "vn_b_men_aircrew_01",
-      "vn_b_men_sog_24"
+      { "classname": "vn_b_men_aircrew_01", "who": "American aircrew", "people": "american" },
+      { "classname": "vn_b_men_sog_24", "who": "American soldier (MACV-SOG recon)", "people": "american" },
+      { "classname": "vn_i_men_army_01", "who": "ARVN officer", "people": "vietnamese" },
+      { "classname": "vn_i_men_army_02", "who": "ARVN squad leader", "people": "vietnamese" },
+      { "classname": "vn_i_men_army_08", "who": "ARVN radioman", "people": "vietnamese" },
+      { "classname": "vn_i_men_army_22", "who": "Quan Canh (South Vietnamese military police)", "people": "vietnamese" },
+      { "classname": "vn_i_men_aircrew_01", "who": "South Vietnamese Air Force helicopter pilot", "people": "vietnamese" },
+      { "classname": "vn_i_men_jetpilot_01", "who": "South Vietnamese Air Force jet pilot", "people": "vietnamese" },
+      { "classname": "vn_c_men_01", "who": "Villager: a local source, hamlet chief or official", "people": "vietnamese" },
+      { "classname": "vn_c_men_02", "who": "Villager: a local source, hamlet chief or official", "people": "vietnamese" },
+      { "classname": "vn_c_men_03", "who": "Villager: a local source, hamlet chief or official", "people": "vietnamese" },
+      { "classname": "vn_c_men_04", "who": "Villager: a local source, hamlet chief or official", "people": "vietnamese" },
+      { "classname": "vn_c_men_13", "who": "Traveller: a courier, trader or source who moves about", "people": "vietnamese" },
+      { "classname": "vn_c_men_19", "who": "Traveller: a courier, trader or source who moves about", "people": "vietnamese" },
+      { "classname": "vn_c_men_23", "who": "Traveller: a courier, trader or source who moves about", "people": "vietnamese" },
+      { "classname": "vn_c_men_27", "who": "Traveller: a courier, trader or source who moves about", "people": "vietnamese" },
+      { "classname": "vn_c_men_05", "who": "Farmer: a local source who works the land", "people": "vietnamese" },
+      { "classname": "vn_c_men_08", "who": "Farmer: a local source who works the land", "people": "vietnamese" }
     ]
   },
   "kitCarsonNote": "The Kit Carson informant: the classnames he may be spawned as (one at random) and the payments he takes, each [classname, the word he uses for it]. An empty payments list makes every line free. Set by the author on 2026-11-22: vn_c_men_01, and the two halves of the Seiko watch (RTBF SOG mod), which are RW_2's own defaults for him.",

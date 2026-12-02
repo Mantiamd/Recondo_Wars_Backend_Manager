@@ -147,6 +147,8 @@ export interface OffRoadOptions {
   tolerance?: number
   // Whether the site may stand at a point (not in water, not on a building). Any point when not given.
   clear?: (q: Point) => boolean
+  // Spots to try when no grid square beside the nearest stretches will do (the Map Index's flat sites), nearest first.
+  fallback?: Point[]
 }
 
 // The centre of the 10 m grid square a point lies in.
@@ -157,7 +159,7 @@ const squareCentre = ([x, y]: Point): Point => [Math.floor(x / 10) * 10 + 5, Mat
 // trail, so at a bend or junction it is not left closer to another one: the other side is tried, then neither.
 // A point that already lies at about that distance is kept as it is, so a site given again stays put. A spot that
 // is not `clear` (water, a building) is never chosen.
-export function offRoadSpot(lines: MapFeature[], p: Point, metres: number, { maxMove = 500, tolerance = 5, clear = () => true }: OffRoadOptions = {}): OffRoadSpot | undefined {
+export function offRoadSpot(lines: MapFeature[], p: Point, metres: number, { maxMove = 500, tolerance = 5, clear = () => true, fallback = [] }: OffRoadOptions = {}): OffRoadSpot | undefined {
   const roads = lines.filter((f) => pointsOf(f).length > 1)
   const fromNearest = (q: Point): { distance: number; kind: string } => {
     let best = { distance: Infinity, kind: '' }
@@ -205,7 +207,13 @@ export function offRoadSpot(lines: MapFeature[], p: Point, metres: number, { max
       if (chosen) return spot(chosen.q, distance(start, chosen.q))
     }
   }
-  return undefined
+  // None beside the stretches near p: the nearest of the fallback spots that lies that far off every road and is clear.
+  const found = fallback
+    .map(squareCentre)
+    .filter((q) => distance(q, start) <= maxMove)
+    .sort((a, b) => distance(a, p) - distance(b, p))
+    .find(good)
+  return found ? spot(found, distance(start, found)) : undefined
 }
 
 // --- Clear ground -----------------------------------------------------------------------------------------------
@@ -263,12 +271,62 @@ export function nearestClearSpot(p: Point, clear: (q: Point) => boolean, { maxMo
 // never in it, and RW_2 skips an objective whose grid is on water. Used for dry ground, not level ground: any flat
 // site will do, however small (sites are not kept off slopes). Undefined when no flat site within reach is clear.
 export function nearestFlatClearSpot(sites: MapFeature[], p: Point, clear: (q: Point) => boolean, { maxMove = 300 } = {}): ClearSpot | undefined {
+  return flatClearSpots(sites, p, clear, { maxMove, limit: 1 })[0]
+}
+
+// The flat sites within maxMove of p where `clear` holds, nearest first, at most `limit` of them.
+export function flatClearSpots(sites: MapFeature[], p: Point, clear: (q: Point) => boolean, { maxMove = 300, limit = Infinity } = {}): ClearSpot[] {
   const start = squareCentre(p)
+  const found: ClearSpot[] = []
   for (const site of flatSitesNear(sites, start, { within: maxMove, limit: Infinity })) {
+    if (found.length >= limit) break
     const at = squareCentre(site.pos)
-    if (clear(at)) return { pos: at, grid: gridOf(at), moved: Math.round(distance(start, at)) }
+    if (clear(at)) found.push({ pos: at, grid: gridOf(at), moved: Math.round(distance(start, at)) })
   }
-  return undefined
+  return found
+}
+
+// A ring round a site, in metres from it: where RW_2 rolls a Mobile Mortar's firing positions (moveMin to moveMax).
+export interface Ring {
+  min: number
+  max: number
+}
+
+// Whether the straight line from a to b crosses the segment c-d.
+const segmentsCross = (a: Point, b: Point, c: Point, d: Point): boolean => {
+  const side = (p: Point, q: Point, r: Point) => Math.sign((q[0] - p[0]) * (r[1] - p[1]) - (q[1] - p[1]) * (r[0] - p[0]))
+  return side(a, b, c) !== side(a, b, d) && side(c, d, a) !== side(c, d, b)
+}
+
+// How much flat, dry ground in a ring round p a crew on foot can reach: the Map Index's flat sites in the ring whose
+// straight line from p crosses no waterway. RW_2 rolls a Mobile Mortar's firing spots in such a ring and refuses one on
+// water or one the crew cannot walk to (`calculatePath`); on Tien Giang the canals cut most rings up (a mortar at
+// 06260102, with 15 such sites against 50 to 110 for most others, found no firing position, 2 December 2026). Pass the
+// sites and waterways near enough to matter.
+export function ringReach(sites: MapFeature[], water: MapFeature[], p: Point, ring: Ring): number {
+  const lines = water.filter((f) => (distanceTo(f, p) ?? Infinity) <= ring.max).map(pointsOf)
+  let count = 0
+  for (const site of flatSitesNear(sites, p, { within: ring.max, limit: Infinity })) {
+    if (site.distance < ring.min) continue
+    const blocked = lines.some((ps) => {
+      for (let i = 1; i < ps.length; i++) if (segmentsCross(p, site.pos, ps[i - 1]!, ps[i]!)) return true
+      return false
+    })
+    if (!blocked) count++
+  }
+  return count
+}
+
+// Whether a point lies inside one of the Map Index's flat sites, within the largest circle RW_2 measured there. RW_2
+// measures those only on dry ground, so such a point is dry even where the water list is blind (ponds, hollows):
+// what RW_2 checks before it builds an objective (`surfaceIsWater` at its grid). Pass the sites near enough to matter.
+export function onFlatSite(sites: MapFeature[]): (q: Point) => boolean {
+  const circles = sites.flatMap((s) => {
+    const pos = positionOf(s)
+    const fit = largestFit(s)
+    return pos && fit ? [{ pos, r: fit[0] }] : []
+  })
+  return (q) => circles.some((c) => distance(c.pos, q) <= c.r)
 }
 
 // How a site of this radius stands clear of roads, trails and water: its edge at least `gap` metres from the edge

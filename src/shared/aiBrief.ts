@@ -5,7 +5,8 @@ import { isActive, type IntelReport, type MissionItem } from './briefing'
 import { choiceLabel, type BriefingGuidance, type OrderFormat } from './guidance'
 import { mapLabel } from './maps'
 import catalog from './missionCatalog.json'
-import { firstCycleOf, formatGameTime, operatingArea, type Mission, type MissionBrief } from './mission'
+import { firstCycleOf, formatGameTime, operatingArea, type Mission, type MissionBrief, type MissionInstruction } from './mission'
+import { faceOf } from './cast'
 
 export { operatingArea }
 import type { CampaignProfile } from './profiles'
@@ -60,6 +61,20 @@ function orderSchema(order: OrderFormat): Record<string, unknown> {
 }
 
 // The players' side of the campaign and nothing else.
+// The men the team is sent to bring back or take (a POW camp's prisoners, a downed airman, an HVT): name and role,
+// and age and looks only when the game is sent his face (a Bright Light's airman is not, until RW_2 takes one), so the
+// order never describes a man the team will not see. Never an informant: he is not the team's task.
+function whoOf(i: MissionInstruction): { who?: { name: string; role: string; age?: number; looks?: string }[] } {
+  const sent = (face: string) => Object.values(i.overrides).includes(face) || (i.extra.prisoners ?? '').includes(`"${face}"`)
+  const who = (i.people ?? [])
+    .filter((p) => p.as !== 'informant')
+    .map((p) => {
+      const face = sent(p.face) ? faceOf(p.face) : undefined
+      return { name: p.name, role: p.role, ...(face ? { age: face.age, looks: face.looks } : {}) }
+    })
+  return who.length > 0 ? { who } : {}
+}
+
 export function writeOpordRequest(input: BriefInput): AiRequest {
   const { mission, state, profile, guidance } = input
   const onMap = (map: unknown) => typeof map === 'string' && (map === '' || map.toLowerCase() === mission.map.toLowerCase())
@@ -78,7 +93,7 @@ export function writeOpordRequest(input: BriefInput): AiRequest {
     operatingArea: operatingArea(mission) ?? 'not set',
     whatTheTeamIsSentToDo: mission.instructions
       .filter((i) => i.type in PLAYER_TASKS && !i.scenery)
-      .map((i) => ({ task: PLAYER_TASKS[i.type], what: systemFor('instruction', i.type)?.label ?? i.type, name: i.label, grid: normalizeGrid(i.grid) ?? '' })),
+      .map((i) => ({ task: PLAYER_TASKS[i.type], what: systemFor('instruction', i.type)?.label ?? i.type, name: i.label, grid: normalizeGrid(i.grid) ?? '', ...whoOf(i) })),
     [profile.briefer.itemPlural]: open.map((m) => ({ type: choiceLabel(guidance.missionTypes, m.missionType), target: m.target, grid: m.grid, summary: m.summary, status: m.status })),
     weatherAndTimeOfDay: weather ? { weather: weather.defaultWeather, timeOfDay: weather.defaultTime } : 'not set',
     ...(mission.forecast ? { weatherForecast: mission.forecast.map((f, i) => ({ day: i + 1, weather: WEATHER_LABELS[f.weather] ?? f.weather, forecasterAdds: f.note })) } : {}),

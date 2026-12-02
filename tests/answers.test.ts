@@ -3,7 +3,8 @@ import { DRAFTABLE, draftMissionRequest, draftToMission, type DraftedInstruction
 import { ANSWERS, answersOf, fieldProblems, stagesProblem } from '../src/shared/answers'
 import { startingCampaignAssets } from '../src/shared/assets/campaign'
 import catalog from '../src/shared/missionCatalog.json'
-import { checkMission, emptyMission } from '../src/shared/mission'
+import { buildImport, checkMission, emptyMission } from '../src/shared/mission'
+import { readImport, writeImport } from '../src/shared/rw2/importDocument'
 import { parseSqf } from '../src/shared/sqf/codec'
 import { pairsOf } from '../src/shared/staticDefense'
 import { emptyWorld } from '../src/shared/world'
@@ -16,7 +17,7 @@ const reply = (instructions: Partial<DraftedInstruction>[]): DraftReply => ({
   concept: 'C',
   instructions: instructions.map((i) => ({ system: 'footPatrol', name: 'X', grid: '01000100', targetGrid: null, faction: 'vc', tier: null, entityId: null, reason: 'r', ...i }))
 })
-const draft = (instructions: Partial<DraftedInstruction>[], profile: 'seal' | 'sog' = 'seal', fields?: () => { pos: [number, number]; size: [number, number]; dir: number }[]) =>
+const draft = (instructions: Partial<DraftedInstruction>[], profile: 'seal' | 'sog' = 'seal', fields?: (p: [number, number], within: number) => { pos: [number, number]; size: [number, number]; dir: number }[]) =>
   draftToMission(reply(instructions), current, assets, state, profile, undefined, { random: () => 0, fields })
 const errors = (mission: ReturnType<typeof draft>['mission']) => checkMission(mission, { campaign: { id: 'c', maps: ['rtbf_tien_giang'] }, assets, profileId: 'seal' }).filter((i) => i.level === 'error')
 
@@ -99,9 +100,11 @@ describe('Logistics Route', () => {
 })
 
 describe('POW and Kit Carson', () => {
-  it('POW: prisoners from the list only, at least one', () => {
-    const { mission, dropped } = draft([{ system: 'pow', faction: 'vc', prisoners: [{ classname: 'vn_b_men_aircrew_01', name: 'Lt Hale' }, { classname: 'B_Soldier_F', name: null }] }])
-    expect(mission.instructions[0]!.extra.prisoners).toBe('[[["class", "vn_b_men_aircrew_01"], ["name", "Lt Hale"]]]')
+  it('POW: prisoners from the list only, at least one, each with his face', () => {
+    const { mission, dropped } = draft([{ system: 'pow', faction: 'vc', prisoners: [{ classname: 'vn_b_men_aircrew_01', name: 'Lt Hale', person: '', role: 'Captain, USAF' }, { classname: 'B_Soldier_F', name: null }] }])
+    // An American gets a US Advisors face and keeps his own voice; the face's name is his.
+    expect(mission.instructions[0]!.extra.prisoners).toBe('[[["class", "vn_b_men_aircrew_01"], ["name", "Rafael Luis Ortega"], ["face", "rtbf_cc_us_rafael_ortega"]]]')
+    expect(mission.instructions[0]!.people).toEqual([{ face: 'rtbf_cc_us_rafael_ortega', name: 'Rafael Luis Ortega', role: 'Captain, USAF', as: 'prisoner' }])
     expect(dropped).toEqual(['X: 1 prisoner(s) not in the list of who may be held were left out.'])
     expect(draft([{ system: 'pow', faction: 'vc', prisoners: [] }]).dropped).toEqual(['X: a POW camp needs at least one prisoner from the list.'])
     expect(fieldProblems({ type: 'pow', extra: {} })).toEqual(['a POW camp needs at least one prisoner'])
@@ -125,13 +128,63 @@ describe('POW and Kit Carson', () => {
       }
     ])
     const kc = mission.instructions[1]!
-    expect(kc.overrides).toMatchObject({ class: 'vn_c_men_01', name: 'Nguyen Van Ba' })
+    // A Vietnamese face of the age an informant mostly is, with one of the Chinese voices.
+    expect(kc.overrides).toMatchObject({ class: 'vn_c_men_01', name: 'Nguyễn Hải Đăng', face: 'rtbf_cc_ldnn_01' })
+    expect(kc.overrides.speaker).toMatch(/^Male0[123]CHI$/)
     expect(parseSqf(kc.extra.conversation!)).toEqual([
       [['id', 'cache'], ['text', 'Seen supplies moving?'], ['reply', 'Boxes go north to the old orchard.'], ['tip', [['about', mission.instructions[0]!.id], ['grid', '05260891']]]],
       [['id', 'more'], ['text', 'Who guards it?'], ['reply', 'Ask me again with something for my family.'], ['requires', ['cache']]]
     ])
     expect(dropped).toEqual(["Informant: the payment 'rw_inv_gold' is not one he takes, so that line is free.", "Informant: his tip about 'The colonel' names nothing in the mission, so it points nowhere."])
     expect(errors(mission)).toEqual([])
+  })
+})
+
+describe('HVT and Bright Light', () => {
+  it('the HVT is a Vietnamese man with his name, face and voice; a mixed camp gives each prisoner his own people’s face', () => {
+    const { mission } = draft([
+      { system: 'hvt', faction: 'vc', person: { person: 'rtbf_cc_vn_older_05', role: 'District party secretary' } },
+      { system: 'pow', faction: 'vc', grid: '05000500', prisoners: [{ classname: 'vn_b_men_aircrew_01', name: null }, { classname: 'vn_i_men_army_01', name: null, person: 'rtbf_cc_vn_older_05' }] }
+    ])
+    const [hvt, pow] = mission.instructions
+    expect(hvt!.overrides).toMatchObject({ hvtName: 'Võ Quốc Dư', hvtFace: 'rtbf_cc_vn_older_05' })
+    expect(hvt!.overrides.hvtSpeaker).toMatch(/^Male0[123]CHI$/)
+    expect(hvt!.people).toEqual([{ face: 'rtbf_cc_vn_older_05', name: 'Võ Quốc Dư', role: 'District party secretary', as: 'hvt' }])
+    // The ARVN officer asked for the HVT's face, which is taken: he gets another Vietnamese face.
+    const held = parseSqf(pow!.extra.prisoners!) as [string, string][][]
+    expect(new Map(held[0]).get('face')).toBe('rtbf_cc_us_rafael_ortega')
+    expect(new Map(held[1]).get('face')).toMatch(/^rtbf_cc_(ldnn|pru|vn_)/)
+    expect(new Map(held[1]).get('face')).not.toBe('rtbf_cc_vn_older_05')
+  })
+
+  it('the downed airman gets his name, and his face once RW_2 takes one', () => {
+    const { mission } = draft([{ system: 'brightlight', faction: 'vc', person: { person: 'rtbf_cc_us_advisors_05', role: '1st Lieutenant, USAF, F-4 back-seater' } }])
+    const bl = mission.instructions[0]!
+    expect(bl.overrides.pilotName).toBe('Thomas Reed Malloy')
+    expect(bl.people).toEqual([{ face: 'rtbf_cc_us_advisors_05', name: 'Thomas Reed Malloy', role: '1st Lieutenant, USAF, F-4 back-seater', as: 'pilot' }])
+    if (!('pilotFace' in bl.overrides)) expect(bl.overrides.pilotSpeaker).toBeUndefined()
+  })
+})
+
+describe('people in the file RW_2 reads', () => {
+  it('names, faces and voices go out and come back whole, Vietnamese letters and all', () => {
+    const { mission } = draft([
+      { system: 'hvt', faction: 'vc', person: { person: 'rtbf_cc_vn_older_05', role: 'Cadre' } },
+      { system: 'pow', faction: 'vc', grid: '05000500', prisoners: [{ classname: 'vn_b_men_aircrew_01', name: null }, { classname: 'vn_i_men_army_01', name: null }] },
+      { system: 'kitCarson', faction: null, grid: '09000900', informant: { name: '', lines: [{ id: 'a', ask: 'Q?', reply: 'A.', requires: [], payment: null, tipAbout: null }] } }
+    ])
+    const text = writeImport(buildImport('RW_TEST', mission))
+    const { doc, issues } = readImport(text)
+    expect(issues.filter((i) => i.level === 'error')).toEqual([])
+    const [hvt, pow, kc] = doc!.instructions
+    expect(hvt!.params.get('hvtName')).toBe('Võ Quốc Dư')
+    expect(hvt!.params.get('hvtFace')).toBe('rtbf_cc_vn_older_05')
+    expect(String(hvt!.params.get('hvtSpeaker'))).toMatch(/^Male0[123]CHI$/)
+    const held = (pow!.params.get('prisoners') as [string, string][][]).map((p) => new Map(p))
+    expect(held.map((p) => p.get('face'))).toEqual(['rtbf_cc_us_rafael_ortega', expect.stringMatching(/^rtbf_cc_(ldnn|pru|vn_)/)])
+    expect(held[1]!.get('speaker')).toMatch(/^Male0[123]CHI$/)
+    expect(kc!.params.get('face')).toMatch(/^rtbf_cc_/)
+    expect(text).toContain('Võ Quốc Dư')
   })
 })
 
@@ -156,6 +209,20 @@ describe('POO, Civilian Activity and Static Defense pairs', () => {
   it('Civilian Activity: the fields around the village from the map', () => {
     const { mission } = draft([{ system: 'civilianActivity', faction: null, grid: '04140450' }], 'seal', () => [{ pos: [3990.4, 4329], size: [182, 68.2], dir: 86 }])
     expect(mission.instructions[0]!.extra.fields).toBe('[[["pos", [3990, 4329]], ["size", [182, 68]], ["dir", 86]]]')
+    expect(mission.instructions[0]!.overrides.fieldWorkerShare).toBeUndefined()
+    expect(errors(mission)).toEqual([])
+  })
+
+  it('Civilian Activity: a village with no fields within 1 km sends nobody to work the land', () => {
+    let asked = 0
+    const { mission } = draft([{ system: 'civilianActivity', faction: null, grid: '06020417' }], 'seal', (_p, within) => {
+      asked = within
+      return []
+    })
+    expect(asked).toBe(1000)
+    expect(mission.instructions[0]!.extra.fields).toBeUndefined()
+    expect(mission.instructions[0]!.overrides.fieldWorkerShare).toBe(0)
+    expect(mission.instructions[0]!.overrides.spawnFieldObjects).toBe(false)
     expect(errors(mission)).toEqual([])
   })
 

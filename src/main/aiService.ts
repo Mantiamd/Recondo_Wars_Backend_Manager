@@ -28,7 +28,7 @@ import {
   type ProposalJob,
   type RunStatus
 } from '../shared/aiJobs'
-import { advanceWorldRequest, findOpportunitiesRequest, opforTurnRequest, readOpforTurn, readOpportunities, toItem, toReport, type WorldInput } from '../shared/aiWorld'
+import { advanceWorldRequest, askAgainForWork, findOpportunitiesRequest, opforTurnRequest, readOpforTurn, readOpportunities, toItem, toReport, type OpportunitiesReply, type WorldInput } from '../shared/aiWorld'
 import { isActive, prepareMission, prepareReport, forTeam, onMap } from '../shared/briefing'
 import { getGuidance } from '../shared/guidance'
 import { dayOf, hoursBetween, RON_HOURS, type Mission } from '../shared/mission'
@@ -172,7 +172,7 @@ export class AiService {
       route: (from, to, mode) => this.mapTools.route(mapName, from, to, mode),
       fields: (pos, within) => this.mapTools.fields(mapName, pos, within),
       offRoad: (pos, metres, radius, gap) => this.mapTools.offRoad(mapName, pos, metres, radius, gap),
-      clearSpot: (pos, radius, gap, avoid, awayBy, flatOnly) => this.mapTools.clearSpot(mapName, pos, radius, gap, avoid, awayBy, flatOnly),
+      clearSpot: (pos, radius, gap, avoid, awayBy, flatOnly, ring) => this.mapTools.clearSpot(mapName, pos, radius, gap, avoid, awayBy, flatOnly, ring),
       places: () => placesForAi(mapName, this.maps.get(mapName)?.places ?? [])
     }
   }
@@ -421,9 +421,18 @@ export class AiService {
     this.running.add(campaignId)
     try {
       const unfinished = this.missions.lastUnfinished(campaignId)
-      const request = findOpportunitiesRequest({ ...this.worldInput(campaign, 0, now), guidance, briefer, reports: have.reports, items: have.missions.filter((m) => forTeam(m, team)), room, leadCycle, unfinished, team: team === undefined ? undefined : nameOfTeam(team), otherTeams, recent: this.missions.recentFor(campaignId), ...(campaign.maps.length > 1 ? { maps: campaign.maps, nextMissionMap: mapName } : {}) })
-      const asked = await this.ask(campaign, request, readOpportunities, (v) => `${v.reports.length} reports and ${v.items.length} ${briefer.itemPlural} proposed.`, now)
+      // No live lead or tasking on this map: the mission about to be planned would have nothing to work to.
+      const nothingToWorkTo = room > 0 && !mine.some((m) => onMap(m, mapName))
+      const request = findOpportunitiesRequest({ ...this.worldInput(campaign, 0, now), guidance, briefer, reports: have.reports, items: have.missions.filter((m) => forTeam(m, team)), room, nothingToWorkTo, leadCycle, unfinished, team: team === undefined ? undefined : nameOfTeam(team), otherTeams, recent: this.missions.recentFor(campaignId), ...(campaign.maps.length > 1 ? { maps: campaign.maps, nextMissionMap: mapName } : {}) })
+      const summaryOf = (v: OpportunitiesReply) => `${v.reports.length} reports and ${v.items.length} ${briefer.itemPlural} proposed.`
+      let asked = await this.ask(campaign, request, readOpportunities, summaryOf, now)
       if (!asked.ok) return fail(asked.message)
+      // The staff offered nothing to work to when the team has nothing: asked once more, saying so. If that fails the
+      // first answer stands, and the player's flow says no lead came.
+      if (nothingToWorkTo && asked.value.items.length === 0) {
+        const again = await this.ask(campaign, askAgainForWork(request), readOpportunities, summaryOf, now)
+        if (again.ok) asked = again
+      }
 
       // Each is tried against the briefing rules now, so the user sees which ones the app would refuse.
       const proposals = [
@@ -664,6 +673,7 @@ export class AiService {
       history,
       recent: this.missions.recentFor(campaignId),
       sites: this.missions.sitesFor(campaignId),
+      cast: this.missions.castFor(campaignId),
       story: gmStoryOf(this.story.all(campaignId)),
       standAlone: campaign.kind === 'single'
     })
@@ -674,7 +684,7 @@ export class AiService {
       route: (from, to, mode) => this.mapTools.route(mission.map, from, to, mode),
       fields: (pos, within) => this.mapTools.fields(mission.map, pos, within),
       offRoad: (pos, metres, radius, gap) => this.mapTools.offRoad(mission.map, pos, metres, radius, gap),
-      clearSpot: (pos, radius, gap, avoid, awayBy, flatOnly) => this.mapTools.clearSpot(mission.map, pos, radius, gap, avoid, awayBy, flatOnly),
+      clearSpot: (pos, radius, gap, avoid, awayBy, flatOnly, ring) => this.mapTools.clearSpot(mission.map, pos, radius, gap, avoid, awayBy, flatOnly, ring),
       places: () => placesForAi(mission.map, map.places)
     }
     // The run is filed under the campaign's current cycle, which is the one whose spending it counts against.
@@ -713,6 +723,7 @@ export class AiService {
         now: mission.time ?? this.clock(campaignId, campaign),
         roadside: (losses, how, stage, seed) => this.mapTools.roadside(mission.map, losses, how, stage, seed),
         sites: this.missions.sitesFor(campaignId),
+        cast: this.missions.castFor(campaignId),
         worldSize: map.worldSize
       })
       const saved = this.missions.saveDraft(campaignId, drafted, now)
