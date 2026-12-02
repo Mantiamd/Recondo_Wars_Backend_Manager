@@ -39,6 +39,7 @@ const GROUND: Record<string, Ground> = {
   staticDefense: 'flat',
   photograph: 'flat',
   generic: 'flat',
+  [GENERIC_COMPOSITION.id]: 'flat',
   hvt: 'flat',
   pow: 'flat',
   poo: 'flat'
@@ -208,7 +209,7 @@ const gridPoint = (grid: string): Point | undefined => (/^\d{8}$/.test(grid) ? [
 
 export function perfDraft(map: PerfMap, options: PerfOptions = {}): PerfPlan {
   const copies = Math.max(1, Math.floor(options.copies ?? 1))
-  const spacing = Math.max(500, options.spacing ?? 1200)
+  let spacing = Math.max(500, options.spacing ?? 1200)
   const wanted = options.systems?.length ? options.systems : [...PERF_TESTED]
   const skipped: string[] = []
   const systems = wanted.filter((id) => {
@@ -217,12 +218,6 @@ export function perfDraft(map: PerfMap, options: PerfOptions = {}): PerfPlan {
     return false
   })
   // Patches across the map, a margin in from the edge, from the middle outwards so a small test stays together.
-  const margin = Math.min(800, map.worldSize / 10)
-  const centre: Point = [map.worldSize / 2, map.worldSize / 2]
-  const cells: Point[] = []
-  for (let x = margin; x <= map.worldSize - margin; x += spacing) for (let y = margin; y <= map.worldSize - margin; y += spacing) cells.push([x, y])
-  cells.sort((a, b) => distance(a, centre) - distance(b, centre))
-  const used = new Set<number>()
   // The hardest grounds first, so water and villages get the patches that have them.
   const order = ['edgeRoad', 'water', 'village', 'road', 'trail', 'flat', 'any']
   // The compositions a system may be given: those whose card names it, and for a Generic Composition any (those whose
@@ -257,6 +252,20 @@ export function perfDraft(map: PerfMap, options: PerfOptions = {}): PerfPlan {
     }
     queue.sort(byGround)
   }
+  const margin = Math.min(800, map.worldSize / 10)
+  const centre: Point = [map.worldSize / 2, map.worldSize / 2]
+  const cellsAt = (step: number) => {
+    const list: Point[] = []
+    for (let x = margin; x <= map.worldSize - margin; x += step) for (let y = margin; y <= map.worldSize - margin; y += step) list.push([x, y])
+    return list
+  }
+  // The whole library needs more patches than the usual spacing gives: closer, down to 500 m, until there are half as
+  // many again as instructions (not every patch has the ground a system needs), unless a spacing was asked for.
+  if (options.everyComposition && options.spacing === undefined) {
+    while (spacing > 500 && cellsAt(spacing).length < queue.length * 1.5) spacing = Math.max(500, spacing - 100)
+  }
+  const cells = cellsAt(spacing).sort((a, b) => distance(a, centre) - distance(b, centre))
+  const used = new Set<number>()
   for (const item of queue) {
     const ground = options.asPlanner && item.id === 'logisticsRoute' ? 'road' : (GROUND[item.id] ?? 'any')
     let found: { i: number; at: Point } | undefined

@@ -255,19 +255,23 @@ describe('the performance mission on Tien Giang', () => {
   it('--compositions all puts every composition the campaign may use on the map once, and the app builds each one', () => {
     const terrain = tools.terrain('rtbf_tien_giang')!
     const library = compositionsIn(['nva', 'vc'], 'seal').filter((c) => c.state !== 'destroyed')
-    const plan = perfDraft(perfMapOf(terrain), { systems: ['footPatrol'], library, everyComposition: true })
+    // Every system as well, as `--compositions all` runs it: the map must have a patch for each (run 2026-12-01 ran out).
+    const plan = perfDraft(perfMapOf(terrain), { profileId: 'seal', library, everyComposition: true })
     expect(plan.skipped).toEqual([])
+    for (const id of PERF_TESTED) expect(plan.reply.instructions.some((i) => i.system === id), id).toBe(true)
+    expect(plan.contacts).toHaveLength(TRIGGERED.length)
     const given = plan.reply.instructions.map((i) => i.composition).filter(Boolean)
-    expect([...given].sort()).toEqual(library.map((c) => c.id).sort())
+    expect([...new Set(given)].sort()).toEqual(library.map((c) => c.id).sort())
     const assets = startingCampaignAssets('nva_vc')
     const { mission, dropped } = draftToMission(plan.reply, { ...emptyMission(1, 'rtbf_tien_giang'), guidance: '' }, assets, emptyWorld(), 'seal', undefined, {
       random: () => 0,
       everySystem: true,
       fields: (p, w) => tools.fields('rtbf_tien_giang', p, w),
       clearSpot: (p, r, g) => tools.clearSpot('rtbf_tien_giang', p, r, g),
-      offRoad: (p, m, r, g) => tools.offRoad('rtbf_tien_giang', p, m, r, g)
+      offRoad: (p, m, r, g) => tools.offRoad('rtbf_tien_giang', p, m, r, g),
+      waterPath: (from, to) => tools.route('rtbf_tien_giang', from, to, 'boat')?.points
     })
-    expect(mission.instructions.map((i) => i.composition).filter(Boolean).sort(), dropped.join('; ')).toEqual(library.map((c) => c.id).sort())
+    expect([...new Set(mission.instructions.map((i) => i.composition).filter(Boolean))].sort(), dropped.join('; ')).toEqual(library.map((c) => c.id).sort())
     const errors = checkMission(mission, { campaign: { id: 'c', maps: ['rtbf_tien_giang'] }, assets, profileId: 'seal' }).filter((i) => i.level === 'error')
     expect(errors.map((e) => e.message)).toEqual([])
   })

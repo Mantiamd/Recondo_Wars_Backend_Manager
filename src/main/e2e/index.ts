@@ -85,7 +85,8 @@ interface Options {
   systems?: string[]
   copies: number
   isolated: boolean
-  spacing: number
+  // Metres between the performance test's patches; undefined leaves it to perfDraft (1200, closer for every composition).
+  spacing?: number
   dwell: number
   contactDwell: number
   // perf: answer convoys and Logistics Routes as a planner would, so the app's road checks are what is tested.
@@ -163,7 +164,7 @@ function options(argv: string[]): Options {
     systems: arg('systems')?.split(',').map((x) => x.trim()).filter(Boolean),
     copies: Math.max(1, Math.min(10, Number(arg('copies') ?? 1) || 1)),
     isolated: flag('isolated'),
-    spacing: Math.max(500, Number(arg('spacing') ?? 1200) || 1200),
+    spacing: arg('spacing') ? Math.max(500, Number(arg('spacing')) || 1200) : undefined,
     dwell: Math.max(25, Number(arg('dwell') ?? 60) || 60),
     contactDwell: Math.max(25, Number(arg('contact-dwell') ?? 120) || 120),
     asPlanner: flag('as-planner'),
