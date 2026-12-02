@@ -91,7 +91,7 @@ export interface MissionView {
   // What the team did and brought back in the last mission that ended with the team back at base, over all its
   // days. It is not given while the team is still in the field. It holds only what the team itself would know,
   // so it is safe to show in Player mode.
-  afterAction?: { cycle: number; days: number; report: AfterActionReport; team?: string; teamId?: number; party: { name: string; status: string }[] }
+  afterAction?: { cycle: number; days: number; report: AfterActionReport; team?: string; teamId?: number; party: { name: string; status: string }[]; support: { name: string; status: string; role: string }[] }
   // While a mission is in play: the debrief's questions for this campaign, what the form starts from (the team's own
   // tasks and counts only), and the words for what can be destroyed and how.
   debrief?: { questions: DebriefQuestion[]; prefill: DebriefAnswers; things: { id: string; label: string }[]; hows: { id: string; label: string }[] }
@@ -134,7 +134,7 @@ export interface RwbmApi {
   pasteExport: (id: string, text: string) => Promise<MissionResult>
   closeMission: (id: string, debrief: Debrief) => Promise<MissionResult>
   // Who goes out on the mission in hand: one team, and the people of it who go. Can be corrected until it closes.
-  setMissionParty: (id: string, team: number, people: number[]) => Promise<MissionResult>
+  setMissionParty: (id: string, team: number, people: number[], support?: number[]) => Promise<MissionResult>
   // Chooses the team the user is working as. Every mission screen and AI job then works on that team's mission.
   setWorkingTeam: (id: string, team: number) => Promise<MissionResult>
   // The team remains overnight: the day ends, the clock moves, and the same mission is made ready for the next

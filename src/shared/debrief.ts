@@ -180,7 +180,7 @@ export function debriefBeliefs(questions: DebriefQuestion[], answers: DebriefAns
     if (q.kind !== 'sightings' && q.kind !== 'places' && q.kind !== 'destroyed') continue
     for (const row of answers[q.id]?.rows ?? []) {
       const grid = normalizeGrid(String(row.grid ?? ''))
-      const head = q.kind === 'destroyed' ? 'The team destroyed' : q.kind === 'sightings' ? 'Enemy seen' : q.section === 'Insertion' ? 'Landing zone' : q.question.split(/[:.]/)[0]!
+      const head = q.kind === 'destroyed' ? 'The team destroyed' : q.kind === 'sightings' ? (q.id === 'supportSeen' ? 'Seen by support' : 'Enemy seen') : q.section === 'Insertion' ? 'Landing zone' : q.question.split(/[:.]/)[0]!
       out.push({
         side: 'blufor',
         belief: `${head}: ${rowText(q.kind, row)}`.slice(0, 4000),

@@ -318,7 +318,7 @@ export function evaluateResultsRequest(input: EvaluationInput): AiRequest {
       ...((input.enablerReports ?? []).length > 0 ? { reportsFromEnablers: input.enablerReports } : {}),
       // The players' own people as the debrief left them: who came back in what state.
       ...(mission.team !== undefined && find(state, 'team', mission.team) ? { theTeamThatWentOut: nameOf('team', find(state, 'team', mission.team)!.values) } : {}),
-      rosterAfterTheDebrief: state.person.map((p) => ({ name: nameOf('person', p.values), rank: p.values.rank, status: p.values.status, ...(mission.party ? { wentOnTheMission: mission.party.includes(p.id) } : {}) })),
+      rosterAfterTheDebrief: state.person.map((p) => ({ name: nameOf('person', p.values), rank: p.values.rank, status: p.values.status, ...(mission.party ? { wentOnTheMission: mission.party.includes(p.id) } : {}), ...(mission.support?.includes(p.id) ? { inSupportOfTheMission: true } : {}) })),
       instructions: mission.instructions.map((i) => ({ id: i.id, system: i.type, name: i.label, grid: i.grid, troops: [i.faction, i.tier].filter(Boolean).join(' '), standsForEntityId: i.entity }))
     },
     results: input.results.map((r) => ({ id: r.id, fromThisMission: r.known, standsForEntityId: r.entity, fields: Object.fromEntries(r.fields) })),

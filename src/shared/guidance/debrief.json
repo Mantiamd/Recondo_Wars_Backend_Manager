@@ -102,6 +102,19 @@
       "kind": "text"
     },
     {
+      "id": "supportSeen",
+      "section": "Support and weather",
+      "question": "Pilots and boat crews in support: what did you see (SALUTE)? Enemy, fire taken, movement on trails and waterways.",
+      "kind": "sightings"
+    },
+    {
+      "id": "supportReport",
+      "section": "Support and weather",
+      "question": "Pilots and boat crews in support: sorties flown or runs made, insertion and extraction, fire taken, aircraft or boats damaged or lost.",
+      "kind": "text",
+      "placeholder": "e.g. Two slicks and a gun team; took fire at the extraction LZ, one ship holed, no casualties"
+    },
+    {
       "id": "weather",
       "section": "Support and weather",
       "question": "Weather and light: moon, rain, visibility, and what difference they made.",

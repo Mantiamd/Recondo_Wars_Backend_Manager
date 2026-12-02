@@ -97,6 +97,9 @@ export interface Mission {
   // the mission; the people can be corrected after it, for someone who did not make the session.
   team?: number
   party?: number[]
+  // The people flying or running support for this mission (pilots, boat crews, from a support team): not on the
+  // ground with the team, so never counted in the party. Named in the order and the after action report.
+  support?: number[]
   // The weather for five days from day 1, given to the team in the order. Each day is played in its day's weather.
   forecast?: ForecastDay[]
   // The mines and claymores the team left in place at the end of the day before, as RW_2's Emplaced Munitions
@@ -133,6 +136,11 @@ export function cleanParty(value: unknown): number[] | undefined {
 export function partyOf<P extends { id: number; values: Record<string, unknown> }>(mission: Mission, people: P[]): P[] {
   if (mission.party) return people.filter((p) => mission.party!.includes(p.id))
   return people.filter((p) => p.values.status === 'active' || p.values.status === 'wounded')
+}
+
+// The people in support of the mission, as the world has them.
+export function supportOf<P extends { id: number }>(mission: Mission, people: P[]): P[] {
+  return people.filter((p) => mission.support?.includes(p.id))
 }
 
 export const FORECAST_DAYS = 5
@@ -615,6 +623,7 @@ export function cleanMission(value: unknown, cycle: number): Mission | undefined
     ...(typeof v.nightHours === 'number' && v.nightHours >= 1 && v.nightHours <= MAX_HOURS ? { nightHours: v.nightHours } : {}),
     ...(v.nightWorked === true ? { nightWorked: true } : {}),
     ...(cleanParty(v.party) ? { party: cleanParty(v.party)! } : {}),
+    ...(cleanParty(v.support)?.length ? { support: cleanParty(v.support)! } : {}),
     ...(day !== undefined && day > 1 && firstCycle !== undefined && firstCycle < cycle ? { day, firstCycle } : {})
   }
 }

@@ -89,6 +89,10 @@ export function writeOpordRequest(input: BriefInput): AiRequest {
       people: state.person
         .filter((p) => (mission.party ? mission.party.includes(p.id) : p.values.status === 'active'))
         .map((p) => ({ name: p.values.name, rank: p.values.rank, role: p.values.role, team: find(state, 'team', p.values.team) ? nameOf('team', find(state, 'team', p.values.team)!.values) : '' })),
+      // Pilots and boat crews in support: not on the ground with the team, named apart from it.
+      ...(mission.support?.length
+        ? { inSupport: state.person.filter((p) => mission.support!.includes(p.id)).map((p) => ({ name: p.values.name, rank: p.values.rank, role: p.values.role, team: find(state, 'team', p.values.team) ? nameOf('team', find(state, 'team', p.values.team)!.values) : '' })) }
+        : {}),
       basesAndAssets: state.entity.filter((e) => e.values.side === 'blufor' && onMap(e.values.map)).map((e) => ({ name: e.values.name, kind: e.values.kind, grid: e.values.grid, status: e.values.status, description: e.values.description }))
     },
     namedPlaces: input.places,

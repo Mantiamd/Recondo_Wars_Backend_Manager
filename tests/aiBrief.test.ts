@@ -172,6 +172,21 @@ describe('the team going out', () => {
     for (const other of s.person.filter((p) => p.id !== 9)) expect(one.user).not.toContain(`"name": "${String(other.values.name)}"`)
     expect(one.system).toContain('the people listed are exactly who goes')
   })
+
+  it('names the pilots and boat crews in support apart from the team', () => {
+    const s = state()
+    s.team.push({ id: 2, values: { name: 'RT Viper', status: 'active' }, createdAt: '', updatedAt: '' })
+    s.team.push({ id: 3, values: { name: 'Kingbee Flight', status: 'active', kind: 'support' }, createdAt: '', updatedAt: '' })
+    s.person.push({ id: 9, values: { name: 'SSG Cole', status: 'active', team: 2 }, createdAt: '', updatedAt: '' })
+    s.person.push({ id: 10, values: { name: 'CPT Ward', role: 'Pilot, Kingbee 2', status: 'active', team: 3 }, createdAt: '', updatedAt: '' })
+    const request = writeOpordRequest({ ...input(), state: s, mission: { ...mission(), team: 2, party: [9], support: [10] } })
+    const friendly = (JSON.parse(request.user.slice(request.user.indexOf('{'))) as { friendly: { people: { name: string }[]; inSupport: { name: string; role: string }[] } }).friendly
+    expect(friendly.people.map((p) => p.name)).toEqual(['SSG Cole'])
+    expect(friendly.inSupport).toEqual([{ name: 'CPT Ward', role: 'Pilot, Kingbee 2', team: 'Kingbee Flight' }])
+    expect(request.system).toContain('friendly.inSupport')
+    // With no one in support the request has no such list.
+    expect(writeOpordRequest({ ...input(), state: s, mission: { ...mission(), team: 2, party: [9] } }).user).not.toContain('inSupport')
+  })
 })
 
 describe('the weather forecast in the order', () => {

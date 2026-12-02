@@ -802,6 +802,7 @@ export function BoardView({ board, onMark }: { board: TeamBoard; onMark?: SendMa
           </h2>
           <p className="muted">
             {board.afterAction.days} {board.afterAction.days === 1 ? 'day' : 'days'}. Went: {board.afterAction.party.map((p) => `${p.name} (${p.status})`).join(', ') || 'not recorded'}.
+            {(board.afterAction.support ?? []).length > 0 && <> In support: {board.afterAction.support.map((p) => `${p.name}${p.role ? `, ${p.role}` : ''} (${p.status})`).join('; ')}.</>}
           </p>
           <ul>
             {board.afterAction.report.tasks.map((t, i) => (

@@ -416,6 +416,35 @@ describe('the manual loop', () => {
       expect(service.setParty(id, 'x', [1])).toEqual({ ok: false, message: 'Choose a team and who is going.' })
     })
 
+    it('takes pilots and boat crews of a support team as in support, never as a team of its own', () => {
+      squads()
+      const add = (table: 'team' | 'person', values: Record<string, unknown>) => world.apply(id, { op: 'create', table, values }, { actor: 'human' })
+      add('team', { name: 'Kingbee Flight', status: 'active', kind: 'support' })
+      add('person', { name: 'Ward', rank: 'CPT', role: 'Pilot, Kingbee 2', team: 4, status: 'active' })
+      // A support team is not one the user works as or sends out.
+      expect(service.setWorkingTeam(id, 4)).toEqual({ ok: false, message: 'Choose one of your active teams.' })
+      expect(service.setParty(id, 4, [5])).toEqual({ ok: false, message: 'Choose one of your active teams.' })
+      expect(service.view(id)!.teams.map((t) => t.name)).toEqual(['Alpha Squad', 'Bravo Squad'])
+      expect(service.setParty(id, 1, [1], at(1), [5])).toMatchObject({ ok: true, mission: { team: 1, party: [1], support: [5] } })
+      expect(service.setParty(id, 1, [1, 5], at(1), [5])).toEqual({ ok: false, message: 'Ward cannot both go with the team and be in support.' })
+      expect(service.setParty(id, 1, [1], at(1), [4])).toEqual({ ok: false, message: 'Dunn is KIA and cannot go.' })
+      const mission = service.view(id)!.mission
+      mission.instructions.push({ ...newInstruction('destroy', mission, campaigns.assets(id)!, 'vc', 'localForce')!, label: 'Cache', grid: '0460 0880' })
+      service.saveDraft(id, mission, at(2))
+      expect(service.view(id)!.mission).toMatchObject({ party: [1], support: [5] })
+      service.setFolder(id, 'rtbf_tien_giang', folder)
+      service.issue(id, at(3))
+      expect(world.events(id).find((e) => e.summary.startsWith('Mission for cycle 1 issued'))!.summary).toContain('Alpha Squad goes: PO2 Miller. In support: CPT Ward.')
+      service.acceptExport(id, exportText(1, '["destroy_1_1",[["type","destroy"],["status","destroyed"],["progress",[1,1]],["grid","04600880"],["completedBy",""],["completedAt",[]],["kia",0]]]'), at(5))
+      service.close(id, { notes: '', hours: 24, people: [{ id: 5, status: 'wounded' }], entities: [] }, at(6))
+      expect(service.view(id)!.afterAction).toMatchObject({ party: [{ name: 'PO2 Miller', status: 'active' }], support: [{ name: 'CPT Ward', status: 'wounded', role: 'Pilot, Kingbee 2' }] })
+      // The next mission starts with no one in support, and taking everyone out of support clears it.
+      service.setParty(id, 1, [1], at(7), [5])
+      expect(service.view(id)!.mission.support).toEqual([5])
+      service.setParty(id, 1, [1], at(8), [])
+      expect(service.view(id)!.mission.support).toBeUndefined()
+    })
+
     it('can be corrected after the session, is named in the Duty Log, and is kept on the after action report', () => {
       squads()
       service.setParty(id, 1, [1, 2], at(1))

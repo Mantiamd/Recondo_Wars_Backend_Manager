@@ -8,10 +8,10 @@ import type { CampaignSummary } from '../../shared/campaign'
 import { BUTTONS } from '../../shared/guide'
 import { getGuidance } from '../../shared/guidance'
 import { mapLabel } from '../../shared/maps'
-import { dayOf, DEFAULT_HOURS, firstCycleOf, formatGameTime, partyOf, RON_HOURS, WEATHER_LABELS, weatherOn } from '../../shared/mission'
+import { dayOf, DEFAULT_HOURS, firstCycleOf, formatGameTime, partyOf, RON_HOURS, supportOf, WEATHER_LABELS, weatherOn } from '../../shared/mission'
 import { getProfile, type CampaignProfile } from '../../shared/profiles'
 import { buildWorld, closeCycle, prepareMission, remainOvernight, type RunResult } from '../../shared/runThrough'
-import { nameOf, theaterOfMap, WORLD } from '../../shared/world'
+import { isPatrolTeam, isSupportTeam, nameOf, theaterOfMap, WORLD } from '../../shared/world'
 import { campaignChanged } from '../Guide'
 import { DebriefForm } from '../DebriefForm'
 import { RosterInCampaign } from '../RosterInCampaign'
@@ -268,7 +268,8 @@ export function CampaignSetup({ campaign, profile, mode }: Props & { mode: Mode 
 
 // Who goes out: one team, and a tick for each person who goes. A team's own people are listed first and ticked
 // when the team is chosen; anyone else active can go with them as a straphanger, from another team or from the
-// roster (docs/ROSTER_PROPOSAL.md section 4; brought into the campaign first). Used before the mission on the S-3
+// roster (docs/ROSTER_PROPOSAL.md section 4; brought into the campaign first). The people of a support team (pilots,
+// boat crews) are ticked apart, as in support: they do not go on the ground. Used before the mission on the S-3
 // Shop and after it on After Action, for someone who did not make the session.
 function PartyPicker({
   campaign,
@@ -294,24 +295,34 @@ function PartyPicker({
     void window.rwbm.roster().then(setRoster)
   }, [])
   const patches = usePatches(campaign.id)
-  const teams = world.state.team.filter((t) => t.values.status === 'active')
+  const teams = world.state.team.filter(isPatrolTeam)
+  const supportTeams = new Set(world.state.team.filter((t) => t.values.status === 'active' && isSupportTeam(t)).map((t) => t.id))
   const fit = world.state.person.filter((p) => p.values.status === 'active' || p.values.status === 'wounded')
   const m = mission.mission
   const [team, setTeam] = useState<number | undefined>(mission.workingTeam ?? m.team ?? (teams.length === 1 ? teams[0]!.id : undefined))
   const membersOf = (id: number | undefined) => fit.filter((p) => p.values.team === id).map((p) => p.id)
   const [party, setParty] = useState<number[]>(m.party ?? membersOf(team))
+  const [support, setSupport] = useState<number[]>(m.support ?? [])
   const [note, setNote] = useState<Note>()
-  const saved = m.team === team && JSON.stringify([...(m.party ?? [])].sort()) === JSON.stringify([...party].sort())
+  const same = (a: number[], b: number[]) => JSON.stringify([...a].sort()) === JSON.stringify([...b].sort())
+  const saved = m.team === team && same(m.party ?? [], party) && same(m.support ?? [], support)
 
   if (teams.length === 0) {
     return <p className="warning-text">No active team in the task organization. Add one under Team Room → Task Organization.</p>
   }
   const own = fit.filter((p) => p.values.team === team)
-  const others = fit.filter((p) => p.values.team !== team)
+  const flyers = fit.filter((p) => supportTeams.has(p.values.team as number))
+  const others = fit.filter((p) => p.values.team !== team && !flyers.includes(p))
   const tick = (id: number, on: boolean) => setParty(on ? [...party, id] : party.filter((p) => p !== id))
-  const row = (p: (typeof fit)[number]) => (
+  const tickSupport = (id: number, on: boolean) => setSupport(on ? [...support, id] : support.filter((p) => p !== id))
+  const row = (p: (typeof fit)[number], inSupport = false) => (
     <label key={p.id}>
-      <input type="checkbox" checked={party.includes(p.id)} disabled={locked !== undefined} onChange={(e) => tick(p.id, e.target.checked)} />{' '}
+      <input
+        type="checkbox"
+        checked={(inSupport ? support : party).includes(p.id)}
+        disabled={locked !== undefined}
+        onChange={(e) => (inSupport ? tickSupport : tick)(p.id, e.target.checked)}
+      />{' '}
       {[p.values.rank, nameOf('person', p.values)].filter(Boolean).join(' ')}
       {p.values.role ? <span className="muted"> · {String(p.values.role)}</span> : null}
       {p.values.status === 'wounded' ? <span className="warning-text"> · wounded</span> : null}
@@ -335,7 +346,7 @@ function PartyPicker({
   }
   const save = async () => {
     if (team === undefined) return
-    const result = await window.rwbm.setMissionParty(campaign.id, team, party)
+    const result = await window.rwbm.setMissionParty(campaign.id, team, party, support)
     if (!result.ok) return setNote({ ok: false, text: result.message })
     setNote({ ok: true, text: 'Saved.' })
     await onSaved()
@@ -369,11 +380,17 @@ function PartyPicker({
       </label>
       {team !== undefined && (
         <div className="check-column">
-          {own.length > 0 ? own.map(row) : <p className="muted">No one is listed in this team. Tick who goes below, or add people under Task Organization.</p>}
+          {own.length > 0 ? own.map((p) => row(p)) : <p className="muted">No one is listed in this team. Tick who goes below, or add people under Task Organization.</p>}
           {others.length > 0 && (
             <details open={party.some((id) => others.some((p) => p.id === id))}>
               <summary>Straphangers from another team</summary>
-              {others.map(row)}
+              {others.map((p) => row(p))}
+            </details>
+          )}
+          {flyers.length > 0 && (
+            <details open={support.length > 0}>
+              <summary>In support: pilots and boat crews{support.length > 0 ? ` (${support.length})` : ''}</summary>
+              {flyers.map((p) => row(p, true))}
             </details>
           )}
           {outside.length > 0 && !locked && (
@@ -581,6 +598,10 @@ export function MissionRoom({ campaign, profile, onCampaign, onGo }: Props) {
               .filter((p) => m.party?.includes(p.id))
               .map((p) => [p.values.rank, nameOf('person', p.values)].filter(Boolean).join(' '))
               .join(', ')}
+            {(m.support ?? []).length > 0 &&
+              ` · In support: ${supportOf(m, world.state.person)
+                .map((p) => [p.values.rank, nameOf('person', p.values)].filter(Boolean).join(' '))
+                .join(', ')}`}
           </p>
         )}
         {brief && m.forecast && (
@@ -619,7 +640,23 @@ export function MissionRoom({ campaign, profile, onCampaign, onGo }: Props) {
 const OUTCOME_CLASS = { done: 'ok', partly: 'warning-text', notDone: 'muted', failed: 'issues error' } as const
 
 // What the game confirmed the team did and brought back. Only the team's own doing is in it.
-function ReportPanel({ cycle, days, report, team, party = [], patch }: { cycle: number; days: number; report: AfterActionReport; team?: string; party?: { name: string; status: string }[]; patch?: string }) {
+function ReportPanel({
+  cycle,
+  days,
+  report,
+  team,
+  party = [],
+  support = [],
+  patch
+}: {
+  cycle: number
+  days: number
+  report: AfterActionReport
+  team?: string
+  party?: { name: string; status: string }[]
+  support?: { name: string; status: string; role: string }[]
+  patch?: string
+}) {
   return (
     <section className="panel">
       <h1>
@@ -642,6 +679,19 @@ function ReportPanel({ cycle, days, report, team, party = [], patch }: { cycle: 
               ))}
             </>
           )}
+        </p>
+      )}
+      {support.length > 0 && (
+        <p>
+          In support:{' '}
+          {support.map((p, i) => (
+            <span key={p.name}>
+              {i > 0 ? '; ' : ''}
+              {p.name}
+              {p.role ? <span className="muted">, {p.role}</span> : null}
+              {p.status !== 'active' && <span className={p.status === 'wounded' ? 'warning-text' : 'issues error'}> ({p.status})</span>}
+            </span>
+          ))}
         </p>
       )}
       <p className="muted">What the game confirmed of your own doing. What it recorded about the enemy stays with the game master.</p>
@@ -818,7 +868,8 @@ export function AfterAction({ campaign, onCampaign, onGo }: Props) {
   const day = dayOf(m)
   const inPlay = m.status === 'issued' || m.status === 'results'
   const hasResults = mission.results.length > 0
-  const people = partyOf(m, world.state.person).filter((p) => p.values.status === 'active' || p.values.status === 'wounded')
+  // The team and anyone in support: a pilot can be shot down too.
+  const people = [...new Set([...partyOf(m, world.state.person), ...supportOf(m, world.state.person)])].filter((p) => p.values.status === 'active' || p.values.status === 'wounded')
   const statusOf = (id: number, now: string) => changed.find((p) => p.id === id)?.status ?? now
   const setPerson = (id: number, status: string, now: string) => setChanged([...changed.filter((p) => p.id !== id), ...(status === now ? [] : [{ id, status }])])
 
@@ -937,7 +988,7 @@ export function AfterAction({ campaign, onCampaign, onGo }: Props) {
           Untick anyone who did not make the session, and tick anyone who stood in. Save it, then say below who was lost or hurt. The game reports nothing
           about your own people; this is recorded whichever way the day ends.
         </p>
-        <PartyPicker key={`${m.cycle}-${(m.party ?? []).join(',')}`} campaign={campaign} mission={mission} world={world} onSaved={reload} onWorld={setWorld} />
+        <PartyPicker key={`${m.cycle}-${(m.party ?? []).join(',')}-${(m.support ?? []).join(',')}`} campaign={campaign} mission={mission} world={world} onSaved={reload} onWorld={setWorld} />
         <h2>Casualties</h2>
         {casualties}
       </section>

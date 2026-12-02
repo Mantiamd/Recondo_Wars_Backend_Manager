@@ -1,4 +1,4 @@
-import { nameOf } from '../shared/world'
+import { isPatrolTeam, nameOf } from '../shared/world'
 import { baseZones } from '../shared/homeBases'
 import { operationsOf } from '../shared/tocMap'
 import { playersDetectedIn, type RuleHistory } from '../shared/rules'
@@ -148,7 +148,7 @@ export class MissionService {
   // The team the user is working as (decision B22): the one chosen, or the only active team when there is just
   // one. With several teams and none chosen there is none, and the app works as it did with a single mission.
   private workingTeam(db: DatabaseSync, campaignId: string): number | undefined {
-    const active = (this.world.state(campaignId)?.team ?? []).filter((t) => t.values.status === 'active')
+    const active = (this.world.state(campaignId)?.team ?? []).filter(isPatrolTeam)
     const chosen = Number(this.setting(db, WORKING_TEAM))
     if (active.some((t) => t.id === chosen)) return chosen
     if (active.length === 1) return active[0]!.id
@@ -192,7 +192,7 @@ export class MissionService {
   setWorkingTeam(campaignId: string, team: unknown, now = new Date()): MissionResult {
     const state = this.world.state(campaignId, now)
     if (!state) return fail('That campaign was not found.')
-    if (!state.team.some((t) => t.id === team && t.values.status === 'active')) return fail('Choose one of your active teams.')
+    if (!state.team.some((t) => t.id === team && isPatrolTeam(t))) return fail('Choose one of your active teams.')
     return this.step(campaignId, (db, campaign) => {
       // A mission already under way from before keeps its team, and takes the old team-less taskings with it.
       const under = this.all(db).find((m) => (m.status === 'issued' || m.status === 'results') && m.team !== undefined)
@@ -306,8 +306,10 @@ export class MissionService {
     const state = this.world.state(campaignId)
     const team = state && mission.team !== undefined ? state.team.find((t) => t.id === mission.team) : undefined
     if (!state || !team) return ''
-    const names = state.person.filter((p) => mission.party?.includes(p.id)).map((p) => [p.values.rank, nameOf('person', p.values)].filter(Boolean).join(' '))
-    return ` ${nameOf('team', team.values)} goes${names.length > 0 ? `: ${names.join(', ')}` : ''}.`
+    const named = (ids: number[] | undefined) => state.person.filter((p) => ids?.includes(p.id)).map((p) => [p.values.rank, nameOf('person', p.values)].filter(Boolean).join(' '))
+    const names = named(mission.party)
+    const support = named(mission.support)
+    return ` ${nameOf('team', team.values)} goes${names.length > 0 ? `: ${names.join(', ')}` : ''}.${support.length > 0 ? ` In support: ${support.join(', ')}.` : ''}`
   }
 
   private campaignOf(db: DatabaseSync): string {
@@ -351,8 +353,10 @@ export class MissionService {
     if (!report) return undefined
     const state = this.world.state(this.campaignOf(db))
     const team = state && mission.team !== undefined ? state.team.find((t) => t.id === mission.team) : undefined
-    const party = state ? state.person.filter((p) => mission.party?.includes(p.id)).map((p) => ({ name: [p.values.rank, nameOf('person', p.values)].filter(Boolean).join(' '), status: String(p.values.status) })) : []
-    return { cycle: row.cycle, days: dayOf(mission), report, ...(team ? { team: nameOf('team', team.values), teamId: team.id } : {}), party }
+    const listed = (ids: number[] | undefined) =>
+      state ? state.person.filter((p) => ids?.includes(p.id)).map((p) => ({ name: [p.values.rank, nameOf('person', p.values)].filter(Boolean).join(' '), status: String(p.values.status), role: String(p.values.role ?? '') })) : []
+    const party = listed(mission.party).map(({ name, status }) => ({ name, status }))
+    return { cycle: row.cycle, days: dayOf(mission), report, ...(team ? { team: nameOf('team', team.values), teamId: team.id } : {}), party, support: listed(mission.support) }
   }
 
   private viewOf(db: DatabaseSync, campaign: CampaignSummary, mission: Mission): MissionView {
@@ -369,7 +373,7 @@ export class MissionService {
       time: this.timeOf(campaign, mission),
       workingTeam,
       teams: (state?.team ?? [])
-        .filter((t) => t.values.status === 'active')
+        .filter(isPatrolTeam)
         .map((t) => {
           const theirs = open.filter((m) => m.team === t.id).at(-1)
           const where = !theirs ? 'at base' : theirs.status === 'draft' ? (dayOf(theirs) > 1 ? `in the field, day ${dayOf(theirs)} ready` : 'at base, mission being readied') : `out, day ${dayOf(theirs)}`
@@ -584,25 +588,31 @@ export class MissionService {
     }
   }
 
-  // Sets who goes out: one team, and the people who go. Allowed at any step until the mission is closed, so the
+  // Sets who goes out: one team, and the people who go (and, apart from them, who flies or runs support). Allowed at any step until the mission is closed, so the
   // people can be corrected after the session for someone who did not make it.
-  setParty(campaignId: string, team: unknown, people: unknown, now = new Date()): MissionResult {
+  setParty(campaignId: string, team: unknown, people: unknown, now = new Date(), inSupport: unknown = []): MissionResult {
     const party = cleanParty(people)
+    const support = cleanParty(inSupport ?? [])
     if (!Number.isInteger(team) || !party) return fail('Choose a team and who is going.')
+    if (!support) return fail('The people in support could not be read.')
     const state = this.world.state(campaignId, now)
     if (!state) return fail('That campaign was not found.')
     const chosen = state.team.find((t) => t.id === team)
-    if (!chosen || chosen.values.status !== 'active') return fail('Choose one of your active teams.')
+    if (!chosen || !isPatrolTeam(chosen)) return fail('Choose one of your active teams.')
     const working = this.workingTeamOf(campaignId)
     if (working !== undefined && working !== team) return fail(`You are working as ${nameOf('team', state.team.find((t) => t.id === working)!.values)}. Switch teams at the top of the window to send another.`)
     if (party.length === 0) return fail('Tick at least one person who is going.')
-    const unknown = party.filter((id) => !state.person.some((p) => p.id === id))
+    const both = state.person.find((p) => party.includes(p.id) && support.includes(p.id))
+    if (both) return fail(`${nameOf('person', both.values)} cannot both go with the team and be in support.`)
+    const everyone = [...party, ...support]
+    const unknown = everyone.filter((id) => !state.person.some((p) => p.id === id))
     if (unknown.length > 0) return fail('One of those people is not in the task organization.')
-    const unfit = state.person.filter((p) => party.includes(p.id) && !['active', 'wounded'].includes(String(p.values.status)))
+    const unfit = state.person.filter((p) => everyone.includes(p.id) && !['active', 'wounded'].includes(String(p.values.status)))
     if (unfit.length > 0) return fail(`${nameOf('person', unfit[0]!.values)} is ${String(unfit[0]!.values.status)} and cannot go.`)
     return this.step(campaignId, (db, _campaign, mission) => {
       if (mission.status === 'closed' || mission.status === 'void') return 'There is no mission to send anyone on.'
-      this.store(db, { ...mission, team: team as number, party }, now)
+      const { support: _old, ...rest } = mission
+      this.store(db, { ...rest, team: team as number, party, ...(support.length > 0 ? { support } : {}) }, now)
     })
   }
 

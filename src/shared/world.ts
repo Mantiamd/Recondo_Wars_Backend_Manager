@@ -126,6 +126,7 @@ export const WORLD: Record<WorldTable, TableDef> = {
     fields: [
       NAME,
       { key: 'status', label: 'Status', type: 'choice', choices: ['active', 'standing down', 'disbanded'], required: true, list: true },
+      { key: 'kind', label: 'Kind', type: 'choice', choices: ['patrol', 'support'], list: true, help: 'patrol (or empty): a team that goes out on missions of its own. support: pilots or boat crews who fly or run support for the patrols, named in their orders and after action reports, never given a mission of their own.' },
       { key: 'notes', label: 'Notes', type: 'long' },
       { key: 'rosterTeam', label: 'Roster team', type: 'text', app: true }
     ]
@@ -219,6 +220,11 @@ export function nameOf(table: WorldTable, values: Record<string, FieldValue>): s
   const text = String(table === 'knowledge' ? (values.belief ?? '') : (values.name ?? ''))
   return text.length > 60 ? `${text.slice(0, 57)}...` : text
 }
+
+// A team that goes out on missions of its own: active and not a support team (pilots, boat crews). Only these can be
+// worked as, sent out, or given leads; a support team's people go along in support (Mission.support).
+export const isSupportTeam = (team: Pick<WorldRecord, 'values'> | undefined): boolean => team?.values.kind === 'support'
+export const isPatrolTeam = (team: Pick<WorldRecord, 'values'>): boolean => team.values.status === 'active' && !isSupportTeam(team)
 
 export function find(state: WorldState, table: WorldTable, id: FieldValue | undefined): WorldRecord | undefined {
   return typeof id === 'number' ? state[table].find((r) => r.id === id) : undefined

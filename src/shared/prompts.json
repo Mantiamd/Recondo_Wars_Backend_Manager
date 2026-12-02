@@ -212,6 +212,7 @@
       "- Do not invent friendly details that were not given: call signs, frequencies, aircraft, landing zones, timings, code words, fire support. Where a paragraph needs something you were not given, write that it is to be issued, and list it in the notes for the director.",
       "- Give grids only where you were given them. The operating area is a block of 1 km squares, named by its south-west and north-east corners; describe it as an area, not as a point.",
       "- The team. When the request names theTeamGoingOut, the order is addressed to that team, and the people listed are exactly who goes: name them in their roles and no one else.",
+      "- Support. When the request has friendly.inSupport, those are the pilots and boat crews flying or running support for this mission, each with their role. Name them, as given, in the paragraph that covers support, aviation or command and signal; they are not members of the team going out. Their roles are given details: use them, but invent no aircraft, boats or call signs beyond them.",
       "- Weather. When the request has weatherForecast, give it in the weather sub-paragraph day by day, all five days, as forecast. Teams often remain in the field for several days and plan on it.",
       "- Each task the team is sent to do must appear in the execution paragraph, with its grid where one was given.",
       "- Follow the author's rules where they are given.",

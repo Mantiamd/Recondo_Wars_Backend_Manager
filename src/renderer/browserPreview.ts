@@ -277,9 +277,10 @@ export function installBrowserPreview(): void {
         missions.delete(id)
       }),
     setWorkingTeam: async (id) => missionStep(id, () => {}),
-    setMissionParty: async (id, team, people) =>
+    setMissionParty: async (id, team, people, support = []) =>
       missionStep(id, (m) => {
-        m.mission = { ...m.mission, team, party: people }
+        const { support: _old, ...rest } = m.mission
+        m.mission = { ...rest, team, party: people, ...(support.length > 0 ? { support } : {}) }
       }),
     ronMission: async () => ({ ok: false, message: 'Remaining overnight is not available in a browser preview: start the app with npm run dev.' }),
     voidMission: async (id) =>

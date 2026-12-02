@@ -110,6 +110,8 @@ export interface BoardAfterAction {
   title: string
   days: number
   party: { name: string; status: string }[]
+  // Pilots and boat crews who flew or ran support for the mission.
+  support: { name: string; status: string; role: string }[]
   report: AfterActionReport
 }
 
@@ -274,6 +276,10 @@ export function teamBoard(sources: BoardSources, team: number, stamp: BoardStamp
             party: (last.mission.party ?? []).flatMap((id) => {
               const p = person(id)
               return p ? [{ name: personName(p.values), status: text(p.values.status) }] : []
+            }),
+            support: (last.mission.support ?? []).flatMap((id) => {
+              const p = person(id)
+              return p ? [{ name: personName(p.values), status: text(p.values.status), role: text(p.values.role) }] : []
             }),
             report: last.report
           }
