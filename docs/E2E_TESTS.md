@@ -128,6 +128,7 @@ the runner takes it, and the `-TimeoutMin` the run needs.
 | `--at g1,g2` | Each system once at each of these 8-digit grids, as a planner might put it, instead of on ground the driver picked; `--copies` is ignored. The app's moves off roads and water (`clearSpot`) are then what the run tests. |
 | `--compositions all` | Every composition in the library that the campaign may use is put on the map once (each on its own patch, as the first system its card names, or a Generic Composition), besides the systems asked for. Without it each system that takes a composition is given one that fits, a different one per copy, and the report lists which. Not with `--at`. |
 | `--no-compositions` | The mod's own sites throughout, with no composition from the library. |
+| `--no-rotation` | Campaign runs: leave the planner to choose its own compositions. Without it, before each mission is planned, the mission's guidance asks the planner for the four compositions sent least often so far by any campaign run (each a different kind of site), and what the plan sends is counted in `e2e-runs/composition-coverage.json` (delete it to start over). The report says which were asked for, which were used and how much of the library campaign runs have covered. |
 | `--dwell <s>`, `--contact-dwell <s>` | Seconds at each visit (default 60) and each contact (default 120), when the runner takes `-PerfFile`. |
 
 Only `--game rw2-server` measures the server; single player measures this PC. The server-test rules above still

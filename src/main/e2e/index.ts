@@ -40,6 +40,7 @@ import { directivesFor, EXIT_CODES, expectedAfter, NO_RESULT, parseRpt, resultsF
 import { analysePerf, judgeRow, parsePerf, perfMarkdown, perfRowName, type PerfAnalysis } from '../../shared/e2e/perf'
 import { perfCoverage, perfDraft, perfMapOf, type PerfCoverage } from '../../shared/e2e/perfMission'
 import { compositionsIn } from '../../shared/compositions'
+import { countSent, nextInRotation, rotationGuidance, rotationLibrary, type CompositionCounts } from '../../shared/e2e/compositionRotation'
 import { draftToMission } from '../../shared/aiDraft'
 import { writeSqf, type SqfValue } from '../../shared/sqf/codec'
 import { mapSet } from '../../shared/mapSets'
@@ -94,6 +95,9 @@ interface Options {
   // Compositions in the performance test: 'some' gives each system that takes one a composition that fits (the default),
   // 'all' puts every composition the campaign may use on the map once, 'none' keeps the mod's own sites.
   compositions: 'some' | 'all' | 'none'
+  // Campaign runs: ask the planner for the compositions sent least often so far (compositionRotation.ts). On unless
+  // --no-rotation.
+  rotate: boolean
   // perf --at a,b: put each system at these 8-digit grids instead of patches it suits, so the app's moves off roads
   // and water are tested at ground chosen for it (the mortar-on-water fix, 2026-12-01).
   at?: string[]
@@ -168,6 +172,7 @@ function options(argv: string[]): Options {
     dwell: Math.max(25, Number(arg('dwell') ?? 60) || 60),
     contactDwell: Math.max(25, Number(arg('contact-dwell') ?? 120) || 120),
     asPlanner: flag('as-planner'),
+    rotate: !flag('no-rotation'),
     compositions: flag('no-compositions') ? 'none' : arg('compositions') === 'all' ? 'all' : 'some',
     at: arg('at')?.split(',').map((x) => x.trim()).filter(Boolean),
     emplace: flag('emplace'),
@@ -656,6 +661,27 @@ async function main(): Promise<number> {
           save()
         }
         report.wrecksBefore[missionNo] = (await api.world(id))!.state.entity.filter((e) => e.values.kind === 'wreck').length
+        // The composition rotation: the planner is asked, in the mission's guidance, for the compositions sent least
+        // often across every run, so campaign runs work through the whole library over time.
+        const coverageFile = join(root, 'e2e-runs', 'composition-coverage.json')
+        const library = rotationLibrary(compositionsIn(startingCampaignAssets(opt.aggressor).map((f) => f.faction), opt.profile))
+        const readCounts = (): CompositionCounts => {
+          try {
+            return existsSync(coverageFile) ? ((JSON.parse(readFileSync(coverageFile, 'utf8')) as { counts?: CompositionCounts }).counts ?? {}) : {}
+          } catch {
+            return {}
+          }
+        }
+        let askedFor: string[] = []
+        const unplanned = (await api.mission(id))!.mission
+        if (opt.rotate && unplanned.instructions.length === 0 && unplanned.guidance.trim() === '') {
+          const chosen = nextInRotation(library, readCounts())
+          askedFor = chosen.map((c) => c.id)
+          const asked = await api.saveMission(id, { ...unplanned, guidance: rotationGuidance(chosen) })
+          if (!asked.ok) return stop(`Mission ${missionNo}: the composition rotation could not be put in its guidance: ${asked.message}`)
+          report.setup.push({ level: 'info', what: `Mission ${missionNo}: the planner is asked for the compositions sent least often so far: ${askedFor.join(', ')}.` })
+          save()
+        }
         let prepared = await stage(`Mission ${missionNo}: reports, tasking, plan and order`, (say) => prepareMission(api, id, words, say))
         // The planner now and then answers with an empty plan; the player's way out is "Try again", so once here too.
         if (!prepared.ok && /No mission could be planned/.test(prepared.message)) {
@@ -663,6 +689,20 @@ async function main(): Promise<number> {
           prepared = await stage(`Mission ${missionNo}: plan again after an empty plan`, (say) => prepareMission(api, id, words, say))
         }
         if (!prepared.ok) return stop(`Mission ${missionNo} could not be prepared: ${prepared.message}`)
+        if (opt.rotate) {
+          // What the plan sends, counted for the next runs (a later day sends the same sites, so day 1 only).
+          const sent = (await api.mission(id))!.mission.instructions.map((i) => i.composition)
+          const counts = countSent(readCounts(), sent)
+          writeFileSync(coverageFile, JSON.stringify({ note: 'How often each composition has gone to the game in an e2e campaign run (npm run e2e). The planner is asked for the least sent first. Delete to start the rotation over.', counts }, null, 2) + '\n')
+          const used = [...new Set(sent.filter((x): x is string => !!x))]
+          const taken = askedFor.filter((x) => used.includes(x))
+          const covered = library.filter((c) => (counts[c.id] ?? 0) > 0).length
+          report.setup.push({
+            level: 'info',
+            what: `Mission ${missionNo} compositions: ${used.length ? used.join(', ') : 'none'}${askedFor.length ? ` (${taken.length} of the ${askedFor.length} asked for)` : ''}. Library covered by campaign runs so far: ${covered} of ${library.length}.`
+          })
+          save()
+        }
         continue
       }
       const session = await issueSession(report.sessions.length + 1, missionNo, day, lastDay, current)
