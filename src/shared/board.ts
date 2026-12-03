@@ -5,6 +5,7 @@ import type { CampaignSummary } from './campaign'
 import { DESTROYED_THINGS, HOW_WORDS, questionsFor, type DebriefQuestion } from './debrief'
 import { choiceLabel, type BriefingGuidance } from './guidance'
 import { dayOf, firstCycleOf, formatGameTime, type Mission } from './mission'
+import { orderPhotos, photoViews } from './photos'
 import type { CampaignProfile } from './profiles'
 import { missionIsKnown, missionSheet, STANDING_SHEET, tocNotes, tocSheets, type MapString, type PinnedNote, type Stroke, type TocMapInfo, type TocNote, type TocOperation, type TocSheet } from './tocMap'
 import { BELIEF_STATUS_LABELS, nameOf, type FieldValue, type WorldState } from './world'
@@ -42,6 +43,8 @@ export interface BoardSources {
   story: StoryEntry[]
   // Each team's patch from the roster (docs/ROSTER_PROPOSAL.md), by the campaign's team id.
   patches?: Record<number, string>
+  // The intelligence photo of a character face, as a data URL (src/main/portraits.ts); none when not given.
+  portraits?: (face: string) => string | undefined
 }
 
 export interface BoardStamp {
@@ -105,6 +108,8 @@ export interface BoardOrder {
   title: string
   sections: { heading: string; body: string }[]
   writtenAt: string
+  // The file photo of each man the team is sent for (photos.ts): name, role, caption and the image, never the face.
+  photos?: { name: string; role: string; caption: string; image: string }[]
 }
 
 export interface BoardAfterAction {
@@ -153,6 +158,12 @@ export interface TeamBoard {
   debrief?: BoardDebrief
   // Where to send a spot report; inside the encryption, so only the team knows it.
   inbox?: string
+}
+
+// The order's photos, each an allow-list of fields with its image; none without images.
+const photosOf = (mission: Mission, portraits: BoardSources['portraits']): Pick<BoardOrder, 'photos'> => {
+  const photos = portraits ? photoViews(orderPhotos(mission), portraits).map((p) => ({ name: p.name, role: p.role, caption: p.caption, image: p.image })) : []
+  return photos.length > 0 ? { photos } : {}
 }
 
 const text = (value: unknown): string => (typeof value === 'string' ? value : value === undefined || value === null ? '' : String(value))
@@ -262,7 +273,7 @@ export function teamBoard(sources: BoardSources, team: number, stamp: BoardStamp
         }
       }),
     // The order: its title and paragraphs only. The director's notes are the game master's.
-    ...(inHand?.brief ? { order: { mission: firstCycleOf(inHand), title: inHand.brief.title, sections: inHand.brief.sections.map((s) => ({ heading: s.heading, body: s.body })), writtenAt: inHand.brief.writtenAt } } : {}),
+    ...(inHand?.brief ? { order: { mission: firstCycleOf(inHand), title: inHand.brief.title, sections: inHand.brief.sections.map((s) => ({ heading: s.heading, body: s.body })), writtenAt: inHand.brief.writtenAt, ...photosOf(inHand, sources.portraits) } } : {}),
     map: {
       maps: sources.maps.map((m) => ({ worldName: m.worldName, label: m.label, worldSize: m.worldSize })),
       notes,

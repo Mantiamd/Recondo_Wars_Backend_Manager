@@ -8,6 +8,7 @@ import type { AiView } from './aiJobs'
 import type { Autonomy } from './autonomy'
 import type { CampaignRecord, Journal, StoryEditResult } from './aiStory'
 import type { Debrief, Mission, MissionBrief, ResultRow, RonReport } from './mission'
+import type { PhotoView } from './photos'
 import type { Change, WorldEvent, WorldState } from './world'
 import type { CampaignAssets } from './assets/campaign'
 import type { AiActionResult, AiSettings, AiStatus, AiTestResult } from './ai'
@@ -99,6 +100,8 @@ export interface MissionView {
   // While a mission is in play: the debrief's questions for this campaign, what the form starts from (the team's own
   // tasks and counts only), and the words for what can be destroyed and how.
   debrief?: { questions: DebriefQuestion[]; prefill: DebriefAnswers; things: { id: string; label: string }[]; hows: { id: string; label: string }[] }
+  // Once the order is written: the file photo of each man the team is sent for (photos.ts), with its image.
+  photos?: PhotoView[]
 }
 
 // `canceled` is set when the user closed a file or folder picker without choosing: nothing happened, nothing to say.

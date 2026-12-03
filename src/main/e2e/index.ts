@@ -17,6 +17,7 @@ import { KeyStore } from '../ai/keyStore'
 import { AiSettingsStore } from '../ai/settingsStore'
 import { registerIpc } from '../ipc'
 import { registerMapIpc, seedBundledMaps } from '../mapLibrary'
+import { setPortraitFolder } from '../portraits'
 import { registerMissionIpc } from '../missions'
 import { registerTocMapIpc } from '../tocMap'
 import { registerPlayerAccessIpc } from '../playerAccess'
@@ -419,6 +420,7 @@ async function main(): Promise<number> {
     tokenStore: new KeyStore(join(runDir, 'no-github-token.bin'), { isAvailable: () => false, encrypt: () => Buffer.alloc(0), decrypt: () => '' })
   })
   await seedBundledMaps(maps, join(root, 'resources', 'maps'))
+  setPortraitFolder(join(root, 'resources', 'portraits'))
   const keys = new KeyStore(join(dataDir, 'ai', 'api-key.bin'), {
     isAvailable: () => safeStorage.isEncryptionAvailable(),
     encrypt: (plain) => safeStorage.encryptString(plain),

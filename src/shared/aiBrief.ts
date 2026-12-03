@@ -7,6 +7,7 @@ import { mapLabel } from './maps'
 import catalog from './missionCatalog.json'
 import { firstCycleOf, formatGameTime, operatingArea, type Mission, type MissionBrief, type MissionInstruction } from './mission'
 import { faceOf } from './cast'
+import { faceSent } from './photos'
 
 export { operatingArea }
 import type { CampaignProfile } from './profiles'
@@ -65,11 +66,10 @@ function orderSchema(order: OrderFormat): Record<string, unknown> {
 // and age and looks only when the game is sent his face (a Bright Light's airman is not, until RW_2 takes one), so the
 // order never describes a man the team will not see. Never an informant: he is not the team's task.
 function whoOf(i: MissionInstruction): { who?: { name: string; role: string; age?: number; looks?: string }[] } {
-  const sent = (face: string) => Object.values(i.overrides).includes(face) || (i.extra.prisoners ?? '').includes(`"${face}"`)
   const who = (i.people ?? [])
     .filter((p) => p.as !== 'informant')
     .map((p) => {
-      const face = sent(p.face) ? faceOf(p.face) : undefined
+      const face = faceSent(i, p.face) ? faceOf(p.face) : undefined
       return { name: p.name, role: p.role, ...(face ? { age: face.age, looks: face.looks } : {}) }
     })
   return who.length > 0 ? { who } : {}

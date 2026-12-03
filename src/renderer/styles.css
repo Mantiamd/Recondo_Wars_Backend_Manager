@@ -951,6 +951,37 @@ textarea.mono {
   padding-left: 4.5em;
 }
 
+/* The order's photographs: file photos, printed black and white with a white border. */
+.order-photos {
+  margin-top: 16px;
+}
+.order-photos-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 16px;
+}
+.order-photos figure {
+  margin: 0;
+  width: 180px;
+}
+.order-photos img {
+  display: block;
+  width: 100%;
+  height: auto;
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.35);
+}
+.order-photos figcaption {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin-top: 6px;
+  font-size: 13px;
+  line-height: 1.35;
+}
+.order-photos figcaption em {
+  color: var(--muted);
+}
+
 /* The guide: the next-step bar on every screen and the list of steps on the Dashboard. */
 .next-step {
   display: flex;

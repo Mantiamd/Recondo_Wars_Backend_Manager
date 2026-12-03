@@ -679,7 +679,7 @@ export function MissionRoom({ campaign, profile, onCampaign, onGo }: Props) {
             {weatherOn(m.forecast, dayOf(m))!.note ? `. ${weatherOn(m.forecast, dayOf(m))!.note}` : ''}
           </p>
         )}
-        {brief && <BriefBody brief={brief} />}
+        {brief && <BriefBody brief={brief} photos={mission.photos} />}
       </section>
 
       {ready && !inPlay && (

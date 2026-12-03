@@ -707,6 +707,29 @@ function BoardMap({ board, onMark }: { board: TeamBoard; onMark?: SendMark }) {
   )
 }
 
+// The order's photographs: a file photo of each man the team is sent for, with his name, role and where the photo
+// came from. Shared by the S-3 Shop (screens/Brief.tsx) and the board; it takes only what the board carries.
+export function OrderPhotos({ photos }: { photos: { name: string; role: string; caption: string; image: string }[] }) {
+  if (photos.length === 0) return null
+  return (
+    <section className="order-photos">
+      <h3>Photographs</h3>
+      <div className="order-photos-row">
+        {photos.map((p, i) => (
+          <figure key={i}>
+            <img src={p.image} alt={`Photograph of ${p.name}`} />
+            <figcaption>
+              <strong>{p.name}</strong>
+              {p.role && <span>{p.role}</span>}
+              <em>{p.caption}</em>
+            </figcaption>
+          </figure>
+        ))}
+      </div>
+    </section>
+  )
+}
+
 export function BoardView({ board, onMark }: { board: TeamBoard; onMark?: SendMark }) {
   return (
     <>
@@ -738,6 +761,7 @@ export function BoardView({ board, onMark }: { board: TeamBoard; onMark?: SendMa
               <p style={{ whiteSpace: 'pre-wrap' }}>{s.body}</p>
             </div>
           ))}
+          <OrderPhotos photos={board.order.photos ?? []} />
         </section>
       )}
 

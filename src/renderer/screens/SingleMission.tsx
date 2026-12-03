@@ -205,7 +205,7 @@ function MissionTab({ campaign, profile, onCampaign, onTab }: { campaign: Campai
             {weatherOn(m.forecast, 1)!.note ? `. ${weatherOn(m.forecast, 1)!.note}` : ''}
           </p>
         )}
-        {brief && <BriefBody brief={brief} />}
+        {brief && <BriefBody brief={brief} photos={mission.photos} />}
       </section>
 
       {ready && !inPlay && (

@@ -10,6 +10,7 @@ import type { MapStore } from './storage/mapStore'
 import { StoryStore } from './storage/storyStore'
 import { TocMapStore } from './storage/tocMapStore'
 import { WorldStore } from './storage/worldStore'
+import { portraitOf } from './portraits'
 
 // A terrain that is not in the map library yet has no known size; the official sheets are both this size.
 const DEFAULT_WORLD_SIZE = 20480
@@ -34,6 +35,7 @@ export function boardSources(campaigns: CampaignStore, maps: Pick<MapStore, 'get
     pins: toc.pins(campaignId),
     strokes: toc.strokes(campaignId),
     strings: toc.strings(campaignId),
-    story: new StoryStore(campaigns).all(campaignId)
+    story: new StoryStore(campaigns).all(campaignId),
+    portraits: portraitOf
   }
 }

@@ -7,6 +7,7 @@ import { AiSettingsStore } from './ai/settingsStore'
 import { registerIpc } from './ipc'
 import { registerMapIpc, seedBundledMaps } from './mapLibrary'
 import { registerMissionIpc } from './missions'
+import { setPortraitFolder } from './portraits'
 import { registerPlayerAccessIpc } from './playerAccess'
 import workerSource from '../../worker/index.js?raw'
 import { registerTocMapIpc } from './tocMap'
@@ -94,6 +95,7 @@ async function start(): Promise<void> {
   const access = registerIpc(campaigns, (id) => missions.workingTeamOf(id), (id) => missions.leadCycle(id), roster)
   registerTocMapIpc(campaigns, maps, missions, access)
   void seedBundledMaps(maps, join(app.getAppPath(), 'resources', 'maps'))
+  setPortraitFolder(join(app.getAppPath(), 'resources', 'portraits'))
   const keys = new KeyStore(join(dataDir, 'ai', 'api-key.bin'), {
     isAvailable: () => safeStorage.isEncryptionAvailable(),
     encrypt: (plain) => safeStorage.encryptString(plain),

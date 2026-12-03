@@ -4,6 +4,8 @@ import { operationsOf } from '../shared/tocMap'
 import { playersDetectedIn, type RuleHistory } from '../shared/rules'
 import { entitySites, recentMissions, type PastMission } from '../shared/variety'
 import { castOf, type CastEntry } from '../shared/cast'
+import { orderPhotos, photoViews } from '../shared/photos'
+import { portraitOf } from './portraits'
 import { afterActionReport, mergeReports, taskingOutcome, type AfterActionReport } from '../shared/afterAction'
 import { getProfile } from '../shared/profiles'
 import { isActive, onMap, type MissionItem } from '../shared/briefing'
@@ -405,9 +407,11 @@ export class MissionService {
     const open = this.all(db).filter((m) => m.status !== 'closed' && m.status !== 'void')
     const workingTeam = this.workingTeam(db, campaign.id)
     const briefing = new BriefingStore(this.campaigns).get(campaign.id)
+    const photos = photoViews(orderPhotos(mission), portraitOf)
     return {
       campaign,
       mission,
+      ...(photos.length > 0 ? { photos } : {}),
       time: this.timeOf(campaign, mission),
       workingTeam,
       teams: (state?.team ?? [])

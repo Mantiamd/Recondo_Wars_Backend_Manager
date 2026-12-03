@@ -194,6 +194,19 @@ describe('a team board', () => {
     for (const board of boards) expect(JSON.stringify(board)).not.toContain('BRAVO ORDER')
   })
 
+  it('carries the photo of the man the team is sent for with its order, and never his face or another team’s', () => {
+    fill()
+    const s = sources()
+    const camp = { ...newInstruction('pow', s.operations[0]!.mission, campaigns.assets(id)!, 'vc', 'localForce')!, label: 'BRAVO CAMP', grid: '0480 0880', extra: { prisoners: '[[["class", "vn_b_men_aircrew_01"], ["name", "Thomas Reed Malloy"], ["face", "rtbf_cc_us_advisors_05"]]]' }, people: [{ face: 'rtbf_cc_us_advisors_05', name: 'Thomas Reed Malloy', role: 'Sergeant, US Army', as: 'prisoner' as const }] }
+    const operations = s.operations.map((o) => (o.mission.cycle === bravoCycle ? { ...o, mission: { ...o.mission, instructions: [...o.mission.instructions, camp] } } : o))
+    const withPhotos = { ...s, operations, portraits: (face: string) => (face === 'rtbf_cc_us_advisors_05' ? 'data:image/jpeg;base64,AAAA' : undefined) }
+    expect(teamBoard(withPhotos, 2, STAMP)!.order!.photos).toEqual([{ name: 'Thomas Reed Malloy', role: 'Sergeant, US Army', caption: 'From his personnel file', image: 'data:image/jpeg;base64,AAAA' }])
+    expect(JSON.stringify(teamBoard(withPhotos, 2, STAMP))).not.toContain('rtbf_cc_')
+    expect(JSON.stringify(teamBoard(withPhotos, 1, STAMP))).not.toContain('Thomas Reed Malloy')
+    // With no photo files there is nothing extra on the order.
+    expect(teamBoard({ ...s, operations }, 2, STAMP)!.order!.photos).toBeUndefined()
+  })
+
   it('is made only for a team that exists, and for every active team', () => {
     fill()
     expect(teamBoard(sources(), 9, STAMP)).toBeUndefined()

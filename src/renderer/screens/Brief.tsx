@@ -6,11 +6,13 @@ import { getGuidance } from '../../shared/guidance'
 import { MAX_BRIEF_TITLE, type Mission, type MissionBrief } from '../../shared/mission'
 import type { CampaignProfile } from '../../shared/profiles'
 import { Busy } from '../Hourglass'
+import { OrderPhotos } from '../BoardView'
+import type { PhotoView } from '../../shared/photos'
 
 // The mission brief: what the team reads before it goes. The game master can write or edit it by hand in the
 // Mission Builder; the S-3 Shop (screens/Play.tsx) shows the same brief to the team.
 
-export function BriefBody({ brief }: { brief: MissionBrief }) {
+export function BriefBody({ brief, photos = [] }: { brief: MissionBrief; photos?: PhotoView[] }) {
   return (
     <div className="brief-doc">
       <h2>{brief.title}</h2>
@@ -26,6 +28,7 @@ export function BriefBody({ brief }: { brief: MissionBrief }) {
           </div>
         </section>
       ))}
+      <OrderPhotos photos={photos} />
     </div>
   )
 }
@@ -51,12 +54,15 @@ export function BriefPanel({
   campaign,
   profile,
   mission,
+  photos,
   beforeWriting,
   reload
 }: {
   campaign: CampaignSummary
   profile: CampaignProfile
   mission: Mission
+  // The order's photographs (MissionView.photos).
+  photos?: PhotoView[]
   // Saves any unsaved changes to the draft, so the brief is written from the mission as it stands. Returns false
   // if that failed.
   beforeWriting: () => Promise<boolean>
@@ -142,7 +148,7 @@ export function BriefPanel({
         </>
       ) : brief ? (
         <>
-          <BriefBody brief={brief} />
+          <BriefBody brief={brief} photos={photos} />
           {brief.directorNotes && (
             <div className="brief-card">
               <strong>For you only, not shown to the team</strong>

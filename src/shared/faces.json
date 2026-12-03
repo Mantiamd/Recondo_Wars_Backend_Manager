@@ -89,6 +89,13 @@
       ]
     }
   },
+  "photosNote": "The intelligence photo of a man the team is sent for (photos.ts): a black and white file photo, never one of him as he is now, so his clothes need not match. Each is captioned by where it came from, by his people and what he is in the mission. The images are made from RW_2 test-runner portraits by scripts/make-portraits.cjs into resources/portraits (user decision of 2 December 2026).",
+  "photoSources": {
+    "american.prisoner": "From his personnel file",
+    "american.pilot": "From his personnel file",
+    "vietnamese.prisoner": "From his identity card",
+    "vietnamese.hvt": "Copied from a captured document"
+  },
   "faces": [
     {
       "face": "rtbf_cc_us_rafael_ortega",

@@ -11,6 +11,7 @@
     "typecheck": "tsc --noEmit -p tsconfig.json",
     "test": "vitest run",
     "registry": "vitest run tests/registry.test.ts -u",
+    "portraits": "node scripts/make-portraits.cjs",
     "e2e": "npm run build && node scripts/e2e.cjs",
     "build:web": "vite build -c vite.web.config.ts"
   },

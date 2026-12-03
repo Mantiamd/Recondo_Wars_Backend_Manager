@@ -618,6 +618,7 @@ export function Operations({ campaign, profile, onCampaign }: { campaign: Campai
         campaign={campaign}
         profile={profile}
         mission={view.mission}
+        photos={view.photos}
         beforeWriting={async () => !dirty || take(await window.rwbm.saveMission(campaign.id, draft))}
         reload={async () => {
           const loaded = await window.rwbm.mission(campaign.id)
