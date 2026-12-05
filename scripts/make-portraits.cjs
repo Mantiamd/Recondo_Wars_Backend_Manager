@@ -2,7 +2,9 @@
 // each rw_portrait_<face>.png in the folder given becomes resources/portraits/<face>.jpg, cropped to head and
 // shoulders and printed as a black and white period file photo: grey, a little contrast, grain, a soft vignette,
 // a few faint scratches and a worn white border. Each face's grain and wear are seeded by its name, so a run again
-// gives the same photo. Uses Electron's Chromium to draw, so it needs no image library. Run from the project folder:
+// gives the same photo. A Vietnamese face's uniform shot, rw_portrait_<face>_uniform.png, becomes <face>_uniform.jpg
+// (an HVT's photo, faces.json photoLooks). The _alt shots (taken a moment later, in case of a blink) are left alone
+// unless the main one is missing. Uses Electron's Chromium to draw, so it needs no image library. Run from the project folder:
 //
 //   npm run portraits -- "<folder with the rw_portrait_*.png files>"
 //
@@ -29,7 +31,13 @@ const root = path.join(__dirname, '..')
 const args = process.argv.slice(process.argv.indexOf(__filename) + 1).filter((a) => !a.startsWith('--'))
 const inDir = args[0] && path.resolve(args[0])
 const outDir = path.resolve(process.env.PORTRAITS_OUT || path.join(root, 'resources', 'portraits'))
-const faces = JSON.parse(fs.readFileSync(path.join(root, 'src', 'shared', 'faces.json'), 'utf8')).faces.map((f) => f.face)
+const facesData = JSON.parse(fs.readFileSync(path.join(root, 'src', 'shared', 'faces.json'), 'utf8'))
+const faces = facesData.faces.map((f) => f.face)
+// The uniform shot is wanted of every face whose people have a look in photoLooks (the Vietnamese).
+const sets = new Map(Object.entries(facesData.sets).map(([id, s]) => [id, s.people]))
+const lookPeople = new Set(Object.keys(facesData.photoLooks ?? {}).map((k) => k.split('.')[0]))
+const looks = [...new Set(Object.values(facesData.photoLooks ?? {}))]
+const portraits = facesData.faces.flatMap((f) => [f.face, ...(lookPeople.has(sets.get(f.set)) ? looks.map((l) => `${f.face}_${l}`) : [])])
 const crop = { top: Number(process.env.CROP_TOP ?? 0), height: Number(process.env.CROP_HEIGHT ?? 1), centreX: Number(process.env.CROP_CENTRE_X ?? 0.5) }
 const SIZE = { w: 384, h: 480 }
 
@@ -92,23 +100,24 @@ app.whenReady().then(async () => {
     if (!inDir || !fs.existsSync(inDir)) throw new Error(`Give the folder that holds the rw_portrait_*.png files${inDir ? ` (not found: ${inDir})` : ''}.`)
     fs.mkdirSync(outDir, { recursive: true })
     const files = fs.readdirSync(inDir).filter((f) => /^rw_portrait_.+\.png$/i.test(f))
-    const byFace = new Map(files.map((f) => [f.replace(/^rw_portrait_/i, '').replace(/\.png$/i, '').toLowerCase(), f]))
+    const byName = new Map(files.map((f) => [f.replace(/^rw_portrait_/i, '').replace(/\.png$/i, '').toLowerCase(), f]))
     const win = new BrowserWindow({ show: false })
     await win.loadURL('data:text/html,<html><body></body></html>')
     const made = []
     const sizes = new Set()
-    for (const face of faces) {
-      const file = byFace.get(face.toLowerCase())
+    for (const name of portraits) {
+      const file = byName.get(name.toLowerCase()) ?? byName.get(`${name.toLowerCase()}_alt`)
       if (!file) continue
       const b64 = fs.readFileSync(path.join(inDir, file)).toString('base64')
-      const result = await win.webContents.executeJavaScript(draw(b64, face, crop, SIZE))
-      fs.writeFileSync(path.join(outDir, `${face}.jpg`), Buffer.from(result.jpeg, 'base64'))
+      const result = await win.webContents.executeJavaScript(draw(b64, name, crop, SIZE))
+      fs.writeFileSync(path.join(outDir, `${name}.jpg`), Buffer.from(result.jpeg, 'base64'))
       sizes.add(result.size.join('x'))
-      made.push(face)
+      made.push(name)
     }
-    const missing = faces.filter((f) => !made.includes(f))
-    const unknown = [...byFace.keys()].filter((k) => !faces.some((f) => f.toLowerCase() === k))
-    console.log(`Made ${made.length} of ${faces.length} photos in ${outDir}. Screenshot size: ${[...sizes].join(', ') || 'none'}.`)
+    const missing = portraits.filter((f) => !made.includes(f))
+    const known = new Set(portraits.flatMap((p) => [p.toLowerCase(), `${p.toLowerCase()}_alt`]))
+    const unknown = [...byName.keys()].filter((k) => !known.has(k))
+    console.log(`Made ${made.length} of ${portraits.length} photos in ${outDir}. Screenshot size: ${[...sizes].join(', ') || 'none'}.`)
     if (missing.length > 0) console.log(`No screenshot for: ${missing.join(', ')}`)
     if (unknown.length > 0) console.log(`Not a face in faces.json, left alone: ${unknown.join(', ')}`)
     if (made.length === 0) process.exitCode = 1

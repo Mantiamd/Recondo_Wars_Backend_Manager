@@ -6,11 +6,13 @@ import catalog from './missionCatalog.json'
 // The intelligence photos that go with the order: a black and white file photo of each man the team is sent for (a
 // POW camp's prisoners, a downed airman, an HVT), captioned by where it came from. A photo from his records, never
 // one of him as he is now, so one portrait per face serves every use (the user's choice of 2 December 2026). Never
-// an informant: the team is not sent for him. The images themselves are files the main process reads
+// an informant: the team is not sent for him. A use named in faces.json `photoLooks` (an HVT) is shown in uniform
+// where that photo exists (the user's choice of 3 December 2026), else in the plain one. The images themselves are files the main process reads
 // (src/main/portraits.ts) from resources/portraits, made by scripts/make-portraits.cjs.
 
 const SOURCES = data.photoSources as Record<string, string>
 const TASKS = catalog.playerTasks as Record<string, string>
+const LOOKS = data.photoLooks as Record<string, string>
 
 // Whether the game is sent this face for the instruction: in its settings (an HVT, a Kit Carson informant, a Bright
 // Light airman once RW_2 takes his face) or in its prisoner list. A man whose face is not sent is never described
@@ -19,8 +21,10 @@ export const faceSent = (i: Pick<MissionInstruction, 'overrides' | 'extra'>, fac
   Object.values(i.overrides).includes(face) || (i.extra.prisoners ?? '').includes(`"${face}"`)
 
 export interface OrderPhoto {
-  // The face, for finding its image; shown to nobody.
+  // The face; shown to nobody.
   face: string
+  // The portraits to show, the one wanted first (`<face>_uniform`, then `<face>`); shown to nobody.
+  portraits: string[]
   name: string
   role: string
   caption: string
@@ -35,7 +39,9 @@ export function orderPhotos(mission: Mission): OrderPhoto[] {
       (i.people ?? []).flatMap((p) => {
         const face = faceOf(p.face)
         if (!face || p.as === 'informant' || !faceSent(i, p.face)) return []
-        return [{ face: p.face, name: p.name, role: p.role, caption: SOURCES[`${peopleOf(face)}.${p.as}`] ?? 'From his file' }]
+        const use = `${peopleOf(face)}.${p.as}`
+        const portraits = LOOKS[use] ? [`${p.face}_${LOOKS[use]}`, p.face] : [p.face]
+        return [{ face: p.face, portraits, name: p.name, role: p.role, caption: SOURCES[use] ?? 'From his file' }]
       })
     )
 }
@@ -48,10 +54,10 @@ export interface PhotoView {
   image: string
 }
 
-// The photos whose image is there; one with no image yet is left out.
-export function photoViews(photos: OrderPhoto[], imageOf: (face: string) => string | undefined): PhotoView[] {
+// The photos whose image is there (the first of its portraits that is); one with no image yet is left out.
+export function photoViews(photos: OrderPhoto[], imageOf: (portrait: string) => string | undefined): PhotoView[] {
   return photos.flatMap((p) => {
-    const image = imageOf(p.face)
+    const image = p.portraits.map(imageOf).find((i) => i !== undefined)
     return image ? [{ name: p.name, role: p.role, caption: p.caption, image }] : []
   })
 }

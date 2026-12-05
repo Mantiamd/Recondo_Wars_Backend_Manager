@@ -41,6 +41,9 @@ not wanted.
     of SOG's `vn_c_men_*` villager classes (black or dark peasant shirt, no print, no stripes). Same class for all of
     them. This is his identity card photo, and it suits a local source, a party cadre or an officer in civilian
     clothes alike.
+  - **A second shot of every Vietnamese face, in uniform** (the user's choice of 3 December 2026: it is the HVT's
+    photo, copied from a captured document): the plain khaki or green NVA uniform of a SOG `vn_o_men_nva_*` class,
+    no camouflage. Same class for all of them, still bareheaded, same framing and light as the plain shot.
   - Please log the unit class and uniform class used for each set, and look at one shot of each before the rest.
   - **Bareheaded**: no headgear, no facewear, no goggles, no NVGs, no vest, no webbing, no backpack.
 - **Framing**: head and shoulders, from a little above the top of the head to the upper chest, the face centred and
@@ -59,9 +62,11 @@ not wanted.
 ### Files and log
 
 - One PNG per face, named `rw_portrait_<faceclass>.png`, for example `rw_portrait_rtbf_cc_us_advisors_05.png`, in
-  the game's usual screenshot folder.
+  the game's usual screenshot folder; and for each Vietnamese face its uniform shot, `rw_portrait_<faceclass>_uniform.png`
+  (120 in all). The `_alt` spares a moment later, in case of a blink, are welcome; RWBM uses one only when the main
+  shot is missing.
 - A line per face: `RWT PROBE portrait <faceclass> <file name>` (or `... failed <reason>`).
-- A last line: `portraits: <n> of <total> taken`.
+- A last line: `portraits: <n> of <total> taken` (uniform shots counted).
 - Please report back the folder the files landed in, the image size, and any face that did not load.
 
 ## What RWBM does with them

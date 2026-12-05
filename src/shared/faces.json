@@ -96,6 +96,9 @@
     "vietnamese.prisoner": "From his identity card",
     "vietnamese.hvt": "Copied from a captured document"
   },
+  "photoLooks": {
+    "vietnamese.hvt": "uniform"
+  },
   "faces": [
     {
       "face": "rtbf_cc_us_rafael_ortega",
