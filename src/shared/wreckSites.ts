@@ -1,6 +1,7 @@
 import { countOf, expand, partlyDestroyed, radiusOf, recentre, remainsOf, roadsideWrecks, siteObjects, stageOf, thingOfClass, UNKNOWN, type How, type Loss, type Remains, type RoadsideWreck, type WreckStage } from './aftermath'
 import { compositionById, GENERIC_COMPOSITION, type CompositionObject } from './compositions'
 import { gridOf, type Point } from './mapSearch'
+import { airKillsFrom } from './afterAction'
 import { advanceGameTime, nextId, type Mission, type MissionInstruction } from './mission'
 import { systemFor, type SettingValue } from './rw2/registry'
 import { normalizeGrid } from './rw2/contract'
@@ -104,6 +105,8 @@ export function wreckSitesFrom(mission: Mission, doc: ExportDocument | undefined
   }
   const title = (ins: MissionInstruction) => ins.label || systemFor('instruction', ins.type)?.label || ins.type
   const day = `cycle ${mission.cycle}${mission.day && mission.day > 1 ? `, day ${mission.day} of the mission` : ''}`
+  // What aircraft destroyed (RW_2's air result): those wrecks were made by an air strike.
+  const fromAir = airKillsFrom(doc).destroyed
 
   for (const ins of mission.instructions) {
     if (ins.scenery) continue
@@ -118,11 +121,12 @@ export function wreckSitesFrom(mission: Mission, doc: ExportDocument | undefined
       const target = settingOf(ins, 'targetClass')
       const remains = composition ? [] : [(typeof target === 'string' && thingOfClass(target)) || UNKNOWN]
       const radius = composition ? composition.radius : Number(settingOf(ins, 'clearRadius')) || 15
+      const byAir = fromAir.some((d) => d.from === ins.id)
       out.push({
         values: {
-          ...base(ins, `Wreckage of ${title(ins)}`, `Destroyed by the team (${day}): ${title(ins)}${composition ? `, ${composition.name}` : ''}.`),
+          ...base(ins, `Wreckage of ${title(ins)}`, `Destroyed ${byAir ? 'from the air' : 'by the team'} (${day}): ${title(ins)}${composition ? `, ${composition.name}` : ''}.`),
           grid,
-          how: 'demolition',
+          how: byAir ? 'airStrike' : 'demolition',
           layout: 'site',
           composition: composition?.id ?? '',
           destroyedObjects: [],
@@ -158,13 +162,17 @@ export function wreckSitesFrom(mission: Mission, doc: ExportDocument | undefined
         lost.push({ what: (cls && thingOfClass(cls)) || (stage === 'truck' ? 'cargoTruck' : 'boat'), grid })
       }
     }
+    // A loss is the air's where aircraft destroyed something of this system at that grid, or destroyed as many of its
+    // vehicles as it lost.
+    const air = fromAir.filter((d) => d.from === ins.id)
     for (const [grid, remains] of byGrid(lost)) {
+      const byAir = air.length > 0 && (air.length >= lost.length || air.some((d) => d.grid === grid))
       const what = [...new Set(remains)].map((r) => countOf(r, remains.filter((x) => x === r).length)).join(', ')
       out.push({
         values: {
           ...base(ins, `Wrecks beside the route: ${title(ins)}`, `Lost from ${title(ins)} (${day}): ${what}.`),
           grid,
-          how: 'unknown',
+          how: byAir ? 'airStrike' : 'unknown',
           layout: 'roadside',
           composition: '',
           destroyedObjects: [],

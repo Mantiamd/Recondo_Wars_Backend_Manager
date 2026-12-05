@@ -6,7 +6,7 @@ import { entitySites, recentMissions, type PastMission } from '../shared/variety
 import { castOf, type CastEntry } from '../shared/cast'
 import { orderPhotos, photoViews } from '../shared/photos'
 import { portraitOf } from './portraits'
-import { afterActionReport, mergeReports, SNATCH, taskingOutcome, type AfterActionReport } from '../shared/afterAction'
+import { afterActionReport, mergeReports, prisonersTaken, SNATCH, taskingOutcome, type AfterActionReport } from '../shared/afterAction'
 import { getProfile } from '../shared/profiles'
 import { isActive, onMap, type MissionItem } from '../shared/briefing'
 import { getGuidance, isPatrol } from '../shared/guidance'
@@ -776,12 +776,14 @@ export class MissionService {
     // The tasking the mission was built to is complete only when the game confirmed every task done. Otherwise it is
     // closed as unfinished, so the briefing officer has room to issue a follow-up for what is left.
     // A mission that ran over several days is judged on all of them together.
-    // A prisoner snatch is judged by the debrief: the prisoners the team says it brought back.
-    const snatch = this.isSnatch(campaignId, mission) ? { prisoners: Math.max(0, answers.prisoners?.counts?.brought ?? 0) } : undefined
+    // A prisoner snatch is judged by the prisoners brought back: the game's count over all the mission's days, or what
+    // the team says in its debrief, whichever is more.
+    const report = this.campaigns.withDb(campaignId, (db) => this.operationReport(db, mission))
+    const snatch = this.isSnatch(campaignId, mission) ? { prisoners: Math.max(0, answers.prisoners?.counts?.brought ?? 0, prisonersTaken(report)) } : undefined
     // A patrol had no lead or tasking behind it: what it saw is its report, kept from the debrief. Nothing is followed
     // up and no lead or tasking is closed by it.
     const patrol = isPatrol(mission)
-    const outcome = patrol ? { complete: true, unfinished: [] } : taskingOutcome(mission, this.campaigns.withDb(campaignId, (db) => this.operationReport(db, mission)), snatch)
+    const outcome = patrol ? { complete: true, unfinished: [] } : taskingOutcome(mission, report, snatch)
     const { briefer } = getProfile(campaign.profileId)
     const briefing = new BriefingStore(this.campaigns)
     const accepted = patrol ? [] : briefing.get(campaignId).missions.filter((m) => m.status === 'accepted' && (mission.team === undefined || m.team === undefined || m.team === mission.team))

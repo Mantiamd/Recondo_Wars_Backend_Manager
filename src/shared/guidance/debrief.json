@@ -1,5 +1,5 @@
 {
-  "about": "The team's debrief on return (docs/AFTERMATH_AND_DEBRIEF.md section 6): the questions every team is asked, in order. Each profile adds its own under `debrief` in guidance/<profile>.json. Every question is optional. kind: text (free words), choice (one of `choices`, with a note), counts (numbers, one per `counts`), sightings (SALUTE rows, each with a grid), places (what, grid and a note, a row each), destroyed (what, how many, grid, how). sightings and places rows become spot reports on the S-2 Shop; destroyed rows become wreck sites and a spot report. gameMasterOnly answers go to the game master's evaluation only, not the unit journal. prefill names what the app fills in from the game's results (only what the team itself would know): broughtBack, enemyKilled, destroyedTasks.",
+  "about": "The team's debrief on return (docs/AFTERMATH_AND_DEBRIEF.md section 6): the questions every team is asked, in order. Each profile adds its own under `debrief` in guidance/<profile>.json. Every question is optional. kind: text (free words), choice (one of `choices`, with a note), counts (numbers, one per `counts`), sightings (SALUTE rows, each with a grid), places (what, grid and a note, a row each), destroyed (what, how many, grid, how). sightings and places rows become spot reports on the S-2 Shop; destroyed rows become wreck sites and a spot report. gameMasterOnly answers go to the game master's evaluation only, not the unit journal. prefill names what the app fills in from the game's results (only what the team itself would know): broughtBack, prisoners, enemyKilled, destroyedTasks.",
   "common": [
     {
       "id": "insertion",
@@ -55,7 +55,8 @@
       "section": "Results",
       "question": "Enemy prisoners brought back to base alive.",
       "kind": "counts",
-      "counts": [{ "id": "brought", "label": "Prisoners brought back" }]
+      "counts": [{ "id": "brought", "label": "Prisoners brought back" }],
+      "prefill": "prisoners"
     },
     {
       "id": "enemyCasualties",

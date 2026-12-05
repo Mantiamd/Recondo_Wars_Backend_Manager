@@ -12,6 +12,8 @@
       "- contacts: up to five recent events, each with a kind ('detected' = it spotted the enemy at that grid, 'loss' = one of its units died at that grid), the in-game clock time and the grid.",
       "- status and progress, for objectives: whether the players completed them.",
       "- spawned or spawnCount: whether the system ever appeared. Something that never spawned was never met and learned nothing.",
+      "- The result with id 'air', when present, is what the players' aircraft killed and destroyed of what the game placed: men per system ('from' is the instruction id; 'radio' is the Radio system's hunters) and each vehicle, gun or object destroyed. Those losses are already counted in each system's own kia and losses; 'air' says which came from the air. Weigh it beside the debrief's support report.",
+      "- The result with id 'prisoners', when present, lists each enemy soldier the players brought into one of their bases handcuffed and alive, with the system he came from ('from'), where he was taken and when. A man taken alive is no longer with his unit, and the enemy may suppose he talks.",
       "A result is a snapshot at the moment of export, not a history.",
       "",
       "The truth and the two pictures. World entities are the truth about what exists. Beliefs are what one side thinks, and may be wrong or out of date. Keep them apart:",

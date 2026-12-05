@@ -1,5 +1,7 @@
 # Request to RW_2: report enemy soldiers brought back to base as prisoners
 
+**Built in RW_2 0.9.19 (December 2026) and read by RWBM** (`prisonersFrom` in `src/shared/afterAction.ts`). The user's answers to the questions below: prisoners are enemies only, and a man who dies in base afterwards stays reported. HVT and POW captives stay out of it, so RWBM counts an HVT brought back toward a snatch itself (`prisonersTaken`).
+
 From the Recondo Wars Backend Manager (RWBM), December 2026. This adds a new fixed result to the export. A session
 where nobody brings an enemy back plays and exports exactly as today.
 

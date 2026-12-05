@@ -733,6 +733,8 @@ export interface ResultRow {
   fields: [string, string][]
 }
 
+const WHOLE_RESULTS = new Set(['air', 'prisoners'])
+
 export function resultRows(mission: Mission, doc: ExportDocument, state?: WorldState): ResultRow[] {
   return [...doc.results].map(([id, fields]) => {
     const instruction = mission.instructions.find((i) => i.id === id)
@@ -753,7 +755,8 @@ export function resultRows(mission: Mission, doc: ExportDocument, state?: WorldS
       kia: number('kia'),
       enemyKilled: number('enemyKilled'),
       contacts: Array.isArray(contacts) ? contacts.length : 0,
-      fields: [...fields].map(([key, v]): [string, string] => [key, writeSqf(v).slice(0, 300)])
+      // The air and prisoners results hold every row of the session, so they are given whole (to a limit).
+      fields: [...fields].map(([key, v]): [string, string] => [key, writeSqf(v).slice(0, WHOLE_RESULTS.has(id) ? 4000 : 300)])
     }
   })
 }

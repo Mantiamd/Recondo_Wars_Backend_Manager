@@ -1,5 +1,7 @@
 # Request to RW_2: report what aircraft destroyed
 
+**Built in RW_2 0.9.19 (December 2026) and read by RWBM** (`airKillsFrom` in `src/shared/afterAction.ts`). The user's answers to the questions below: civilians counted, player aircraft only, and crashes not counted.
+
 From the Recondo Wars Backend Manager (RWBM), December 2026. This adds one new fixed result to the export. A
 session with no aircraft, or where aircraft hit nothing RW_2 placed, plays and exports exactly as today.
 

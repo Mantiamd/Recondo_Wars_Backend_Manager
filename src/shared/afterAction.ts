@@ -1,3 +1,4 @@
+import { countOf, thingOfClass, UNKNOWN } from './aftermath'
 import catalog from './missionCatalog.json'
 import type { Mission } from './mission'
 import { normalizeGrid } from './rw2/contract'
@@ -34,6 +35,13 @@ export interface AfterActionReport {
   // Enemy and civilians killed, as the game counted them.
   enemyKilled: number
   civiliansKilled: number
+  // Enemy soldiers the team brought into a base handcuffed and alive (RW_2's fixed result prisoners, 0.9.19): one
+  // line each, and how many. A prisoner snatch counts them.
+  prisoners?: string[]
+  prisonersBrought?: number
+  // What aircraft killed and destroyed among what RW_2 placed (fixed result air, 0.9.19), as counts and kinds of
+  // thing only: never the enemy system a thing belonged to.
+  air?: string[]
 }
 
 const PLAYER_TASKS: Record<string, string> = catalog.playerTasks
@@ -100,8 +108,81 @@ function detailsOf(type: string, fields: Map<string, SqfValue>, done: boolean): 
   return details
 }
 
+// RW_2's fixed results, read by their IDs.
+export const PRISONERS_RESULT = 'prisoners'
+export const AIR_RESULT = 'air'
+
+export interface PrisonerRow {
+  grid: string
+  by: string
+}
+
+// The enemy soldiers brought into a base, from a day's export. Civilians are never in it (the RW_2 side, 0.9.19), and
+// a row naming one is skipped all the same.
+export function prisonersFrom(doc: ExportDocument | undefined): PrisonerRow[] {
+  const fields = doc?.results.get(PRISONERS_RESULT)
+  if (!fields) return []
+  return list(fields.get('prisoners')).flatMap((entry) => {
+    const row = record(entry)
+    if (text(row.get('side')).toLowerCase().startsWith('civ')) return []
+    return [{ grid: gridOf(text(row.get('takenGrid'))), by: text(row.get('by')) }]
+  })
+}
+
+export interface AirKills {
+  // Men killed from aircraft, per instruction (or "radio" for the Radio system's hunters).
+  men: { from: string; count: number; by: string[] }[]
+  // Each vehicle, gun or object destroyed from aircraft.
+  destroyed: { from: string; classname: string; grid: string; by: string }[]
+}
+
+// What aircraft killed and destroyed in a day, from its export; empty when the result is missing.
+export function airKillsFrom(doc: ExportDocument | undefined): AirKills {
+  const fields = doc?.results.get(AIR_RESULT)
+  if (!fields) return { men: [], destroyed: [] }
+  return {
+    men: list(fields.get('men')).flatMap((entry) => {
+      const row = record(entry)
+      const n = count(row.get('count'))
+      return n > 0 ? [{ from: text(row.get('from')), count: n, by: list(row.get('by')).map(text).filter(Boolean) }] : []
+    }),
+    destroyed: list(fields.get('destroyed')).map((entry) => {
+      const row = record(entry)
+      return { from: text(row.get('from')), classname: text(row.get('class')), grid: gridOf(text(row.get('grid'))), by: text(row.get('by')) }
+    })
+  }
+}
+
+// The systems whose people are civilians, so an air strike's dead among them are counted apart.
+const CIVILIAN_SYSTEMS = new Set(['civilianActivity', 'civilianTraffic', 'civilianTrailPatrol'])
+
+function airLines(mission: Mission, air: AirKills): string[] {
+  const lines: string[] = []
+  const callsigns = (names: string[]) => (names.length > 0 ? ` (${[...new Set(names)].join(', ')})` : '')
+  const civilian = (from: string) => CIVILIAN_SYSTEMS.has(mission.instructions.find((i) => i.id === from)?.type ?? '')
+  const enemy = air.men.filter((m) => !civilian(m.from))
+  const civilians = air.men.filter((m) => civilian(m.from))
+  const sum = (rows: { count: number }[]) => rows.reduce((n, r) => n + r.count, 0)
+  if (enemy.length > 0) lines.push(`Air support${callsigns(enemy.flatMap((m) => m.by))} killed ${plural(sum(enemy), 'enemy soldier')}.`)
+  if (civilians.length > 0) lines.push(`Air support${callsigns(civilians.flatMap((m) => m.by))} killed ${plural(sum(civilians), 'civilian')}.`)
+  if (air.destroyed.length > 0) {
+    const kinds = air.destroyed.map((d) => (d.classname && thingOfClass(d.classname)) || UNKNOWN)
+    const what = [...new Set(kinds)].map((k) => countOf(k, kinds.filter((x) => x === k).length)).join(', ')
+    lines.push(`Air support${callsigns(air.destroyed.map((d) => d.by).filter(Boolean))} destroyed ${what}.`)
+  }
+  return lines
+}
+
 export function afterActionReport(mission: Mission, doc: ExportDocument): AfterActionReport {
   const report: AfterActionReport = { tasks: [], broughtBack: [], told: [], enemyKilled: 0, civiliansKilled: 0 }
+
+  const prisoners = prisonersFrom(doc)
+  if (prisoners.length > 0) {
+    report.prisonersBrought = prisoners.length
+    report.prisoners = prisoners.map((p) => `An enemy soldier${p.grid ? ` taken at ${p.grid}` : ''} was brought into base${p.by ? ` by ${p.by}` : ''}.`)
+  }
+  const air = airLines(mission, airKillsFrom(doc))
+  if (air.length > 0) report.air = air
 
   for (const [id, fields] of doc.results) {
     const instruction = mission.instructions.find((i) => i.id === id)
@@ -141,6 +222,12 @@ export function afterActionReport(mission: Mission, doc: ExportDocument): AfterA
   return report
 }
 
+// The enemy brought back alive: RW_2's prisoners, and an HVT brought back, whom RW_2 reports with his objective and
+// leaves out of its prisoners (a SEAL snatch may be built on an HVT whose lead names the man).
+const HVT_BROUGHT_BACK = `The individual was ${PERSON_STATE.extracted}.`
+export const prisonersTaken = (report: AfterActionReport | undefined): number =>
+  (report?.prisonersBrought ?? 0) + (report?.tasks.filter((t) => t.details.includes(HVT_BROUGHT_BACK)).length ?? 0)
+
 const RANK: Record<Outcome, number> = { notDone: 0, failed: 1, partly: 2, done: 3 }
 
 // One report for a mission that ran over several days, from each day's own: a task counts as far as it got on
@@ -161,6 +248,9 @@ export function mergeReports(days: AfterActionReport[]): AfterActionReport {
     merged.told.push(...day.told)
     merged.enemyKilled += day.enemyKilled
     merged.civiliansKilled += day.civiliansKilled
+    if (day.prisoners?.length) merged.prisoners = [...(merged.prisoners ?? []), ...day.prisoners]
+    if (day.prisonersBrought) merged.prisonersBrought = (merged.prisonersBrought ?? 0) + day.prisonersBrought
+    if (day.air?.length) merged.air = [...(merged.air ?? []), ...day.air]
   }
   // A task finished on a later day no longer needs the reminder that its film or samples had yet to be turned in.
   for (const task of merged.tasks) if (task.outcome === 'done') task.details = task.details.map((d) => d.replace(/ (The film counts|They count|It counts) once .*$/, ''))
@@ -175,8 +265,8 @@ export interface TaskingOutcome {
   unfinished: string[]
 }
 
-// A prisoner snatch (the user, 2026-12-04) is judged by the team's own debrief until RW_2 reports prisoners: it is
-// complete when the team says it brought one back alive, whatever else the mission gave it.
+// A prisoner snatch (the user, 2026-12-04) is complete when a prisoner was brought back alive, whatever else the
+// mission gave it: by the game's count (RW_2's prisoners result) or the team's own debrief, whichever is more.
 export const SNATCH = 'pow-snatch'
 
 export function taskingOutcome(mission: Mission, report: AfterActionReport | undefined, snatch?: { prisoners: number }): TaskingOutcome {
@@ -192,4 +282,4 @@ export function taskingOutcome(mission: Mission, report: AfterActionReport | und
 }
 
 export const isEmptyReport = (report: AfterActionReport): boolean =>
-  report.tasks.length === 0 && report.broughtBack.length === 0 && report.told.length === 0 && report.enemyKilled === 0 && report.civiliansKilled === 0
+  report.tasks.length === 0 && report.broughtBack.length === 0 && report.told.length === 0 && report.enemyKilled === 0 && report.civiliansKilled === 0 && !report.prisoners?.length && !report.air?.length

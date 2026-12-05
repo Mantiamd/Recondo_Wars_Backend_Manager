@@ -12937,8 +12937,10 @@
     }
   ],
   "fixedResultIds": [
+    "air",
     "eldestSon",
     "emplaced",
+    "prisoners",
     "psychWarfare",
     "radio",
     "ron",

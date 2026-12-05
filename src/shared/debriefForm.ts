@@ -14,7 +14,7 @@ export interface DebriefQuestion {
   // Told to the game master's evaluation only, not written into the unit journal.
   gameMasterOnly?: boolean
   // What the app fills in from the game's results: broughtBack, enemyKilled, destroyedTasks.
-  prefill?: 'broughtBack' | 'enemyKilled' | 'destroyedTasks'
+  prefill?: 'broughtBack' | 'prisoners' | 'enemyKilled' | 'destroyedTasks'
 }
 
 // A row of a repeatable answer. sightings: size, activity, grid, unit, time, equipment. places: what, grid, note.

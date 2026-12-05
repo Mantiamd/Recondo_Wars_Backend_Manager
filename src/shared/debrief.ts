@@ -1,5 +1,5 @@
 import { countOf, thingOfClass, WRECKS, UNKNOWN } from './aftermath'
-import type { AfterActionReport } from './afterAction'
+import { airKillsFrom, prisonersTaken, type AfterActionReport } from './afterAction'
 import { compositionById } from './compositions'
 import common from './guidance/debrief.json'
 import { getGuidance } from './guidance'
@@ -137,19 +137,22 @@ export function answeredQuestions(questions: DebriefQuestion[], answers: Debrief
 const PLAYER_TASKS: Record<string, string> = catalog.playerTasks
 
 // What the form starts from: the targets the team was sent to destroy and the game confirmed destroyed, what it
-// turned in and the enemy it killed. Only the team's own tasks and the after action report's counts: never anything
+// turned in, the prisoners it brought into base and the enemy it killed. Only the team's own tasks and the after action report's counts: never anything
 // else from the results.
 export function debriefPrefill(questions: DebriefQuestion[], mission: Mission, doc: ExportDocument | undefined, report: AfterActionReport | undefined): DebriefAnswers {
   const out: DebriefAnswers = {}
   for (const q of questions) {
     if (q.prefill === 'enemyKilled' && report && report.enemyKilled > 0) out[q.id] = { counts: { [q.counts?.[0]?.id ?? 'confirmed']: report.enemyKilled } }
     if (q.prefill === 'broughtBack' && report && report.broughtBack.length > 0) out[q.id] = { text: report.broughtBack.join(' ') }
+    if (q.prefill === 'prisoners' && prisonersTaken(report) > 0) out[q.id] = { counts: { [q.counts?.[0]?.id ?? 'brought']: prisonersTaken(report) } }
     if (q.prefill === 'destroyedTasks' && doc) {
+      // A target the players' aircraft destroyed (RW_2's air result) is pre-filled as an air strike.
+      const byAir = new Set(airKillsFrom(doc).destroyed.map((d) => d.from))
       const rows = mission.instructions.flatMap((ins): DebriefRow[] => {
         if (ins.scenery || !PLAYER_TASKS[ins.type] || doc.results.get(ins.id)?.get('status') !== 'destroyed') return []
         const grid = normalizeGrid(ins.grid)
         // Written as a person would type it.
-        return grid ? [{ what: targetThing(ins), count: 1, grid: `${grid.slice(0, 4)} ${grid.slice(4)}`, how: 'demolition', note: ins.label }] : []
+        return grid ? [{ what: targetThing(ins), count: 1, grid: `${grid.slice(0, 4)} ${grid.slice(4)}`, how: byAir.has(ins.id) ? 'airStrike' : 'demolition', note: ins.label }] : []
       })
       if (rows.length > 0) out[q.id] = { rows }
     }

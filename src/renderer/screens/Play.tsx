@@ -866,6 +866,22 @@ function ReportPanel({
           ))}
         </>
       )}
+      {(report.prisoners ?? []).length > 0 && (
+        <>
+          <h3>Prisoners brought back</h3>
+          {report.prisoners!.map((line, i) => (
+            <div key={i}>{line}</div>
+          ))}
+        </>
+      )}
+      {(report.air ?? []).length > 0 && (
+        <>
+          <h3>Air support</h3>
+          {report.air!.map((line, i) => (
+            <div key={i}>{line}</div>
+          ))}
+        </>
+      )}
       {report.told.length > 0 && (
         <>
           <h3>Told by residents</h3>

@@ -35,7 +35,7 @@ describe('the debrief’s questions', () => {
         expect(['text', 'choice', 'counts', 'sightings', 'places', 'destroyed'], q.id).toContain(q.kind)
         if (q.kind === 'choice') expect(q.choices?.length, q.id).toBeGreaterThan(1)
         if (q.kind === 'counts') expect(q.counts?.length, q.id).toBeGreaterThan(0)
-        if (q.prefill) expect(['broughtBack', 'enemyKilled', 'destroyedTasks']).toContain(q.prefill)
+        if (q.prefill) expect(['broughtBack', 'prisoners', 'enemyKilled', 'destroyedTasks']).toContain(q.prefill)
       }
     }
     // Detection, contact and pursuit tell the game master what the enemy now knows; they are not for the journal.
