@@ -33,7 +33,7 @@ import { callOutOf, isLiveItem, isOrdinary, prepareCallOut, prepareMission, prep
 import { choiceLabel, getGuidance, isPatrol } from '../shared/guidance'
 import { dayOf, hoursBetween, RON_HOURS, type Mission } from '../shared/mission'
 import { forbiddenSystems, isObjective, taskType, tooCloseToOtherTeams } from '../shared/rules'
-import { callOutRequest, readCallOut, toCallOut } from '../shared/aiCallOut'
+import { CALL_OUT_TEST_KEY, callOutRequest, readCallOut, toCallOut } from '../shared/aiCallOut'
 import { markHunted } from '../shared/tasks'
 import { baseZones } from '../shared/homeBases'
 import { nameOf, scopeToTheater, theaterOfMap, type Change, type WorldState } from '../shared/world'
@@ -564,7 +564,8 @@ export class AiService {
         justFinished: { map: due.mission.map, title: due.mission.title },
         state,
         rules: ruleTexts(campaign.profileId, 'gameMaster', ruleContext(time, maps)),
-        story: gmStoryOf(this.story.all(campaignId))
+        story: gmStoryOf(this.story.all(campaignId)),
+        ...(this.setting(campaignId, CALL_OUT_TEST_KEY) === 'always' ? { forTesting: true } : {})
       })
       const asked = await this.ask(campaign, request, readCallOut, (v) => (v.comes ? `A call-out: ${v.target}.` : 'No call-out.'), now)
       if (!asked.ok) return fail(asked.message)

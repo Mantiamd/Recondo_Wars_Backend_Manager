@@ -16,6 +16,7 @@ import { registerAiIpc, registerAiJobsIpc } from '../ai/ipc'
 import { KeyStore } from '../ai/keyStore'
 import { AiSettingsStore } from '../ai/settingsStore'
 import { registerIpc } from '../ipc'
+import { CALL_OUT_TEST_KEY } from '../../shared/aiCallOut'
 import { registerMapIpc, seedBundledMaps } from '../mapLibrary'
 import { setPortraitFolder } from '../portraits'
 import { registerMissionIpc } from '../missions'
@@ -112,6 +113,10 @@ interface Options {
   // --set-ron: the test player sets a RON at the end of each day a night out follows (the runner's `ron` directive)
   // and answers "Move Team to RON?" on the next day (`ronmove`), so the RON saves are tested across the night.
   setRon: boolean
+  // --call-out [leave]: the game master is told to send a call-out after every finished mission (CALL_OUT_TEST_KEY);
+  // the test team answers each, or with `leave` says Not Tonight and the driver checks the next world turn took it.
+  // A SEAL campaign is given a home base at the map's centre if it has none, since a mortar hunt needs one.
+  callOut?: 'answer' | 'leave'
   // perf: the time of day the game starts (HH:MM), and the seconds between Logistics Route loads.
   time?: string
   loadInterval?: number
@@ -179,6 +184,7 @@ function options(argv: string[]): Options {
     emplace: flag('emplace'),
     sensor: flag('sensor'),
     setRon: flag('set-ron'),
+    callOut: flag('call-out') ? (arg('call-out') === 'leave' ? 'leave' : 'answer') : undefined,
     time: /^\d{2}:\d{2}$/.test(arg('time') ?? '') ? arg('time') : undefined,
     loadInterval: Number(arg('load-interval')) >= 60 ? Number(arg('load-interval')) : undefined,
     // --single <mission type>: plan that many single missions of the type (--missions, default 2) with no game, and
@@ -553,6 +559,18 @@ async function main(): Promise<number> {
   id = report.campaignId
   await api.enterCampaign(id, 'dev')
   if (!(await api.world(id))) return stop(`Campaign ${id} was not found.`)
+  if (opt.callOut) {
+    campaigns.withDb(id, (db) => db.prepare('INSERT INTO setting (key, value) VALUES (?, ?) ON CONFLICT (key) DO UPDATE SET value = excluded.value').run(CALL_OUT_TEST_KEY, 'always'))
+    const st = (await api.world(id))!.state
+    if (getGuidance(opt.profile).callOut?.nearBase && !st.entity.some((e) => e.values.kind === 'base' && e.values.side === 'blufor')) {
+      const size = maps.get(opt.maps[0]!)?.worldSize ?? 10240
+      const half = String(Math.floor(size / 20)).padStart(4, '0')
+      const base = await api.changeWorld(id, { op: 'create', table: 'entity', values: { name: 'Test Base', kind: 'base', side: 'blufor', status: 'active', theater: st.theater[0]?.id ?? 1, map: opt.maps[0]!, grid: `${half}${half}` } }, 'E2E: a home base for the mortar hunt')
+      report.setup.push({ level: base.ok ? 'info' : 'fail', what: base.ok ? `A test home base at ${half} ${half}, for the mortar hunt.` : `The test home base could not be made: ${base.message}` })
+    }
+    report.setup.push({ level: 'info', what: `Call-outs: one after every mission; the team ${opt.callOut === 'leave' ? 'says Not Tonight' : 'answers each'}.` })
+    save()
+  }
   if (report.teamId === undefined) {
     const team = await api.changeWorld(id, { op: 'create', table: 'team', values: { name: 'RT Test', status: 'active' } }, 'E2E test team')
     if (!team.ok) return stop(`The team could not be created: ${team.message}`)
@@ -632,6 +650,8 @@ async function main(): Promise<number> {
 
   // ---- The missions, as a loop over the mission's own state, so a run picks up wherever it stopped.
   let take = opt.take
+  // --call-out leave: the call-out left to another unit, until a world turn has taken it.
+  let leftCallOut: number | undefined
   for (let guard = 0; guard < 50; guard++) {
     const view = (await api.mission(id))!
     const m = view.mission
@@ -685,6 +705,24 @@ async function main(): Promise<number> {
           save()
         }
         let prepared = await stage(`Mission ${missionNo}: reports, tasking, plan and order`, (say) => prepareMission(api, id, words, say))
+        // A call-out left to another unit before this mission: the world turn just run should have taken it.
+        if (leftCallOut !== undefined) {
+          const b = await api.getBriefing(id)
+          const left = b.ok ? b.briefing.missions.find((m) => m.id === leftCallOut) : undefined
+          report.setup.push({ level: left?.callOut?.handledElsewhere === 'done' ? 'pass' : 'warn', what: `Mission ${missionNo}: call-out #${leftCallOut} left to another unit is ${left?.callOut?.handledElsewhere === 'done' ? 'taken by the world turn' : `still ${left?.callOut?.handledElsewhere ?? 'missing'} (taken at the next full world turn)`}.` })
+          if (left?.callOut?.handledElsewhere === 'done') leftCallOut = undefined
+          save()
+        }
+        // --call-out leave: the test team says Not Tonight, and gets its ordinary mission instead.
+        if (prepared.ok && prepared.callOut && opt.callOut === 'leave') {
+          const view = await api.mission(id)
+          const left = await api.notTonight(id)
+          if (!left.ok) return stop(`Mission ${missionNo}: Not Tonight was refused: ${left.message}`)
+          leftCallOut = view?.callOut?.id
+          report.setup.push({ level: 'pass', what: `Mission ${missionNo}: a call-out came in (${view?.callOut?.missionType}, "${view?.callOut?.target}" at ${view?.callOut?.grid}); the team said Not Tonight.` })
+          save()
+          prepared = await stage(`Mission ${missionNo}: reports, tasking, plan and order after Not Tonight`, (say) => prepareMission(api, id, words, say))
+        }
         // A call-out came in after the last mission: the test team answers it, as a player would on most nights.
         if (prepared.ok && prepared.callOut) {
           const taken = await api.takeCallOut(id)

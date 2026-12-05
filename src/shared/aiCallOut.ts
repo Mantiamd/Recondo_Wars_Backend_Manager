@@ -34,7 +34,12 @@ export interface CallOutInput {
   state: WorldState
   rules: string[]
   story?: GmStory
+  // The end-to-end test run asks for one after every mission (`--call-out`), so the flow is tested in a short run.
+  forTesting?: boolean
 }
+
+// The campaign setting the end-to-end driver sets: a call-out comes after every finished mission. Never set by the app.
+export const CALL_OUT_TEST_KEY = 'callOut:test'
 
 export interface CallOutReply {
   comes: boolean
@@ -72,7 +77,8 @@ export function callOutRequest(input: CallOutInput): AiRequest {
       situation: c.situation,
       about: `About one mission in ${c.oneIn}.`,
       missionsSinceTheLastCallOut: input.missionsSinceLastCallOut,
-      ...(c.nearBase ? { nearTheBase: true } : {})
+      ...(c.nearBase ? { nearTheBase: true } : {}),
+      ...(input.forTesting ? { thisIsATestRun: 'The campaign is being tested: a call-out comes now. Answer comes true.' } : {})
     },
     ...(input.team ? { forTheTeam: input.team } : {}),
     theMissionJustFinished: { map: mapLabel(input.justFinished.map), title: input.justFinished.title },
