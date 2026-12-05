@@ -352,6 +352,29 @@ describe('the manual loop', () => {
       expect(service.lastUnfinished(id)).toBeUndefined()
     })
 
+    it('keeps where the team went in from its debrief, and counts a landing point used again (the user, 2026-12-04)', () => {
+      const run = (grid: string, t: number) => {
+        const mission = { ...service.view(id)!.mission, missionType: 'patrol' }
+        mission.instructions.push({ ...newInstruction('footPatrol', mission, campaigns.assets(id)!, 'vc', 'localForce')!, label: 'Patrol on the dike path', grid: '0460 0880' })
+        expect(service.saveDraft(id, mission, at(t))).toMatchObject({ ok: true })
+        expect(service.setFolder(id, 'rtbf_tien_giang', folder)).toMatchObject({ ok: true })
+        expect(service.issue(id, at(t + 1))).toMatchObject({ ok: true })
+        expect(service.close(id, { ...debrief, answers: { insertionPoints: { rows: [{ method: 'UH-1', grid, time: '0530H' }] } } }, at(t + 2))).toMatchObject({ ok: true })
+      }
+      run('0452 1873', 1)
+      expect(service.habitsFor(id)).toEqual({ missions: 1, places: [], patterns: [] })
+      run('0455 1870', 5)
+      const habits = service.habitsFor(id, ['rtbf_tien_giang'])
+      expect(habits.missions).toBe(2)
+      expect(habits.places.map((p) => p.uses.map((u) => [u.use, u.method, u.timeOfDay]))).toEqual([
+        [
+          ['in', 'UH-1', 'first light'],
+          ['in', 'UH-1', 'first light']
+        ]
+      ])
+      expect(service.habitsFor(id, ['rtbf_u_minh_forest']).missions).toBe(0)
+    })
+
     // A lead is judged at the first cycle of the team's mission in hand, so issuing the mission, its next day, or
     // another team's mission (each takes a cycle of its own) never makes a lead the plan was built to go stale before
     // the team can select it.

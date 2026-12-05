@@ -2,6 +2,7 @@ import { isPatrolTeam, nameOf } from '../shared/world'
 import { baseZones } from '../shared/homeBases'
 import { operationsOf } from '../shared/tocMap'
 import { playersDetectedIn, type RuleHistory, ruleContext } from '../shared/rules'
+import { landingsFrom, teamHabits, type TeamHabits } from '../shared/habits'
 import { entitySites, recentMissions, type PastMission } from '../shared/variety'
 import { castOf, type CastEntry } from '../shared/cast'
 import { orderPhotos, photoViews } from '../shared/photos'
@@ -298,6 +299,11 @@ export class MissionService {
       const mission = this.load(db, campaign)
       return this.history(db, mission.cycle, mission.map, mission)
     })
+  }
+
+  // The unit's habits over its last finished missions on these maps (habits.ts), for the game master only.
+  habitsFor(campaignId: string, maps?: readonly string[]): TeamHabits {
+    return this.campaigns.withDb(campaignId, (db) => teamHabits(this.all(db), maps))
   }
 
   // The unit's last finished missions, for the AI's variety memory. Not the mission in hand, nor any still under way.
@@ -798,7 +804,7 @@ export class MissionService {
     // The mission ends on its own clock; the campaign's clock is the furthest any team has reached.
     const gameTime = laterOf(campaign.gameTime, advanceGameTime(this.timeOf(campaign, mission), debrief.hours))
     const result = this.step(campaignId, (db, _campaign, current) => {
-      this.store(db, { ...current, status: 'closed', notes: debrief.notes, closedAt: now.toISOString(), ...(answered.length > 0 ? { debriefAnswers: answered } : {}), ...(outcome.complete ? {} : { unfinished: outcome.unfinished }) }, now)
+      this.store(db, { ...current, status: 'closed', notes: debrief.notes, closedAt: now.toISOString(), ...(answered.length > 0 ? { debriefAnswers: answered } : {}), ...(landingsFrom(answers).length > 0 ? { landings: landingsFrom(answers) } : {}), ...(outcome.complete ? {} : { unfinished: outcome.unfinished }) }, now)
       db.prepare('UPDATE campaign SET game_time = ?').run(gameTime)
     })
     if (result.ok) {

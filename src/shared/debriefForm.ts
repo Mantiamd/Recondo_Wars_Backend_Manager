@@ -1,7 +1,7 @@
 // The debrief's questions and answers as the form holds them (debrief.ts has the rules). Kept apart and importing
 // nothing, because the players' page shows the same form (DebriefForm.tsx) and is published in the clear.
 
-export type QuestionKind = 'text' | 'choice' | 'counts' | 'sightings' | 'places' | 'destroyed'
+export type QuestionKind = 'text' | 'choice' | 'counts' | 'sightings' | 'places' | 'destroyed' | 'points'
 
 export interface DebriefQuestion {
   id: string
@@ -18,7 +18,8 @@ export interface DebriefQuestion {
 }
 
 // A row of a repeatable answer. sightings: size, activity, grid, unit, time, equipment. places: what, grid, note.
-// destroyed: what (a wreck table key), count, grid, how, note.
+// destroyed: what (a wreck table key), count, grid, how, note. points (where the team went in or came out): method,
+// grid, time.
 export type DebriefRow = Record<string, string | number>
 
 export interface DebriefAnswer {
@@ -30,7 +31,7 @@ export interface DebriefAnswer {
 
 export type DebriefAnswers = Record<string, DebriefAnswer>
 
-export const ROW_FIELDS: Record<'sightings' | 'places' | 'destroyed', { key: string; label: string; number?: boolean }[]> = {
+export const ROW_FIELDS: Record<'sightings' | 'places' | 'destroyed' | 'points', { key: string; label: string; number?: boolean }[]> = {
   sightings: [
     { key: 'size', label: 'Size' },
     { key: 'activity', label: 'Activity' },
@@ -50,5 +51,13 @@ export const ROW_FIELDS: Record<'sightings' | 'places' | 'destroyed', { key: str
     { key: 'grid', label: 'Grid' },
     { key: 'how', label: 'How' },
     { key: 'note', label: 'Notes' }
+  ],
+  points: [
+    { key: 'method', label: 'How (helicopter, boat, on foot)' },
+    { key: 'grid', label: 'Grid' },
+    { key: 'time', label: 'Time' }
   ]
 }
+
+// The kinds answered in rows.
+export const isRowKind = (kind: QuestionKind): kind is keyof typeof ROW_FIELDS => kind in ROW_FIELDS

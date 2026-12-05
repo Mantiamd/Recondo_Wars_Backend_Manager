@@ -1,3 +1,4 @@
+import { habitsView, type TeamHabits } from './habits'
 import { JOINED_MAP_TOOLS, MAP_TOOLS } from './aiDraft'
 import { EVALUATION_SCHEMA, goalsView, storyView, type AiRequest, type EvaluationReply, type GmStory, type OpforStory } from './aiJobs'
 import { assetsFor } from './assets'
@@ -57,6 +58,9 @@ export interface WorldInput {
   enemyOrders?: string
   // How the campaign's maps join (mapLayout.ts), when two or more are one stretch of country. Geography only.
   joinedMaps?: ReturnType<typeof joinedMapsView>
+  // The players' habits (habits.ts): landing points and times the unit keeps going back to. For the game master only,
+  // to decide what the enemy noticed; never in the enemy commander's request.
+  teamHabits?: TeamHabits
 }
 
 const current = (state: WorldState, side: string) => state.knowledge.filter((k) => k.values.side === side && k.values.status !== 'superseded')
@@ -182,6 +186,7 @@ export function advanceWorldRequest(input: WorldInput, opfor: OpforReply): AiReq
     enemyForces: factionsOf(input.assets),
     rw2Systems: gmSystemsView(input.profileId),
     ...(input.enemyOrders ? { theEnemysOrdersFromHigher: input.enemyOrders } : {}),
+    ...habitsView(input.teamHabits),
     whatTheEnemyIntends: { assessment: opfor.assessment, ...(opfor.standingPlan ? { standingPlan: opfor.standingPlan } : {}), intents: opfor.intents },
     world: {
       areas: areasOf(state),

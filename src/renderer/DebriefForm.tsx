@@ -1,5 +1,5 @@
 import type { MissionView } from '../shared/api'
-import { ROW_FIELDS, type DebriefAnswer, type DebriefAnswers, type DebriefQuestion, type DebriefRow } from '../shared/debriefForm'
+import { isRowKind, ROW_FIELDS, type DebriefAnswer, type DebriefAnswers, type DebriefQuestion, type DebriefRow } from '../shared/debriefForm'
 
 // The team's debrief on return (docs/AFTERMATH_AND_DEBRIEF.md section 6): the questions, grouped by section, every
 // one optional. The questions and what the form starts from come from the main process (MissionView.debrief); the
@@ -47,7 +47,7 @@ function Rows({ question, rows, onChange, form }: { question: DebriefQuestion; r
                     ) : f.number ? (
                       <input type="number" min={1} max={99} value={Number(row[f.key] ?? 1)} onChange={(e) => set(i, f.key, Number(e.target.value))} />
                     ) : (
-                      <input value={String(row[f.key] ?? '')} onChange={(e) => set(i, f.key, e.target.value)} placeholder={f.key === 'grid' ? '0452 1873' : f.key === 'what' ? question.placeholder : undefined} />
+                      <input value={String(row[f.key] ?? '')} onChange={(e) => set(i, f.key, e.target.value)} placeholder={f.key === 'grid' ? '0452 1873' : f.key === 'time' ? '0530' : f.key === 'what' ? question.placeholder : undefined} />
                     )}
                   </td>
                 ))}
@@ -61,7 +61,7 @@ function Rows({ question, rows, onChange, form }: { question: DebriefQuestion; r
           </tbody>
         </table>
       )}
-      <button onClick={() => onChange([...rows, blank()])}>{question.kind === 'sightings' ? 'Add a Sighting' : question.kind === 'destroyed' ? 'Add Something Destroyed' : 'Add One'}</button>
+      <button onClick={() => onChange([...rows, blank()])}>{question.kind === 'sightings' ? 'Add a Sighting' : question.kind === 'destroyed' ? 'Add Something Destroyed' : question.kind === 'points' ? 'Add a Point' : 'Add One'}</button>
     </div>
   )
 }
@@ -100,7 +100,7 @@ function Question({ question, answer, onChange, form }: { question: DebriefQuest
           ))}
         </span>
       )}
-      {(question.kind === 'sightings' || question.kind === 'places' || question.kind === 'destroyed') && <Rows question={question} rows={answer.rows ?? []} onChange={(rows) => onChange({ ...answer, rows })} form={form} />}
+      {isRowKind(question.kind) && <Rows question={question} rows={answer.rows ?? []} onChange={(rows) => onChange({ ...answer, rows })} form={form} />}
       {(question.kind === 'text' || question.kind === 'choice') && (
         <textarea rows={2} value={answer.text ?? ''} onChange={(e) => onChange({ ...answer, text: e.target.value })} placeholder={question.placeholder} />
       )}

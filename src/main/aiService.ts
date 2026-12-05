@@ -329,6 +329,7 @@ export class AiService {
   private worldInput(campaign: CampaignSummary, hours: number, now: Date): WorldInput {
     const { state, theater } = this.scoped(campaign.id, this.missions.view(campaign.id)?.mission.map, now)
     const when = this.worldWhen(campaign.id, campaign, this.clock(campaign.id, campaign), this.missions.view(campaign.id)?.mission.map)
+    const habits = this.missions.habitsFor(campaign.id, when.maps)
     return {
       campaign: { name: campaign.name, cycle: campaign.cycle, gameTime: this.clock(campaign.id, campaign), blufor: getProfile(campaign.profileId).label, enemy: getAggressor(campaign.aggressorId).label, ...(theater ? { theater } : {}), ...(this.missions.view(campaign.id)?.endDate ? { campaignEndsOn: this.missions.view(campaign.id)!.endDate } : {}) },
       hours,
@@ -340,6 +341,7 @@ export class AiService {
       ...(this.setting(campaign.id, ENEMY_ORDERS_KEY) ? { enemyOrders: this.setting(campaign.id, ENEMY_ORDERS_KEY) } : {}),
       rules: { gameMaster: ruleTexts(campaign.profileId, 'gameMaster', when), bluforToc: ruleTexts(campaign.profileId, 'bluforToc', when), opforCommander: ruleTexts(campaign.profileId, 'opforCommander', when) },
       // Each role's ideas go to one job here: the game master's to advanceWorld, the TOC's to findOpportunities.
+      teamHabits: habits,
       ideas: { gameMaster: ideaTexts(campaign.profileId, 'gameMaster', { job: 'advanceWorld', when }), bluforToc: ideaTexts(campaign.profileId, 'bluforToc', { job: 'findOpportunities', when }), opforCommander: ideaTexts(campaign.profileId, 'opforCommander', { job: 'opforTurn', when }) }
     }
   }
@@ -631,6 +633,7 @@ export class AiService {
       state: theaterView.state,
       rules: ruleTexts(campaign.profileId, 'gameMaster', ruleContext(latest.mission.time ?? campaign.gameTime, [latest.mission.map])),
       ideas: ideaTexts(campaign.profileId, 'gameMaster', { job: 'evaluateResults', when: ruleContext(latest.mission.time ?? campaign.gameTime, [latest.mission.map]) }),
+      teamHabits: this.missions.habitsFor(campaignId, this.worldWhen(campaignId, campaign, latest.mission.time ?? campaign.gameTime, latest.mission.map).maps),
       story: gmStoryOf(this.story.all(campaignId))
     })
     const base = { at: now.toISOString(), cycle: latest.mission.cycle, job: request.job, effort: settings.effort, prompt: `${request.system}\n\n---\n\n${request.user}` }

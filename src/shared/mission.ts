@@ -1,4 +1,5 @@
 import type { CastPerson } from './cast'
+import type { Landing } from './habits'
 import type { AnsweredQuestion, DebriefAnswers } from './debrief'
 import catalog from './missionCatalog.json'
 import { assetsFor, isExcluded, roleFor } from './assets'
@@ -81,6 +82,9 @@ export interface Mission {
   // The team's answers to the debrief's questions (debrief.ts), as question and answer in plain words. Set when the
   // mission closes. The team's own account.
   debriefAnswers?: AnsweredQuestion[]
+  // Where, when and how the team went in and came out, from the debrief (habits.ts). Set when the mission closes.
+  // The game master counts the unit's habits from them; they are never given to the enemy commander.
+  landings?: Landing[]
   // Set when the cycle closed with the team's tasks not all done: what is left, for the briefing officer's
   // follow-up.
   unfinished?: string[]

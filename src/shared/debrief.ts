@@ -11,7 +11,7 @@ import { normalizeGrid } from './rw2/contract'
 import type { ExportDocument } from './rw2/exportDocument'
 import { systemFor } from './rw2/registry'
 import { HOWS, theaterOfMap, type WorldRecord, type WorldState } from './world'
-import { ROW_FIELDS, type DebriefAnswer, type DebriefAnswers, type DebriefQuestion, type DebriefRow, type QuestionKind } from './debriefForm'
+import { isRowKind, ROW_FIELDS, type DebriefAnswer, type DebriefAnswers, type DebriefQuestion, type DebriefRow, type QuestionKind } from './debriefForm'
 
 // The team's debrief on return (docs/AFTERMATH_AND_DEBRIEF.md section 6): a short structured interview, the kind a
 // recon team or SEAL platoon gave the S-2, followed by free notes. The questions are data (guidance/debrief.json and
@@ -75,7 +75,7 @@ export function cleanAnswers(raw: unknown, questions: DebriefQuestion[]): Debrie
       }
       if (Object.keys(counts).length > 0) answer.counts = counts
     }
-    if ((q.kind === 'sightings' || q.kind === 'places' || q.kind === 'destroyed') && Array.isArray(a.rows)) {
+    if (isRowKind(q.kind) && Array.isArray(a.rows)) {
       const fields = ROW_FIELDS[q.kind]
       const rows = (a.rows as unknown[]).slice(0, MAX_ROWS).flatMap((r) => {
         if (typeof r !== 'object' || r === null) return []
@@ -115,6 +115,7 @@ function rowText(kind: QuestionKind, row: DebriefRow): string {
     const label = row.what === UNKNOWN ? (n === 1 ? 'something' : `${n} other things`) : countOf(String(row.what), n)
     return `${label}${row.grid ? ` at ${gridText(row.grid)}` : ''}${row.how ? ` by ${HOW_WORDS[String(row.how)] ?? row.how}` : ''}${row.note ? `: ${row.note}` : ''}`
   }
+  if (kind === 'points') return `${row.method || 'Point'}${row.grid ? ` at ${gridText(row.grid)}` : ''}${row.time ? ` (${row.time})` : ''}`
   return `${row.what ?? ''}${row.grid ? ` at ${gridText(row.grid)}` : ''}${row.note ? `: ${row.note}` : ''}`.trim()
 }
 

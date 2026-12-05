@@ -1,3 +1,4 @@
+import { habitsView, type TeamHabits } from './habits'
 import type { AiModelId } from './ai'
 import type { Autonomy } from './autonomy'
 import type { NewIntelReport, NewMissionItem } from './briefing'
@@ -280,6 +281,8 @@ export interface EvaluationInput {
   ideas?: string[]
   // The game master's record of the campaign so far.
   story?: GmStory
+  // The players' habits over the unit's last missions (habits.ts), to decide what the enemy noticed.
+  teamHabits?: TeamHabits
 }
 
 // The enemy's goals as an AI job is shown them (world.ts GOAL): the game master's and the enemy commander's only.
@@ -336,6 +339,7 @@ export function evaluateResultsRequest(input: EvaluationInput): AiRequest {
       instructions: mission.instructions.map((i) => ({ id: i.id, system: i.type, name: i.label, grid: i.grid, troops: [i.faction, i.tier].filter(Boolean).join(' '), standsForEntityId: i.entity }))
     },
     results: input.results.map((r) => ({ id: r.id, fromThisMission: r.known, standsForEntityId: r.entity, fields: Object.fromEntries(r.fields) })),
+    ...habitsView(input.teamHabits),
     world: {
       areas: state.area.map((a) => ({ id: a.id, name: a.values.name, map: a.values.map, southWest: a.values.sw, northEast: a.values.ne })),
       entities: entityView(state),
