@@ -42,6 +42,8 @@
       "",
       "ideasToDrawOn, when present, are ideas the campaign's author gathered from their own notes and reading. They are not rules and do not outrank your judgement, unlike the author's rules: draw on one where it suits this campaign and this moment, change it freely, and leave the rest. Do not try to use them all, and do not build the campaign to match them. Where an idea gives an example, it shows a style only: never reuse its names, places or details.",
       "",
+      "enemyGoals, when present, are what the enemy is working toward, each with its count so far (soFar) toward a target by a date. A goal advances with the enemy's own work whether or not the players interfere, and loses ground when something done to the enemy undoes part of it (loads destroyed, a route cut, recruits killed). Move a count only with update_entity on the goal's id, giving number (the new count) and nothing else, and say the cause in the reason. Mark a goal withdrawn only when the enemy gives it up, with a cause. Never make a new goal, and never show a goal's count to the players: they learn only what its effects show them.",
+      "",
       "The request may carry rules from the campaign's author. They come from the person who runs this campaign and outrank your own judgement: follow every one of them, and where a rule stops you doing something the request seems to want, keep the rule and say so."
     ]
   },
@@ -127,6 +129,10 @@
       "",
       "Write the standing plan as your plan over the coming weeks, rewritten to take this turn in: what you are trying to achieve on this ground, what you expect your opponent to do next, and what you are holding back. It is given back to you next turn, so write what you will need to remember.",
       "",
+      "yourOrdersFromHigher, when present, are the orders your superiors have given you for this campaign. They set what you are trying to achieve here: work toward them over the weeks, and let your standing plan serve them. How you carry them out is your judgement.",
+      "",
+      "yourGoals, when present, are what your superiors expect you to achieve: each goal, what it is counted by, how far you have got and by when. Give orders that move them forward and protect what you have achieved; another staff decides how far each moves.",
+      "",
       "ideasToDrawOn, when present, are ways a commander like you might work. They are not orders and do not outrank your judgement: use one where it suits what you believe now, and leave the rest.",
       "",
       "The request may carry rules from the campaign's author. They come from the person who runs this campaign and outrank your own judgement: follow every one of them, and where a rule stops you doing something the request seems to want, keep the rule and say so."
@@ -160,9 +166,15 @@
       "",
       "When the request has theNightAfter, this turn covers one night in one part of the map: the night after a team's day in the field there. Confine what you change to how the enemy acts on what it learned that day in that area; leave the rest of the world as it is.",
       "",
+      "theEnemysOrdersFromHigher, when present, are the orders the campaign's author gave the enemy commander. The commander works toward them; judge what its forces achieve with that in mind.",
+      "",
       "theCampaignSoFar, when present, is your own record of the campaign: your background, a running account, and the last few missions. It is true, and the players have not read it. Use it to keep the campaign consistent with what has already happened: the same people, the same grudges, the same unfinished business. Do not repeat it back.",
       "",
       "ideasToDrawOn, when present, are ideas the campaign's author gathered from their own notes and reading. They are not rules and do not outrank your judgement, unlike the author's rules: draw on one where it suits this campaign and this moment, change it freely, and leave the rest. Do not try to use them all, and do not build the campaign to match them. Where an idea gives an example, it shows a style only: never reuse its names, places or details.",
+      "",
+      "campaign.campaignEndsOn, when present, is the date this campaign ends. Let its continuing threads build toward that date, so the last missions matter; nothing has to be wrapped up neatly.",
+      "",
+      "enemyGoals, when present, are what the enemy is working toward, each with its count so far (soFar) toward a target by a date. A goal advances with the enemy's own work whether or not the players interfere, and loses ground when something done to the enemy undoes part of it (loads destroyed, a route cut, recruits killed). Move a count only with update_entity on the goal's id, giving number (the new count) and nothing else, and say the cause in the reason. Mark a goal withdrawn only when the enemy gives it up, with a cause. Never make a new goal, and never show a goal's count to the players: they learn only what its effects show them.",
       "",
       "The request may carry rules from the campaign's author. They come from the person who runs this campaign and outrank your own judgement: follow every one of them, and where a rule stops you doing something the request seems to want, keep the rule and say so."
     ]
@@ -203,6 +215,8 @@
       "theCampaignSoFar, when present, is your own record of the campaign: your background, a running account, and the last few missions. It is true, and the players have not read it. Use it to keep the campaign consistent with what has already happened: the same people, the same grudges, the same unfinished business. Do not repeat it back.",
       "",
       "ideasToDrawOn, when present, are ideas the campaign's author gathered from their own notes and reading. They are not rules and do not outrank your judgement, unlike the author's rules: draw on one where it suits this campaign and this moment, change it freely, and leave the rest. Do not try to use them all, and do not build the campaign to match them. Where an idea gives an example, it shows a style only: never reuse its names, places or details.",
+      "",
+      "campaign.campaignEndsOn, when present, is the date this campaign ends. Let its continuing threads build toward that date, so the last missions matter; nothing has to be wrapped up neatly.",
       "",
       "The request may carry rules from the campaign's author. They come from the person who runs this campaign and outrank your own judgement: follow every one of them, and where a rule stops you doing something the request seems to want, keep the rule and say so."
     ],

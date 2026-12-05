@@ -103,3 +103,14 @@ export function cleanNewCampaign(value: unknown): { campaign: NewCampaign } | { 
   if (maps.length !== 1) return { problem: 'A single mission is played on one map. Choose one.' }
   return { campaign: { ...campaign, kind: 'single' } }
 }
+
+// The campaign's end (the user, 2026-12-04): none by default, or a date the game master sets. The tour runs to the end
+// of that day: once the campaign's clock is past it, no new mission is got for the team.
+// cleanEndDate: "YYYY-MM-DD", "" (no end), or undefined for anything else.
+export function cleanEndDate(value: unknown): string | undefined {
+  if (value === '' || value === null || value === undefined) return ''
+  if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return undefined
+  return Number.isNaN(Date.parse(`${value}T00:00:00Z`)) ? undefined : value
+}
+
+export const tourIsOver = (gameTime: string, endDate: string | undefined): boolean => endDate !== undefined && endDate !== '' && gameTime.slice(0, 10) > endDate

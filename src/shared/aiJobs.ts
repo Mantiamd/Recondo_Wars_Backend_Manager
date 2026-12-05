@@ -6,7 +6,7 @@ import { entityBaseProblem } from './homeBases'
 import { joined } from './mapSets'
 import { ideasView } from './ideas'
 import prompts from './prompts.json'
-import { APP_ENTITY_KINDS, applyChange, ChangeRefused, find, nameOf, STRENGTHS, WORLD, type Change, type FieldValue, type WorldData, type WorldState } from './world'
+import { APP_ENTITY_KINDS, applyChange, isGoal, NOT_PROPOSED_KINDS, ChangeRefused, find, nameOf, STRENGTHS, WORLD, type Change, type FieldValue, type WorldData, type WorldState } from './world'
 
 // AI jobs: what the model is asked, what it may answer, and how an answer becomes changes to the campaign.
 //
@@ -189,7 +189,7 @@ const nullable = (schema: Record<string, unknown>) => ({ anyOf: [schema, { type:
 const ENTITY = WORLD.entity.fields
 const choices = (key: string) => ENTITY.find((f) => f.key === key)!.choices as readonly string[]
 // The kinds of entity the AI may propose: not the ones the app makes itself (wreck sites).
-export const AI_ENTITY_KINDS: readonly string[] = choices('kind').filter((k) => !APP_ENTITY_KINDS.includes(k))
+export const AI_ENTITY_KINDS: readonly string[] = choices('kind').filter((k) => !NOT_PROPOSED_KINDS.includes(k))
 const BELIEF_STATUSES = ['confirmed', 'reported', 'estimated', 'assumed'] as const
 
 // One proposed change. Every field is always present; the ones an action does not use are null. A flat shape
@@ -282,8 +282,22 @@ export interface EvaluationInput {
   story?: GmStory
 }
 
+// The enemy's goals as an AI job is shown them (world.ts GOAL): the game master's and the enemy commander's only.
+export const goalsView = (state: WorldState) =>
+  state.entity
+    .filter((e) => isGoal(e) && e.values.side === 'opfor')
+    .map((e) => ({
+      id: e.id,
+      goal: e.values.description || e.values.name,
+      counting: e.values.measure ?? '',
+      soFar: typeof e.values.number === 'number' ? e.values.number : 0,
+      target: e.values.target ?? null,
+      by: e.values.byTime ?? null,
+      status: e.values.status
+    }))
+
 const entityView = (state: WorldState) =>
-  state.entity.map((e) => ({
+  state.entity.filter((e) => !isGoal(e)).map((e) => ({
     id: e.id,
     name: e.values.name,
     kind: e.values.kind,
@@ -325,6 +339,7 @@ export function evaluateResultsRequest(input: EvaluationInput): AiRequest {
     world: {
       areas: state.area.map((a) => ({ id: a.id, name: a.values.name, map: a.values.map, southWest: a.values.sw, northEast: a.values.ne })),
       entities: entityView(state),
+      ...(goalsView(state).length > 0 ? { enemyGoals: goalsView(state) } : {}),
       enemyBeliefs: state.knowledge.filter((k) => k.values.side === 'opfor' && k.values.status !== 'superseded').map((k) => ({ belief: k.values.belief, aboutEntityId: k.values.subject, status: k.values.status })),
       playerBeliefs: state.knowledge.filter((k) => k.values.side === 'blufor' && k.values.status !== 'superseded').map((k) => ({ belief: k.values.belief, aboutEntityId: k.values.subject, status: k.values.status }))
     }
@@ -409,6 +424,7 @@ export function checkProposal(
     } else if (!entity) problem = 'It names a world entity that does not exist.'
     else if (entity.values.side === 'blufor') problem = 'It would change something of your own side, which only you do, in the debrief.'
     else if (entity.values.kind === 'wreck') problem = 'It would change a wreck site. Wrecks stay as they are; the app keeps them.'
+    else if (isGoal(entity) && Object.keys(change.values).some((k) => k !== 'number' && k !== 'status')) problem = 'It would change an enemy goal other than by its count or its status. Give only the new count (number), or withdrawn when the enemy gives it up.'
     else if (entity.values.status === 'destroyed' && proposed.status && proposed.status !== 'destroyed') problem = 'It would bring back something that was destroyed.'
     else if (Object.keys(change.values).length === 0) problem = 'It changes nothing.'
     else if (hours !== undefined && proposed.strength && typeof entity.values.strength === 'string' && entity.values.strength !== '') {
@@ -427,6 +443,7 @@ export function checkProposal(
       values: defined({ name: proposed.name, kind: proposed.kind, side: 'opfor', theater, area: proposed.areaId, map: onTarget, grid: proposed.grid, status: proposed.status ?? 'active', strength: proposed.strength, number: proposed.number, description: proposed.description, instructionId: proposed.resultId && resultIds.includes(proposed.resultId) ? proposed.resultId : null })
     }
     if (proposed.kind && APP_ENTITY_KINDS.includes(proposed.kind)) problem ??= `A ${proposed.kind} is kept by the app from the results, never proposed.`
+    if (proposed.kind === 'goal') problem ??= 'An enemy goal is written by the game master, never proposed.'
     problem ??= entityBaseProblem(change.values, state, campaign.maps.length)
   } else if (proposed.action === 'add_belief') {
     change = {

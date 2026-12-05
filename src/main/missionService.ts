@@ -6,16 +6,16 @@ import { entitySites, recentMissions, type PastMission } from '../shared/variety
 import { castOf, type CastEntry } from '../shared/cast'
 import { orderPhotos, photoViews } from '../shared/photos'
 import { portraitOf } from './portraits'
-import { afterActionReport, mergeReports, taskingOutcome, type AfterActionReport } from '../shared/afterAction'
+import { afterActionReport, mergeReports, SNATCH, taskingOutcome, type AfterActionReport } from '../shared/afterAction'
 import { getProfile } from '../shared/profiles'
 import { isActive, onMap, type MissionItem } from '../shared/briefing'
-import { getGuidance } from '../shared/guidance'
+import { getGuidance, isPatrol } from '../shared/guidance'
 import { isObjective, taskType } from '../shared/rules'
 import { BriefingStore } from './storage/briefingStore'
 import { createHash } from 'node:crypto'
 import type { DatabaseSync } from 'node:sqlite'
 import type { MissionResult, MissionView } from '../shared/api'
-import type { CampaignSummary } from '../shared/campaign'
+import { cleanEndDate, tourIsOver, type CampaignSummary } from '../shared/campaign'
 import {
   advanceGameTime,
   buildImport,
@@ -75,6 +75,8 @@ export interface MissionIo {
 // Each team plays from its own copy of the Arma mission, so the folder is kept per team and map. A campaign with
 // one team, or none chosen, uses the plain key.
 const folderKey = (map: string, team?: number) => `missionFolder:${map.toLowerCase()}${team === undefined ? '' : `:team${team}`}`
+// The campaign's end date ("YYYY-MM-DD"), set by the game master. Absent: the campaign has no end.
+const END_KEY = 'campaign.endDate'
 const WORKING_TEAM = 'workingTeam'
 const sha = (text: string) => createHash('sha256').update(text).digest('hex')
 const fail = (message: string): MissionResult => ({ ok: false, message })
@@ -196,6 +198,22 @@ export class MissionService {
     return this.setting(db, folderKey(map, team)) ?? this.setting(db, folderKey(map))
   }
 
+  // The campaign's end date, if one is set, and whether the campaign's clock is past it.
+  private endOf(db: DatabaseSync, campaign: CampaignSummary): Pick<MissionView, 'endDate' | 'tourOver'> {
+    const endDate = this.setting(db, END_KEY)
+    return endDate ? { endDate, tourOver: tourIsOver(campaign.gameTime, endDate) } : {}
+  }
+
+  // Sets the campaign's end date, or clears it with "". The game master's choice; none by default.
+  setEndDate(campaignId: string, date: unknown): MissionResult {
+    const cleaned = cleanEndDate(date)
+    if (cleaned === undefined) return fail('Give the end as a date, or leave it empty for no end.')
+    return this.step(campaignId, (db) => {
+      if (cleaned === '') db.prepare('DELETE FROM setting WHERE key = ?').run(END_KEY)
+      else db.prepare('INSERT INTO setting (key, value) VALUES (?, ?) ON CONFLICT (key) DO UPDATE SET value = excluded.value').run(END_KEY, cleaned)
+    })
+  }
+
   // Chooses the team the user is working as. A mission begun before any team was chosen stays with the team that
   // was working on it.
   setWorkingTeam(campaignId: string, team: unknown, now = new Date()): MissionResult {
@@ -253,7 +271,15 @@ export class MissionService {
   }
 
   // What earlier missions showed: whether any of their results reported a player team spotted.
-  private history(db: DatabaseSync, cycle: number, map: string): RuleHistory {
+  // Whether the mission is built to a prisoner snatch: its own type (a single mission), or the team's accepted lead
+  // or tasking.
+  private isSnatch(campaignId: string, mission: Mission): boolean {
+    if (mission.missionType === SNATCH) return true
+    if (isPatrol(mission)) return false
+    return new BriefingStore(this.campaigns).get(campaignId).missions.some((m) => m.status === 'accepted' && m.missionType === SNATCH && (mission.team === undefined || m.team === undefined || m.team === mission.team))
+  }
+
+  private history(db: DatabaseSync, cycle: number, map: string, mission?: Mission): RuleHistory {
     const exports = db.prepare("SELECT text FROM exchange_log WHERE direction = 'export' AND cycle < ?").all(cycle) as { text: string }[]
     const campaignId = this.campaignOf(db)
     const mine = this.workingTeam(db, campaignId)
@@ -262,7 +288,7 @@ export class MissionService {
     const others = this.all(db)
       .filter((m) => m.status !== 'closed' && m.status !== 'void' && m.team !== undefined && m.team !== mine)
       .flatMap((m) => m.instructions.filter((i) => isObjective(taskType(i)) && i.grid).map((i) => i.grid))
-    return { playersDetected: exports.some((e) => { const doc = readExport(e.text).doc; return doc !== undefined && playersDetectedIn(doc) }), otherTeams: others, bases }
+    return { playersDetected: exports.some((e) => { const doc = readExport(e.text).doc; return doc !== undefined && playersDetectedIn(doc) }), otherTeams: others, bases, ...(mission && this.isSnatch(campaignId, mission) ? { snatch: true } : {}), ...(mission && isPatrol(mission) ? { patrol: true } : {}) }
   }
 
   // The history for the mission in hand, for the AI's draft.
@@ -270,7 +296,7 @@ export class MissionService {
     const campaign = this.campaigns.get(campaignId)
     return campaign && this.campaigns.withDb(campaignId, (db) => {
       const mission = this.load(db, campaign)
-      return this.history(db, mission.cycle, mission.map)
+      return this.history(db, mission.cycle, mission.map, mission)
     })
   }
 
@@ -310,6 +336,8 @@ export class MissionService {
     if (getProfile(campaign.profileId).briefer.flow !== 'leads' || campaign.kind === 'single') return {}
     const here = items.filter((m) => isActive(m, firstCycleOf(mission)) && (team === undefined || m.team === undefined || m.team === team) && onMap(m, mission.map))
     const live = here.filter((m) => m.status === 'open').length
+    // A patrol has no lead behind it: there is nothing to choose and no lead is wanted for it.
+    if (isPatrol(mission)) return { choice: { live, selected: false, wanted: 0 } }
     const selected = here.some((m) => m.status === 'accepted')
     const asked = live > 0 && this.setting(db, LEADS_ASKED) === leadsAskedFor(mission, team)
     const wanted = selected || asked ? 0 : Math.max(0, (getGuidance(campaign.profileId).rules.minOnOffer ?? 1) - live)
@@ -400,7 +428,7 @@ export class MissionService {
   }
 
   private viewOf(db: DatabaseSync, campaign: CampaignSummary, mission: Mission): MissionView {
-    const issues = mission.status === 'draft' ? checkImport(mission, this.context(campaign, this.history(db, mission.cycle, mission.map))) : []
+    const issues = mission.status === 'draft' ? checkImport(mission, this.context(campaign, this.history(db, mission.cycle, mission.map, mission))) : []
     const folder = this.folderOf(db, mission.map, mission.team)
     const { rows, pastedAt, pastes } = this.results(db, campaign, mission)
     const state = this.world.state(campaign.id)
@@ -423,6 +451,7 @@ export class MissionService {
         }),
       activeItems: briefing.missions.filter((m) => isActive(m, firstCycleOf(mission)) && (workingTeam === undefined || m.team === undefined || m.team === workingTeam) && onMap(m, mission.map)).length,
       ...this.choiceOf(db, campaign, mission, briefing.missions, workingTeam),
+      ...this.endOf(db, campaign),
       issues,
       folder,
       folderProblem: folder === undefined ? undefined : this.io.folderProblem(folder),
@@ -563,7 +592,7 @@ export class MissionService {
     let issued: Mission | undefined
     const result = this.step(campaignId, (db, campaign, mission) => {
       if (mission.status !== 'draft') return 'This mission has already been issued.'
-      const issues: Issue[] = checkImport(mission, this.context(campaign, this.history(db, mission.cycle, mission.map)))
+      const issues: Issue[] = checkImport(mission, this.context(campaign, this.history(db, mission.cycle, mission.map, mission)))
       if (hasErrors(issues)) return `The mission has problems to fix first: ${issues.find((i) => i.level === 'error')!.message}`
       const folder = target === undefined ? this.folderOf(db, mission.map, mission.team) : undefined
       if (target === undefined) {
@@ -747,10 +776,15 @@ export class MissionService {
     // The tasking the mission was built to is complete only when the game confirmed every task done. Otherwise it is
     // closed as unfinished, so the briefing officer has room to issue a follow-up for what is left.
     // A mission that ran over several days is judged on all of them together.
-    const outcome = taskingOutcome(mission, this.campaigns.withDb(campaignId, (db) => this.operationReport(db, mission)))
+    // A prisoner snatch is judged by the debrief: the prisoners the team says it brought back.
+    const snatch = this.isSnatch(campaignId, mission) ? { prisoners: Math.max(0, answers.prisoners?.counts?.brought ?? 0) } : undefined
+    // A patrol had no lead or tasking behind it: what it saw is its report, kept from the debrief. Nothing is followed
+    // up and no lead or tasking is closed by it.
+    const patrol = isPatrol(mission)
+    const outcome = patrol ? { complete: true, unfinished: [] } : taskingOutcome(mission, this.campaigns.withDb(campaignId, (db) => this.operationReport(db, mission)), snatch)
     const { briefer } = getProfile(campaign.profileId)
     const briefing = new BriefingStore(this.campaigns)
-    const accepted = briefing.get(campaignId).missions.filter((m) => m.status === 'accepted' && (mission.team === undefined || m.team === undefined || m.team === mission.team))
+    const accepted = patrol ? [] : briefing.get(campaignId).missions.filter((m) => m.status === 'accepted' && (mission.team === undefined || m.team === undefined || m.team === mission.team))
     for (const item of accepted) {
       briefing.updateMission(campaignId, item.id, {
         status: outcome.complete ? 'complete' : 'cancelled',

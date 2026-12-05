@@ -9,7 +9,7 @@ import { ideasView } from './ideas'
 import { acrossTheEdges, joinedMapsView } from './mapLayout'
 import prompts from './prompts.json'
 import { gmSystemsView } from './systemGuidance'
-import { APP_ENTITY_KINDS, applyChange, ChangeRefused, STRENGTHS, WORLD, type Change, type WorldData, type WorldState } from './world'
+import { isGoal, NOT_PROPOSED_KINDS, applyChange, ChangeRefused, STRENGTHS, WORLD, type Change, type WorldData, type WorldState } from './world'
 
 // Setting up a campaign's world. A new campaign knows its maps and its enemy's factions and nothing else. This job
 // has the game master read the map and propose a starting picture: named areas, and the enemy's forces, camps,
@@ -52,7 +52,7 @@ export interface SetupReply {
 }
 
 const nullable = (schema: Record<string, unknown>) => ({ anyOf: [schema, { type: 'null' }] })
-const kinds = (WORLD.entity.fields.find((f) => f.key === 'kind')!.choices as readonly string[]).filter((k) => !APP_ENTITY_KINDS.includes(k))
+const kinds = (WORLD.entity.fields.find((f) => f.key === 'kind')!.choices as readonly string[]).filter((k) => !NOT_PROPOSED_KINDS.includes(k))
 
 function setupSchema(assets: CampaignAssets): Record<string, unknown> {
   const tiers = [...new Set(assets.flatMap((f) => f.tiers.map((t) => t.id)))]
@@ -123,7 +123,7 @@ export function setupCampaignRequest(input: SetupInput): AiRequest {
     namedPlaces: input.places,
     alreadyInTheCampaign: {
       areas: state.area.filter((a) => onMap(a.values.map)).map((a) => ({ name: a.values.name, southWest: a.values.sw, northEast: a.values.ne })),
-      entities: state.entity.filter((e) => onMap(e.values.map)).map((e) => ({ name: e.values.name, kind: e.values.kind, side: e.values.side, grid: e.values.grid, status: e.values.status }))
+      entities: state.entity.filter((e) => !isGoal(e) && onMap(e.values.map)).map((e) => ({ name: e.values.name, kind: e.values.kind, side: e.values.side, grid: e.values.grid, status: e.values.status }))
     }
   }
   return {

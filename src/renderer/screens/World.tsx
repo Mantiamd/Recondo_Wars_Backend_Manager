@@ -3,7 +3,7 @@ import { getAggressor } from '../../shared/aggressors'
 import type { CampaignSummary } from '../../shared/campaign'
 import { mapLabel } from '../../shared/maps'
 import type { CampaignProfile } from '../../shared/profiles'
-import { BELIEF_STATUS_CHOICES, BELIEF_STATUS_HELP, BELIEF_STATUS_LABELS, find, nameOf, SALUTE, scopeToTheater, visibleTo, WORLD, type FieldValue, type WorldEvent, type WorldState } from '../../shared/world'
+import { BELIEF_STATUS_CHOICES, BELIEF_STATUS_HELP, BELIEF_STATUS_LABELS, find, GOAL, nameOf, SALUTE, scopeToTheater, visibleTo, WORLD, type FieldValue, type WorldEvent, type WorldState } from '../../shared/world'
 import type { Mode } from '../navigation'
 import { useWorld, WorldRecords, type FieldText } from '../WorldRecords'
 import { RosterInCampaign } from '../RosterInCampaign'
@@ -112,19 +112,43 @@ export function TheatersScreen({ campaign, mode }: Props) {
   )
 }
 
+// Every entity kind but the goal, which has a list of its own.
+const KINDS_BUT_GOAL = (WORLD.entity.fields.find((f) => f.key === 'kind')!.choices ?? []).filter((k) => k !== GOAL)
+
 export function AggressorScreen({ campaign }: Props) {
   const [view, setView] = useWorld(campaign)
   if (!view) return <div className="panel">Loading…</div>
   return (
-    <WorldRecords
-      campaign={campaign}
-      view={view}
-      onView={setView}
-      table="entity"
-      title={`${getAggressor(campaign.aggressorId).label}: forces and sites`}
-      fixed={{ side: 'opfor' }}
-      intro="The true enemy picture: forces by area, camps, caches, routes and anything else the enemy has. Strength is a band, with a rough number if you want one. What your side believes about these is kept separately, in the S-2 Shop."
-    />
+    <>
+      <WorldRecords
+        campaign={campaign}
+        view={view}
+        onView={setView}
+        table="entity"
+        title={`${getAggressor(campaign.aggressorId).label}: forces and sites`}
+        fixed={{ side: 'opfor' }}
+        except={{ kind: GOAL }}
+        fieldText={{ kind: { choices: KINDS_BUT_GOAL } }}
+        intro="The true enemy picture: forces by area, camps, caches, routes and anything else the enemy has. Strength is a band, with a rough number if you want one. What your side believes about these is kept separately, in the S-2 Shop."
+      />
+      <WorldRecords
+        campaign={campaign}
+        view={view}
+        onView={setView}
+        table="entity"
+        title="Enemy goals"
+        fixed={{ side: 'opfor', kind: GOAL }}
+        only={['name', 'theater', 'description', 'measure', 'number', 'target', 'byTime', 'status']}
+        words={{ item: 'goal', add: 'Add Goal', save: 'Save Goal' }}
+        fieldText={{
+          name: { label: 'Short name', placeholder: 'Valley supply push' },
+          description: { label: 'The goal', help: 'What the enemy is trying to achieve, in a sentence.', placeholder: 'Move supplies down the valley route before the rains.' },
+          number: { label: 'Count so far', help: 'How far the enemy has got. The game master moves it as the world moves on and as missions report.' },
+          status: { choices: ['active', 'withdrawn'], choiceLabels: { active: 'Being worked toward', withdrawn: 'Given up' } }
+        }}
+        intro="Optional. What the enemy is working toward, each a sentence with a count: what is counted, how far it has got and the target, by a date if you like. The enemy commander works toward them and the game master moves each count as time passes and missions report, through Approvals like any other change. The players never see a goal, only what its effects show them."
+      />
+    </>
   )
 }
 

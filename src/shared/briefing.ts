@@ -249,7 +249,7 @@ export function prepareMission(
   const team = typeof input.team === 'number' && Number.isInteger(input.team) && input.team > 0 ? input.team : undefined
   const blocked = issueBlocked(campaign, existing, team, leadCycle)
   if (blocked) return { problem: blocked }
-  if (!guidance.missionTypes.some((t) => t.id === input.missionType)) return { problem: 'Choose a mission type from the guidance list.' }
+  if (!guidance.missionTypes.some((t) => t.id === input.missionType && !t.noLead)) return { problem: 'Choose a mission type from the guidance list.' }
   const target = text(input.target, 'Target area', LIMITS.target, true)
   if ('problem' in target) return target
   const summary = text(input.summary, 'Summary', LIMITS.summary, true)

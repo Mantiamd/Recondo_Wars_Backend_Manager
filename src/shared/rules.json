@@ -235,6 +235,30 @@
       "text": "Use Waterway Ambush, Waterway Ambience and Boat Route only on a map that has waterways."
     },
     {
+      "id": "patrol-no-lead",
+      "scope": "overall",
+      "role": "gameMaster",
+      "text": "A patrol (typeOfMissionAskedFor is a patrol) has no lead or tasking behind it: the team goes out to look at an area and report what it sees. Choose an area that suits the campaign's situation and this team, and place there what the enemy really has moving through or kept in it: foot patrols on the trails, carriers or a convoy on the roads, sampans or boats on the waterways, perhaps a camp, a cache or a gun position to come upon. Give the team no objective of its own; observing and reporting is its task. A patrol with no lead behind it often finds little, so place only what that ground would truly hold, and say in the concept what the team may come upon."
+    },
+    {
+      "id": "patrol-no-lead-toc",
+      "scope": "overall",
+      "role": "bluforToc",
+      "text": "A patrol has no lead or tasking behind it. Its order sends the team to patrol its area of operations, observe and report enemy movement, trails, waterways and installations, and avoid a fight it was not sent for. It names no target, since none is known."
+    },
+    {
+      "id": "prisoner-snatch",
+      "scope": "overall",
+      "role": "gameMaster",
+      "text": "A prisoner snatch means the team takes any enemy soldier alive and brings him back: a man from a foot patrol, an area patrol or a party of supply carriers, picked off where the team can catch him. It does not need the HVT or POW system. For a prisoner snatch, put the party the team is to take him from where the lead or tasking says, on the ground the team will work. Bringing him back is the team's task, so a snatch needs no other task added. In a MACV-SOG campaign never use an HVT or POW for one; in a SEAL Teams campaign an HVT may be used where the lead names the man to be taken."
+    },
+    {
+      "id": "prisoner-snatch-toc",
+      "scope": "overall",
+      "role": "bluforToc",
+      "text": "A prisoner snatch means the team takes any enemy soldier alive and brings him back to base, for example a man picked off from a foot patrol or a party of supply carriers. It is not a prisoner rescue, and the man need not be a named one. Write a prisoner snatch lead or tasking, and its order, around where such a party moves and when."
+    },
+    {
       "id": "sog-mission-character",
       "scope": "sog",
       "role": "gameMaster",
@@ -256,7 +280,7 @@
       "id": "every-mission-has-a-task",
       "scope": "overall",
       "role": "gameMaster",
-      "text": "Every mission gives the team at least one task of its own: a Destroy, Destroy Comms, Photograph, Wiretap, Soil Sample, Generic objective, HVT, POW, Bright Light or SR-71 crash site. A Mobile Mortar crew, a POO site, a camp, a convoy or a boat route is never the team's task by itself, because the after action report has no task to judge it by, so the tasking could never be closed as complete. When a lead or tasking is about one of them, give the team a task there as well, such as a Destroy at the mortar's firing site or a Photograph of the camp.",
+      "text": "Every mission gives the team at least one task of its own: a Destroy, Destroy Comms, Photograph, Wiretap, Soil Sample, Generic objective, HVT, POW, Bright Light or SR-71 crash site. A Mobile Mortar crew, a POO site, a camp, a convoy or a boat route is never the team's task by itself, because the after action report has no task to judge it by, so the tasking could never be closed as complete. When a lead or tasking is about one of them, give the team a task there as well, such as a Destroy at the mortar's firing site or a Photograph of the camp. A prisoner snatch and a patrol are the exceptions: bringing back a prisoner is a snatch's task, and observing and reporting is a patrol's, so neither needs another.",
       "enforce": { "needsTask": true }
     },
     {

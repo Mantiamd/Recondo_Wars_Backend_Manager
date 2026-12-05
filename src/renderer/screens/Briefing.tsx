@@ -337,7 +337,7 @@ export function BriefingMissions({ campaign, profile, mode, title, onShowOnMap }
   const { briefer } = profile
   const guidance = getGuidance(campaign.profileId)
   const { briefing, message, apply } = useBriefing(campaign.id)
-  const [missionType, setMissionType] = useState(guidance.missionTypes[0]?.id ?? '')
+  const [missionType, setMissionType] = useState(guidance.missionTypes.filter((t) => !t.noLead)[0]?.id ?? '')
   const [target, setTarget] = useState('')
   const [map, setMap] = useState(campaign.maps[0] ?? '')
   const [grid, setGrid] = useState('')
@@ -410,7 +410,7 @@ export function BriefingMissions({ campaign, profile, mode, title, onShowOnMap }
             <label className="field">
               Mission type
               <select value={missionType} onChange={(e) => setMissionType(e.target.value)}>
-                {guidance.missionTypes.map((t) => (
+                {guidance.missionTypes.filter((t) => !t.noLead).map((t) => (
                   <option key={t.id} value={t.id}>
                     {t.label}
                   </option>

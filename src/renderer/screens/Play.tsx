@@ -6,7 +6,7 @@ import { CREDIBILITY, forTeam, intelLines, isActive, LIMITS, onMap, RELIABILITY,
 import type { MissionView, WorldView } from '../../shared/api'
 import type { CampaignSummary } from '../../shared/campaign'
 import { BUTTONS } from '../../shared/guide'
-import { choiceLabel, getGuidance } from '../../shared/guidance'
+import { choiceLabel, getGuidance, isPatrol, PATROL } from '../../shared/guidance'
 import { mapLabel } from '../../shared/maps'
 import { dayOf, DEFAULT_HOURS, firstCycleOf, formatGameTime, partyOf, RON_HOURS, supportOf, WEATHER_LABELS, weatherOn } from '../../shared/mission'
 import { getProfile, type CampaignProfile } from '../../shared/profiles'
@@ -262,8 +262,43 @@ export function CampaignSetup({ campaign, profile, mode }: Props & { mode: Mode 
         <MissionFolder campaign={campaign} mission={mission} reload={reload} />
       </Step>
 
+      {mode === 'dev' && <CampaignEnd campaign={campaign} mission={mission} reload={reload} />}
       {mode === 'dev' && <CampaignPasswords campaign={campaign} mode={mode} />}
     </>
+  )
+}
+
+// The campaign's end (the user, 2026-12-04): none by default, or a date. Past it no new mission is got. Dev mode.
+function CampaignEnd({ campaign, mission, reload }: { campaign: CampaignSummary; mission: MissionView; reload: () => Promise<void> }) {
+  const [date, setDate] = useState(mission.endDate ?? '')
+  const [note, setNote] = useState<{ ok: boolean; text: string }>()
+  const save = async (value: string) => {
+    const result = await window.rwbm.setCampaignEnd(campaign.id, value)
+    setNote(result.ok ? { ok: true, text: value ? `The campaign ends on ${value}.` : 'The campaign has no end.' } : { ok: false, text: result.message })
+    if (result.ok) setDate(value)
+    await reload()
+    campaignChanged()
+  }
+  return (
+    <section className="panel">
+      <h1>Campaign end</h1>
+      <p className="muted">
+        Optional. By default a campaign has no end. With an end date, the game master and the briefing staff are told it so the campaign builds toward it, and once the campaign&apos;s clock is past that day no new mission is given. A mission already under way can still be finished.
+      </p>
+      <div className="field-row">
+        <input type="date" value={date} min={campaign.gameTime.slice(0, 10)} onChange={(e) => setDate(e.target.value)} />
+        <button onClick={() => void save(date)} disabled={date === (mission.endDate ?? '')}>
+          Save End Date
+        </button>
+        {mission.endDate && (
+          <button className="secondary" onClick={() => void save('')}>
+            No End
+          </button>
+        )}
+      </div>
+      {mission.tourOver && <p className="warning-text">The campaign&apos;s clock is past the end date: no new missions are given.</p>}
+      <Message note={note} />
+    </section>
   )
 }
 
@@ -524,7 +559,18 @@ export function MissionRoom({ campaign, profile, onCampaign, onGo }: Props) {
   const going = world.state.team.find((t) => t.id === m.team)
   // Leads: enough leads are in and none is selected yet, so there is nothing to plan. With fewer than the guidance
   // wants, reporting in asks the briefing officer for more first.
-  const choosing = mission.choice !== undefined && mission.choice.live > 0 && mission.choice.wanted === 0 && !mission.choice.selected && m.instructions.length === 0 && dayOf(m) === 1
+  // A patrol (the user, 2026-12-04): the team goes out with no lead or tasking behind it, chosen here before planning.
+  const unplanned = m.instructions.length === 0 && dayOf(m) === 1
+  const patrol = isPatrol(m) && unplanned
+  const choosing = !patrol && mission.choice !== undefined && mission.choice.live > 0 && mission.choice.wanted === 0 && !mission.choice.selected && unplanned
+  const flow = profile.briefer.flow === 'leads' ? 'leads' : 'tasking'
+  const setPatrol = async (on: boolean) => {
+    const { missionType: _type, ...rest } = m
+    const result = await window.rwbm.saveMission(campaign.id, on ? { ...rest, missionType: PATROL } : rest)
+    setNote(result.ok ? undefined : { ok: false, text: result.message })
+    await reload()
+    campaignChanged()
+  }
 
   const report = async () => {
     await run((say) => prepareMission(window.rwbm, campaign.id, { briefer, order }, say))
@@ -614,6 +660,7 @@ export function MissionRoom({ campaign, profile, onCampaign, onGo }: Props) {
                 .
               </p>
             )}
+            {mission.tourOver && dayOf(m) === 1 && m.instructions.length === 0 && <p className="warning-text">The campaign ended on {mission.endDate}. No new missions are given.</p>}
             {mission.teams.length > 1 && mission.workingTeam === undefined && (
               <p className="warning-text">You have more than one team. Choose which one you are working as with “Working as” at the top of the window.</p>
             )}
@@ -646,11 +693,26 @@ export function MissionRoom({ campaign, profile, onCampaign, onGo }: Props) {
             )}
             <h2>Team going out</h2>
             <PartyPicker campaign={campaign} mission={mission} world={world} onSaved={reload} onWorld={setWorld} />
-            {mission.choice && dayOf(m) === 1 && <LeadChoice campaign={campaign} mission={mission} onChanged={reload} />}
+            {mission.choice && dayOf(m) === 1 && !patrol && <LeadChoice campaign={campaign} mission={mission} onChanged={reload} />}
+            {patrol && (
+              <p>
+                The team is going on patrol, with no {profile.briefer.item} behind it: out to look at an area and report what it sees. The {briefer} picks the area; your debrief is the report.
+              </p>
+            )}
             <div className="button-row">
               <button onClick={() => void report()} disabled={busy !== undefined || !ai.ready || !worldReady || !teamChosen || choosing}>
-                {mission.choice?.selected && m.instructions.length === 0 ? BUTTONS.plan : BUTTONS.mission(briefer)}
+                {patrol ? BUTTONS.planPatrol : mission.choice?.selected && m.instructions.length === 0 ? BUTTONS.plan : BUTTONS.mission(briefer)}
               </button>
+              {unplanned && !patrol && !mission.choice?.selected && (
+                <button className="secondary" onClick={() => void setPatrol(true)} disabled={busy !== undefined} title={`Go out on a patrol with no ${profile.briefer.item} behind it: look at an area and report what you see.`}>
+                  {BUTTONS.patrol}
+                </button>
+              )}
+              {patrol && (
+                <button className="secondary" onClick={() => void setPatrol(false)} disabled={busy !== undefined}>
+                  {BUTTONS.noPatrol(flow)}
+                </button>
+              )}
               {!teamChosen && worldReady && <span className="warning-text">Choose the team going out and save it first.</span>}
               {teamChosen && choosing && <span className="warning-text">Select one of the leads above first.</span>}
               {!ai.ready && <span className="warning-text">{ai.notReady}</span>}

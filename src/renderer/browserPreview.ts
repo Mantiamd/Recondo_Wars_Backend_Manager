@@ -277,6 +277,7 @@ export function installBrowserPreview(): void {
         missions.delete(id)
       }),
     setWorkingTeam: async (id) => missionStep(id, () => {}),
+    setCampaignEnd: async (id) => missionStep(id, () => {}),
     setMissionParty: async (id, team, people, support = []) =>
       missionStep(id, (m) => {
         const { support: _old, ...rest } = m.mission
@@ -330,6 +331,7 @@ export function installBrowserPreview(): void {
     journal: async (id) => (campaigns.some((c) => c.id === id) ? { entries: [] } : undefined),
     campaignRecord: async (id) => (campaigns.some((c) => c.id === id) ? { missions: [], enemyTurns: [] } : undefined),
     editStoryEntry: async () => ({ ok: false, message: 'Not available in a browser preview: start the app with npm run dev.' }),
+    setEnemyOrders: async () => ({ ok: false, message: 'Not available in a browser preview: start the app with npm run dev.' }),
     aiDecide: async (id, proposalId, approve, note) => {
       const campaign = campaigns.find((c) => c.id === id)
       const proposal = aiOf(id).proposals.find((x) => x.id === proposalId)

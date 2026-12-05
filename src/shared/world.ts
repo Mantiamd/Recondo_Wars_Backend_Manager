@@ -57,6 +57,16 @@ export const HOWS = ['demolition', 'airStrike', 'artillery', 'smallArms', 'fire'
 // Entity kinds the app makes itself and the AI may never propose or change: wreck sites (wreckSites.ts) and the
 // players' sensors (sensors.ts).
 export const APP_ENTITY_KINDS: readonly string[] = [...WRECK, 'sensor']
+
+// The enemy's goals (the user, 2026-12-04): what the enemy is working toward, a sentence with a count. The game master
+// writes them by hand (Aggressor); the AI may only move a goal's count (`number`) or give it up, never make one. The
+// sentence is the description, the count so far is `number`, and its own fields say what is counted, the target and
+// by when. They are the enemy's side: never on a player screen or board.
+export const GOAL = 'goal'
+const GOALS = [GOAL] as const
+export const isGoal = (e: { values: Record<string, FieldValue> }): boolean => e.values.kind === GOAL
+// Kinds no AI job may propose a new one of.
+export const NOT_PROPOSED_KINDS: readonly string[] = [...APP_ENTITY_KINDS, GOAL]
 const GAME_TIME = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/
 export const MAX_LIST = 200
 
@@ -92,7 +102,7 @@ export const WORLD: Record<WorldTable, TableDef> = {
         key: 'kind',
         label: 'Kind',
         type: 'choice',
-        choices: ['force', 'camp', 'cache', 'base', 'installation', 'route', 'village', 'character', 'wreck', 'sensor', 'other'],
+        choices: ['force', 'camp', 'cache', 'base', 'installation', 'route', 'village', 'character', 'wreck', 'sensor', 'goal', 'other'],
         required: true,
         list: true
       },
@@ -117,7 +127,11 @@ export const WORLD: Record<WorldTable, TableDef> = {
       { key: 'destroyedObjects', label: 'Objects destroyed', type: 'list', kinds: WRECK, help: 'Only part of the composition was destroyed: the numbers of its objects that were. Empty: all of it.' },
       { key: 'remains', label: 'Remains', type: 'list', kinds: WRECK, help: 'What is there, one word from the wreck table each: fuelTruck, cargoTruck, hut, cache... Used when there is no composition.' },
       { key: 'radius', label: 'Radius (m)', type: 'number', kinds: WRECK, help: 'How far the wreckage spreads.' },
-      { key: 'from', label: 'Remains of', type: 'ref', ref: 'entity', kinds: WRECK, help: 'The world entity it was.' }
+      { key: 'from', label: 'Remains of', type: 'ref', ref: 'entity', kinds: WRECK, help: 'The world entity it was.' },
+      // An enemy goal: the sentence goes in Description, the count so far in Rough number.
+      { key: 'measure', label: 'What is counted', type: 'text', kinds: GOALS, help: 'An enemy goal: what its count measures, such as "loads delivered" or "recruits sent north". Write the goal itself in Description and the count so far in Rough number.' },
+      { key: 'target', label: 'Target', type: 'number', kinds: GOALS, help: 'The count the enemy is working toward.' },
+      { key: 'byTime', label: 'By', type: 'time', kinds: GOALS, help: 'When the enemy means to reach the target, as a game time such as 1968-03-01T06:00. Optional.' }
     ]
   },
   team: {

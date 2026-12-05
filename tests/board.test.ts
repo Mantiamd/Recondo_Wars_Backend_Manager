@@ -31,7 +31,7 @@ describe('a team board', () => {
   let bravoCycle = 0
 
   // What only the game master may know. None of it may reach any board.
-  const SECRETS = ['SECRET CAMP', 'SECRET BELIEF', 'SECRET PATROL', 'SECRET GUIDANCE', 'SECRET CONCEPT', 'SECRET NOTE', 'SECRET DIRECTOR', 'SECRET GM STORY', 'SECRET ENEMY PLAN', 'SECRET PERSON NOTE']
+  const SECRETS = ['SECRET CAMP', 'SECRET BELIEF', 'SECRET PATROL', 'SECRET GUIDANCE', 'SECRET CONCEPT', 'SECRET NOTE', 'SECRET DIRECTOR', 'SECRET GM STORY', 'SECRET ENEMY PLAN', 'SECRET PERSON NOTE', 'SECRET GOAL']
   // What belongs to one team. None of it may reach the other team's board.
   const ALPHA = ['ALPHA TASK', 'ALPHA ORDER', 'ALPHA LEAD', 'ALPHA LINE']
   const BRAVO = ['BRAVO TASK', 'BRAVO ORDER', 'BRAVO LEAD', 'BRAVO LINE']
@@ -84,6 +84,7 @@ describe('a team board', () => {
     world.apply(id, { op: 'create', table: 'person', values: { name: 'Ruiz', rank: 'PO3', team: 2, status: 'active' } }, human)
     world.apply(id, { op: 'create', table: 'entity', values: { name: 'Nha Be', kind: 'base', side: 'blufor', theater: 1, map: MAP, grid: '0100 0200', status: 'active' } }, human)
     world.apply(id, { op: 'create', table: 'entity', values: { name: 'SECRET CAMP', kind: 'camp', side: 'opfor', theater: 1, map: MAP, grid: '0300 0400', status: 'active', description: 'SECRET CAMP notes' } }, human)
+    world.apply(id, { op: 'create', table: 'entity', values: { name: 'Push', kind: 'goal', side: 'opfor', theater: 1, status: 'active', description: 'SECRET GOAL', measure: 'loads', number: 3, target: 10 } }, human)
     world.apply(id, { op: 'create', table: 'knowledge', values: { side: 'opfor', belief: 'SECRET BELIEF', status: 'reported', map: MAP, grid: '0310 0410' } }, human)
     // The team's own spot report about the enemy camp: the report is theirs, the camp's name is not.
     world.apply(id, { op: 'create', table: 'knowledge', values: { side: 'blufor', belief: 'Bunkers along the canal', subject: 2, status: 'reported', map: MAP, grid: '0305 0405', reliability: 'C', credibility: '3', source: 'Alpha patrol' } }, human)

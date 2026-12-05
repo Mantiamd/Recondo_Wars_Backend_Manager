@@ -112,6 +112,12 @@ describe('rules checked against a mission', () => {
     expect(ruleIssues([ins('footPatrol', 'Patrol', '1100 0800'), ins('areaPatrol', 'Another', '1900 1900')], 'seal').map((i) => i.message)).toEqual([expect.stringMatching(/^The mission gives the team no task of its own\. /)])
   })
 
+  it('asks no other task of a prisoner snatch: bringing back a prisoner is its task (the user, 2026-12-04)', () => {
+    const patrol = [ins('footPatrol', 'Patrol', '1100 0800')]
+    expect(ruleIssues(patrol, 'sog', { playersDetected: false, snatch: true })).toEqual([])
+    expect(ruleIssues(patrol, 'sog', { playersDetected: false })).toHaveLength(1)
+  })
+
   it('shows up under the mission check as warnings, which do not stop the mission being sent', () => {
     const mission: Mission = emptyMission(1, 'rtbf_oscar_eight')
     const add = (type: string, grid: string) => mission.instructions.push({ ...newInstruction(type, mission, assets, 'nva')!, label: type, grid })

@@ -62,6 +62,19 @@ export interface CampaignRecord {
   // The enemy commander's own record: its standing plan as it now is, and its turns, newest first.
   enemyPlan?: StoryEntry
   enemyTurns: StoryEntry[]
+  // The enemy commander's orders from higher, written by the game master (optional; none unless written).
+  enemyOrders?: string
+}
+
+// Orders from higher for the enemy commander: the game master's own text, kept for the campaign and given to the
+// commander on every turn. Optional and empty by default. It must hold nothing of the players' side.
+export const ENEMY_ORDERS_LIMIT = 2000
+
+// Cleans orders typed by hand: trimmed, at most ENEMY_ORDERS_LIMIT characters. "" (or nothing) means none.
+export function cleanEnemyOrders(value: unknown): string | undefined {
+  if (value === undefined || value === null) return ''
+  if (typeof value !== 'string' || value.length > ENEMY_ORDERS_LIMIT) return undefined
+  return value.trim()
 }
 
 export type StoryEditResult = { ok: true } | { ok: false; message: string }

@@ -1,5 +1,5 @@
 import { JOINED_MAP_TOOLS, MAP_TOOLS } from './aiDraft'
-import { EVALUATION_SCHEMA, storyView, type AiRequest, type EvaluationReply, type GmStory, type OpforStory } from './aiJobs'
+import { EVALUATION_SCHEMA, goalsView, storyView, type AiRequest, type EvaluationReply, type GmStory, type OpforStory } from './aiJobs'
 import { assetsFor } from './assets'
 import type { CampaignAssets } from './assets/campaign'
 import { CREDIBILITY, isStale, RELIABILITY, type MissionItem, type IntelReport, type NewIntelReport, type NewMissionItem } from './briefing'
@@ -11,7 +11,7 @@ import type { joinedMapsView } from './mapLayout'
 import type { RuleRole } from './rules'
 import { enemyKnowledge, gmSystemsView } from './systemGuidance'
 import type { PastMission } from './variety'
-import type { WorldState } from './world'
+import { isGoal, type WorldState } from './world'
 import { SENSOR_SOURCE } from './sensors'
 
 // The sources the briefing officer's staff may cite. A sensor's reports are filed by the app from what it picked up
@@ -32,7 +32,8 @@ const staffSources = (guidance: BriefingGuidance): GuidanceChoice[] => guidance.
 
 export interface WorldInput {
   // `theater` is given when the campaign has more than one: `state` is then that theater's part of the world.
-  campaign: { name: string; cycle: number; gameTime: string; blufor: string; enemy: string; theater?: string }
+  // `campaignEndsOn` is the campaign's end date when the game master set one. The enemy commander is never told it.
+  campaign: { name: string; cycle: number; gameTime: string; blufor: string; enemy: string; theater?: string; campaignEndsOn?: string }
   // Game hours since the world was last advanced.
   hours: number
   assets: CampaignAssets
@@ -51,6 +52,9 @@ export interface WorldInput {
   story?: GmStory
   // The enemy commander's own record of its earlier turns. For the enemy commander's request.
   opforStory?: OpforStory
+  // The enemy commander's orders from higher, when the game master has written any (Campaign Record). Given to the
+  // commander as its own, and to the game master, who sees everything.
+  enemyOrders?: string
   // How the campaign's maps join (mapLayout.ts), when two or more are one stretch of country. Geography only.
   joinedMaps?: ReturnType<typeof joinedMapsView>
 }
@@ -141,8 +145,10 @@ export function opforTurnRequest(input: WorldInput): AiRequest {
     yourForces: factionsOf(input.assets),
     // The author's enemyKnows text only: the enemy's own knowledge of its means and of what the Americans come for.
     whatYouKnowOfThisWar: enemyKnowledge(input.profileId, input.assets),
+    ...(input.enemyOrders ? { yourOrdersFromHigher: input.enemyOrders } : {}),
     areas: areasOf(state),
-    yourEntities: state.entity.filter((e) => e.values.side === 'opfor').map(entityOf),
+    yourEntities: state.entity.filter((e) => e.values.side === 'opfor' && !isGoal(e)).map(entityOf),
+    ...(goalsView(state).length > 0 ? { yourGoals: goalsView(state) } : {}),
     whatYouBelieve: current(state, 'opfor').map((k) => ({ belief: k.values.belief, aboutYourEntityId: k.values.subject, status: k.values.status, source: k.values.source, ...(k.values.grid ? { grid: k.values.grid } : {}) })),
     ...(input.opforStory ? { yourOwnRecord: { ...(input.opforStory.standingPlan ? { standingPlan: input.opforStory.standingPlan } : {}), yourEarlierAssessments: input.opforStory.earlierTurns } } : {})
   }
@@ -175,10 +181,12 @@ export function advanceWorldRequest(input: WorldInput, opfor: OpforReply): AiReq
     ...(input.night ? { theNightAfter: { dayOfTheTeamsMission: input.night.day, theTeamWasWorkingAround: input.night.around } } : {}),
     enemyForces: factionsOf(input.assets),
     rw2Systems: gmSystemsView(input.profileId),
+    ...(input.enemyOrders ? { theEnemysOrdersFromHigher: input.enemyOrders } : {}),
     whatTheEnemyIntends: { assessment: opfor.assessment, ...(opfor.standingPlan ? { standingPlan: opfor.standingPlan } : {}), intents: opfor.intents },
     world: {
       areas: areasOf(state),
-      entities: state.entity.map((e) => ({ ...entityOf(e), side: e.values.side })),
+      entities: state.entity.filter((e) => !isGoal(e)).map((e) => ({ ...entityOf(e), side: e.values.side })),
+      ...(goalsView(state).length > 0 ? { enemyGoals: goalsView(state) } : {}),
       enemyBeliefs: current(state, 'opfor').map((k) => ({ belief: k.values.belief, aboutEntityId: k.values.subject, status: k.values.status })),
       playerBeliefs: current(state, 'blufor').map((k) => ({ belief: k.values.belief, aboutEntityId: k.values.subject, status: k.values.status }))
     }
@@ -335,7 +343,7 @@ export function findOpportunitiesRequest(input: OpportunitiesInput): AiRequest {
     },
     theTrueWorld: {
       areas: areasOf(state),
-      entities: state.entity.map((e) => ({ ...entityOf(e), side: e.values.side })),
+      entities: state.entity.filter((e) => !isGoal(e)).map((e) => ({ ...entityOf(e), side: e.values.side })),
       enemyBeliefs: current(state, 'opfor').map((k) => k.values.belief)
     }
   }

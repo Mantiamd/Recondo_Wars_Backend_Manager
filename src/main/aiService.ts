@@ -1,7 +1,7 @@
 import type { DatabaseSync } from 'node:sqlite'
 import type { AiSettings } from '../shared/ai'
 import { readBrief, writeOpordRequest } from '../shared/aiBrief'
-import { checkCharacters, cleanStoryEdit, opforStoryOf, type StoryEditResult, gmStoryOf, journalOf, playerStoryOf, readBackstory, readDigest, readJournal, recordOf, writeBackstoryRequest, writeDigestRequest, writeJournalRequest, type CampaignRecord, type Journal, type NewStoryEntry } from '../shared/aiStory'
+import { checkCharacters, cleanEnemyOrders, cleanStoryEdit, opforStoryOf, type StoryEditResult, gmStoryOf, journalOf, playerStoryOf, readBackstory, readDigest, readJournal, recordOf, writeBackstoryRequest, writeDigestRequest, writeJournalRequest, type CampaignRecord, type Journal, type NewStoryEntry } from '../shared/aiStory'
 import { firstCycleOf } from '../shared/mission'
 import { StoryStore } from './storage/storyStore'
 import { checkSetup, readSetup, resolveAreaName, setupCampaignRequest } from '../shared/aiSetup'
@@ -30,7 +30,7 @@ import {
 } from '../shared/aiJobs'
 import { advanceWorldRequest, askAgainForChoice, askAgainForWork, findOpportunitiesRequest, matchNewBasis, newBasisOf, replacedItem, opforTurnRequest, readOpforTurn, readOpportunities, toItem, toReport, type OpportunitiesReply, type WorldInput } from '../shared/aiWorld'
 import { isActive, prepareMission, prepareReport, forTeam, onMap } from '../shared/briefing'
-import { getGuidance } from '../shared/guidance'
+import { getGuidance, isPatrol } from '../shared/guidance'
 import { dayOf, hoursBetween, RON_HOURS, type Mission } from '../shared/mission'
 import { isObjective, taskType, tooCloseToOtherTeams } from '../shared/rules'
 import { nameOf, scopeToTheater, theaterOfMap, type Change, type WorldState } from '../shared/world'
@@ -70,6 +70,8 @@ const LIMIT_KEY = 'ai.cycleLimit'
 const ADVANCED_KEY = 'ai.worldAdvancedTo'
 // Which responsibilities apply on their own and which are held for the game master (shared/autonomy.ts).
 const AUTONOMY_KEY = 'ai.autonomy'
+// The enemy commander's orders from higher, written by the game master on the Campaign Record. Absent: none.
+const ENEMY_ORDERS_KEY = 'opfor.orders'
 const NO_USAGE: AiUsage = { inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0 }
 const fail = (message: string): AiResult => ({ ok: false, message })
 
@@ -318,13 +320,14 @@ export class AiService {
   private worldInput(campaign: CampaignSummary, hours: number, now: Date): WorldInput {
     const { state, theater } = this.scoped(campaign.id, this.missions.view(campaign.id)?.mission.map, now)
     return {
-      campaign: { name: campaign.name, cycle: campaign.cycle, gameTime: this.clock(campaign.id, campaign), blufor: getProfile(campaign.profileId).label, enemy: getAggressor(campaign.aggressorId).label, ...(theater ? { theater } : {}) },
+      campaign: { name: campaign.name, cycle: campaign.cycle, gameTime: this.clock(campaign.id, campaign), blufor: getProfile(campaign.profileId).label, enemy: getAggressor(campaign.aggressorId).label, ...(theater ? { theater } : {}), ...(this.missions.view(campaign.id)?.endDate ? { campaignEndsOn: this.missions.view(campaign.id)!.endDate } : {}) },
       hours,
       assets: this.campaigns.assets(campaign.id)!,
       state,
       profileId: campaign.profileId,
       ...(joinedMapsView(campaign.maps) ? { joinedMaps: joinedMapsView(campaign.maps) } : {}),
       story: gmStoryOf(this.story.all(campaign.id)),
+      ...(this.setting(campaign.id, ENEMY_ORDERS_KEY) ? { enemyOrders: this.setting(campaign.id, ENEMY_ORDERS_KEY) } : {}),
       rules: { gameMaster: ruleTexts(campaign.profileId, 'gameMaster'), bluforToc: ruleTexts(campaign.profileId, 'bluforToc'), opforCommander: ruleTexts(campaign.profileId, 'opforCommander') },
       // Each role's ideas go to one job here: the game master's to advanceWorld, the TOC's to findOpportunities.
       ideas: { gameMaster: ideaTexts(campaign.profileId, 'gameMaster', { job: 'advanceWorld' }), bluforToc: ideaTexts(campaign.profileId, 'bluforToc', { job: 'findOpportunities' }), opforCommander: ideaTexts(campaign.profileId, 'opforCommander', { job: 'opforTurn' }) }
@@ -678,7 +681,8 @@ export class AiService {
     const live = briefing.missions.filter((m) => isActive(m, firstCycleOf(mission)) && forTeam(m, mission.team) && onMap(m, mission.map))
     // Leads: once the team has selected one, the mission is planned to that one alone; the others stay on offer.
     const selected = live.filter((m) => m.kind === 'leads' && m.status === 'accepted')
-    const openItems = selected.length > 0 ? selected : live
+    // A patrol has no lead or tasking behind it: the planner is given none.
+    const openItems = isPatrol(mission) ? [] : selected.length > 0 ? selected : live
     const map = this.maps.get(mission.map)
     if (!map) return fail(`The AI places things from map data, and ${mission.map} is not in the Map Library yet. Import its Map Index first.`)
     const before = this.view(campaignId)!
@@ -867,7 +871,22 @@ export class AiService {
 
   // The game master's record of the campaign: the truth. For Dev mode only.
   campaignRecord(campaignId: string): CampaignRecord | undefined {
-    return this.campaigns.get(campaignId) ? recordOf(this.story.all(campaignId)) : undefined
+    if (!this.campaigns.get(campaignId)) return undefined
+    const orders = this.setting(campaignId, ENEMY_ORDERS_KEY)
+    return { ...recordOf(this.story.all(campaignId)), ...(orders ? { enemyOrders: orders } : {}) }
+  }
+
+  // Sets or clears the enemy commander's orders from higher. The game master's doing, from Dev mode. Empty clears
+  // them, and the commander is then given none.
+  setEnemyOrders(campaignId: string, text: unknown): StoryEditResult {
+    if (!this.campaigns.get(campaignId)) return { ok: false, message: 'That campaign was not found.' }
+    const cleaned = cleanEnemyOrders(text)
+    if (cleaned === undefined) return { ok: false, message: 'The orders are too long.' }
+    this.campaigns.withDb(campaignId, (db) => {
+      if (cleaned === '') db.prepare('DELETE FROM setting WHERE key = ?').run(ENEMY_ORDERS_KEY)
+      else db.prepare('INSERT INTO setting (key, value) VALUES (?, ?) ON CONFLICT (key) DO UPDATE SET value = excluded.value').run(ENEMY_ORDERS_KEY, cleaned)
+    })
+    return { ok: true }
   }
 
   // Changes the heading or the words of one entry by hand. The game master's doing, from Dev mode.

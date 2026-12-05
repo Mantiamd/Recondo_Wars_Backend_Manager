@@ -2,9 +2,9 @@ import { useEffect, useState } from 'react'
 import { costSummary, formatCost } from '../shared/aiJobs'
 import { forTeam, isStale } from '../shared/briefing'
 import type { CampaignSummary } from '../shared/campaign'
-import { getGuidance } from '../shared/guidance'
+import { getGuidance, isPatrol } from '../shared/guidance'
 import { guideSteps, nextStep, type GuideStep } from '../shared/guide'
-import { formatGameTime } from '../shared/mission'
+import { dayOf, formatGameTime } from '../shared/mission'
 import type { CampaignProfile } from '../shared/profiles'
 import type { Mode } from './navigation'
 import { SCREENS, screenLabel } from './navigation'
@@ -74,6 +74,7 @@ export function useGuide(campaign: CampaignSummary | undefined, profile: Campaig
         briefer: profile.briefer.title,
         flow: profile.briefer.flow === 'leads' ? 'leads' : 'tasking',
         ...(mission.choice ? { choice: mission.choice } : {}),
+        ...(isPatrol(m) && dayOf(m) === 1 ? { patrol: true } : {}),
         item: profile.briefer.item,
         order: getGuidance(campaign.profileId).order.document,
         ...(boards?.configured ? { boards: { configured: true, upToDate: boards.upToDate, auto: boards.auto } } : {}),

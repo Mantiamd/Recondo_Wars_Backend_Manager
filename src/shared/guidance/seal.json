@@ -50,9 +50,14 @@
       "label": "Ambush"
     },
     {
+      "id": "patrol",
+      "label": "Patrol, no lead",
+      "noLead": true
+    },
+    {
       "id": "pow-snatch",
       "label": "Prisoner snatch",
-      "needsSystems": ["hvt", "pow"]
+      "needsSystems": ["footPatrol", "areaPatrol", "logisticsRoute", "hvt"]
     },
     {
       "id": "raid",

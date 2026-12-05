@@ -61,6 +61,15 @@ const input = () => ({
 })
 
 describe('what the briefing officer is given', () => {
+  it('gives a patrol no lead or tasking, only its type (the user, 2026-12-04)', () => {
+    const tasking = { id: 1, kind: 'tasking' as const, cycle: 1, missionType: 'area-recon', target: 'SECRET TASKING TARGET', summary: 'Look.', status: 'accepted' as const, createdAt: '', updatedAt: '' }
+    const withTasking = writeOpordRequest({ ...input(), items: [tasking] })
+    expect(withTasking.user).toContain('SECRET TASKING TARGET')
+    const patrol = writeOpordRequest({ ...input(), mission: { ...mission(), missionType: 'patrol' }, items: [tasking] })
+    expect(patrol.user).not.toContain('SECRET TASKING TARGET')
+    expect(patrol.user).toContain('"typeOfMission": "Patrol, no tasking"')
+  })
+
   it('lists as tasks only the systems that are something the team is sent to do', () => {
     for (const id of Object.keys(PLAYER_TASKS)) expect(systemFor('instruction', id), id).toBeDefined()
     for (const id of ['camp', 'footPatrol', 'nearAmbush', 'tracker', 'reinforcements', 'boobyTrapArea']) expect(PLAYER_TASKS[id], id).toBeUndefined()

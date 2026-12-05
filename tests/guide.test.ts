@@ -156,3 +156,11 @@ describe('button labels', () => {
     expect(titleCase('what to look at')).toBe('What to Look At')
   })
 })
+
+describe('a patrol with no lead behind it (the user, 2026-12-04)', () => {
+  it('points at planning the patrol, not at choosing a lead', () => {
+    const ready: GuideInput = { ...fresh(), aiReady: true, people: 2, worldReady: true, flow: 'leads', briefer: 'NILO', item: 'lead', choice: { live: 3, selected: false, wanted: 0 } }
+    expect(guideSteps(ready).find((s) => s.id === 'mission')!.press).toBe(BUTTONS.accept('leads'))
+    expect(guideSteps({ ...ready, patrol: true }).find((s) => s.id === 'mission')!.press).toBe(BUTTONS.planPatrol)
+  })
+})

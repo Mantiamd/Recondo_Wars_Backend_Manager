@@ -5,7 +5,7 @@ import { buildWorld, closeCycle, prepareMission, remainOvernight, type Api } fro
 
 // A stand-in for the app: it records which jobs were asked for and behaves as the real one does in outline.
 // No model is called.
-function fake(start: { activeItems?: number; cycle?: number; ready?: boolean; worldDue?: boolean; instructions?: number; errors?: number; brief?: boolean; status?: string; results?: number; ran?: AiJob[]; fail?: AiJob; emptyPlans?: number; choice?: { live: number; selected: boolean; wanted: number }; leadsAdded?: number } = {}) {
+function fake(start: { activeItems?: number; cycle?: number; ready?: boolean; worldDue?: boolean; instructions?: number; errors?: number; brief?: boolean; status?: string; results?: number; ran?: AiJob[]; fail?: AiJob; emptyPlans?: number; choice?: { live: number; selected: boolean; wanted: number }; leadsAdded?: number; missionType?: string } = {}) {
   const calls: string[] = []
   let emptyPlans = start.emptyPlans ?? 0
   const cycle = start.cycle ?? 0
@@ -24,7 +24,7 @@ function fake(start: { activeItems?: number; cycle?: number; ready?: boolean; wo
   const mission = (): MissionView =>
     ({
       campaign: { id: 'RW_TEST', cycle },
-      mission: { cycle: cycle + 1, status: state.status, instructions: Array.from({ length: state.instructions }, () => ({})), ...(state.brief ? { brief: {} } : {}) },
+      mission: { cycle: cycle + 1, status: state.status, instructions: Array.from({ length: state.instructions }, () => ({})), ...(state.brief ? { brief: {} } : {}), ...(start.missionType ? { missionType: start.missionType } : {}) },
       issues: Array.from({ length: state.errors }, () => ({ level: 'error', message: 'x' })),
       activeItems: start.activeItems ?? 0,
       ...(state.choice ? { choice: { ...state.choice } } : {}),
@@ -160,6 +160,16 @@ describe('a SEAL team choosing its lead', () => {
     // With nothing on offer at all, the failure stops it as before.
     const none = fake({ choice: { live: 0, selected: false, wanted: 2 }, fail: 'findOpportunities' })
     expect(await prepareMission(none.api, 'RW_TEST', SEAL, () => {})).toMatchObject({ ok: false, message: 'findOpportunities failed.' })
+  })
+
+  it('plans a patrol with no lead behind it straight away: no leads asked for and none to choose (the user, 2026-12-04)', async () => {
+    const seal = fake({ choice: { live: 3, selected: false, wanted: 0 }, missionType: 'patrol' })
+    expect(await prepareMission(seal.api, 'RW_TEST', SEAL, () => {})).toEqual({ ok: true, message: "The Patrol Leader's Order is ready.", cost: 0.24 })
+    expect(seal.jobs()).toEqual(['draftMission', 'writeOpord'])
+    // A MACV-SOG team with no tasking is not sent to the Ops Officer for one either.
+    const sog = fake({ activeItems: 0, missionType: 'patrol' })
+    expect(await prepareMission(sog.api, 'RW_TEST', SEAL, () => {})).toMatchObject({ ok: true })
+    expect(sog.jobs()).toEqual(['draftMission', 'writeOpord'])
   })
 
   it('plans with no lead when none came in, as before', async () => {

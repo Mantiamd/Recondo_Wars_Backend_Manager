@@ -18,11 +18,11 @@ describe('the debrief’s questions', () => {
   it('every team is asked the common ones, and each profile adds its own in the right section', () => {
     const sog = questionsFor('sog')
     const seal = questionsFor('seal')
-    expect(questionsFor().map((q) => q.id)).toEqual(['insertion', 'route', 'enemySeen', 'trails', 'installations', 'destroyed', 'broughtBack', 'enemyCasualties', 'losses', 'detection', 'contact', 'civilians', 'extraction', 'support', 'supportSeen', 'supportReport', 'weather', 'assessment', 'recommendations'])
+    expect(questionsFor().map((q) => q.id)).toEqual(['insertion', 'route', 'enemySeen', 'trails', 'installations', 'destroyed', 'broughtBack', 'prisoners', 'enemyCasualties', 'losses', 'detection', 'contact', 'civilians', 'extraction', 'support', 'supportSeen', 'supportReport', 'weather', 'assessment', 'recommendations'])
     expect(sog.map((q) => q.id)).toEqual(expect.arrayContaining(['lzReport', 'trailWatchers', 'roadWatch', 'wire', 'pursuit', 'enemyUnits', 'air']))
     expect(seal.map((q) => q.id)).toEqual(expect.arrayContaining(['insertionCraft', 'waterTraffic', 'boats', 'structures', 'detainees', 'boobyTraps', 'village', 'summaryCard']))
-    expect(sog.length).toBe(19 + 7)
-    expect(seal.length).toBe(19 + 8)
+    expect(sog.length).toBe(20 + 7)
+    expect(seal.length).toBe(20 + 8)
     // The landing zone report follows the insertion question, before the route.
     expect(sog.map((q) => q.id).slice(0, 3)).toEqual(['insertion', 'lzReport', 'route'])
   })

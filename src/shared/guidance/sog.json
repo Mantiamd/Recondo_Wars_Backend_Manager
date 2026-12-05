@@ -55,9 +55,14 @@
       "needsSystems": ["wiretap"]
     },
     {
+      "id": "patrol",
+      "label": "Patrol, no tasking",
+      "noLead": true
+    },
+    {
       "id": "pow-snatch",
       "label": "Prisoner snatch",
-      "needsSystems": ["hvt", "pow"]
+      "needsSystems": ["footPatrol", "areaPatrol", "logisticsRoute"]
     },
     {
       "id": "bda",

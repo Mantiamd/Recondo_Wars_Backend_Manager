@@ -14,6 +14,7 @@ import { WorldStore } from '../src/main/storage/worldStore'
 import { DEFAULT_AI_SETTINGS } from '../src/shared/ai'
 import { checkProposal, type ProposedChange } from '../src/shared/aiJobs'
 import { advanceWorldRequest, findOpportunitiesRequest, matchNewBasis, newBasisOf, opforTurnRequest, readOpforTurn, readOpportunities, toItem, toReport, type OpforReply, type WorldInput } from '../src/shared/aiWorld'
+import { prepareMission } from '../src/shared/runThrough'
 import { startingCampaignAssets } from '../src/shared/assets/campaign'
 import { getGuidance } from '../src/shared/guidance'
 import { advanceGameTime, hoursBetween } from '../src/shared/mission'
@@ -73,7 +74,7 @@ describe('what each role is shown', () => {
     expect(request.system).toContain('one band for each full day')
   })
 
-  it('offers no mission type the enemy cannot be given for (2026-11-26: a prisoner snatch against the NVA, who field no HVT or POW)', () => {
+  it('offers no mission type the enemy cannot be given for (a prisoner snatch where the enemy fields no party to take a man from)', () => {
     const types = (assets: WorldInput['assets']) => {
       const request = findOpportunitiesRequest({ ...input(0), assets, guidance: getGuidance('seal'), briefer: getProfile('seal').briefer, reports: [], items: [], room: 1 })
       const view = JSON.parse(request.user.replace(/^[^{]*/, ''))
@@ -82,9 +83,14 @@ describe('what each role is shown', () => {
       expect(request.user).not.toContain('needsSystems')
       return view.missionTypes.map((t: { id: string }) => t.id)
     }
-    expect(types(startingCampaignAssets('nva'))).not.toContain('pow-snatch')
+    // A prisoner snatch takes any enemy soldier alive (the user, 2026-12-04): the NVA's patrols will do.
+    expect(types(startingCampaignAssets('nva'))).toContain('pow-snatch')
     expect(types(startingCampaignAssets('vc'))).toContain('pow-snatch')
-    expect(types([...startingCampaignAssets('nva'), ...startingCampaignAssets('vc')])).toContain('pow-snatch')
+    // A patrol has no lead behind it, so it is never offered as one.
+    expect(types(startingCampaignAssets('vc'))).not.toContain('patrol')
+    const noParties = (assets: WorldInput['assets']) => assets!.map((f) => ({ ...f, unusedSystems: [...f.unusedSystems, 'footPatrol', 'areaPatrol', 'logisticsRoute', 'hvt'] }))
+    expect(types(noParties(startingCampaignAssets('nva')))).not.toContain('pow-snatch')
+    expect(types(noParties([...startingCampaignAssets('nva'), ...startingCampaignAssets('vc')]))).not.toContain('pow-snatch')
   })
 
   it('the briefing staff are told what the players have, what is true, and how much room there is', () => {
@@ -276,6 +282,52 @@ describe('the living world, run by the AI service', () => {
     expect(second.system).toContain('yourOwnRecord')
     // One plan is kept current; each turn is kept.
     expect(service.campaignRecord(id)!.enemyPlan).toBeDefined()
+  })
+
+  it('gives the enemy commander the orders from higher only once the game master writes them (the user, 2026-12-04: optional, off by default)', async () => {
+    // None by default: neither the commander nor the game master is told of any.
+    expect(service.campaignRecord(id)!.enemyOrders).toBeUndefined()
+    expect(await service.advanceWorld(id, at(1))).toMatchObject({ ok: true })
+    expect(calls[0]!.request.user).not.toContain('yourOrdersFromHigher')
+    expect(calls[1]!.request.user).not.toContain('theEnemysOrdersFromHigher')
+
+    expect(service.setEnemyOrders(id, '  Keep the trail open until the rains.  ')).toEqual({ ok: true })
+    expect(service.campaignRecord(id)!.enemyOrders).toBe('Keep the trail open until the rains.')
+    service.settle(id, at(2))
+    campaigns.withDb(id, (db) => db.prepare("UPDATE campaign SET cycle = 1, game_time = '1968-06-02T06:00'").run())
+    expect(await service.advanceWorld(id, at(3))).toMatchObject({ ok: true })
+    const turn = calls.filter((c) => c.request.job === 'opforTurn')[1]!.request
+    expect(turn.user).toContain('"yourOrdersFromHigher": "Keep the trail open until the rains."')
+    expect(turn.system).toContain('yourOrdersFromHigher')
+    expect(turn.user).not.toContain('MACV-SOG')
+    const world = calls.filter((c) => c.request.job === 'advanceWorld')[1]!.request
+    expect(world.user).toContain('"theEnemysOrdersFromHigher": "Keep the trail open until the rains."')
+    expect(world.system).toContain('theEnemysOrdersFromHigher')
+    // The enemy's orders never reach the players' journal.
+    expect(JSON.stringify(service.journal(id))).not.toContain('until the rains')
+
+    // Too long is refused; empty removes them.
+    expect(service.setEnemyOrders(id, 'x'.repeat(2001))).toMatchObject({ ok: false })
+    expect(service.setEnemyOrders(id, '')).toEqual({ ok: true })
+    expect(service.campaignRecord(id)!.enemyOrders).toBeUndefined()
+  })
+
+  it('has no end by default; with an end date the game master is told it, the enemy never, and past it no mission is got (the user, 2026-12-04)', async () => {
+    expect(missions.view(id)).not.toHaveProperty('endDate')
+    expect(missions.setEndDate(id, '1968-13-40')).toMatchObject({ ok: false })
+    expect(missions.setEndDate(id, '1968-06-01')).toMatchObject({ ok: true, endDate: '1968-06-01', tourOver: false })
+    expect(await service.advanceWorld(id, at(1))).toMatchObject({ ok: true })
+    expect(calls[0]!.request.user).not.toContain('1968-06-01')
+    expect(calls[0]!.request.user).not.toContain('campaignEndsOn')
+    expect(calls[1]!.request.user).toContain('"campaignEndsOn": "1968-06-01"')
+
+    // The clock moves past the end: the player's flow refuses a new mission, and says why.
+    campaigns.withDb(id, (db) => db.prepare("UPDATE campaign SET cycle = 1, game_time = '1968-06-02T06:00'").run())
+    expect(missions.view(id)).toMatchObject({ endDate: '1968-06-01', tourOver: true })
+    const api = { aiView: async () => ({ ...service.view(id)!, ready: true }), mission: async () => missions.view(id) } as unknown as Parameters<typeof prepareMission>[0]
+    expect(await prepareMission(api, id, { briefer: 'Ops Officer', order: 'OPORD' }, () => {})).toMatchObject({ ok: false, message: 'The campaign ended on 1968-06-01. No new missions are given.' })
+    expect(missions.setEndDate(id, '')).toMatchObject({ ok: true })
+    expect(missions.view(id)).not.toHaveProperty('tourOver')
   })
 
   it('holds what the game master asked to decide, and goes on without it', async () => {

@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { journalText, LIMITS, type CampaignRecord, type Journal, type StoryEntry } from '../../shared/aiStory'
+import { ENEMY_ORDERS_LIMIT, journalText, LIMITS, type CampaignRecord, type Journal, type StoryEntry } from '../../shared/aiStory'
 import { formatCost } from '../../shared/aiJobs'
 import type { AiResult } from '../../shared/api'
 import type { CampaignSummary } from '../../shared/campaign'
@@ -71,6 +71,61 @@ function Entry({ campaignId, entry, label, onSaved }: { campaignId: string; entr
       {entry.text.split(/\n\s*\n|\n/).filter((p) => p.trim() !== '').map((paragraph, i) => (
         <p key={i}>{paragraph}</p>
       ))}
+    </article>
+  )
+}
+
+// The enemy commander's orders from higher: optional, written by the game master, given to the commander on every
+// turn. Empty means none, which is how every campaign starts.
+function EnemyOrders({ campaignId, orders, onSaved }: { campaignId: string; orders: string | undefined; onSaved: () => Promise<void> }) {
+  const [editing, setEditing] = useState<string>()
+  const [problem, setProblem] = useState<string>()
+
+  const save = async (text: string) => {
+    const result = await window.rwbm.setEnemyOrders(campaignId, text)
+    if (!result.ok) return setProblem(result.message)
+    setEditing(undefined)
+    setProblem(undefined)
+    await onSaved()
+  }
+
+  if (editing !== undefined) {
+    return (
+      <article className="journal-entry">
+        <label className="field">
+          <span>Orders from higher</span>
+          <textarea rows={6} value={editing} maxLength={ENEMY_ORDERS_LIMIT} onChange={(e) => setEditing(e.target.value)} placeholder="For example: keep the supply route through the valley open until the rains, and lose no more than one way station doing it." />
+        </label>
+        {problem && <p className="issues error">✗ {problem}</p>}
+        <div className="button-row">
+          <button onClick={() => void save(editing)}>Save Orders</button>
+          <button className="secondary" onClick={() => setEditing(undefined)}>
+            Cancel
+          </button>
+        </div>
+      </article>
+    )
+  }
+  return (
+    <article className="journal-entry">
+      <header>
+        <strong>Orders from higher</strong>
+        <span className="spacer" />
+        <button className="link" onClick={() => setEditing(orders ?? '')}>
+          {orders ? 'Edit' : 'Write Orders'}
+        </button>
+        {orders && (
+          <button className="link" onClick={() => void save('')}>
+            Remove
+          </button>
+        )}
+      </header>
+      {orders ? (
+        orders.split(/\n\s*\n|\n/).filter((p) => p.trim() !== '').map((paragraph, i) => <p key={i}>{paragraph}</p>)
+      ) : (
+        <p className="muted">None. Optional: what the enemy commander&apos;s superiors want of it in this campaign, in your own words. It is given to the commander on every turn, and stays until you change or remove it. Write nothing of the players&apos; side here.</p>
+      )}
+      {problem && <p className="issues error">✗ {problem}</p>}
     </article>
   )
 }
@@ -217,6 +272,7 @@ export function CampaignRecordScreen({ campaign }: { campaign: CampaignSummary }
           What the enemy commander wrote on its own turns, from what the enemy knows and nothing else: its standing plan, and what it made of the situation each
           time. It is handed back to it on its next turn, so it follows through on what it set in motion. It is not the truth, only the enemy&apos;s reading of it.
         </p>
+        <EnemyOrders campaignId={campaign.id} orders={record.enemyOrders} onSaved={load} />
         {record.enemyPlan ? entry(record.enemyPlan) : <p className="muted">Written on the enemy&apos;s next turn.</p>}
         {record.enemyTurns.map((e) => entry(e, `Cycle ${e.cycle} · ${when(e)}`))}
       </section>

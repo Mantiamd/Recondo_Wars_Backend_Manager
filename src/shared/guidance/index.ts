@@ -17,17 +17,27 @@ import type { ProfileId } from '../profiles'
 export interface GuidanceChoice {
   id: string
   label: string
-  // A mission type only: the RW_2 systems it needs, any one of them (a prisoner snatch needs an HVT or a POW). A type
+  // A mission type only: the RW_2 systems it needs, any one of them (a prisoner snatch needs a party of enemy
+  // soldiers the team can take a man from: a foot patrol, an area patrol, supply carriers). A type
   // whose systems every enemy faction in the campaign switches off is not offered (missionTypesFor).
   needsSystems?: string[]
+  // A mission type only: one with no lead or tasking behind it (a patrol). It is never offered by the briefing officer
+  // as a lead or tasking; the team chooses it itself in the S-3 Shop, or a single mission is made of it.
+  noLead?: boolean
 }
 
+// A patrol with no lead or tasking behind it (the user, 2026-12-04): the team goes out to look at an area, and the
+// game master places what the team may come upon, to be observed and reported in the debrief.
+export const PATROL = 'patrol'
+export const isPatrol = (mission: { missionType?: string }): boolean => mission.missionType === PATROL
+
 // The mission types a campaign's briefing officer may offer: those whose needed systems some enemy faction in the
-// campaign fields. With no assets known, every type.
+// campaign fields. With no assets known, every type. Never a type with no lead behind it (a patrol).
 export function missionTypesFor(guidance: BriefingGuidance, assets: readonly { unusedSystems: string[] }[] | undefined): GuidanceChoice[] {
-  if (!assets || assets.length === 0) return guidance.missionTypes
+  const offered = guidance.missionTypes.filter((t) => !t.noLead)
+  if (!assets || assets.length === 0) return offered
   const fielded = (system: string) => assets.some((f) => !f.unusedSystems.includes(system))
-  return guidance.missionTypes.filter((t) => !t.needsSystems || t.needsSystems.length === 0 || t.needsSystems.some(fielded))
+  return offered.filter((t) => !t.needsSystems || t.needsSystems.length === 0 || t.needsSystems.some(fielded))
 }
 
 export interface BriefingGuidance {

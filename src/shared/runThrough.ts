@@ -1,6 +1,7 @@
 import type { AiResult, RwbmApi } from './api'
 import type { CampaignSummary } from './campaign'
 import type { Debrief, RonReport } from './mission'
+import { isPatrol } from './guidance'
 
 // Running straight through (decision B19). The user plays in the missions, so the game master's work is done
 // behind the scenes: each of these runs a chain of AI jobs one after another, applies what they propose without
@@ -63,6 +64,8 @@ export async function prepareMission(api: Api, id: string, words: Words, say: (l
   if (!ai || !view) return { ok: false, message: 'That campaign was not found.', cost: 0 }
   if (!ai.ready) return { ok: false, message: ai.notReady ?? 'The AI is not connected.', cost: 0 }
   if (view.mission.status !== 'draft') return { ok: false, message: 'The mission is already in play.', cost: 0 }
+  // Past the campaign's end date no new mission is got; a day of a mission already under way still goes out.
+  if (view.tourOver && (view.mission.day ?? 1) <= 1 && view.mission.instructions.length === 0) return { ok: false, message: `The campaign ended on ${view.endDate}. No new missions are given.`, cost: 0 }
   const before = lastRunOf(ai.runs)
   const done = async (ok: boolean, message: string): Promise<RunResult> => ({ ok, message, cost: await spentSince(api, id, before) })
 
@@ -77,7 +80,8 @@ export async function prepareMission(api: Api, id: string, words: Words, say: (l
     // team picks its own mission from leads, also when it has fewer to choose from than the guidance wants; then a
     // failure does not stop it, since it has a lead to work to already.
     let mission = view
-    const wanted = view.choice ? view.choice.wanted > 0 : view.activeItems === 0
+    // A patrol has no lead or tasking behind it, so none is asked for.
+    const wanted = isPatrol(view.mission) ? false : view.choice ? view.choice.wanted > 0 : view.activeItems === 0
     if (wanted && view.mission.instructions.length === 0) {
       try {
         await stage(api, id, say, `The ${words.briefer} is going through the reports…`, () => api.aiFindOpportunities(id))
@@ -88,7 +92,7 @@ export async function prepareMission(api: Api, id: string, words: Words, say: (l
     }
 
     // The team chooses which lead to run before anything is planned; with none on offer the planner picks.
-    if (mission.choice && !mission.choice.selected && mission.choice.live > 0 && mission.mission.instructions.length === 0) {
+    if (!isPatrol(mission.mission) && mission.choice && !mission.choice.selected && mission.choice.live > 0 && mission.mission.instructions.length === 0) {
       const n = mission.choice.live
       return { ...(await done(true, `The ${words.briefer} has ${n === 1 ? 'one lead' : `${n} leads`} for you. Weigh the intel behind each, select the one to run, then report in again to plan it.`)), choose: true }
     }

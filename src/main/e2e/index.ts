@@ -516,7 +516,7 @@ async function main(): Promise<number> {
       const types = mission.instructions.map((i) => i.type)
       const counts = [...new Set(types)].map((t) => { const k = types.filter((x) => x === t).length; return k > 1 ? `${t} x${k}` : t }).join(', ')
       const has = needs.length === 0 || needs.some((t) => types.includes(t))
-      // The first system a type needs is its own target (an HVT for a prisoner snatch): one with only the others is a warning.
+      // The first system a type needs is the one it is mainly built on (a foot patrol for a prisoner snatch): one with only the others is a warning.
       const level: Level = !r.ok || !has ? 'fail' : needs.length > 0 && !types.includes(needs[0]!) ? 'warn' : 'pass'
       if (level !== 'pass') failed++
       planned++

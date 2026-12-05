@@ -239,6 +239,9 @@ describe('the game master choosing a composition', () => {
     expect(isObjective(taskType(site!))).toBe(false)
     expect(isObjective(taskType(bda!))).toBe(true)
     expect(taskingOutcome({ ...mission, instructions: [site!] }, undefined).unfinished).toEqual(['The game confirmed no task done.'])
+    // A prisoner snatch is judged by the debrief alone until RW_2 reports prisoners (the user, 2026-12-04).
+    expect(taskingOutcome({ ...mission, instructions: [site!] }, undefined, { prisoners: 1 })).toEqual({ complete: true, unfinished: [] })
+    expect(taskingOutcome({ ...mission, instructions: [site!] }, undefined, { prisoners: 0 })).toEqual({ complete: false, unfinished: ['Prisoner snatch: the team brought no prisoner back.'] })
     const report = afterActionReport(mission, { results: new Map([[site!.id, new Map<string, unknown>([['type', 'generic'], ['status', 'spawned']])]]) } as never)
     expect(report.tasks).toEqual([])
     // It survives the trip to the main process and is shown to the model as what it is.

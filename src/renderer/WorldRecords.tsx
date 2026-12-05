@@ -149,7 +149,9 @@ export function WorldRecords({
   words = {},
   fieldText = {},
   formHead,
-  patches
+  patches,
+  except,
+  only
 }: {
   campaign: CampaignSummary
   view: WorldView
@@ -167,11 +169,15 @@ export function WorldRecords({
   formHead?: ReactNode
   // Each team's patch from the roster, by team id: shown beside a team's name and beside a reference to a team.
   patches?: Record<number, string>
+  // Records with any of these values are left out of the list (the enemy's goals, on the forces and sites list).
+  except?: Record<string, FieldValue>
+  // Only these fields are shown and edited, in the table's order (an enemy goal needs no grid or strength).
+  only?: readonly string[]
 }) {
   const def = WORLD[table]
   // The roster's links are the app's own (world.ts `app`): never on the form, never sent from it.
-  const fields = def.fields.filter((f) => !f.app && !(f.key in fixed))
-  const records = view.state[table].filter((r) => Object.entries(fixed).every(([key, value]) => r.values[key] === value))
+  const fields = def.fields.filter((f) => !f.app && !(f.key in fixed) && (!only || only.includes(f.key)))
+  const records = view.state[table].filter((r) => Object.entries(fixed).every(([key, value]) => r.values[key] === value) && !Object.entries(except ?? {}).some(([key, value]) => r.values[key] === value))
   const [selected, setSelected] = useState<number | 'new'>()
   const [draft, setDraft] = useState<Record<string, FieldValue>>({})
   const [reason, setReason] = useState('')

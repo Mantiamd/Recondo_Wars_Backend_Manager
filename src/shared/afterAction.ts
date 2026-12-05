@@ -175,7 +175,12 @@ export interface TaskingOutcome {
   unfinished: string[]
 }
 
-export function taskingOutcome(mission: Mission, report: AfterActionReport | undefined): TaskingOutcome {
+// A prisoner snatch (the user, 2026-12-04) is judged by the team's own debrief until RW_2 reports prisoners: it is
+// complete when the team says it brought one back alive, whatever else the mission gave it.
+export const SNATCH = 'pow-snatch'
+
+export function taskingOutcome(mission: Mission, report: AfterActionReport | undefined, snatch?: { prisoners: number }): TaskingOutcome {
+  if (snatch) return snatch.prisoners > 0 ? { complete: true, unfinished: [] } : { complete: false, unfinished: ['Prisoner snatch: the team brought no prisoner back.'] }
   const given = mission.instructions.filter((i) => PLAYER_TASKS[i.type] && !i.scenery)
   const unfinished = given.flatMap((i) => {
     const task = report?.tasks.find((t) => t.name === i.label && t.grid === gridOf(i.grid))

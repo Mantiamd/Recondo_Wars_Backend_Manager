@@ -2,7 +2,7 @@ import type { PlaceForAi } from './terrainNames'
 import { WEATHER_LABELS } from './mission'
 import type { AiRequest, PlayerStory } from './aiJobs'
 import { isActive, type IntelReport, type MissionItem } from './briefing'
-import { choiceLabel, type BriefingGuidance, type OrderFormat } from './guidance'
+import { choiceLabel, isPatrol, type BriefingGuidance, type OrderFormat } from './guidance'
 import { mapLabel } from './maps'
 import catalog from './missionCatalog.json'
 import { firstCycleOf, formatGameTime, operatingArea, type Mission, type MissionBrief, type MissionInstruction } from './mission'
@@ -82,7 +82,8 @@ export function writeOpordRequest(input: BriefInput): AiRequest {
   const live = input.items.filter((m) => isActive(m, firstCycleOf(mission)))
   // Leads: the one the team selected is this mission; the others still on offer are not.
   const selected = live.filter((m) => m.kind === 'leads' && m.status === 'accepted')
-  const open = selected.length > 0 ? selected : live
+  // A patrol has no lead or tasking behind it: the order is given none.
+  const open = isPatrol(mission) ? [] : selected.length > 0 ? selected : live
   // The newest reports, and those the lead or tasking rests on.
   const behind = new Set(open.flatMap((m) => m.basis ?? []))
   const newest = [...input.reports].sort((a, b) => b.id - a.id)

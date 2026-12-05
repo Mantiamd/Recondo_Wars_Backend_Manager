@@ -51,6 +51,13 @@
       "prefill": "broughtBack"
     },
     {
+      "id": "prisoners",
+      "section": "Results",
+      "question": "Enemy prisoners brought back to base alive.",
+      "kind": "counts",
+      "counts": [{ "id": "brought", "label": "Prisoners brought back" }]
+    },
+    {
       "id": "enemyCasualties",
       "section": "Results",
       "question": "Enemy casualties.",

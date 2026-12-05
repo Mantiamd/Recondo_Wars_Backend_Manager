@@ -333,6 +333,25 @@ describe('the manual loop', () => {
       expect(service.lastUnfinished(id)).toEqual({ cycle: 1, unfinished: ['Find and destroy the target at 04600880: not done.'] })
     })
 
+    it('a patrol with no lead behind it leaves the lead alone, needs no task of its own and is followed up by nothing (the user, 2026-12-04)', () => {
+      const briefing = new BriefingStore(campaigns)
+      const now = at(0).toISOString()
+      briefing.addMission(id, { kind: 'leads', cycle: 0, missionType: 'raid', target: 'Canal cache', summary: 'Destroy it.', status: 'open', createdAt: now, updatedAt: now })
+      const mission = { ...service.view(id)!.mission, missionType: 'patrol' }
+      mission.instructions.push({ ...newInstruction('footPatrol', mission, campaigns.assets(id)!, 'vc', 'localForce')!, label: 'Patrol on the dike path', grid: '0460 0880' })
+      expect(service.saveDraft(id, mission, at(1))).toMatchObject({ ok: true, mission: { missionType: 'patrol' } })
+      // Nothing to choose while on patrol, and a foot patrol alone breaks no rule: observing and reporting is the task.
+      expect(service.view(id)!.choice).toMatchObject({ selected: false, wanted: 0 })
+      expect(service.view(id)!.issues.filter((i) => /no task of its own/.test(i.message))).toEqual([])
+      expect(service.setFolder(id, 'rtbf_tien_giang', folder)).toMatchObject({ ok: true })
+      expect(service.issue(id, at(2))).toMatchObject({ ok: true })
+      const closed = service.close(id, debrief, at(4))
+      expect(closed).toMatchObject({ ok: true })
+      expect(closed).not.toHaveProperty('message')
+      expect(item()).toMatchObject({ status: 'open' })
+      expect(service.lastUnfinished(id)).toBeUndefined()
+    })
+
     // A lead is judged at the first cycle of the team's mission in hand, so issuing the mission, its next day, or
     // another team's mission (each takes a cycle of its own) never makes a lead the plan was built to go stale before
     // the team can select it.

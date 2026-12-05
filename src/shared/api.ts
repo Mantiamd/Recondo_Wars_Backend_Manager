@@ -82,6 +82,10 @@ export interface MissionView {
   // is planned. live: open leads there; selected: one is selected; wanted: how many more the briefing officer should
   // offer first (minOnOffer in the guidance), 0 once one is selected.
   choice?: { live: number; selected: boolean; wanted: number }
+  // The campaign's end date, when the game master has set one ("YYYY-MM-DD"), and whether the campaign's clock is past
+  // it, so no new mission is got. No end date: the campaign runs on.
+  endDate?: string
+  tourOver?: boolean
   // What is wrong with a draft. Empty once it is issued.
   issues: Issue[]
   // The mission folder chosen for the mission's map, and why it cannot be used, if it cannot.
@@ -144,6 +148,8 @@ export interface RwbmApi {
   setMissionParty: (id: string, team: number, people: number[], support?: number[]) => Promise<MissionResult>
   // Chooses the team the user is working as. Every mission screen and AI job then works on that team's mission.
   setWorkingTeam: (id: string, team: number) => Promise<MissionResult>
+  // The campaign's end date ("YYYY-MM-DD"), or "" for none. Dev mode.
+  setCampaignEnd: (id: string, date: string) => Promise<MissionResult>
   // The team remains overnight: the day ends, the clock moves, and the same mission is made ready for the next
   // day with what was done kept done. No debrief; the tasking stays open.
   ronMission: (id: string, report: RonReport) => Promise<MissionResult>
@@ -175,6 +181,8 @@ export interface RwbmApi {
   campaignRecord: (id: string) => Promise<CampaignRecord | undefined>
   // Changes the heading or the words of one entry of the journal or the record by hand.
   editStoryEntry: (id: string, entryId: number, change: { title: string; text: string }) => Promise<StoryEditResult>
+  // The enemy commander's orders from higher (Campaign Record, Dev mode). Empty clears them.
+  setEnemyOrders: (id: string, text: string) => Promise<StoryEditResult>
   aiDecide: (id: string, proposalId: number, approve: boolean, note?: string) => Promise<AiResult>
   aiApproveAll: (id: string) => Promise<AiResult>
   // Running straight through: applies every waiting proposal the app can apply and sets aside the ones it

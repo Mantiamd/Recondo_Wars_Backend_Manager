@@ -24,7 +24,7 @@ import { aaGunsOf, gunSites, STATIC_DEFENSE } from './staticDefense'
 import { castView, withDraft, type CastEntry } from './cast'
 import { answerSchema, answersOf, answersView, applyAnswers, conversationOf, type DraftedAnswers, type DraftedInformant, type DraftedStage } from './answers'
 import type { PastMission } from './variety'
-import { find, type WorldState } from './world'
+import { find, isGoal, type WorldState } from './world'
 import { mainWreck } from './aftermath'
 import type { CompositionObject } from './compositions'
 import { partialWrecksOf, partlyDestroyedView, partOfStandingSite, withPartialWrecks, wreckageFor, wreckScenery, wreckView, type RoadsidePlacer } from './wreckSites'
@@ -666,7 +666,7 @@ export function draftMissionRequest(input: DraftInput): AiRequest {
     world: {
       areas: state.area.filter((a) => onMap(a.values.map)).map((a) => ({ id: a.id, name: a.values.name, southWest: a.values.sw, northEast: a.values.ne, description: a.values.description })),
       entities: state.entity
-        .filter((e) => e.values.map === '' || onMap(e.values.map))
+        .filter((e) => !isGoal(e) && (e.values.map === '' || onMap(e.values.map)))
         .map((e) => {
           const partly = e.values.kind === 'wreck' ? undefined : partlyDestroyedView(state, e.id)
           return {
