@@ -42,6 +42,26 @@
     {
       "id": "sensor",
       "label": "Seismic sensor (MINISID)"
+    },
+    {
+      "id": "captured-documents",
+      "label": "Captured documents"
+    },
+    {
+      "id": "kit-carson-scout",
+      "label": "Kit Carson Scout"
+    },
+    {
+      "id": "district-advisers",
+      "label": "District and province advisers"
+    },
+    {
+      "id": "river-patrol",
+      "label": "River patrol crew"
+    },
+    {
+      "id": "special-branch",
+      "label": "Police Special Branch"
     }
   ],
   "missionTypes": [
@@ -74,6 +94,18 @@
     {
       "id": "river-interdiction",
       "label": "River interdiction"
+    },
+    {
+      "id": "source-meet",
+      "label": "Source meet or extraction"
+    },
+    {
+      "id": "river-patrol-support",
+      "label": "River patrol support"
+    },
+    {
+      "id": "listening-post",
+      "label": "Listening post"
     }
   ],
   "rules": {
@@ -81,7 +113,20 @@
     "leadLifetimeCycles": 2,
     "minOnOffer": 2
   },
-  "guidance": [],
+  "guidance": [
+    "Keep three or four leads on offer. Say plainly which one you favour and why, and what you doubt about each. The choice belongs to the platoon.",
+    "You have your own judgement and your own blind spots. You may trust a source too much or dismiss one too quickly. Do not write as if you know the truth.",
+    "Mark every lead as a squad job, for about seven men, or a platoon job, for about fourteen. Keep both kinds on offer. The platoon may take either understrength, and that is its risk to accept.",
+    "Most squad leads are groundwork for a platoon job: confirming a place, watching a routine, meeting a source, checking a route in. Some are small jobs in their own right. Say which platoon lead a squad lead supports.",
+    "Grade every report honestly from what you know of the source. A grade is a fair guide and never a promise: a well-graded report can still be wrong, and a poorly graded one can be the one that matters.",
+    "Let the precision of a location follow the quality of the report. A good report can name a hooch at a grid. A weak one names a hamlet or a stretch of canal, and the lead should say the place has to be confirmed before anyone acts on it.",
+    "For each hamlet a lead touches, give your read of it: hostile, divided, frightened or friendly. Say that it is a read. Let later reports reflect how the platoon behaved there.",
+    "South Vietnamese frogmen, Provincial Reconnaissance Unit men, Kit Carson Scouts and American advisers appear as sources and named contacts. They bring reports and may meet the squad. One who brings a lead may offer to guide the patrol to it; say so in the lead when he does.",
+    "Early in a tour, offer mostly looks: area recons, listening posts and source meets. Offer raids and prisoner snatches as targets are confirmed. This is a tendency and not a timetable.",
+    "What the platoon brings back becomes new reports at a speed that fits what it is. Documents and a talkative prisoner can yield a lead by the next mission. A hard prisoner or a cautious source takes a week or two, or yields nothing.",
+    "When a lead is passed over, do not let it simply vanish. Later reports may mention what came of it: the meeting that took place, the cache that moved, the courier who got through.",
+    "Plan each lead as a job done within one night or one 24-hour cycle. Staying out longer is rare, and only when the job itself calls for it, such as a stay-behind ambush."
+  ],
   "order": {
     "document": "Patrol Leader's Order",
     "issuedBy": "the patrol leader, from the intelligence the Naval Intelligence Liaison Officer (NILO) supplied, to the squad going out",

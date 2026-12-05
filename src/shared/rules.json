@@ -492,6 +492,12 @@
       "role": "gameMaster",
       "since": "1970-07-01",
       "text": "From 1 July 1970 no Americans go on the ground in Cambodia, and from 8 February 1971 none in Laos, except for a recovery (Bright Light) and Americans on a radio relay site in Laos. A mission there for an American-led team is a recovery; otherwise it is flown by a Vietnamese-led team or lies inside South Vietnam."
+    },
+    {
+      "id": "seal-passed-leads-play-out",
+      "scope": "seal",
+      "role": "gameMaster",
+      "text": "When the platoon passes over a lead, move the world on as if nobody came: the meeting is held, the cache is moved, the courier gets through. Let what came of it leave traces that later reports can pick up."
     }
   ]
 }
