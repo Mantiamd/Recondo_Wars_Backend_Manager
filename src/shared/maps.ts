@@ -1,4 +1,5 @@
 import catalogue from './maps.json'
+import countryData from './countries.json'
 
 // Known Arma terrains a campaign's AO can use. worldName must match Arma's `worldName` for that terrain, because
 // RW_2 refuses an rw_import.txt whose map differs from the mission's world (it compares ignoring case).
@@ -13,9 +14,20 @@ export interface MapInfo {
   // Listed before RW_2 has scanned it: the app ships no Map Index for it yet, so until one is imported the AI cannot
   // plan on it. Taken off once resources/maps holds its index.
   awaitingIndex?: boolean
+  // The country the terrain lies in (countries.json), for rules and ideas that hold in one country only.
+  country?: string
 }
 
 export const MAPS: readonly MapInfo[] = catalogue
+
+// The countries a map can lie in (countries.json).
+export const COUNTRIES: readonly { id: string; label: string }[] = countryData.countries
+export const countryLabel = (id: string): string => COUNTRIES.find((c) => c.id === id)?.label ?? id
+
+// The country a map lies in, or undefined for a terrain the app does not list (one added by world name).
+export function countryOf(worldName: string): string | undefined {
+  return MAPS.find((m) => m.worldName.toLowerCase() === worldName.toLowerCase())?.country
+}
 
 export const MAX_CAMPAIGN_MAPS = 8
 

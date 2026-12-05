@@ -3,60 +3,70 @@
     "worldName": "rtbf_oscar_eight",
     "label": "Oscar Eight",
     "description": "Laos: jungle hills and ridges above the Banghiang River valley, with a launch site in the north-east.",
+    "country": "laos",
     "verified": true
   },
   {
     "worldName": "rtbf_tien_giang",
     "label": "Tien Giang",
     "description": "Mekong Delta: rivers, canals and paddies. Suited to riverine operations.",
+    "country": "south-vietnam",
     "verified": true
   },
   {
     "worldName": "rtbf_u_minh_forest",
     "label": "U Minh Forest",
     "description": "Mekong Delta: mangrove forest and swamp cut by canals, between two wide rivers, with a firebase and a P.R.U. camp in the north-east.",
+    "country": "south-vietnam",
     "verified": true
   },
   {
     "worldName": "rtbf_november_seven",
     "label": "November Seven",
     "description": "Laos: steep jungle hills either side of a long open valley, with FOB Soapbox in the south-east. No rivers.",
+    "country": "laos",
     "verified": true
   },
   {
     "worldName": "rtbf_nhuan_phu_tan",
     "label": "Mo Cay - Nhuan Phu Tan",
     "description": "Mekong Delta, north-west of the Mo Cay set: the Co Chien's east bank and the Vinh Long shore, with a terraced artillery firebase on both banks of a creek.",
+    "country": "south-vietnam",
     "verified": true
   },
   {
     "worldName": "rtbf_dinh_thuy",
     "label": "Mo Cay - Dinh Thuy",
     "description": "Mekong Delta, north-centre of the Mo Cay set: Mo Cay town and the canal heartland, rice paddies and coconut groves.",
+    "country": "south-vietnam",
     "verified": true
   },
   {
     "worldName": "rtbf_ham_luong",
     "label": "Mo Cay - Ham Luong",
     "description": "Mekong Delta, north-east of the Mo Cay set: the Ham Luong river and its banks south of Ben Tre. Suited to riverine operations.",
+    "country": "south-vietnam",
     "verified": true
   },
   {
     "worldName": "rtbf_co_chien",
     "label": "Mo Cay - Co Chien",
     "description": "Mekong Delta, south-west of the Mo Cay set: the Co Chien river, its islands and both shores, with coconut plantations.",
+    "country": "south-vietnam",
     "verified": true
   },
   {
     "worldName": "rtbf_thanh_thoi",
     "label": "Mo Cay - Thanh Thoi",
     "description": "Mekong Delta, south-centre of the Mo Cay set: canal country between the rivers south of Mo Cay, coconut plantations and an overgrown pagoda.",
+    "country": "south-vietnam",
     "verified": true
   },
   {
     "worldName": "rtbf_an_dinh",
     "label": "Mo Cay - An Dinh",
     "description": "Mekong Delta, south-east of the Mo Cay set: canal and paddy country toward the Ham Luong's lower reach.",
+    "country": "south-vietnam",
     "verified": true
   }
 ]

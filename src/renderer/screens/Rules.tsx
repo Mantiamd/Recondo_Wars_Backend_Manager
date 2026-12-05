@@ -2,7 +2,8 @@ import { JOB_LABELS } from '../../shared/aiJobs'
 import type { CampaignSummary } from '../../shared/campaign'
 import { ideasFor } from '../../shared/ideas'
 import { getProfile } from '../../shared/profiles'
-import { ROLE_LABELS, RULE_ROLES, RULES, rulesFor, SCOPE_LABELS, type Rule } from '../../shared/rules'
+import { countryLabel, countryOf, mapLabel } from '../../shared/maps'
+import { inForceWords, ROLE_LABELS, RULE_ROLES, RULES, ruleContext, rulesFor, SCOPE_LABELS, type Rule } from '../../shared/rules'
 import { systemFor } from '../../shared/rw2/registry'
 
 // Rules of Play: the campaign author's rules for the three AI roles, and below them the ideas each role may draw
@@ -37,21 +38,30 @@ function enforced(rule: Rule): string | undefined {
 
 export function Rules({ campaign }: { campaign: CampaignSummary }) {
   const profile = getProfile(campaign.profileId)
-  const inForce = rulesFor(campaign.profileId)
-  const elsewhere = RULES.filter((r) => !inForce.includes(r))
-  const ideas = ideasFor(campaign.profileId)
+  // At the campaign's date and on its maps. A rule that holds only at other dates or in another country is listed
+  // apart.
+  const when = ruleContext(campaign.gameTime, campaign.maps)
+  const inForce = rulesFor(campaign.profileId, undefined, when)
+  const notNow = RULES.filter((r) => !inForce.includes(r) && (r.scope === 'overall' || r.scope === campaign.profileId))
+  const elsewhere = RULES.filter((r) => !inForce.includes(r) && !notNow.includes(r))
+  const ideas = ideasFor(campaign.profileId, undefined, { when })
+  const countries = campaign.maps.map((m) => `${mapLabel(m)}: ${countryOf(m) ? countryLabel(countryOf(m)!) : 'no country (rules for one country do not apply)'}`)
   return (
     <>
       <section className="panel">
         <h1>Rules of Play</h1>
         <p className="muted">
-          Your rules for the three AI roles. Each rule is given to the AI playing that role, word for word. Rules marked as checked are also measured by the
+          Your rules for the three AI roles. Each rule is given to the AI playing that role, word for word (a rule for one country is marked with its country). Rules marked as checked are also measured by the
           app, so they show under Check and send when a mission breaks one, whether the AI drafted it or you built it. A broken rule is a warning: you can
           overrule your own rules.
         </p>
         <p className="muted">
           This campaign is {profile.label}, so it follows the Overall rules and the {profile.label} rules. To add or change a rule, say it in plain words to
           Claude in the workspace; it is kept in <code>src/shared/rules.json</code>.
+        </p>
+        <p className="muted">
+          A rule or idea may hold only between two dates on the campaign's clock, or only in one country, and is given to the AI only then and there (a
+          country's rule is marked with its country and maps). The campaign's date is {campaign.gameTime.slice(0, 10)}. Its maps: {countries.join('; ')}.
         </p>
       </section>
 
@@ -77,6 +87,7 @@ export function Rules({ campaign }: { campaign: CampaignSummary }) {
                       <td>{SCOPE_LABELS[rule.scope]}</td>
                       <td>
                         {rule.text}
+                        {inForceWords(rule) && <div className="muted">Holds {inForceWords(rule)}.</div>}
                         {enforced(rule) && <div className="muted">Checked: {enforced(rule)}.</div>}
                       </td>
                     </tr>
@@ -113,7 +124,7 @@ export function Rules({ campaign }: { campaign: CampaignSummary }) {
                       <td>
                         {idea.text}
                         <div className="muted">
-                          From: {idea.from}.{idea.jobs && ` Given only to: ${idea.jobs.map((j) => JOB_LABELS[j]).join(', ')}.`}
+                          From: {idea.from}.{inForceWords(idea) && ` Holds ${inForceWords(idea)}.`}{idea.jobs && ` Given only to: ${idea.jobs.map((j) => JOB_LABELS[j]).join(', ')}.`}
                           {idea.campaignOnly && ' Not given for a single mission.'}
                         </div>
                       </td>
@@ -125,6 +136,28 @@ export function Rules({ campaign }: { campaign: CampaignSummary }) {
           )
         })}
       </section>
+
+      {notNow.length > 0 && (
+        <section className="panel">
+          <h1>Not in force now</h1>
+          <p className="muted">These hold at other dates or in another country, and are given to the AI once the campaign is there.</p>
+          <table>
+            <tbody>
+              {notNow.map((rule) => (
+                <tr key={rule.id}>
+                  <td>
+                    {SCOPE_LABELS[rule.scope]} · {ROLE_LABELS[rule.role]}
+                  </td>
+                  <td>
+                    {rule.text}
+                    <div className="muted">Holds {inForceWords(rule)}.</div>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </section>
+      )}
 
       {elsewhere.length > 0 && (
         <section className="panel">

@@ -1,6 +1,6 @@
 import type { AiJob } from './aiJobs'
 import type { ProfileId } from './profiles'
-import type { RuleRole, RuleScope } from './rules'
+import { holds, inForceText, type InForce, type RuleContext, type RuleRole, type RuleScope } from './rules'
 import data from './ideas.json'
 
 // Ideas for the three AI roles: inspiration the campaign author gathered from their own design notes and reading.
@@ -11,7 +11,7 @@ import data from './ideas.json'
 // An idea for the opforCommander is written from the enemy's side and holds nothing of the Americans' side, since
 // it goes into the enemy commander's request.
 
-export interface Idea {
+export interface Idea extends InForce {
   id: string
   scope: RuleScope
   role: RuleRole
@@ -36,18 +36,20 @@ export interface IdeaFilter {
   job?: AiJob
   // The job is for a single mission.
   standAlone?: boolean
+  // The date and maps the job is about: an idea with dates or countries is given only where it holds (rules.ts).
+  when?: RuleContext
 }
 
 // The ideas for a campaign of this profile, overall ones first.
 export function ideasFor(profileId: ProfileId, role?: RuleRole, filter: IdeaFilter = {}): Idea[] {
-  const { job, standAlone } = filter
+  const { job, standAlone, when } = filter
   const forJob = (i: Idea) => job === undefined || (i.jobs ? i.jobs.includes(job) : !ONLY_WHEN_NAMED.includes(job))
-  const applies = IDEAS.filter((i) => (i.scope === 'overall' || i.scope === profileId) && (role === undefined || i.role === role) && forJob(i) && !(standAlone && i.campaignOnly))
+  const applies = IDEAS.filter((i) => (i.scope === 'overall' || i.scope === profileId) && (role === undefined || i.role === role) && forJob(i) && !(standAlone && i.campaignOnly) && holds(i, when))
   return [...applies.filter((i) => i.scope === 'overall'), ...applies.filter((i) => i.scope !== 'overall')]
 }
 
 // The idea texts for one role and job, as they are handed to the AI.
-export const ideaTexts = (profileId: ProfileId, role: RuleRole, filter?: IdeaFilter): string[] => ideasFor(profileId, role, filter).map((i) => i.text)
+export const ideaTexts = (profileId: ProfileId, role: RuleRole, filter?: IdeaFilter): string[] => ideasFor(profileId, role, filter).map((i) => inForceText(i, filter?.when))
 
 // The part of a request that carries the ideas: left out when there are none, so a request without them is as before.
 export const ideasView = (ideas: string[] | undefined): { ideasToDrawOn?: string[] } => ((ideas ?? []).length > 0 ? { ideasToDrawOn: ideas } : {})

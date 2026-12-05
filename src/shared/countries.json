@@ -1,0 +1,9 @@
+{
+  "about": "The countries a map can lie in, for rules and ideas that hold in one country only (`countries` on a rule or idea in rules.json / ideas.json, `country` on a map in maps.json). Ids are what the data uses; labels are what the AI and the screens see.",
+  "countries": [
+    { "id": "south-vietnam", "label": "South Vietnam" },
+    { "id": "laos", "label": "Laos" },
+    { "id": "cambodia", "label": "Cambodia" },
+    { "id": "north-vietnam", "label": "North Vietnam" }
+  ]
+}

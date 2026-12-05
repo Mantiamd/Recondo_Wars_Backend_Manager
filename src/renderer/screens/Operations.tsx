@@ -18,7 +18,7 @@ import {
   type MissionInstruction
 } from '../../shared/mission'
 import { INSTRUCTION_SYSTEMS, systemFor, type RegistrySetting, type SettingValue } from '../../shared/rw2/registry'
-import { forbiddenSystems } from '../../shared/rules'
+import { forbiddenSystems, ruleContext } from '../../shared/rules'
 import { nameOf, STRENGTHS, WORLD, type WorldState } from '../../shared/world'
 import type { CampaignProfile } from '../../shared/profiles'
 import { campaignChanged } from '../Guide'
@@ -289,8 +289,8 @@ export function Operations({ campaign, profile, onCampaign }: { campaign: Campai
   const [world, setWorld] = useState<WorldState>()
   const [selected, setSelected] = useState<string>()
   // The systems this profile's rules forbid are not offered (those waiting on a detection still are; the
-  // mission check warns about them).
-  const forbidden = forbiddenSystems(profile.id, { playersDetected: true })
+  // mission check warns about them), at the mission's date and on its map.
+  const forbidden = forbiddenSystems(profile.id, { playersDetected: true, when: ruleContext(view?.time ?? campaign.gameTime, draft?.map ?? view?.mission.map ? [draft?.map ?? view!.mission.map] : campaign.maps) })
   const addable = INSTRUCTION_SYSTEMS.filter((s) => !forbidden.includes(s.id))
   const [addType, setAddType] = useState(addable[0]?.id ?? '')
   const [message, setMessage] = useState<{ ok: boolean; text: string }>()

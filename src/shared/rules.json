@@ -1,5 +1,5 @@
 {
-  "note": "The campaign author's rules for the three AI roles. Each rule has a scope (overall, or one BLUFOR profile: sog or seal) and a role (gameMaster, bluforToc, opforCommander). The text is given to the AI word for word, so write it as an instruction. A rule may also carry an 'enforce' block, which the app checks itself: forbidSystems (instruction types that must not appear in a mission), near (systems that must lie within withinMetres of an objective and no closer than minMetres to one; each site of a system placed at several is measured; with when, only instructions whose settings are those, such as Static Defense in spawnMode detected), cover (every objective must have one of these systems within a distance), maxCount (at most this many of these systems in a mission, counting each site of a system placed at several, such as each Static Defense gun), alone (a mission holding one of these has no other objective), onlyAfterDetected (systems allowed only once a player team has been detected in an earlier mission), clearOfBases (no system within minMetres of a base of the players, a BLUFOR world entity of kind base, from the base mission's Home Base modules; every grid where an instruction puts something or starts it is measured, never a target grid; passBySystems (routes) are measured only where they start (their startGrid, or their grid when they have a startGrid setting left empty) and where they stop (a stage's grid or a leg's from), never along their waypoints or at their end; its main grid with the largest of its spreadSettings added (how far out from its grid it puts men, as set or the mod's default), and exceptSystems and exceptCategories (the registry's categories) are not covered) or apart (the least distance between one team's objectives or tasking and where another team is working). The author's guidance on each RW_2 system (what it stands for, when to use it, its settings) is in guidance/systems.json. Rules are data: add, change or remove them here, never in code.",
+  "note": "The campaign author's rules for the three AI roles. Each rule has a scope (overall, or one BLUFOR profile: sog or seal) and a role (gameMaster, bluforToc, opforCommander). The text is given to the AI word for word, so write it as an instruction. A rule may also carry an 'enforce' block, which the app checks itself: forbidSystems (instruction types that must not appear in a mission), near (systems that must lie within withinMetres of an objective and no closer than minMetres to one; each site of a system placed at several is measured; with when, only instructions whose settings are those, such as Static Defense in spawnMode detected), cover (every objective must have one of these systems within a distance), maxCount (at most this many of these systems in a mission, counting each site of a system placed at several, such as each Static Defense gun), alone (a mission holding one of these has no other objective), onlyAfterDetected (systems allowed only once a player team has been detected in an earlier mission), clearOfBases (no system within minMetres of a base of the players, a BLUFOR world entity of kind base, from the base mission's Home Base modules; every grid where an instruction puts something or starts it is measured, never a target grid; passBySystems (routes) are measured only where they start (their startGrid, or their grid when they have a startGrid setting left empty) and where they stop (a stage's grid or a leg's from), never along their waypoints or at their end; its main grid with the largest of its spreadSettings added (how far out from its grid it puts men, as set or the mod's default), and exceptSystems and exceptCategories (the registry's categories) are not covered) or apart (the least distance between one team's objectives or tasking and where another team is working). The author's guidance on each RW_2 system (what it stands for, when to use it, its settings) is in guidance/systems.json. Optional 'since' and 'until' (YYYY-MM-DD, both days included) give the dates on the campaign's clock it holds between, and optional 'countries' (ids in countries.json) the countries whose maps it holds on: it is given to the AI, and checked, only then and there, and a country's one is marked with its country and maps. Rules are data: add, change or remove them here, never in code.",
   "rules": [
     {
       "id": "patrols-near-objectives",
@@ -281,7 +281,9 @@
       "scope": "overall",
       "role": "gameMaster",
       "text": "Every mission gives the team at least one task of its own: a Destroy, Destroy Comms, Photograph, Wiretap, Soil Sample, Generic objective, HVT, POW, Bright Light or SR-71 crash site. A Mobile Mortar crew, a POO site, a camp, a convoy or a boat route is never the team's task by itself, because the after action report has no task to judge it by, so the tasking could never be closed as complete. When a lead or tasking is about one of them, give the team a task there as well, such as a Destroy at the mortar's firing site or a Photograph of the camp. A prisoner snatch and a patrol are the exceptions: bringing back a prisoner is a snatch's task, and observing and reporting is a patrol's, so neither needs another.",
-      "enforce": { "needsTask": true }
+      "enforce": {
+        "needsTask": true
+      }
     },
     {
       "id": "ron-is-authorised",
@@ -416,6 +418,80 @@
           ]
         }
       }
+    },
+    {
+      "id": "seal-no-infrastructure-targets",
+      "scope": "seal",
+      "role": "bluforToc",
+      "since": "1971-06-11",
+      "text": "From 11 June 1971 SEALs are prohibited from targeting the enemy's political organisation (the infrastructure) and its people. Offer no lead against a cadre member, a committee or a political meeting. The approved targets are caches, munitions workshops, supply and courier routes, communication stations and sapper squads."
+    },
+    {
+      "id": "seal-no-infrastructure-targets-gm",
+      "scope": "seal",
+      "role": "gameMaster",
+      "since": "1971-06-11",
+      "text": "From 11 June 1971 SEALs may not target the enemy's political organisation. Build no mission whose task is to capture or kill a political cadre member; a High Value Target, if used, is a military man such as a sapper leader, a courier chief or a cache keeper. The approved targets are caches, munitions workshops, supply and courier routes, communication stations and sapper squads."
+    },
+    {
+      "id": "sog-cambodia-on-foot",
+      "scope": "sog",
+      "role": "bluforToc",
+      "since": "1967-05-01",
+      "until": "1968-08-31",
+      "countries": [
+        "cambodia"
+      ],
+      "text": "Until September 1968 teams in Cambodia go in on foot: no helicopter insertion across the border. Plan and order every Cambodia mission as a walk-in from the border."
+    },
+    {
+      "id": "sog-cambodia-no-air",
+      "scope": "sog",
+      "role": "bluforToc",
+      "since": "1967-05-01",
+      "until": "1969-12-31",
+      "countries": [
+        "cambodia"
+      ],
+      "text": "Until 1970 no air strikes may be called in support of a team in Cambodia, and a team fights only to break contact and avoid capture. Do not plan or order a Cambodia mission around bringing air onto what the team finds; its job is to look and report."
+    },
+    {
+      "id": "sog-cambodia-prisoners",
+      "scope": "sog",
+      "role": "gameMaster",
+      "since": "1968-12-01",
+      "until": "1970-06-30",
+      "countries": [
+        "cambodia"
+      ],
+      "text": "In Cambodia a team may start an action to take a prisoner only against two or three isolated soldiers. For a prisoner snatch there, give the team a small, separated party to take a man from, such as a two- or three-man trail watch or a straggling pair, never a full patrol."
+    },
+    {
+      "id": "sog-no-americans-cambodia",
+      "scope": "sog",
+      "role": "bluforToc",
+      "since": "1970-07-01",
+      "countries": [
+        "cambodia"
+      ],
+      "text": "From 1 July 1970 no Americans go on the ground in Cambodia, as leaders or advisers. Issue no tasking that sends an American-led team across the border into Cambodia; task Vietnamese-led teams there, or give American-led teams missions inside South Vietnam. US gunships and the forward air controller may still fly over Cambodia. From 6 November 1970 an American-led recovery team may go in for a recovery (Bright Light), case by case."
+    },
+    {
+      "id": "sog-no-americans-laos",
+      "scope": "sog",
+      "role": "bluforToc",
+      "since": "1971-02-08",
+      "countries": [
+        "laos"
+      ],
+      "text": "From 8 February 1971 no Americans go on the ground in Laos. Issue no tasking that sends an American-led team into Laos; task Vietnamese-led teams there, or give American-led teams missions inside South Vietnam, along the border and in the southern half of the DMZ. The one exception is Americans on a radio relay site. From 9 June 1971 an American-led recovery force may go in for a recovery (Bright Light)."
+    },
+    {
+      "id": "sog-no-americans-gm",
+      "scope": "sog",
+      "role": "gameMaster",
+      "since": "1970-07-01",
+      "text": "From 1 July 1970 no Americans go on the ground in Cambodia, and from 8 February 1971 none in Laos, except for a recovery (Bright Light) and Americans on a radio relay site in Laos. A mission there for an American-led team is a recovery; otherwise it is flown by a Vietnamese-led team or lies inside South Vietnam."
     }
   ]
 }

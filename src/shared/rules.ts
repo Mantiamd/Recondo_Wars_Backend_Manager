@@ -6,6 +6,7 @@ import { parseSqf } from './sqf/codec'
 import { warning, type Issue } from './rw2/issues'
 import { systemFor, type SettingValue } from './rw2/registry'
 import catalog from './missionCatalog.json'
+import { countryLabel, countryOf, mapLabel } from './maps'
 import data from './rules.json'
 
 // The campaign author's rules for the AI. Three roles, each a different seat at the table:
@@ -26,7 +27,61 @@ export const ROLE_LABELS: Record<RuleRole, string> = { gameMaster: 'Game Master'
 export type RuleScope = 'overall' | ProfileId
 export const SCOPE_LABELS: Record<RuleScope, string> = { overall: 'Overall', sog: 'MACV-SOG', seal: 'SEAL Teams' }
 
-export interface Rule {
+// When and where a rule or idea holds (the user, 2026-12-04): all three optional, and one with none always holds.
+export interface InForce {
+  // The first day it holds, as YYYY-MM-DD on the campaign's clock. (Not `from`: an idea's `from` is its source.)
+  since?: string
+  // The last day it holds, as YYYY-MM-DD.
+  until?: string
+  // The countries (countries.json) whose maps it holds on.
+  countries?: string[]
+}
+
+// The date and maps a request is about, for choosing the rules and ideas that hold. A dated rule needs the date, and
+// a country's rule a map in that country: without them neither is given, so a screen or check that knows no date
+// sees only the rules that always hold.
+export interface RuleContext {
+  // The game time the request is about (the mission's own clock, or the campaign's); its date part is used.
+  time?: string
+  // The maps the request is about.
+  maps?: string[]
+}
+
+export const ruleContext = (time: string | undefined, maps: readonly string[] | undefined): RuleContext => ({ ...(time ? { time } : {}), ...(maps?.length ? { maps: [...maps] } : {}) })
+
+// Whether a rule or idea holds at this date and on these maps.
+export function holds(item: InForce, when: RuleContext | undefined): boolean {
+  const date = when?.time?.slice(0, 10)
+  if (item.since || item.until) {
+    if (!date) return false
+    if (item.since && date < item.since) return false
+    if (item.until && date > item.until) return false
+  }
+  if (item.countries?.length) {
+    const here = (when?.maps ?? []).map(countryOf)
+    if (!item.countries.some((c) => here.includes(c))) return false
+  }
+  return true
+}
+
+// The words a rule or idea is given to the AI in: as written, and a country's one marked with its country and the
+// request's maps in it, so a request about maps in two countries applies it on the right ones.
+export function inForceText(item: InForce & { text: string }, when: RuleContext | undefined): string {
+  if (!item.countries?.length) return item.text
+  const maps = (when?.maps ?? []).filter((m) => item.countries!.includes(countryOf(m) ?? ''))
+  return `Only in ${item.countries.map(countryLabel).join(' or ')} (${maps.map(mapLabel).join(', ')}): ${item.text}`
+}
+
+// When and where, in words, for the screens.
+export function inForceWords(item: InForce): string | undefined {
+  const parts = [
+    item.since && item.until ? `from ${item.since} to ${item.until}` : item.since ? `from ${item.since}` : item.until ? `until ${item.until}` : '',
+    item.countries?.length ? `in ${item.countries.map(countryLabel).join(' or ')}` : ''
+  ].filter(Boolean)
+  return parts.length > 0 ? parts.join(', ') : undefined
+}
+
+export interface Rule extends InForce {
   id: string
   scope: RuleScope
   role: RuleRole
@@ -71,12 +126,14 @@ export interface RuleHistory {
   snatch?: boolean
   // The mission is a patrol with no lead behind it: observing and reporting is the team's task (the user, 2026-12-04).
   patrol?: boolean
+  // The mission's date and map, for the rules that hold at a date or in a country.
+  when?: RuleContext
 }
 
 // How close a grid is to where another team is working, when that is closer than the author's rules allow.
-export function tooCloseToOtherTeams(grid: string | undefined, others: string[], profileId: ProfileId, role: RuleRole): { metres: number; rule: Rule } | undefined {
+export function tooCloseToOtherTeams(grid: string | undefined, others: string[], profileId: ProfileId, role: RuleRole, when?: RuleContext): { metres: number; rule: Rule } | undefined {
   const at = grid ? pointOf(grid) : undefined
-  const rule = rulesFor(profileId, role).find((r) => r.enforce?.apart)
+  const rule = rulesFor(profileId, role, when).find((r) => r.enforce?.apart)
   const points = others.map(pointOf).filter((p) => p !== undefined)
   if (!at || !rule || points.length === 0) return undefined
   const metres = Math.round(Math.min(...points.map((p) => Math.hypot(p[0] - at[0], p[1] - at[1]))))
@@ -95,20 +152,23 @@ export function playersDetectedIn(doc: ExportDocument): boolean {
 
 export const RULES = data.rules as Rule[]
 
-// The rules in force for a campaign of this profile, overall ones first.
-export function rulesFor(profileId: ProfileId, role?: RuleRole): Rule[] {
-  const applies = RULES.filter((r) => (r.scope === 'overall' || r.scope === profileId) && (role === undefined || r.role === role))
+// The rules of this profile, overall ones first, that hold at the date and on the maps given (holds). `rules` is for
+// tests; it defaults to rules.json.
+export function rulesFor(profileId: ProfileId, role?: RuleRole, when?: RuleContext, rules: readonly Rule[] = RULES): Rule[] {
+  const applies = rules.filter((r) => (r.scope === 'overall' || r.scope === profileId) && (role === undefined || r.role === role) && holds(r, when))
   return [...applies.filter((r) => r.scope === 'overall'), ...applies.filter((r) => r.scope !== 'overall')]
 }
 
 // The rule texts for one role, as they are handed to the AI.
-export const ruleTexts = (profileId: ProfileId, role: RuleRole): string[] => rulesFor(profileId, role).map((r) => r.text)
+export const ruleTexts = (profileId: ProfileId, role: RuleRole, when?: RuleContext, rules: readonly Rule[] = RULES): string[] => rulesFor(profileId, role, when, rules).map((r) => inForceText(r, when))
 
 // Instruction types no mission of this profile should hold now. Without the campaign's history, a system that
-// waits on a detection is held back too, since it cannot be shown to be allowed.
-export function forbiddenSystems(profileId: ProfileId, history?: RuleHistory): string[] {
-  const waiting = history?.playersDetected ? [] : rulesFor(profileId).flatMap((r) => r.enforce?.onlyAfterDetected ?? [])
-  return [...new Set([...rulesFor(profileId).flatMap((r) => r.enforce?.forbidSystems ?? []), ...waiting])]
+// waits on a detection is held back too, since it cannot be shown to be allowed. A rule that holds only at a date
+// or in a country counts only when the history carries the mission's date and map.
+export function forbiddenSystems(profileId: ProfileId, history?: RuleHistory, rules: readonly Rule[] = RULES): string[] {
+  const inForce = rulesFor(profileId, undefined, history?.when, rules)
+  const waiting = history?.playersDetected ? [] : inForce.flatMap((r) => r.enforce?.onlyAfterDetected ?? [])
+  return [...new Set([...inForce.flatMap((r) => r.enforce?.forbidSystems ?? []), ...waiting])]
 }
 
 // An objective, for the rules, is anything in the mod's own Objectives group: a camp, a target, a convoy.
@@ -154,11 +214,11 @@ export function placesOf(i: RuledInstruction): string[] {
 }
 
 // Which of the author's rules a mission breaks, in plain words.
-export function ruleIssues(instructions: RuledInstruction[], profileId: ProfileId, history?: RuleHistory): Issue[] {
+export function ruleIssues(instructions: RuledInstruction[], profileId: ProfileId, history?: RuleHistory, rules: readonly Rule[] = RULES): Issue[] {
   const issues: Issue[] = []
   const name = (i: { id: string; label: string }) => i.label || i.id
   const objectives = instructions.filter((i) => isObjective(taskType(i)))
-  for (const rule of rulesFor(profileId)) {
+  for (const rule of rulesFor(profileId, undefined, history?.when, rules)) {
     if (history && !history.playersDetected) {
       for (const waiting of rule.enforce?.onlyAfterDetected ?? []) {
         for (const i of instructions.filter((x) => x.type === waiting)) {
@@ -168,7 +228,7 @@ export function ruleIssues(instructions: RuledInstruction[], profileId: ProfileI
     }
     if (rule.enforce?.apart && rule.role === 'gameMaster' && history?.otherTeams) {
       for (const o of objectives) {
-        const close = tooCloseToOtherTeams(o.grid, history.otherTeams, profileId, 'gameMaster')
+        const close = tooCloseToOtherTeams(o.grid, history.otherTeams, profileId, 'gameMaster', history.when)
         if (close) issues.push(warning(`${name(o)}: it is ${close.metres} m from where another team is working. Rule: "${rule.text}"`))
       }
     }

@@ -1,7 +1,7 @@
 import { isPatrolTeam, nameOf } from '../shared/world'
 import { baseZones } from '../shared/homeBases'
 import { operationsOf } from '../shared/tocMap'
-import { playersDetectedIn, type RuleHistory } from '../shared/rules'
+import { playersDetectedIn, type RuleHistory, ruleContext } from '../shared/rules'
 import { entitySites, recentMissions, type PastMission } from '../shared/variety'
 import { castOf, type CastEntry } from '../shared/cast'
 import { orderPhotos, photoViews } from '../shared/photos'
@@ -288,7 +288,7 @@ export class MissionService {
     const others = this.all(db)
       .filter((m) => m.status !== 'closed' && m.status !== 'void' && m.team !== undefined && m.team !== mine)
       .flatMap((m) => m.instructions.filter((i) => isObjective(taskType(i)) && i.grid).map((i) => i.grid))
-    return { playersDetected: exports.some((e) => { const doc = readExport(e.text).doc; return doc !== undefined && playersDetectedIn(doc) }), otherTeams: others, bases, ...(mission && this.isSnatch(campaignId, mission) ? { snatch: true } : {}), ...(mission && isPatrol(mission) ? { patrol: true } : {}) }
+    return { playersDetected: exports.some((e) => { const doc = readExport(e.text).doc; return doc !== undefined && playersDetectedIn(doc) }), otherTeams: others, bases, ...(mission && this.isSnatch(campaignId, mission) ? { snatch: true } : {}), ...(mission && isPatrol(mission) ? { patrol: true } : {}), when: ruleContext(mission?.time ?? this.campaigns.get(campaignId)?.gameTime, [map]) }
   }
 
   // The history for the mission in hand, for the AI's draft.
