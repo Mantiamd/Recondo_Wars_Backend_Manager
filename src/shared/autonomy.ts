@@ -21,6 +21,7 @@ export const RESPONSIBILITIES = [
   { id: 'enemyMajor', label: 'Enemy reinforcement and new sites', what: 'Between missions: a force that grows stronger, or a new camp, cache or force.' },
   { id: 'enemyGoals', label: 'Enemy goals', what: 'The count of an enemy goal moving, between missions or from a mission’s results, or a goal given up.' },
   { id: 'intel', label: 'Intel reports and leads or taskings', what: 'What goes onto the briefing officer’s screens for the team to read.' },
+  { id: 'callOuts', label: 'Call-outs', what: 'An emergency that replaces the team’s planned mission: a downed aircrew, a mortar firing on the base.' },
   { id: 'playerReports', label: 'Player reports', what: 'Spot reports your players send from their team board on the web.' }
 ] as const
 export type ResponsibilityId = (typeof RESPONSIBILITIES)[number]['id']
@@ -49,6 +50,7 @@ export const responsibilityLabel = (id: ResponsibilityId): string => RESPONSIBIL
 export function responsibilityOf(proposal: Pick<Proposal, 'job' | 'change'>, state: WorldState): ResponsibilityId {
   const { change, job } = proposal
   if (job === PLAYER_REPORT) return 'playerReports'
+  if (change.op === 'lead' && change.item.callOut) return 'callOuts'
   if (change.op === 'report' || change.op === 'lead') return 'intel'
   if (change.op !== 'remove') {
     if (change.table === 'knowledge' && change.values.side === 'opfor') return 'enemyLearns'

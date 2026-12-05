@@ -24,6 +24,20 @@ export interface GuidanceChoice {
   // A mission type only: one with no lead or tasking behind it (a patrol). It is never offered by the briefing officer
   // as a lead or tasking; the team chooses it itself in the S-3 Shop, or a single mission is made of it.
   noLead?: boolean
+  // A mission type only: one that comes only as a call-out (a mortar hunt), never offered as a lead or tasking.
+  callOutOnly?: boolean
+}
+
+// A call-out (the user's choice of 4 December 2026): an emergency that replaces the team's planned mission. The game
+// master AI judges after each finished mission whether one comes, about one in `oneIn`. Its mission type's
+// `needsSystems` must be fielded by the enemy; `nearBase` ones (the SEALs' mortar hunt) need a friendly base on the map.
+export interface CallOutGuidance {
+  about: string
+  missionType: string
+  oneIn: number
+  nearBase: boolean
+  // What the call-out is, told to the game master who writes it.
+  situation: string
 }
 
 // A patrol with no lead or tasking behind it (the user, 2026-12-04): the team goes out to look at an area, and the
@@ -34,7 +48,7 @@ export const isPatrol = (mission: { missionType?: string }): boolean => mission.
 // The mission types a campaign's briefing officer may offer: those whose needed systems some enemy faction in the
 // campaign fields. With no assets known, every type. Never a type with no lead behind it (a patrol).
 export function missionTypesFor(guidance: BriefingGuidance, assets: readonly { unusedSystems: string[] }[] | undefined): GuidanceChoice[] {
-  const offered = guidance.missionTypes.filter((t) => !t.noLead)
+  const offered = guidance.missionTypes.filter((t) => !t.noLead && !t.callOutOnly)
   if (!assets || assets.length === 0) return offered
   const fielded = (system: string) => assets.some((f) => !f.unusedSystems.includes(system))
   return offered.filter((t) => !t.needsSystems || t.needsSystems.length === 0 || t.needsSystems.some(fielded))
@@ -56,6 +70,7 @@ export interface BriefingGuidance {
   guidance: string[]
   // The form of the order the team is given before a mission, as that unit wrote it in the period.
   order: OrderFormat
+  callOut?: CallOutGuidance
 }
 
 export interface OrderFormat {

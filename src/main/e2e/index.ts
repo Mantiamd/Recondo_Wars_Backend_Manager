@@ -28,7 +28,7 @@ import type { RwbmApi } from '../../shared/api'
 import { startingCampaignAssets } from '../../shared/assets/campaign'
 import type { AggressorId } from '../../shared/aggressors'
 import { getGuidance } from '../../shared/guidance'
-import { gradeRank, intelBehind, isActive, isStale, onMap } from '../../shared/briefing'
+import { gradeRank, intelBehind, isLiveItem, isStale, onMap } from '../../shared/briefing'
 import { getProfile, type ProfileId } from '../../shared/profiles'
 import { emplacedCount, firstCycleOf, ronSaveCount, startingGameTime, type Mission } from '../../shared/mission'
 import { buildWorld, closeCycle, generateSingle, prepareMission, remainOvernight, type RunResult, type Words } from '../../shared/runThrough'
@@ -685,6 +685,15 @@ async function main(): Promise<number> {
           save()
         }
         let prepared = await stage(`Mission ${missionNo}: reports, tasking, plan and order`, (say) => prepareMission(api, id, words, say))
+        // A call-out came in after the last mission: the test team answers it, as a player would on most nights.
+        if (prepared.ok && prepared.callOut) {
+          const taken = await api.takeCallOut(id)
+          if (!taken.ok) return stop(`Mission ${missionNo}: a call-out came in but could not be answered: ${taken.message}`)
+          report.setup.push({ level: 'info', what: `Mission ${missionNo}: a call-out came in (${taken.callOut?.missionType ?? '?'}, ${taken.mission.map}); the team answered it.` })
+          save()
+          prepared = await stage(`Mission ${missionNo}: plan the call-out and write the order`, (say) => prepareMission(api, id, words, say))
+          if (prepared.ok && prepared.callOut) return stop(`Mission ${missionNo}: the call-out was answered but the app still asked about it.`)
+        }
         // SEAL Teams: the leads are in and the team selects one before the mission is planned, as the player does.
         if (prepared.ok && prepared.choose) {
           const picked = await selectLead(missionNo)
@@ -1275,7 +1284,7 @@ async function main(): Promise<number> {
     const [briefing, view] = await Promise.all([api.getBriefing(id), api.mission(id)])
     if (!briefing.ok || !view) return undefined
     const { reports, missions, leadCycle } = briefing.briefing
-    const leads = missions.filter((i) => i.kind === 'leads' && i.status === 'open' && isActive(i, leadCycle) && (i.team === undefined || i.team === teamId) && onMap(i, view.mission.map))
+    const leads = missions.filter((i) => i.kind === 'leads' && i.status === 'open' && isLiveItem(i, leadCycle) && (i.team === undefined || i.team === teamId) && onMap(i, view.mission.map))
     const best = (i: (typeof leads)[number]) => intelBehind(i, reports)[0]
     const ranked = leads.slice().sort((a, b) => {
       const x = best(a)
@@ -1302,8 +1311,14 @@ async function main(): Promise<number> {
     }
     const briefing = await api.getBriefing(id)
     if (!briefing.ok) return `briefing not read: ${briefing.message}`
+    // A call-out mission was answered in the S-3 Shop and works to the call-out alone: there is nothing to accept.
+    if (mission.callOut !== undefined) {
+      const callOut = briefing.briefing.missions.find((i) => i.id === mission.callOut)
+      check(callOut?.status === 'accepted' ? 'pass' : 'fail', `The mission answers call-out #${mission.callOut} (${callOut?.missionType ?? 'not found'}, ${callOut?.status ?? '?'}).`)
+      return `Answering call-out #${mission.callOut}; nothing to accept.`
+    }
     // Leads are selected before the mission is planned (selectLead): the plan should lie at the lead selected.
-    const selected = briefing.briefing.missions.find((i) => i.kind === 'leads' && i.status === 'accepted' && (i.team === undefined || i.team === teamId))
+    const selected = briefing.briefing.missions.find((i) => !i.callOut && i.kind === 'leads' && i.status === 'accepted' && (i.team === undefined || i.team === teamId))
     if (flow === 'leads' && selected) {
       const g = (grid: string | undefined) => (/^\d{8}$/.test((grid ?? '').replace(/\s/g, '')) ? (grid ?? '').replace(/\s/g, '') : undefined)
       const at = g(selected.grid)
@@ -1315,7 +1330,7 @@ async function main(): Promise<number> {
     }
     // Judged at the lead cycle the app gives the screens, as the player sees them.
     const cycle = briefing.briefing.leadCycle
-    const open = briefing.briefing.missions.filter((i) => i.status === 'open' && (i.team === undefined || i.team === teamId))
+    const open = briefing.briefing.missions.filter((i) => !i.callOut && i.status === 'open' && (i.team === undefined || i.team === teamId))
     const live = open.filter((i) => !isStale(i, cycle))
     if (live.length === 0) {
       check(open.length === 0 ? 'warn' : 'fail', open.length === 0 ? 'There was no open lead or tasking to accept before playing.' : `All ${open.length} open item(s) were stale at cycle ${cycle}, so the team had nothing to accept.`)

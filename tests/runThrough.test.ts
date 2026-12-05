@@ -5,7 +5,7 @@ import { buildWorld, closeCycle, prepareMission, remainOvernight, type Api } fro
 
 // A stand-in for the app: it records which jobs were asked for and behaves as the real one does in outline.
 // No model is called.
-function fake(start: { activeItems?: number; cycle?: number; ready?: boolean; worldDue?: boolean; instructions?: number; errors?: number; brief?: boolean; status?: string; results?: number; ran?: AiJob[]; fail?: AiJob; emptyPlans?: number; choice?: { live: number; selected: boolean; wanted: number }; leadsAdded?: number; missionType?: string } = {}) {
+function fake(start: { activeItems?: number; cycle?: number; ready?: boolean; worldDue?: boolean; instructions?: number; errors?: number; brief?: boolean; status?: string; results?: number; ran?: AiJob[]; fail?: AiJob; emptyPlans?: number; choice?: { live: number; selected: boolean; wanted: number }; leadsAdded?: number; missionType?: string; callOut?: boolean; answered?: number } = {}) {
   const calls: string[] = []
   let emptyPlans = start.emptyPlans ?? 0
   const cycle = start.cycle ?? 0
@@ -24,10 +24,11 @@ function fake(start: { activeItems?: number; cycle?: number; ready?: boolean; wo
   const mission = (): MissionView =>
     ({
       campaign: { id: 'RW_TEST', cycle },
-      mission: { cycle: cycle + 1, status: state.status, instructions: Array.from({ length: state.instructions }, () => ({})), ...(state.brief ? { brief: {} } : {}), ...(start.missionType ? { missionType: start.missionType } : {}) },
+      mission: { cycle: cycle + 1, status: state.status, instructions: Array.from({ length: state.instructions }, () => ({})), ...(state.brief ? { brief: {} } : {}), ...(start.missionType ? { missionType: start.missionType } : {}), ...(start.answered ? { callOut: start.answered } : {}) },
       issues: Array.from({ length: state.errors }, () => ({ level: 'error', message: 'x' })),
       activeItems: start.activeItems ?? 0,
       ...(state.choice ? { choice: { ...state.choice } } : {}),
+      ...(start.callOut ? { callOut: { id: 7, missionType: 'bright-light', target: 'Covey 2 down', grid: '04521873', summary: 'An O-2 went down west of the river.', answered: false } } : {}),
       results: Array.from({ length: state.results }, () => ({}))
     }) as unknown as MissionView
   const job = (name: AiJob, cost: number, then: () => void) => async (): Promise<AiResult> => {
@@ -55,6 +56,7 @@ function fake(start: { activeItems?: number; cycle?: number; ready?: boolean; wo
     aiEvaluateResults: job('evaluateResults', 0.04, () => {}),
     aiWriteBackstory: job('writeBackstory', 0.05, () => {}),
     aiWriteStory: job('writeDigest', 0.03, () => {}),
+    aiCallOut: job('callOut', 0.01, () => {}),
     ronMission: async (): Promise<MissionResult> => {
       calls.push('ron')
       if (state.status !== 'results') return { ok: false, message: 'Paste the day’s results first. The next day is built from them.' }
@@ -210,12 +212,38 @@ describe('building the campaign world', () => {
   })
 })
 
+describe('a call-out', () => {
+  it('stops before the leads and the plan until the team answers it or leaves it', async () => {
+    const { api, jobs } = fake({ callOut: true, choice: { live: 0, selected: false, wanted: 2 } })
+    const result = await prepareMission(api, 'RW_TEST', WORDS, () => {})
+    expect(result).toMatchObject({ ok: true, callOut: true, message: 'Call-out: Covey 2 down. An O-2 went down west of the river.' })
+    expect(jobs()).toEqual([])
+  })
+
+  it('once answered, is planned and ordered without asking for leads', async () => {
+    const { api, jobs } = fake({ answered: 7, choice: { live: 0, selected: true, wanted: 0 } })
+    expect(await prepareMission(api, 'RW_TEST', WORDS, () => {})).toMatchObject({ ok: true, message: 'The Operation Order is ready.' })
+    expect(jobs()).toEqual(['draftMission', 'writeOpord'])
+    // A tasking flow (no choice) asks for none either.
+    const sog = fake({ answered: 7 })
+    await prepareMission(sog.api, 'RW_TEST', WORDS, () => {})
+    expect(sog.jobs()).toEqual(['draftMission', 'writeOpord'])
+  })
+})
+
 describe('closing the cycle', () => {
   it('closes with the debrief first, then has the results and the debrief worked into the campaign', async () => {
     const { api, calls } = fake({ cycle: 1, status: 'results', results: 9 })
     const result = await closeCycle(api, 'RW_TEST', DEBRIEF, () => {})
-    expect(result).toMatchObject({ ok: true, message: 'Cycle 2 is closed. The results and your debrief have been worked into the campaign. The Unit Journal has an entry for it.', cost: 0.07, campaign: { id: 'RW_TEST' } })
-    expect(calls).toEqual(['close', 'settle', 'evaluateResults', 'settle', 'writeDigest', 'settle'])
+    expect(result).toMatchObject({ ok: true, message: 'Cycle 2 is closed. The results and your debrief have been worked into the campaign. The Unit Journal has an entry for it.', cost: 0.08, campaign: { id: 'RW_TEST' } })
+    expect(calls).toEqual(['close', 'settle', 'evaluateResults', 'settle', 'writeDigest', 'settle', 'callOut', 'settle'])
+  })
+
+  it('asks last whether a call-out comes in, and the close stands when that fails', async () => {
+    const { api, jobs } = fake({ cycle: 1, status: 'results', results: 9, fail: 'callOut' })
+    const result = await closeCycle(api, 'RW_TEST', DEBRIEF, () => {})
+    expect(result).toMatchObject({ ok: true, message: 'Cycle 2 is closed. The results and your debrief have been worked into the campaign. The Unit Journal has an entry for it.' })
+    expect(jobs()).toEqual(['close', 'evaluateResults', 'writeDigest', 'callOut'])
   })
 
   it('keeps the cycle closed and evaluated when the journal cannot be written', async () => {

@@ -72,6 +72,7 @@ export function registerAiJobsIpc(campaigns: CampaignStore, missions: MissionSer
   ipcMain.handle('aijobs:setup', (_event, id: unknown, map: unknown, guidance: unknown) => (isCampaignId(id) ? service.setupCampaign(id, map, guidance) : bad))
   ipcMain.handle('aijobs:backstory', (_event, id: unknown, guidance: unknown, again: unknown) => (isCampaignId(id) ? service.writeBackstory(id, guidance, again) : bad))
   ipcMain.handle('aijobs:story', (_event, id: unknown, again: unknown) => (isCampaignId(id) ? service.writeStory(id, again) : bad))
+  ipcMain.handle('aijobs:callOut', (_event, id: unknown) => (isCampaignId(id) ? service.callOut(id) : bad))
   ipcMain.handle('story:journal', (_event, id: unknown) => (isCampaignId(id) ? service.journal(id) : undefined))
   ipcMain.handle('story:record', (_event, id: unknown) => (isCampaignId(id) ? service.campaignRecord(id) : undefined))
   ipcMain.handle('story:enemyOrders', (_event, id: unknown, text: unknown) => (isCampaignId(id) ? service.setEnemyOrders(id, text) : { ok: false, message: 'That campaign was not found.' }))

@@ -29,10 +29,13 @@ import {
   type RunStatus
 } from '../shared/aiJobs'
 import { advanceWorldRequest, askAgainForChoice, askAgainForWork, findOpportunitiesRequest, matchNewBasis, newBasisOf, replacedItem, opforTurnRequest, readOpforTurn, readOpportunities, toItem, toReport, type OpportunitiesReply, type WorldInput } from '../shared/aiWorld'
-import { isActive, prepareMission, prepareReport, forTeam, onMap } from '../shared/briefing'
-import { getGuidance, isPatrol } from '../shared/guidance'
+import { callOutOf, isLiveItem, isOrdinary, prepareCallOut, prepareMission, prepareReport, forTeam, onMap } from '../shared/briefing'
+import { choiceLabel, getGuidance, isPatrol } from '../shared/guidance'
 import { dayOf, hoursBetween, RON_HOURS, type Mission } from '../shared/mission'
-import { isObjective, taskType, tooCloseToOtherTeams } from '../shared/rules'
+import { forbiddenSystems, isObjective, taskType, tooCloseToOtherTeams } from '../shared/rules'
+import { callOutRequest, readCallOut, toCallOut } from '../shared/aiCallOut'
+import { markHunted } from '../shared/tasks'
+import { baseZones } from '../shared/homeBases'
 import { nameOf, scopeToTheater, theaterOfMap, type Change, type WorldState } from '../shared/world'
 import { cleanAutonomy, isHeld, type Autonomy } from '../shared/autonomy'
 import { ideaTexts } from '../shared/ideas'
@@ -372,7 +375,13 @@ export class AiService {
     try {
       const input = this.worldInput(campaign, hours, now)
       // Only the game master is told where the team was; the enemy commander works from what the enemy knows.
-      const forGameMaster = night ? { ...input, night: { day: dayOf(night) - 1, around: night.instructions.filter((i) => isObjective(taskType(i)) && i.grid).map((i) => i.grid) } } : input
+      // Call-outs the players left to another unit leave their mark on the world in a full turn, never a night's.
+      // Only those on this turn's maps: another theater's wait for its own turn.
+      const turnMaps = this.worldWhen(campaignId, campaign, this.clock(campaignId, campaign), mapName).maps ?? campaign.maps
+      const elsewhere = night ? [] : this.briefing.get(campaignId).missions.filter((m) => m.callOut?.handledElsewhere === 'pending' && (!m.map || turnMaps.some((x) => x.toLowerCase() === m.map!.toLowerCase())))
+      const guidance = getGuidance(campaign.profileId)
+      const handled = elsewhere.map((m) => ({ kind: choiceLabel(guidance.missionTypes, m.missionType), ...(m.map ? { map: m.map } : {}), ...(m.grid ? { grid: m.grid } : {}), target: m.target, whatTheTocKnew: m.summary, cameIn: m.createdAt }))
+      const forGameMaster = night ? { ...input, night: { day: dayOf(night) - 1, around: night.instructions.filter((i) => isObjective(taskType(i)) && i.grid).map((i) => i.grid) } } : { ...input, ...(handled.length > 0 ? { callOutsHandledElsewhere: handled } : {}) }
       const turn = await this.ask(campaign, opforTurnRequest({ ...input, opforStory: opforStoryOf(this.story.all(campaignId)) }), readOpforTurn, (v) => v.assessment, now)
       if (!turn.ok) return fail(turn.message)
       // The commander's own account of this turn is kept as its memory. It was written from what the enemy knows.
@@ -392,6 +401,8 @@ export class AiService {
         db.prepare('INSERT INTO setting (key, value) VALUES (?, ?) ON CONFLICT (key) DO UPDATE SET value = excluded.value').run(advancedKey, campaign.gameTime)
       )
       if (night) this.missions.markNightWorked(campaignId, now)
+      // Handed to the game master once: what it proposed is what came of them.
+      for (const m of elsewhere) this.briefing.updateMission(campaignId, m.id, { status: m.status, response: m.response, callOut: { handledElsewhere: 'done' }, updatedAt: now.toISOString() })
       const cost = turn.cost + advance.cost
       this.world.note(campaignId, `The AI advanced the world by ${hours} hours: the enemy set ${turn.value.intents.length} intentions and ${checked.length} changes were proposed (about ${formatCost(cost)}).`, { actor: 'llm' }, now)
       return this.done(campaignId, checked.length === 0 ? `The AI found nothing that changes in ${hours} hours (about ${formatCost(cost)}).` : `The AI proposed ${checked.length} changes for the ${hours} hours that passed (about ${formatCost(cost)}). They are waiting below.`)
@@ -419,12 +430,12 @@ export class AiService {
     const nameOfTeam = (id: number) => { const t = state.team.find((x) => x.id === id); return t ? nameOf('team', t.values) : `team ${id}` }
     // Leads are judged at the first cycle of the team's mission in hand, as the team will see them (see isStale).
     const leadCycle = this.missions.leadCycle(campaignId)
-    const mine = have.missions.filter((m) => isActive(m, leadCycle) && forTeam(m, team))
+    const mine = have.missions.filter((m) => isLiveItem(m, leadCycle) && forTeam(m, team))
     const mapName = this.missions.view(campaignId)!.mission.map
     // The limit is the team's, over every map; but a team whose leads all lie on other maps has room for one on the map
     // of its next mission, since none of the others can be its next mission.
     const room = Math.max(0, guidance.rules.maxActive - mine.length, mine.some((m) => onMap(m, mapName)) ? 0 : 1)
-    const tasked = have.missions.filter((m) => isActive(m, leadCycle) && m.team !== undefined && m.team !== team)
+    const tasked = have.missions.filter((m) => isLiveItem(m, leadCycle) && m.team !== undefined && m.team !== team)
     const out = this.missions.otherTeams(campaignId)
     const otherTeams = [...new Set([...tasked.map((m) => m.team!), ...out.map((m) => m.team)])].map((id) => ({
       team: nameOfTeam(id),
@@ -436,7 +447,8 @@ export class AiService {
     this.running.add(campaignId)
     try {
       const unfinished = this.missions.lastUnfinished(campaignId)
-      const theirs = have.missions.filter((m) => forTeam(m, team))
+      // A call-out is never replaced by a lead.
+      const theirs = have.missions.filter((m) => isOrdinary(m) && forTeam(m, team))
       // No live lead or tasking on this map: the mission about to be planned would have nothing to work to.
       const nothingToWorkTo = room > 0 && !mine.some((m) => onMap(m, mapName))
       // Leads: the team chooses its own next mission, so it should have a few to choose from on this map (minOnOffer),
@@ -503,6 +515,65 @@ export class AiService {
       // Asked once for this mission's choice of leads: a short answer is not asked for again on every press.
       if (wantChoice) this.missions.markLeadsAsked(campaignId)
       return this.done(campaignId, proposals.length === 0 ? `The AI found nothing new to report (about ${formatCost(asked.cost)}).` : `The AI proposed ${asked.value.reports.length} reports and ${asked.value.items.length} ${briefer.itemPlural} (about ${formatCost(asked.cost)}). They are waiting below.`)
+    } finally {
+      this.running.delete(campaignId)
+    }
+  }
+
+  // After a finished mission (closeCycle): the game master judges whether a call-out comes in for the team, an
+  // emergency that replaces its next planned mission (the user's choice of 4 December 2026). Asked once per finished
+  // mission, and only where one could come: the enemy fields what it needs, and for one near a base (the SEALs' mortar
+  // hunt) a friendly base stands on a map. A "no" is remembered, so it is not paid for again.
+  async callOut(campaignId: string, now = new Date()): Promise<AiResult> {
+    const campaign = this.campaigns.get(campaignId)
+    if (!campaign) return fail('That campaign was not found.')
+    const guidance = getGuidance(campaign.profileId)
+    const due = this.missions.callOutDue(campaignId)
+    if (!guidance.callOut || !due) return this.done(campaignId)
+    const callOut = guidance.callOut
+    const type = guidance.missionTypes.find((t) => t.id === callOut.missionType)
+    const assets = this.campaigns.assets(campaignId) ?? []
+    const history = this.missions.historyFor(campaignId)
+    const forbidden = forbiddenSystems(campaign.profileId, history)
+    const fielded = (system: string) => !forbidden.includes(system) && (assets.length === 0 || assets.some((f) => !f.unusedSystems.includes(system)))
+    const state = this.world.state(campaignId, now)!
+    const bases = campaign.maps.flatMap((map) => baseZones(state, map, campaign.maps.length).map((b) => ({ ...b, map })))
+    const maps = callOut.nearBase ? [...new Set(bases.map((b) => b.map))] : campaign.maps
+    if ((type?.needsSystems ?? []).length > 0 && !type!.needsSystems!.some(fielded)) {
+      this.missions.markCallOutAsked(campaignId, due.key)
+      return this.done(campaignId)
+    }
+    if (maps.length === 0) {
+      this.missions.markCallOutAsked(campaignId, due.key)
+      return this.done(campaignId)
+    }
+    const blocked = this.blocked(campaignId)
+    if (blocked) return fail(blocked)
+    const team = this.missions.workingTeamOf(campaignId)
+    this.running.add(campaignId)
+    try {
+      const time = this.clock(campaignId, campaign)
+      const request = callOutRequest({
+        campaign: { name: campaign.name, cycle: campaign.cycle, gameTime: time, blufor: getProfile(campaign.profileId).label, enemy: getAggressor(campaign.aggressorId).label },
+        guidance,
+        team: this.teamName(campaignId, now),
+        maps,
+        campaignMaps: campaign.maps,
+        bases: bases.filter((b) => maps.includes(b.map)),
+        missionsSinceLastCallOut: due.since,
+        justFinished: { map: due.mission.map, title: due.mission.title },
+        state,
+        rules: ruleTexts(campaign.profileId, 'gameMaster', ruleContext(time, maps)),
+        story: gmStoryOf(this.story.all(campaignId))
+      })
+      const asked = await this.ask(campaign, request, readCallOut, (v) => (v.comes ? `A call-out: ${v.target}.` : 'No call-out.'), now)
+      if (!asked.ok) return fail(asked.message)
+      this.missions.markCallOutAsked(campaignId, due.key)
+      if (!asked.value.comes) return this.done(campaignId, `No call-out this time (about ${formatCost(asked.cost)}).`)
+      const item = toCallOut(asked.value, guidance, team)
+      const checked = prepareCallOut(item, campaign, this.briefing.get(campaignId).missions, now)
+      this.propose(campaign, asked.runId, 'callOut', [{ change: { op: 'lead', item }, summary: `Call-out: ${item.target}`, reason: asked.value.reason, problem: 'problem' in checked ? checked.problem : undefined }], now)
+      return this.done(campaignId, `A call-out came in (about ${formatCost(asked.cost)}).`)
     } finally {
       this.running.delete(campaignId)
     }
@@ -691,11 +762,12 @@ export class AiService {
     const briefing = this.briefing.get(campaignId)
     // Judged at the mission's own first cycle, so a lead the plan is built to is still live when the team selects it.
     // Only the leads on this mission's map: another map's grid would put the plan on the wrong ground.
-    const live = briefing.missions.filter((m) => isActive(m, firstCycleOf(mission)) && forTeam(m, mission.team) && onMap(m, mission.map))
+    const live = briefing.missions.filter((m) => isLiveItem(m, firstCycleOf(mission)) && forTeam(m, mission.team) && onMap(m, mission.map))
     // Leads: once the team has selected one, the mission is planned to that one alone; the others stay on offer.
     const selected = live.filter((m) => m.kind === 'leads' && m.status === 'accepted')
-    // A patrol has no lead or tasking behind it: the planner is given none.
-    const openItems = isPatrol(mission) ? [] : selected.length > 0 ? selected : live
+    // A call-out replaces the planned mission: the planner is given it alone. A patrol has no lead or tasking behind it.
+    const callOut = callOutOf(briefing.missions, mission)
+    const openItems = callOut ? [callOut] : isPatrol(mission) ? [] : selected.length > 0 ? selected : live
     const map = this.maps.get(mission.map)
     if (!map) return fail(`The AI places things from map data, and ${mission.map} is not in the Map Library yet. Import its Map Index first.`)
     const before = this.view(campaignId)!
@@ -776,7 +848,13 @@ export class AiService {
         cast: this.missions.castFor(campaignId),
         worldSize: map.worldSize
       })
-      const saved = this.missions.saveDraft(campaignId, drafted, now)
+      // In a mortar hunt the mortar the team is sent for is its task (tasks.ts). A call-out plan without what the
+      // call-out is about (the tube, the crash site) is no plan: it is not kept, and the planner is asked again.
+      const needs = getGuidance(campaign.profileId).missionTypes.find((t) => t.id === drafted.missionType)?.needsSystems
+      if (drafted.callOut !== undefined && (needs ?? []).length > 0 && !drafted.instructions.some((i) => needs!.includes(i.type) && !i.scenery)) {
+        return fail(`The plan placed nothing the call-out is about, so it was not kept (about ${formatCost(cost)}). Plan it again.`)
+      }
+      const saved = this.missions.saveDraft(campaignId, markHunted(drafted, needs), now)
       if (!saved.ok) return fail(`The AI's draft could not be saved: ${saved.message}`)
       this.world.note(campaignId, `The AI drafted the mission for cycle ${mission.cycle}: ${drafted.instructions.length} instructions (about ${formatCost(cost)}).`, { actor: 'llm' }, now)
       const added = drafted.instructions.length - (dayOf(mission) > 1 ? mission.instructions.length : 0)
@@ -1051,13 +1129,18 @@ export class AiService {
           const checked = prepareReport(change.report, campaign, now, this.clock(campaignId, campaign))
           if ('problem' in checked) return fail(checked.problem)
           this.briefing.addReport(campaignId, checked.value)
+        } else if (change.item.callOut) {
+          // A call-out needs no room and replaces nothing: it waits for the team in the S-3 Shop.
+          const checked = prepareCallOut(change.item, campaign, this.briefing.get(campaignId).missions, now)
+          if ('problem' in checked) return fail(checked.problem)
+          this.briefing.addMission(campaignId, checked.value)
         } else {
           // The reports of the same answer it rests on are tied to it now, if they were approved.
           const held = this.briefing.get(campaignId)
           const basis = [...new Set([...(change.item.basis ?? []), ...matchNewBasis(change.newBasis, held.reports)])]
           // The lead it replaces is withdrawn, if it is still open (the team may have selected it meanwhile).
           const leadCycle = this.missions.leadCycle(campaignId)
-          const old = change.replaces ? replacedItem({ replaces: change.replaces }, held.missions.filter((m) => forTeam(m, change.item.team)), leadCycle) : undefined
+          const old = change.replaces ? replacedItem({ replaces: change.replaces }, held.missions.filter((m) => isOrdinary(m) && forTeam(m, change.item.team)), leadCycle) : undefined
           const checked = prepareMission({ ...change.item, basis }, campaign, held.missions.filter((m) => m.id !== old?.id), leadCycle, now)
           if ('problem' in checked) return fail(checked.problem)
           this.briefing.addMission(campaignId, checked.value)

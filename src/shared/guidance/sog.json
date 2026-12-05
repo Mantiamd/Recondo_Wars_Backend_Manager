@@ -70,9 +70,17 @@
     },
     {
       "id": "bright-light",
-      "label": "Bright Light (recovery)"
+      "label": "Bright Light (recovery)",
+      "needsSystems": ["brightlight"]
     }
   ],
+  "callOut": {
+    "about": "A call-out: an emergency that replaces the team's planned mission (the user's choice of 4 December 2026). The game master judges after each finished mission whether one comes, about oneIn missions in all. The team may answer it or say not tonight, and then another unit answers it off screen and the world shows what came of it.",
+    "missionType": "bright-light",
+    "oneIn": 9,
+    "nearBase": false,
+    "situation": "An American aircraft is down and its crew is on the ground in the area of operations. The team is the Bright Light team on standby and is launched to find and recover them before the enemy does."
+  },
   "rules": {
     "maxActive": 1,
     "leadLifetimeCycles": null

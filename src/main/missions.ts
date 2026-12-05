@@ -88,6 +88,8 @@ export function registerMissionIpc(campaigns: CampaignStore, maps: MapStore, sna
   ipcMain.handle('missions:workingTeam', (_event, id: unknown, team: unknown) => (isCampaignId(id) ? service.setWorkingTeam(id, team) : bad))
   ipcMain.handle('missions:party', (_event, id: unknown, team: unknown, people: unknown, support: unknown) => (isCampaignId(id) ? service.setParty(id, team, people, new Date(), support ?? []) : bad))
   ipcMain.handle('missions:ron', (_event, id: unknown, report: unknown) => (isCampaignId(id) ? service.remainOvernight(id, report) : bad))
+  ipcMain.handle('missions:takeCallOut', (_event, id: unknown) => (isCampaignId(id) ? service.takeCallOut(id) : bad))
+  ipcMain.handle('missions:notTonight', (_event, id: unknown) => (isCampaignId(id) ? service.notTonight(id) : bad))
   ipcMain.handle('missions:void', (_event, id: unknown, reason: unknown) => (isCampaignId(id) ? service.voidMission(id, reason) : bad))
 
   ipcMain.handle('missions:folder', async (event, id: unknown, map: unknown): Promise<MissionResult> => {

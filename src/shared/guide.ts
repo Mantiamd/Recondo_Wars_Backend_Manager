@@ -55,6 +55,8 @@ export interface GuideInput {
   choice?: { live: number; selected: boolean; wanted: number }
   // The team chose to go on patrol with no lead or tasking behind it, and it is not planned yet.
   patrol?: boolean
+  // A call-out for the team (MissionView.callOut), not planned yet: waiting to be answered or left, or answered.
+  callOut?: 'waiting' | 'answered'
   // The profile's words: who briefs ("Ops Officer", "NILO"), whether it issues taskings or offers leads, what one
   // is called, and what the order is called.
   briefer: string
@@ -82,6 +84,10 @@ export const BUTTONS = {
   // A patrol with no lead or tasking behind it: chosen in the S-3 Shop instead of a lead or tasking, and put back.
   patrol: 'Go on Patrol Instead',
   planPatrol: 'Plan the Patrol',
+  // A call-out (the user, 2026-12-04): an emergency that replaces the planned mission, answered or left in the S-3 Shop.
+  answerCallOut: 'Answer the Call-Out',
+  notTonight: 'Not Tonight',
+  planCallOut: 'Plan the Call-Out',
   noPatrol: (flow: 'tasking' | 'leads') => (flow === 'leads' ? 'Back to the Leads' : 'Back to a Tasking'),
   issue: 'Write rw_import.txt',
   saveAs: 'Save rw_import.txt As…',
@@ -101,9 +107,10 @@ export function guideSteps(input: GuideInput): GuideStep[] {
   // Without the AI a mission built by hand needs no order to count as ready.
   const missionReady = drafted && mission.errors === 0 && (mission.hasOrder || !input.aiReady)
   // Leads: the team selects its lead in the S-3 Shop before the mission is planned, so there is no accepting after.
-  const patrol = !drafted && input.patrol === true
-  const choosing = !patrol && !drafted && input.choice !== undefined && input.choice.live > 0 && input.choice.wanted === 0 && !input.choice.selected
-  const planSelected = !patrol && !drafted && input.choice?.selected === true
+  const callOut = drafted ? undefined : input.callOut
+  const patrol = !drafted && !callOut && input.patrol === true
+  const choosing = !patrol && !callOut && !drafted && input.choice !== undefined && input.choice.live > 0 && input.choice.wanted === 0 && !input.choice.selected
+  const planSelected = !patrol && !callOut && !drafted && input.choice?.selected === true
 
   // Each step knows whether it is finished. The list is in the order a cycle runs.
   // aside: a step that is offered but never made the next one, because nothing waits on it.
@@ -157,6 +164,10 @@ export function guideSteps(input: GuideInput): GuideStep[] {
       detail:
         drafted && mission.errors > 0
           ? 'A mission was planned, but something in it has to be fixed before it can be sent to the game. That needs Dev mode: Game Master → Mission Builder, which shows the enemy’s placements.'
+          : callOut === 'waiting'
+            ? `A call-out has come in: an emergency that takes the place of the mission you were going to get. Answer it, or say “${BUTTONS.notTonight}” and another unit goes.`
+          : callOut === 'answered'
+            ? `The team is answering the call-out. Choose who goes and have it planned; you get the ${input.order} to read. It takes a few minutes.`
           : patrol
             ? `The team is going on patrol, with no ${input.item} behind it. Have the patrol planned; you get the ${input.order} to read. It takes a few minutes.`
           : choosing
@@ -167,7 +178,7 @@ export function guideSteps(input: GuideInput): GuideStep[] {
                 ? `Choose the team going out and who goes, then report to the ${input.briefer}. Behind the scenes time moves on and the reports come in; the ${input.briefer} offers leads, and you select the one to run. It takes a few minutes.`
                 : `Choose the team going out and who goes, then report to the ${input.briefer}. Behind the scenes time moves on, the reports come in and the mission is planned; you get the ${input.order} to read. It takes a few minutes.`,
       screen: 'blufor',
-      press: patrol ? BUTTONS.planPatrol : choosing ? BUTTONS.accept('leads') : planSelected ? BUTTONS.plan : BUTTONS.mission(input.briefer),
+      press: callOut === 'waiting' ? BUTTONS.answerCallOut : callOut === 'answered' ? BUTTONS.planCallOut : patrol ? BUTTONS.planPatrol : choosing ? BUTTONS.accept('leads') : planSelected ? BUTTONS.plan : BUTTONS.mission(input.briefer),
       optional: false,
       done: inPlay || missionReady
     },

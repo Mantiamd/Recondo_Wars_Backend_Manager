@@ -82,6 +82,10 @@ export interface MissionView {
   // is planned. live: open leads there; selected: one is selected; wanted: how many more the briefing officer should
   // offer first (minOnOffer in the guidance), 0 once one is selected.
   choice?: { live: number; selected: boolean; wanted: number }
+  // A call-out for the working team (briefing.ts `MissionItem.callOut`): an emergency that replaces its planned
+  // mission. While it waits the team answers it (`takeCallOut`) or says not tonight (`notTonight`); once answered
+  // (`answered`) the mission in hand is built to it. Only what the TOC knows.
+  callOut?: { id: number; missionType: string; target: string; map?: string; grid?: string; summary: string; answered: boolean }
   // The campaign's end date, when the game master has set one ("YYYY-MM-DD"), and whether the campaign's clock is past
   // it, so no new mission is got. No end date: the campaign runs on.
   endDate?: string
@@ -154,6 +158,10 @@ export interface RwbmApi {
   // day with what was done kept done. No debrief; the tasking stays open.
   ronMission: (id: string, report: RonReport) => Promise<MissionResult>
   voidMission: (id: string, reason: string) => Promise<MissionResult>
+  // A call-out waiting for the team (MissionView.callOut): answer it, which replaces the mission in hand, or leave it
+  // to another unit ("not tonight").
+  takeCallOut: (id: string) => Promise<MissionResult>
+  notTonight: (id: string) => Promise<MissionResult>
   // AI jobs. Every run is kept in full with its estimated cost, and every change the model proposes waits for
   // the user's decision. An approved change goes through the change service, recorded as made by the AI.
   aiView: (id: string) => Promise<AiView | undefined>
@@ -177,6 +185,9 @@ export interface RwbmApi {
   // `again` is set. journal is the players' own story; campaignRecord is the game master's and shows the truth.
   aiWriteBackstory: (id: string, guidance?: string, again?: boolean) => Promise<AiResult>
   aiWriteStory: (id: string, again?: boolean) => Promise<AiResult>
+  // After a finished mission: the game master judges whether a call-out comes in for the team. Billed, once per
+  // finished mission; does nothing where none could come.
+  aiCallOut: (id: string) => Promise<AiResult>
   journal: (id: string) => Promise<Journal | undefined>
   campaignRecord: (id: string) => Promise<CampaignRecord | undefined>
   // Changes the heading or the words of one entry of the journal or the record by hand.

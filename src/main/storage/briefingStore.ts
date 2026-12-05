@@ -32,6 +32,7 @@ interface MissionRow {
   summary: string
   expires_cycle: number | null
   basis: string | null
+  call_out: string | null
   status: string
   response: string | null
   created_at: string
@@ -65,6 +66,16 @@ function toReport(r: ReportRow): IntelReport {
   }
 }
 
+function callOutOf(text: string | null): MissionItem['callOut'] {
+  if (!text) return undefined
+  try {
+    const v = JSON.parse(text) as { handledElsewhere?: unknown }
+    return v.handledElsewhere === 'pending' || v.handledElsewhere === 'done' ? { handledElsewhere: v.handledElsewhere } : {}
+  } catch {
+    return {}
+  }
+}
+
 function toMission(r: MissionRow): MissionItem {
   return {
     id: r.id,
@@ -78,6 +89,7 @@ function toMission(r: MissionRow): MissionItem {
     summary: r.summary,
     expiresCycle: orUndefined(r.expires_cycle),
     ...(basisOf(r.basis) ? { basis: basisOf(r.basis) } : {}),
+    ...(callOutOf(r.call_out) ? { callOut: callOutOf(r.call_out) } : {}),
     status: r.status as MissionItem['status'],
     response: orUndefined(r.response),
     createdAt: r.created_at,
@@ -112,8 +124,8 @@ export class BriefingStore {
   addMission(campaignId: string, m: Omit<MissionItem, 'id'>): BriefingData {
     return this.campaigns.withDb(campaignId, (db) => {
       db.prepare(
-        `INSERT INTO mission_item (kind, cycle, team, mission_type, target, map, grid, summary, expires_cycle, basis, status, response, created_at, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+        `INSERT INTO mission_item (kind, cycle, team, mission_type, target, map, grid, summary, expires_cycle, basis, call_out, status, response, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
       ).run(
         m.kind,
         m.cycle,
@@ -125,6 +137,7 @@ export class BriefingStore {
         m.summary,
         m.expiresCycle ?? null,
         m.basis && m.basis.length > 0 ? JSON.stringify(m.basis) : null,
+        m.callOut ? JSON.stringify(m.callOut) : null,
         m.status,
         m.response ?? null,
         m.createdAt,
@@ -134,8 +147,9 @@ export class BriefingStore {
     })
   }
 
-  updateMission(campaignId: string, id: number, change: Pick<MissionItem, 'status' | 'response' | 'updatedAt'>): BriefingData {
+  updateMission(campaignId: string, id: number, change: Pick<MissionItem, 'status' | 'response' | 'updatedAt'> & Pick<Partial<MissionItem>, 'callOut'>): BriefingData {
     return this.campaigns.withDb(campaignId, (db) => {
+      if (change.callOut) db.prepare('UPDATE mission_item SET call_out = ? WHERE id = ?').run(JSON.stringify(change.callOut), id)
       db.prepare('UPDATE mission_item SET status = ?, response = ?, updated_at = ? WHERE id = ?').run(
         change.status,
         change.response ?? null,

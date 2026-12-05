@@ -2,7 +2,7 @@ import { useEffect, useState, type ReactNode } from 'react'
 import type { AfterActionReport } from '../../shared/afterAction'
 import { isEmptyReport } from '../../shared/afterAction'
 import type { AiView } from '../../shared/aiJobs'
-import { CREDIBILITY, forTeam, intelLines, isActive, LIMITS, onMap, RELIABILITY, type BriefingView, type Credibility, type Reliability } from '../../shared/briefing'
+import { CREDIBILITY, forTeam, intelLines, isLiveItem, LIMITS, onMap, RELIABILITY, type BriefingView, type Credibility, type Reliability } from '../../shared/briefing'
 import type { MissionView, WorldView } from '../../shared/api'
 import type { CampaignSummary } from '../../shared/campaign'
 import { BUTTONS } from '../../shared/guide'
@@ -499,7 +499,7 @@ function LeadChoice({ campaign, mission, onChanged }: { campaign: CampaignSummar
     void window.rwbm.getBriefing(campaign.id).then((r) => setBriefing(r.ok ? r.briefing : undefined))
   }, [campaign.id, mission])
   if (!briefing) return null
-  const leads = briefing.missions.filter((i) => i.kind === 'leads' && (i.status === 'open' || i.status === 'accepted') && isActive(i, briefing.leadCycle) && forTeam(i, mission.workingTeam) && onMap(i, m.map))
+  const leads = briefing.missions.filter((i) => i.kind === 'leads' && (i.status === 'open' || i.status === 'accepted') && isLiveItem(i, briefing.leadCycle) && forTeam(i, mission.workingTeam) && onMap(i, m.map))
   if (leads.length === 0) return null
   const planned = m.instructions.length > 0
   const answer = async (id: number, status: 'accepted' | 'open') => {
@@ -562,12 +562,22 @@ export function MissionRoom({ campaign, profile, onCampaign, onGo }: Props) {
   // A patrol (the user, 2026-12-04): the team goes out with no lead or tasking behind it, chosen here before planning.
   const unplanned = m.instructions.length === 0 && dayOf(m) === 1
   const patrol = isPatrol(m) && unplanned
-  const choosing = !patrol && mission.choice !== undefined && mission.choice.live > 0 && mission.choice.wanted === 0 && !mission.choice.selected && unplanned
+  // A call-out waiting: the team answers it or leaves it to another unit before anything else is planned.
+  const callOutWaiting = mission.callOut !== undefined && !mission.callOut.answered && unplanned
+  const answering = mission.callOut?.answered === true && unplanned
+  const choosing = !patrol && !answering && mission.choice !== undefined && mission.choice.live > 0 && mission.choice.wanted === 0 && !mission.choice.selected && unplanned
   const flow = profile.briefer.flow === 'leads' ? 'leads' : 'tasking'
   const setPatrol = async (on: boolean) => {
     const { missionType: _type, ...rest } = m
     const result = await window.rwbm.saveMission(campaign.id, on ? { ...rest, missionType: PATROL } : rest)
     setNote(result.ok ? undefined : { ok: false, text: result.message })
+    await reload()
+    campaignChanged()
+  }
+
+  const callOutStep = async (take: boolean) => {
+    const result = take ? await window.rwbm.takeCallOut(campaign.id) : await window.rwbm.notTonight(campaign.id)
+    setNote(result.ok ? (take ? undefined : { ok: true, text: 'Another unit takes the call-out. Report in for your own mission as before.' }) : { ok: false, text: result.message })
     await reload()
     campaignChanged()
   }
@@ -585,7 +595,7 @@ export function MissionRoom({ campaign, profile, onCampaign, onGo }: Props) {
     setNote({
       ok: true,
       text:
-        profile.briefer.flow === 'leads'
+        profile.briefer.flow === 'leads' || m.callOut !== undefined
           ? saveAs
             ? 'rw_import.txt is saved. Put it into the mission folder under that name (or send it to whoever hosts the mission), then load the mission in Arma and play it.'
             : 'rw_import.txt is written. Load the mission in Arma and play it.'
@@ -620,7 +630,7 @@ export function MissionRoom({ campaign, profile, onCampaign, onGo }: Props) {
         {inPlay ? (
           <p>
             Cycle {m.cycle} is in play.{' '}
-            {profile.briefer.flow === 'tasking' && (
+            {profile.briefer.flow === 'tasking' && m.callOut === undefined && (
               <>
                 Before you play,{' '}
                 <button className="link" onClick={() => onGo('blufor-briefer')}>
@@ -664,7 +674,33 @@ export function MissionRoom({ campaign, profile, onCampaign, onGo }: Props) {
             {mission.teams.length > 1 && mission.workingTeam === undefined && (
               <p className="warning-text">You have more than one team. Choose which one you are working as with “Working as” at the top of the window.</p>
             )}
-            {campaign.maps.length > 1 && m.instructions.length === 0 && dayOf(m) === 1 && (
+            {mission.callOut && unplanned && (
+              <div className="callout-card">
+                <h2>{mission.callOut.answered ? 'Answering a call-out' : 'Call-out'}</h2>
+                <p>
+                  <strong>{choiceLabel(getGuidance(campaign.profileId).missionTypes, mission.callOut.missionType)}: {mission.callOut.target}</strong>
+                  {mission.callOut.grid ? ` at ${mission.callOut.grid.slice(0, 4)} ${mission.callOut.grid.slice(4)}` : ''}
+                  {mission.callOut.map && campaign.maps.length > 1 ? `, ${mapLabel(mission.callOut.map)}` : ''}
+                </p>
+                <p>{mission.callOut.summary}</p>
+                {callOutWaiting ? (
+                  <>
+                    <p className="muted">It takes the place of the mission you were going to get. Answer it, or say not tonight and another unit goes; either way the campaign will show what came of it.</p>
+                    <div className="button-row">
+                      <button onClick={() => void callOutStep(true)} disabled={busy !== undefined}>
+                        {BUTTONS.answerCallOut}
+                      </button>
+                      <button className="secondary" onClick={() => void callOutStep(false)} disabled={busy !== undefined}>
+                        {BUTTONS.notTonight}
+                      </button>
+                    </div>
+                  </>
+                ) : (
+                  <p className="muted">Choose who goes, then plan it. The {order} is written for this call-out alone.</p>
+                )}
+              </div>
+            )}
+            {campaign.maps.length > 1 && m.instructions.length === 0 && dayOf(m) === 1 && !answering && !callOutWaiting && (
               <label className="field">
                 <span>Area of operations for the next mission</span>
                 <select
@@ -693,17 +729,17 @@ export function MissionRoom({ campaign, profile, onCampaign, onGo }: Props) {
             )}
             <h2>Team going out</h2>
             <PartyPicker campaign={campaign} mission={mission} world={world} onSaved={reload} onWorld={setWorld} />
-            {mission.choice && dayOf(m) === 1 && !patrol && <LeadChoice campaign={campaign} mission={mission} onChanged={reload} />}
+            {mission.choice && dayOf(m) === 1 && !patrol && !answering && !callOutWaiting && <LeadChoice campaign={campaign} mission={mission} onChanged={reload} />}
             {patrol && (
               <p>
                 The team is going on patrol, with no {profile.briefer.item} behind it: out to look at an area and report what it sees. The {briefer} picks the area; your debrief is the report.
               </p>
             )}
             <div className="button-row">
-              <button onClick={() => void report()} disabled={busy !== undefined || !ai.ready || !worldReady || !teamChosen || choosing}>
-                {patrol ? BUTTONS.planPatrol : mission.choice?.selected && m.instructions.length === 0 ? BUTTONS.plan : BUTTONS.mission(briefer)}
+              <button onClick={() => void report()} disabled={busy !== undefined || !ai.ready || !worldReady || !teamChosen || choosing || callOutWaiting}>
+                {patrol ? BUTTONS.planPatrol : answering ? BUTTONS.planCallOut : mission.choice?.selected && m.instructions.length === 0 ? BUTTONS.plan : BUTTONS.mission(briefer)}
               </button>
-              {unplanned && !patrol && !mission.choice?.selected && (
+              {unplanned && !patrol && !answering && !callOutWaiting && !mission.choice?.selected && (
                 <button className="secondary" onClick={() => void setPatrol(true)} disabled={busy !== undefined} title={`Go out on a patrol with no ${profile.briefer.item} behind it: look at an area and report what you see.`}>
                   {BUTTONS.patrol}
                 </button>
@@ -715,6 +751,7 @@ export function MissionRoom({ campaign, profile, onCampaign, onGo }: Props) {
               )}
               {!teamChosen && worldReady && <span className="warning-text">Choose the team going out and save it first.</span>}
               {teamChosen && choosing && <span className="warning-text">Select one of the leads above first.</span>}
+              {callOutWaiting && <span className="warning-text">Answer the call-out or say not tonight first.</span>}
               {!ai.ready && <span className="warning-text">{ai.notReady}</span>}
             </div>
           </>

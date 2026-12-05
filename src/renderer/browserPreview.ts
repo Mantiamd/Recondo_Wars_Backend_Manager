@@ -284,6 +284,8 @@ export function installBrowserPreview(): void {
         m.mission = { ...rest, team, party: people, ...(support.length > 0 ? { support } : {}) }
       }),
     ronMission: async () => ({ ok: false, message: 'Remaining overnight is not available in a browser preview: start the app with npm run dev.' }),
+    takeCallOut: async () => ({ ok: false, message: 'Call-outs are not available in a browser preview: start the app with npm run dev.' }),
+    notTonight: async () => ({ ok: false, message: 'Call-outs are not available in a browser preview: start the app with npm run dev.' }),
     voidMission: async (id) =>
       missionStep(id, (m, campaign) => {
         if (m.mission.status === 'draft') return 'A draft is not in play. Change it or clear its instructions instead.'
@@ -328,6 +330,7 @@ export function installBrowserPreview(): void {
     aiSetupCampaign: async () => ({ ok: false, message: 'Setting up the world needs map data and the model, so it is not available in a browser preview: start the app with npm run dev.' }),
     aiWriteBackstory: async () => ({ ok: false, message: 'Writing the background needs the model, so it is not available in a browser preview: start the app with npm run dev.' }),
     aiWriteStory: async () => ({ ok: false, message: 'Writing up a mission needs the model, so it is not available in a browser preview: start the app with npm run dev.' }),
+    aiCallOut: async () => ({ ok: false, message: 'Call-outs need the model, so they are not available in a browser preview: start the app with npm run dev.' }),
     journal: async (id) => (campaigns.some((c) => c.id === id) ? { entries: [] } : undefined),
     campaignRecord: async (id) => (campaigns.some((c) => c.id === id) ? { missions: [], enemyTurns: [] } : undefined),
     editStoryEntry: async () => ({ ok: false, message: 'Not available in a browser preview: start the app with npm run dev.' }),

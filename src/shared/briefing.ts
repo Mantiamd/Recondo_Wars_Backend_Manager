@@ -70,13 +70,32 @@ export interface MissionItem {
   basis?: number[]
   // Leads only: the last cycle the lead can still be picked up.
   expiresCycle?: number
+  // A call-out (the user, 2026-12-04): an emergency tasking the game master sent in between missions, which takes the
+  // place of the team's planned mission. Never stale, never counted against the briefing officer's room, never
+  // chosen among leads. `handledElsewhere` once the team said "not tonight": 'pending' until the game master has
+  // left its mark on the world off screen, then 'done'.
+  callOut?: { handledElsewhere?: 'pending' | 'done' }
   status: MissionStatus
   // The team's reason for passing or pushing back, or a closing note.
   response?: string
   createdAt: string
   updatedAt: string
 }
-export type NewMissionItem = Pick<MissionItem, 'missionType' | 'target' | 'map' | 'grid' | 'summary' | 'expiresCycle' | 'team' | 'basis'>
+export type NewMissionItem = Pick<MissionItem, 'missionType' | 'target' | 'map' | 'grid' | 'summary' | 'expiresCycle' | 'team' | 'basis' | 'callOut'>
+
+// An ordinary lead or tasking: anything but a call-out, which is never chosen among leads or counted against room.
+export const isOrdinary = (item: Pick<MissionItem, 'callOut'>): boolean => !item.callOut
+
+// A lead or tasking that counts against the room and can be planned to: active and not a call-out.
+export const isLiveItem = (item: MissionItem, cycle: number): boolean => isOrdinary(item) && isActive(item, cycle)
+
+// The call-out a mission answers, when it answers one: the mission is planned, ordered and judged on it alone.
+export const callOutOf = (items: MissionItem[], mission: { callOut?: number }): MissionItem | undefined =>
+  mission.callOut === undefined ? undefined : items.find((m) => m.id === mission.callOut && m.callOut)
+
+// The open call-out for a team, if one has come in.
+export const openCallOut = (items: MissionItem[], team: number | undefined): MissionItem | undefined =>
+  items.find((m) => m.callOut && m.status === 'open' && forTeam(m, team))
 
 // Whether an item is this team's: its own, or one for no team in particular.
 export const forTeam = (item: Pick<MissionItem, 'team'>, team: number | undefined): boolean => team === undefined || item.team === undefined || item.team === team
@@ -223,7 +242,7 @@ export function prepareReport(value: unknown, campaign: CampaignSummary, now = n
 export function issueBlocked(campaign: CampaignSummary, existing: MissionItem[], team: number | undefined, cycle: number): string | undefined {
   const { briefer } = getProfile(campaign.profileId)
   const { rules } = getGuidance(campaign.profileId)
-  const active = existing.filter((m) => isActive(m, cycle) && forTeam(m, team)).length
+  const active = existing.filter((m) => isOrdinary(m) && isActive(m, cycle) && forTeam(m, team)).length
   if (active < rules.maxActive) return undefined
   return rules.maxActive === 1
     ? `The ${briefer.title} has a ${briefer.item} in hand${team === undefined ? '' : ' for this team'}. Close or cancel it before issuing another.`
@@ -232,6 +251,42 @@ export function issueBlocked(campaign: CampaignSummary, existing: MissionItem[],
 
 export function defaultExpiry(guidance: BriefingGuidance, cycle: number): number | undefined {
   return guidance.rules.leadLifetimeCycles === null ? undefined : cycle + guidance.rules.leadLifetimeCycles
+}
+
+// A call-out the game master sent (the user, 2026-12-04): checked like a lead or tasking, but it needs no room, never
+// goes stale and must be of the profile's call-out type. One team has one open call-out at most.
+export function prepareCallOut(value: unknown, campaign: CampaignSummary, existing: MissionItem[], now = new Date()): Checked<Omit<MissionItem, 'id'>> {
+  const input = record(value)
+  if (!input) return { problem: 'Nothing was given to issue.' }
+  const { briefer } = getProfile(campaign.profileId)
+  const callOut = getGuidance(campaign.profileId).callOut
+  if (!callOut) return { problem: 'This campaign has no call-outs.' }
+  if (input.missionType !== callOut.missionType) return { problem: `A call-out here is a ${callOut.missionType}.` }
+  const team = typeof input.team === 'number' && Number.isInteger(input.team) && input.team > 0 ? input.team : undefined
+  if (existing.some((m) => m.callOut && m.status === 'open' && forTeam(m, team))) return { problem: 'The team already has a call-out waiting.' }
+  const target = text(input.target, 'Target area', LIMITS.target, true)
+  if ('problem' in target) return target
+  const summary = text(input.summary, 'Summary', LIMITS.summary, true)
+  if ('problem' in summary) return summary
+  const where = place(campaign, input.map, input.grid)
+  if ('problem' in where) return where
+  if (!where.value?.grid) return { problem: 'A call-out needs a grid.' }
+  const stamp = now.toISOString()
+  return {
+    value: {
+      kind: briefer.flow,
+      cycle: campaign.cycle,
+      ...(team !== undefined ? { team } : {}),
+      missionType: callOut.missionType,
+      target: target.value!,
+      ...where.value,
+      summary: summary.value!,
+      callOut: {},
+      status: 'open',
+      createdAt: stamp,
+      updatedAt: stamp
+    }
+  }
 }
 
 export function prepareMission(
@@ -293,6 +348,8 @@ export function prepareMission(
 // S-3 Shop offers that only then. A stale lead can only be withdrawn.
 export function allowedResponses(item: MissionItem, cycle: number): MissionStatus[] {
   if (isStale(item, cycle)) return ['cancelled']
+  // A call-out is answered or left in the S-3 Shop (MissionService.takeCallOut / notTonight), and judged at the close.
+  if (item.callOut) return item.status === 'open' || item.status === 'accepted' ? ['cancelled'] : []
   switch (item.status) {
     case 'open':
       return ['accepted', 'declined', 'cancelled']

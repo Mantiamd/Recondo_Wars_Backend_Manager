@@ -3,7 +3,6 @@ import { airKillsFrom, prisonersTaken, type AfterActionReport } from './afterAct
 import { compositionById } from './compositions'
 import common from './guidance/debrief.json'
 import { getGuidance } from './guidance'
-import catalog from './missionCatalog.json'
 import { distance, type Point } from './mapSearch'
 import type { Mission, MissionInstruction } from './mission'
 import type { ProfileId } from './profiles'
@@ -12,6 +11,7 @@ import type { ExportDocument } from './rw2/exportDocument'
 import { systemFor } from './rw2/registry'
 import { HOWS, theaterOfMap, type WorldRecord, type WorldState } from './world'
 import { isRowKind, ROW_FIELDS, type DebriefAnswer, type DebriefAnswers, type DebriefQuestion, type DebriefRow, type QuestionKind } from './debriefForm'
+import { isPlayerTask } from './tasks'
 
 // The team's debrief on return (docs/AFTERMATH_AND_DEBRIEF.md section 6): a short structured interview, the kind a
 // recon team or SEAL platoon gave the S-2, followed by free notes. The questions are data (guidance/debrief.json and
@@ -135,7 +135,6 @@ export function answeredQuestions(questions: DebriefQuestion[], answers: Debrief
 
 // --- The pre-fill -------------------------------------------------------------------------------------------------
 
-const PLAYER_TASKS: Record<string, string> = catalog.playerTasks
 
 // What the form starts from: the targets the team was sent to destroy and the game confirmed destroyed, what it
 // turned in, the prisoners it brought into base and the enemy it killed. Only the team's own tasks and the after action report's counts: never anything
@@ -150,7 +149,7 @@ export function debriefPrefill(questions: DebriefQuestion[], mission: Mission, d
       // A target the players' aircraft destroyed (RW_2's air result) is pre-filled as an air strike.
       const byAir = new Set(airKillsFrom(doc).destroyed.map((d) => d.from))
       const rows = mission.instructions.flatMap((ins): DebriefRow[] => {
-        if (ins.scenery || !PLAYER_TASKS[ins.type] || doc.results.get(ins.id)?.get('status') !== 'destroyed') return []
+        if (!isPlayerTask(ins) || doc.results.get(ins.id)?.get('status') !== 'destroyed') return []
         const grid = normalizeGrid(ins.grid)
         // Written as a person would type it.
         return grid ? [{ what: targetThing(ins), count: 1, grid: `${grid.slice(0, 4)} ${grid.slice(4)}`, how: byAir.has(ins.id) ? 'airStrike' : 'demolition', note: ins.label }] : []

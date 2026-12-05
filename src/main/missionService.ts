@@ -9,7 +9,7 @@ import { orderPhotos, photoViews } from '../shared/photos'
 import { portraitOf } from './portraits'
 import { afterActionReport, mergeReports, prisonersTaken, SNATCH, taskingOutcome, type AfterActionReport } from '../shared/afterAction'
 import { getProfile } from '../shared/profiles'
-import { isActive, onMap, type MissionItem } from '../shared/briefing'
+import { callOutOf, forTeam, isLiveItem, isOrdinary, onMap, openCallOut, type MissionItem } from '../shared/briefing'
 import { getGuidance, isPatrol } from '../shared/guidance'
 import { isObjective, taskType } from '../shared/rules'
 import { BriefingStore } from './storage/briefingStore'
@@ -91,6 +91,7 @@ interface Row {
 // The setting that says the staff were asked for leads for one team's mission, and its value for a mission: the team,
 // the mission's first cycle and its map, so a new mission, another team or a change of map asks again.
 const LEADS_ASKED = 'leads:asked'
+const CALL_OUT_ASKED = 'callOut:asked'
 const leadsAskedFor = (mission: Mission, team: number | undefined): string => `${team ?? ''}:${firstCycleOf(mission)}:${mission.map}`
 
 export class MissionService {
@@ -276,7 +277,7 @@ export class MissionService {
   // or tasking.
   private isSnatch(campaignId: string, mission: Mission): boolean {
     if (mission.missionType === SNATCH) return true
-    if (isPatrol(mission)) return false
+    if (isPatrol(mission) || mission.callOut !== undefined) return false
     return new BriefingStore(this.campaigns).get(campaignId).missions.some((m) => m.status === 'accepted' && m.missionType === SNATCH && (mission.team === undefined || m.team === undefined || m.team === mission.team))
   }
 
@@ -333,6 +334,73 @@ export class MissionService {
     return { campaign, assets: this.campaigns.assets(campaign.id)!, worldSizes, profileId: campaign.profileId, history }
   }
 
+  // The call-out the team's mission answers, or one waiting for the team while its mission in hand is still at base.
+  private callOutView(mission: Mission, items: MissionItem[], team: number | undefined): Pick<MissionView, 'callOut'> {
+    const answered = callOutOf(items, mission)
+    const c = answered ?? (mission.status === 'draft' && dayOf(mission) === 1 ? openCallOut(items, team) : undefined)
+    return c ? { callOut: { id: c.id, missionType: c.missionType, target: c.target, ...(c.map ? { map: c.map } : {}), ...(c.grid ? { grid: c.grid } : {}), summary: c.summary, answered: answered !== undefined } } : {}
+  }
+
+  // The team answers the call-out: it replaces the mission in hand. Whatever was planned for it is put aside (the
+  // instructions and the order, never the party), the mission goes to the call-out's map and type, and a lead the team
+  // had selected goes back on offer. The call-out is the team's accepted tasking, judged at the close like any other.
+  takeCallOut(campaignId: string, now = new Date()): MissionResult {
+    const items = new BriefingStore(this.campaigns).get(campaignId).missions
+    return this.step(campaignId, (db, _campaign, current) => {
+      if (current.status !== 'draft' || dayOf(current) > 1) return 'The team is already out. A call-out can only be answered from base.'
+      const team = this.workingTeam(db, campaignId)
+      const callOut = openCallOut(items, team)
+      if (!callOut) return 'There is no call-out waiting.'
+      // Written on this connection, inside the step's transaction.
+      const setStatus = db.prepare('UPDATE mission_item SET status = ?, response = ?, updated_at = ? WHERE id = ?')
+      const stamp = now.toISOString()
+      for (const item of items.filter((m) => isOrdinary(m) && m.status === 'accepted' && forTeam(m, team))) setStatus.run('open', 'Put back on offer: the team answered a call-out.', stamp, item.id)
+      setStatus.run('accepted', 'Answered by the team.', stamp, callOut.id)
+      const { concept: _c, brief: _b, ...rest } = current
+      this.store(db, { ...rest, instructions: [], map: callOut.map || current.map, missionType: callOut.missionType, callOut: callOut.id, ...(team !== undefined ? { team } : {}) }, now)
+    })
+  }
+
+  // The team says not tonight: another unit answers the call-out off screen, and the game master leaves its mark on
+  // the world at the next turn (`handledElsewhere`). The mission in hand is left as it was.
+  notTonight(campaignId: string, now = new Date()): MissionResult {
+    const items = new BriefingStore(this.campaigns).get(campaignId).missions
+    return this.step(campaignId, (db) => {
+      const callOut = openCallOut(items, this.workingTeam(db, campaignId))
+      if (!callOut) return 'There is no call-out waiting.'
+      db.prepare('UPDATE mission_item SET status = ?, response = ?, call_out = ?, updated_at = ? WHERE id = ?').run('cancelled', 'Not tonight: another unit answered it.', JSON.stringify({ handledElsewhere: 'pending' }), now.toISOString(), callOut.id)
+    })
+  }
+
+  // Whether the game master should be asked for a call-out now, and for which finished mission: the working team's
+  // newest closed one, asked about once. None for a single mission, past the campaign's end, or while the team has one
+  // waiting or a mission under way.
+  callOutDue(campaignId: string): { mission: Mission; key: string; since: number } | undefined {
+    const campaign = this.campaigns.get(campaignId)
+    if (!campaign || campaign.kind === 'single') return undefined
+    return this.campaigns.withDb(campaignId, (db) => {
+      if (this.endOf(db, campaign).tourOver) return undefined
+      const team = this.workingTeam(db, campaignId)
+      const items = new BriefingStore(this.campaigns).get(campaignId).missions
+      if (items.some((m) => m.callOut && m.status === 'open' && forTeam(m, team))) return undefined
+      const current = this.load(db, campaign)
+      if (current.status !== 'draft' || dayOf(current) > 1 || current.callOut !== undefined || current.instructions.length > 0) return undefined
+      const last = this.lastClosed(db)
+      if (!last || last.ron) return undefined
+      const key = `${firstCycleOf(last)}:${team ?? ''}`
+      if (this.setting(db, CALL_OUT_ASKED) === key) return undefined
+      // How many of the unit's missions have finished since its last call-out, or since the campaign began.
+      const lastCallOut = items.filter((m) => m.callOut).map((m) => m.createdAt).sort().at(-1) ?? ''
+      const since = new Set(this.all(db).filter((m) => m.status === 'closed' && (m.closedAt ?? '') > lastCallOut).map((m) => firstCycleOf(m))).size
+      return { mission: last, key, since }
+    })
+  }
+
+  // The game master was asked about a call-out after this mission (see callOutDue): not asked again for it.
+  markCallOutAsked(campaignId: string, key: string): void {
+    this.campaigns.withDb(campaignId, (db) => db.prepare('INSERT INTO setting (key, value) VALUES (?, ?) ON CONFLICT (key) DO UPDATE SET value = excluded.value').run(CALL_OUT_ASKED, key))
+  }
+
   // Compares the Campaign ID on the mission's RW Core module with this campaign's.
   // Leads only: what the team has to choose from on the mission's map (MissionView.choice). Judged at the mission's
   // first cycle, as the planner judges them.
@@ -340,7 +408,9 @@ export class MissionService {
   // what there is rather than paying to ask again on every press.
   private choiceOf(db: DatabaseSync, campaign: CampaignSummary, mission: Mission, items: MissionItem[], team: number | undefined): { choice?: MissionView['choice'] } {
     if (getProfile(campaign.profileId).briefer.flow !== 'leads' || campaign.kind === 'single') return {}
-    const here = items.filter((m) => isActive(m, firstCycleOf(mission)) && (team === undefined || m.team === undefined || m.team === team) && onMap(m, mission.map))
+    // A mission that answers a call-out is planned to it alone: nothing to choose, no lead wanted.
+    if (mission.callOut !== undefined) return { choice: { live: 0, selected: true, wanted: 0 } }
+    const here = items.filter((m) => isLiveItem(m, firstCycleOf(mission)) && (team === undefined || m.team === undefined || m.team === team) && onMap(m, mission.map))
     const live = here.filter((m) => m.status === 'open').length
     // A patrol has no lead behind it: there is nothing to choose and no lead is wanted for it.
     if (isPatrol(mission)) return { choice: { live, selected: false, wanted: 0 } }
@@ -455,8 +525,9 @@ export class MissionService {
           const where = !theirs ? 'at base' : theirs.status === 'draft' ? (dayOf(theirs) > 1 ? `in the field, day ${dayOf(theirs)} ready` : 'at base, mission being readied') : `out, day ${dayOf(theirs)}`
           return { id: t.id, name: nameOf('team', t.values), where }
         }),
-      activeItems: briefing.missions.filter((m) => isActive(m, firstCycleOf(mission)) && (workingTeam === undefined || m.team === undefined || m.team === workingTeam) && onMap(m, mission.map)).length,
+      activeItems: briefing.missions.filter((m) => isLiveItem(m, firstCycleOf(mission)) && (workingTeam === undefined || m.team === undefined || m.team === workingTeam) && onMap(m, mission.map)).length,
       ...this.choiceOf(db, campaign, mission, briefing.missions, workingTeam),
+      ...this.callOutView(mission, briefing.missions, workingTeam),
       ...this.endOf(db, campaign),
       issues,
       folder,
@@ -792,7 +863,11 @@ export class MissionService {
     const outcome = patrol ? { complete: true, unfinished: [] } : taskingOutcome(mission, report, snatch)
     const { briefer } = getProfile(campaign.profileId)
     const briefing = new BriefingStore(this.campaigns)
-    const accepted = patrol ? [] : briefing.get(campaignId).missions.filter((m) => m.status === 'accepted' && (mission.team === undefined || m.team === undefined || m.team === mission.team))
+    // A call-out mission is judged on its call-out alone; any other on the team's accepted leads and taskings, never a
+    // call-out (one left accepted by a voided mission waits for the team to answer it again).
+    const items = briefing.get(campaignId).missions
+    const itsCallOut = callOutOf(items, mission)
+    const accepted = patrol ? [] : mission.callOut !== undefined ? (itsCallOut && itsCallOut.status === 'accepted' ? [itsCallOut] : []) : items.filter((m) => isOrdinary(m) && m.status === 'accepted' && (mission.team === undefined || m.team === undefined || m.team === mission.team))
     for (const item of accepted) {
       briefing.updateMission(campaignId, item.id, {
         status: outcome.complete ? 'complete' : 'cancelled',
@@ -875,6 +950,8 @@ export class MissionService {
       if (mission.status === 'draft') return 'A draft is not in play. Change it or clear its instructions instead.'
       cycle = mission.cycle
       this.store(db, { ...mission, status: 'void', notes: why, closedAt: now.toISOString() }, now)
+      // A call-out it answered waits for the team again, to answer or leave to another unit.
+      if (mission.callOut !== undefined) db.prepare("UPDATE mission_item SET status = 'open', response = NULL, updated_at = ? WHERE id = ? AND status = 'accepted'").run(now.toISOString(), mission.callOut)
     })
     if (result.ok) {
       this.world.note(campaignId, `Mission for cycle ${cycle} abandoned. The world is left as it was.`, { actor: 'human', reason: why }, now)

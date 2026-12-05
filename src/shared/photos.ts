@@ -1,7 +1,7 @@
 import { faceOf, peopleOf } from './cast'
 import data from './faces.json'
 import type { Mission, MissionInstruction } from './mission'
-import catalog from './missionCatalog.json'
+import { isPlayerTask } from './tasks'
 
 // The intelligence photos that go with the order: a black and white file photo of each man the team is sent for (a
 // POW camp's prisoners, a downed airman, an HVT), captioned by where it came from. A photo from his records, never
@@ -11,7 +11,6 @@ import catalog from './missionCatalog.json'
 // (src/main/portraits.ts) from resources/portraits, made by scripts/make-portraits.cjs.
 
 const SOURCES = data.photoSources as Record<string, string>
-const TASKS = catalog.playerTasks as Record<string, string>
 const LOOKS = data.photoLooks as Record<string, string>
 
 // Whether the game is sent this face for the instruction: in its settings (an HVT, a Kit Carson informant, a Bright
@@ -34,7 +33,7 @@ export interface OrderPhoto {
 export function orderPhotos(mission: Mission): OrderPhoto[] {
   if (!mission.brief) return []
   return mission.instructions
-    .filter((i) => i.type in TASKS && !i.scenery)
+    .filter(isPlayerTask)
     .flatMap((i) =>
       (i.people ?? []).flatMap((p) => {
         const face = faceOf(p.face)

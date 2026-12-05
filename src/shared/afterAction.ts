@@ -1,9 +1,9 @@
 import { countOf, thingOfClass, UNKNOWN } from './aftermath'
-import catalog from './missionCatalog.json'
 import type { Mission } from './mission'
 import { normalizeGrid } from './rw2/contract'
 import type { ExportDocument } from './rw2/exportDocument'
 import type { SqfValue } from './sqf/codec'
+import { playerTask, isPlayerTask } from './tasks'
 
 // The after action report: what the team did and brought back, taken from the game's results for the player to
 // read. The user plays in the missions (decision B19), so this reports only what the team itself would know: the
@@ -44,7 +44,6 @@ export interface AfterActionReport {
   air?: string[]
 }
 
-const PLAYER_TASKS: Record<string, string> = catalog.playerTasks
 
 // A list of [key, value] pairs, as RW_2 writes a record inside a result.
 const record = (value: SqfValue | undefined): Map<string, SqfValue> => {
@@ -188,11 +187,12 @@ export function afterActionReport(mission: Mission, doc: ExportDocument): AfterA
     const instruction = mission.instructions.find((i) => i.id === id)
     const type = text(fields.get('type')) || instruction?.type || ''
 
-    const task = PLAYER_TASKS[type]
-    // A Generic Composition is a place, not something the team was sent to do.
-    if (task && instruction && !instruction.scenery) {
+    // A Generic Composition is a place, not something the team was sent to do; a mortar only when it was hunted.
+    const task = instruction ? playerTask({ ...instruction, type }) : undefined
+    if (task && instruction) {
       const { outcome, outcomeText } = outcomeOf(fields)
-      report.tasks.push({ task, name: instruction.label, grid: gridOf(instruction.grid) || text(fields.get('grid')), outcome, outcomeText, details: detailsOf(type, fields, outcome === 'done') })
+      // A hunted target's grid is the enemy's: the team knew only the area it was suspected in.
+      report.tasks.push({ task, name: instruction.label, grid: instruction.hunted ? '' : gridOf(instruction.grid) || text(fields.get('grid')), outcome, outcomeText, details: detailsOf(type, fields, outcome === 'done') })
     }
 
     for (const entry of list(fields.get('turnIns'))) {
@@ -271,11 +271,11 @@ export const SNATCH = 'pow-snatch'
 
 export function taskingOutcome(mission: Mission, report: AfterActionReport | undefined, snatch?: { prisoners: number }): TaskingOutcome {
   if (snatch) return snatch.prisoners > 0 ? { complete: true, unfinished: [] } : { complete: false, unfinished: ['Prisoner snatch: the team brought no prisoner back.'] }
-  const given = mission.instructions.filter((i) => PLAYER_TASKS[i.type] && !i.scenery)
+  const given = mission.instructions.filter(isPlayerTask)
   const unfinished = given.flatMap((i) => {
-    const task = report?.tasks.find((t) => t.name === i.label && t.grid === gridOf(i.grid))
+    const task = report?.tasks.find((t) => t.name === i.label && t.grid === (i.hunted ? '' : gridOf(i.grid)))
     if (task?.outcome === 'done') return []
-    return [`${PLAYER_TASKS[i.type]}${i.grid ? ` at ${gridOf(i.grid)}` : ''}: ${task ? task.outcomeText.toLowerCase() : 'no result from the game'}.`]
+    return [`${playerTask(i)}${i.grid && !i.hunted ? ` at ${gridOf(i.grid)}` : ''}: ${task ? task.outcomeText.toLowerCase() : 'no result from the game'}.`]
   })
   if (given.length === 0) return { complete: false, unfinished: ['The game confirmed no task done.'] }
   return { complete: unfinished.length === 0, unfinished }

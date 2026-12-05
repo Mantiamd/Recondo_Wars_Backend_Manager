@@ -51,6 +51,9 @@ export interface MissionInstruction {
   // A Generic Composition: a composition placed with no defenders and no task (missionCatalog.json). It is sent to
   // the game as a Generic objective but is not an objective or a player task anywhere in the app.
   scenery?: boolean
+  // An enemy system that is the team's task in this mission (`huntedTasks` in missionCatalog.json: a call-out's
+  // mortar hunt). Ask `playerTask` in tasks.ts. Never sent to the game.
+  hunted?: boolean
   // The people it holds who have a character face (cast.ts): a POW camp's prisoners, a Bright Light's airman, an HVT,
   // a Kit Carson informant. Their name, face and voice are in the instruction's own settings; this remembers who
   // each one is in the campaign. Never sent to the game.
@@ -67,6 +70,9 @@ export interface Mission {
   // The type of mission asked for, as an id from the profile's mission types (guidance/<profile>.json). Set on a
   // single mission. It is the players' own choice, so the order may name it.
   missionType?: string
+  // The call-out this mission answers (briefing.ts `MissionItem.callOut`), by its id: it replaces the team's planned
+  // mission, and the planner, the order and the close work to it alone. Set by `MissionService.takeCallOut`.
+  callOut?: number
   // The AI's account of the draft it wrote, when it wrote one. For the user's eyes; never sent to the game.
   concept?: string
   // The mission brief written for the players. It is not part of what is sent to the game.
@@ -605,7 +611,7 @@ export function cleanMission(value: unknown, cycle: number): Mission | undefined
       const [face, name, role] = [text(q.face, 80), text(q.name, 120), text(q.role ?? '', 120)]
       return face && name && role !== undefined && CAST_AS.includes(q.as as CastPerson['as']) ? [{ face, name, role, as: q.as as CastPerson['as'] }] : []
     })
-    instructions.push({ type, id: id.trim(), label: label.trim(), entity: (raw.entity as number | null | undefined) ?? null, faction, tier, grid: grid.trim(), overrides, extra: extra as Record<string, string>, ...(note ? { note } : {}), ...(composition ? { composition } : {}), ...(raw.scenery === true ? { scenery: true } : {}), ...(people.length > 0 ? { people } : {}) })
+    instructions.push({ type, id: id.trim(), label: label.trim(), entity: (raw.entity as number | null | undefined) ?? null, faction, tier, grid: grid.trim(), overrides, extra: extra as Record<string, string>, ...(note ? { note } : {}), ...(composition ? { composition } : {}), ...(raw.scenery === true ? { scenery: true } : {}), ...(raw.hunted === true ? { hunted: true } : {}), ...(people.length > 0 ? { people } : {}) })
   }
   const sections: Record<string, Record<string, SettingValue>> = {}
   for (const [name, raw] of Object.entries((v.sections ?? {}) as Record<string, unknown>)) {
@@ -632,6 +638,7 @@ export function cleanMission(value: unknown, cycle: number): Mission | undefined
     notes,
     ...(v.debug === true ? { debug: true } : {}),
     ...(typeof v.missionType === 'string' && v.missionType !== '' && v.missionType.length <= 40 ? { missionType: v.missionType } : {}),
+    ...(Number.isInteger(v.callOut) && (v.callOut as number) > 0 ? { callOut: v.callOut as number } : {}),
     ...(concept ? { concept } : {}),
     ...(brief ? { brief } : {}),
     ...(forecast ? { forecast } : {}),

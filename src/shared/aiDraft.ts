@@ -635,7 +635,7 @@ export function draftMissionRequest(input: DraftInput): AiRequest {
       target: m.target,
       grid: m.grid,
       summary: m.summary,
-      status: m.kind === 'leads' && m.status === 'accepted' ? 'selected by the team: plan the mission to this lead' : m.status,
+      status: m.callOut ? 'a call-out the team has answered: plan the mission to this alone' : m.kind === 'leads' && m.status === 'accepted' ? 'selected by the team: plan the mission to this lead' : m.status,
       ...((m.basis ?? []).length > 0 ? { restsOnReports: m.basis!.map((id) => `R${id}`) } : {})
     })),
     // The newest reports, and every report a lead or tasking rests on.

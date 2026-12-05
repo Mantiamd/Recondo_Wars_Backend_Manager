@@ -773,6 +773,7 @@ export function BoardView({ board, onMark }: { board: TeamBoard; onMark?: SendMa
           board.items.map((item) => (
             <div key={item.id} className="result" style={{ opacity: item.active ? 1 : 0.7 }}>
               <h3>
+                {item.callOut ? 'Call-out, ' : ''}
                 {item.type}: {item.target}
               </h3>
               <p className="muted">

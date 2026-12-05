@@ -61,11 +61,14 @@ export interface WorldInput {
   // The players' habits (habits.ts): landing points and times the unit keeps going back to. For the game master only,
   // to decide what the enemy noticed; never in the enemy commander's request.
   teamHabits?: TeamHabits
+  // Call-outs the players' unit left to another unit ("not tonight"): the game master decides off screen what came of
+  // each. Never given to the enemy commander.
+  callOutsHandledElsewhere?: { kind: string; map?: string; grid?: string; target: string; whatTheTocKnew: string; cameIn: string }[]
 }
 
 const current = (state: WorldState, side: string) => state.knowledge.filter((k) => k.values.side === side && k.values.status !== 'superseded')
-const areasOf = (state: WorldState) => state.area.map((a) => ({ id: a.id, name: a.values.name, map: a.values.map, southWest: a.values.sw, northEast: a.values.ne, description: a.values.description }))
-const entityOf = (e: WorldState['entity'][number]) => ({
+export const areasOf = (state: WorldState) => state.area.map((a) => ({ id: a.id, name: a.values.name, map: a.values.map, southWest: a.values.sw, northEast: a.values.ne, description: a.values.description }))
+export const entityOf = (e: WorldState['entity'][number]) => ({
   id: e.id,
   name: e.values.name,
   kind: e.values.kind,
@@ -187,6 +190,7 @@ export function advanceWorldRequest(input: WorldInput, opfor: OpforReply): AiReq
     rw2Systems: gmSystemsView(input.profileId),
     ...(input.enemyOrders ? { theEnemysOrdersFromHigher: input.enemyOrders } : {}),
     ...habitsView(input.teamHabits),
+    ...((input.callOutsHandledElsewhere ?? []).length > 0 ? { callOutsHandledElsewhere: input.callOutsHandledElsewhere } : {}),
     whatTheEnemyIntends: { assessment: opfor.assessment, ...(opfor.standingPlan ? { standingPlan: opfor.standingPlan } : {}), intents: opfor.intents },
     world: {
       areas: areasOf(state),

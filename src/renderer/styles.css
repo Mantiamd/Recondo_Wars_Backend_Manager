@@ -1780,3 +1780,14 @@ input.short {
   vertical-align: middle;
   margin-right: 6px;
 }
+
+/* A call-out in the S-3 Shop: an emergency that replaces the planned mission. */
+.callout-card {
+  margin: 12px 0;
+  padding: 8px 12px;
+  border-left: 4px solid var(--warning);
+  background: var(--panel-raised);
+}
+.callout-card h2 {
+  margin-top: 0;
+}

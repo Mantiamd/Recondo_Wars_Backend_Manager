@@ -302,6 +302,11 @@
     "brightlight": "Find and recover the downed aircrew",
     "sr71": "Find the crash site and recover the black box"
   },
+  "huntedTasksNote": "Enemy systems that become the team's task only in a mission built to a call-out that hunts them (a mortar hunt near the base): the planner marks them hunted and the brief, the map, the after action report and the tasking's outcome treat them as player tasks. In every other mission they stay the enemy's, and are never named to the players.",
+  "huntedTasks": {
+    "mobileMortar": "Find and destroy the mortar team",
+    "poo": "Find and destroy the mortar firing point"
+  },
   "carriedStateNote": "A mission that runs over several days (the team remains overnight) sends each instruction again the next day under the same ID. These are the settings whose value is taken from that instruction's own result, so that what was done stays done: the mod reads them and spawns the site destroyed, the line tapped, and so on.",
   "carriedState": [
     "status",

@@ -5,11 +5,11 @@ import { choiceLabel, type BriefingGuidance } from './guidance'
 import { bearing, distance, gridOf, type Point } from './mapSearch'
 import { mapLabel } from './maps'
 import { reachOf } from './mapSets'
-import catalog from './missionCatalog.json'
 import { dayOf, firstCycleOf, formatGameTime, operatingArea, type Mission } from './mission'
 import type { CampaignProfile } from './profiles'
 import { normalizeGrid } from './rw2/contract'
 import { BELIEF_STATUS_LABELS, find, nameOf, type WorldState } from './world'
+import { playerTask } from './tasks'
 
 // The Tactical Operations Map: the map on the wall of the TOC. The topographic sheet is the base; every grid the
 // team has been given is a paper note pinned at that grid; anyone may pin a note of their own and draw on the
@@ -22,7 +22,6 @@ import { BELIEF_STATUS_LABELS, find, nameOf, type WorldState } from './world'
 // the enemy's beliefs and a mission's enemy placements are never read into a note; a test checks this, keep it
 // true. What a person pins or draws is kept in the campaign file and is not given to any AI job.
 
-const PLAYER_TASKS: Record<string, string> = catalog.playerTasks
 
 // --- What is on the map --------------------------------------------------------------------------------------------
 
@@ -271,8 +270,9 @@ export function tocNotes(input: TocSources): { notes: TocNote[]; unplaced: numbe
       })
     } else if (ao) unplaced++
     for (const instruction of mission.instructions) {
-      const task = PLAYER_TASKS[instruction.type]
-      if (!task || instruction.scenery) continue
+      const task = playerTask(instruction)
+      // A hunted target's own grid is the enemy's: the call-out is pinned at the area it is suspected in.
+      if (!task || instruction.hunted) continue
       const at = place(mission.map, instruction.grid)
       if (!at) continue
       const outcome = report?.tasks.find((t) => t.name === instruction.label && t.task === task && (t.grid === at.grid || t.grid === ''))

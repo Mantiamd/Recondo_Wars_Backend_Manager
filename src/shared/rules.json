@@ -247,6 +247,30 @@
       "text": "A patrol has no lead or tasking behind it. Its order sends the team to patrol its area of operations, observe and report enemy movement, trails, waterways and installations, and avoid a fight it was not sent for. It names no target, since none is known."
     },
     {
+      "id": "call-out-planner",
+      "scope": "overall",
+      "role": "gameMaster",
+      "text": "A mission that answers a call-out (its only open tasking or lead is a call-out the team has answered) replaces the team's planned mission. Build it to that call-out alone, quickly and close to where the call-out says: the team is launched in a hurry, so let the enemy around it be what is already there, plus whatever the emergency itself draws in."
+    },
+    {
+      "id": "sog-bright-light-call-out",
+      "scope": "sog",
+      "role": "gameMaster",
+      "text": "In a Bright Light call-out, place the Bright Light crash site within about 500 m of the call-out's grid, where the aircraft came down. The enemy nearby is already moving toward the crash: let what you place show it."
+    },
+    {
+      "id": "seal-mortar-hunt",
+      "scope": "seal",
+      "role": "gameMaster",
+      "text": "In a Mortar hunt (a call-out after the base was mortared), place the tube that fired: one Mobile Mortar, or one POO Site, within about 1 km of the call-out's grid and within a light mortar's reach of the friendly base it fired on (inside about 3 km). It is the team's target, so give it no other objective; place only what guards it or warns of the team's approach. Never place it on the call-out's grid itself: that is only where the TOC suspects it is."
+    },
+    {
+      "id": "call-out-toc",
+      "scope": "overall",
+      "role": "bluforToc",
+      "text": "An order for a call-out is written in a hurry for an emergency: short, to the point, with what the TOC knows of the situation now and nothing it does not. For a mortar hunt give the suspected area, never a firing point, and say the team must find the tube."
+    },
+    {
       "id": "prisoner-snatch",
       "scope": "overall",
       "role": "gameMaster",

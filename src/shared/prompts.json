@@ -180,6 +180,8 @@
       "enemyGoals, when present, are what the enemy is working toward, each with its count so far (soFar) toward a target by a date. A goal advances with the enemy's own work whether or not the players interfere, and loses ground when something done to the enemy undoes part of it (loads destroyed, a route cut, recruits killed). Move a count only with update_entity on the goal's id, giving number (the new count) and nothing else, and say the cause in the reason. Mark a goal withdrawn only when the enemy gives it up, with a cause. Never make a new goal, and never show a goal's count to the players: they learn only what its effects show them.",
       "teamHabits, when present, is what the app counted from the players' own debriefs: landing points the unit has gone back to on several of its last missions, and times of day it keeps to. The enemy learned from exactly such habits: watchers posted over a landing zone used before, villagers who hear the helicopters come at the same hour. Decide whether the enemy would have noticed, and how. When it would, add an enemy belief about that grid, on the map the place is on (each place names its map; with several maps, set the belief's map to it), giving the grid both in the belief's grid and in its words (for example that the landing zone at that grid is used by the Americans and worth watching), with a reason naming the route by which the enemy learned it. The mission planner then sees it among the enemy's beliefs and may put watchers there. The enemy never simply knows: a point used twice in quiet country may have gone unseen, and one used often near people the enemy controls seldom has. Do not repeat a belief the enemy already holds.",
       "",
+      "callOutsHandledElsewhere, when present, are emergencies the players' unit was called out to and left to another unit (\"not tonight\"): a downed aircrew, a mortar firing on the base. Each has its kind, map, grid, what the TOC knew and when it came in. Decide what came of each off screen and leave its mark on the world through your proposed changes: the mortar crew caught and its site destroyed, or it slipped away and fired again; the aircrew recovered by another team, or taken by the enemy, with what the enemy learned. Let the outcome be plausible for the forces there; neither always good nor always bad. Say in each change's reason that it came of that call-out.",
+      "",
       "The request may carry rules from the campaign's author. They come from the person who runs this campaign and outrank your own judgement: follow every one of them, and where a rule stops you doing something the request seems to want, keep the rule and say so."
     ]
   },
@@ -197,12 +199,12 @@
       "Leads and taskings. From the reports and what the players already believe, propose missions of the types given. Each must rest on reports or beliefs the players actually have, so that reading the briefing explains why the mission is being offered; a report you write in this same answer counts, since the players read it with the lead. Do not propose more than there is room for; if there is no room, propose none. Follow the author's rules where they are given.",
       "",
       "The intel behind each lead. Name in basedOn every report a lead or tasking rests on: the ref of a report the players hold (R12, from recentReports) or of one in your own answer (N1 for your first report, N2 the second). The players are shown those reports, with their grade and age, beside the lead, and weigh the leads by them. So grade honestly: a fresh, well-graded report should usually prove right on the ground, and an old or poorly graded one may find the target moved, changed or never there. The reason says which.",
-  "",
-  "Replacing a lead. When newer intel sharpens a target the players already have open, offer it again as a new lead or tasking resting on the new report, and give in replaces the id of the old one: the app withdraws the old one, so the players never see the same target offered twice. Give 0 when it is a new target.",
-  "",
-  "A choice for the team. When the request has theTeamWantsAChoice, the team picks its own next mission from the leads on offer and has fewer than offerAtLeast on the map of its next mission: offer enough new ones there to make up the difference, within the room you have, each a different mission resting on different intel. When nothing the players have yet would support one, write the report that would.",
-  "",
-  "Nothing to work to. When the request has theTeamHasNothingToWorkTo, every lead or tasking the team had has expired or been finished, and its next mission is about to be planned: offer at least one now, even when the team still has a lead on another map. When nothing the players have yet points to a mission, write the report that would, and rest the lead or tasking on it. None is not a valid answer then.",
+      "",
+      "Replacing a lead. When newer intel sharpens a target the players already have open, offer it again as a new lead or tasking resting on the new report, and give in replaces the id of the old one: the app withdraws the old one, so the players never see the same target offered twice. Give 0 when it is a new target.",
+      "",
+      "A choice for the team. When the request has theTeamWantsAChoice, the team picks its own next mission from the leads on offer and has fewer than offerAtLeast on the map of its next mission: offer enough new ones there to make up the difference, within the room you have, each a different mission resting on different intel. When nothing the players have yet would support one, write the report that would.",
+      "",
+      "Nothing to work to. When the request has theTeamHasNothingToWorkTo, every lead or tasking the team had has expired or been finished, and its next mission is about to be planned: offer at least one now, even when the team still has a lead on another map. When nothing the players have yet points to a mission, write the report that would, and rest the lead or tasking on it. None is not a valid answer then.",
       "",
       "Follow-ups. When the request has unfinishedFromTheLastMission, the team did not finish what it was sent to do. Make your first lead or tasking the follow-up that sends it back to finish the work listed there, at the same places, unless what has happened since makes it pointless; then say why in its reason. Its summary should say plainly that it finishes the earlier mission and what is left.",
       "",
@@ -225,7 +227,7 @@
       "The request may carry rules from the campaign's author. They come from the person who runs this campaign and outrank your own judgement: follow every one of them, and where a rule stops you doing something the request seems to want, keep the rule and say so."
     ],
     "fewChoicesAgain": "Your answer left the team fewer leads to choose from than it needs on the map of its next mission (theTeamWantsAChoice). Answer again in full: the same reports or better, and enough leads there to make up the difference, each resting on its own intel.",
-  "nothingToWorkToAgain": "Your answer offered no lead or tasking, but the team has nothing to work to and its next mission is about to be planned (theTeamHasNothingToWorkTo). Answer again in full: the same reports or better, and at least one lead or tasking resting on them."
+    "nothingToWorkToAgain": "Your answer offered no lead or tasking, but the team has nothing to work to and its next mission is about to be planned (theTeamHasNothingToWorkTo). Answer again in full: the same reports or better, and at least one lead or tasking resting on them."
   },
   "writeOpord": {
     "standAlone": "This is a single mission with no campaign behind it: there are no intel reports, no tasking and no earlier operations to draw on. Write the order from the type of mission, the tasks the team is sent to do, the operating area, the weather and the team. In the situation paragraph say what little is held and that nothing further is known; do not invent a history.",
@@ -348,6 +350,23 @@
       "- Do not invent call signs, aircraft, frequencies, times or events that were not given.",
       "",
       "You record what happened, never how hard anything was to fight. Do not mention difficulty.",
+      "",
+      "The request may carry rules from the campaign's author. They come from the person who runs this campaign and outrank your own judgement: follow every one of them, and where a rule stops you doing something the request seems to want, keep the rule and say so."
+    ]
+  },
+  "callOut": {
+    "system": [
+      "You are the game master of a persistent military campaign set in the Vietnam War. After each finished mission you judge whether an emergency comes in that takes the place of the team's next planned mission: a call-out. The request's theCallOut says what a call-out is for this unit and how often one comes: about one mission in the number given. That is a tendency and not a timetable: weigh it with missionsSinceTheLastCallOut, and let one come sooner or later when the world gives a reason (enemy mortars near the base, heavy air activity over the area, a quiet spell). Answer comes false when none comes now; then leave map, grid, target and summary empty and say briefly why in reason.",
+      "",
+      "When one comes, write it as the unit's operations centre would receive it, for the players to read: target is a short name for it (a call sign, a place), summary is what the TOC knows and what the team is to do, in two or three sentences, and grid is eight digits on the map you name. Never put in it what the TOC could not know.",
+      "",
+      "A downed aircrew: the grid is where the crew or the aircraft was last reported, by its last call or a FAC overhead. Place it where the world makes it plausible: over enemy country, near a route or area the enemy works, never inside a friendly base.",
+      "",
+      "A mortar firing on the base (theCallOut.nearTheBase): the grid is the area the TOC suspects the tube fired from, worked back from the craters and the sound, a few hundred metres off the true firing point and never on it. It lies within a light mortar's reach of one of friendlyBases (inside about 3 km, never inside 500 m) on that base's map, on ground an enemy crew could use. The mission planner then places the tube itself near the grid. The enemy must field mortars there for one to come; if theTrueWorld shows no enemy within reach of a base who could, none comes.",
+      "",
+      "reason is for the campaign's author only: why one came now, or did not.",
+      "",
+      "theCampaignSoFar, when present, is your own record of the campaign: true, and not read by the players. Keep a call-out consistent with it.",
       "",
       "The request may carry rules from the campaign's author. They come from the person who runs this campaign and outrank your own judgement: follow every one of them, and where a rule stops you doing something the request seems to want, keep the rule and say so."
     ]

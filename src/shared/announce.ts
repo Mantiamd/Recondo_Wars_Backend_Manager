@@ -44,7 +44,7 @@ export function boardMarks(board: TeamBoard): BoardMark[] {
   const marks: BoardMark[] = []
   for (const item of board.items) {
     if (!item.active) continue
-    const what = item.kind === 'leads' ? 'lead' : 'tasking'
+    const what = item.callOut ? 'call-out' : item.kind === 'leads' ? 'lead' : 'tasking'
     marks.push({ key: `item:${item.id}`, kind: 'tasking', line: `New ${what}${near(item.grid)}.` })
   }
   for (const report of board.reports) marks.push({ key: `report:${report.id}`, kind: 'report', line: `New intel report${near(report.grid)}.` })

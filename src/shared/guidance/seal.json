@@ -106,8 +106,21 @@
     {
       "id": "listening-post",
       "label": "Listening post"
+    },
+    {
+      "id": "counter-mortar",
+      "label": "Mortar hunt (call-out)",
+      "needsSystems": ["mobileMortar", "poo"],
+      "callOutOnly": true
     }
   ],
+  "callOut": {
+    "about": "A call-out: an emergency that replaces the platoon's planned mission (the user's choice of 4 December 2026). The game master judges after each finished mission whether one comes, about oneIn missions in all. The platoon may answer it or say not tonight, and then another unit answers it off screen and the world shows what came of it.",
+    "missionType": "counter-mortar",
+    "oneIn": 9,
+    "nearBase": true,
+    "situation": "The base has been mortared. The tube is out there within range, at a firing point or with a crew that moves between firing points, and the platoon is sent out tonight to find it and destroy it before it fires again."
+  },
   "rules": {
     "maxActive": 5,
     "leadLifetimeCycles": 2,

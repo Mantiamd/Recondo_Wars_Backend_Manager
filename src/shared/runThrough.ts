@@ -12,7 +12,7 @@ import { isPatrol } from './guidance'
 
 export type Api = Pick<
   RwbmApi,
-  'aiView' | 'mission' | 'aiAdvanceWorld' | 'aiFindOpportunities' | 'aiDraftMission' | 'aiWriteOpord' | 'aiSetupCampaign' | 'aiEvaluateResults' | 'aiWriteBackstory' | 'aiWriteStory' | 'aiSettle' | 'closeMission' | 'ronMission'
+  'aiView' | 'mission' | 'aiAdvanceWorld' | 'aiFindOpportunities' | 'aiDraftMission' | 'aiWriteOpord' | 'aiSetupCampaign' | 'aiEvaluateResults' | 'aiWriteBackstory' | 'aiWriteStory' | 'aiCallOut' | 'aiSettle' | 'closeMission' | 'ronMission'
 >
 
 export interface RunResult {
@@ -24,6 +24,8 @@ export interface RunResult {
   campaign?: CampaignSummary
   // prepareMission only: the leads are in and the team must select one before the mission is planned (SEAL Teams).
   choose?: boolean
+  // prepareMission only: a call-out is waiting, and the team must answer it or leave it to another unit first.
+  callOut?: boolean
 }
 
 // The words of the campaign's profile used in what the player is told.
@@ -76,12 +78,17 @@ export async function prepareMission(api: Api, id: string, words: Words, say: (l
 
     if (ai.worldDue) await stage(api, id, say, 'Bringing the situation up to date… this can take a few minutes', () => api.aiAdvanceWorld(id))
 
+    // A call-out replaces the planned mission: the team answers it, or leaves it to another unit, before anything else.
+    if (view.callOut && !view.callOut.answered && view.mission.instructions.length === 0) {
+      return { ...(await done(true, `Call-out: ${view.callOut.target}. ${view.callOut.summary}`)), callOut: true }
+    }
+
     // Reports and a tasking are asked for when this team has none of its own. Another team's do not count. Where the
     // team picks its own mission from leads, also when it has fewer to choose from than the guidance wants; then a
     // failure does not stop it, since it has a lead to work to already.
     let mission = view
-    // A patrol has no lead or tasking behind it, so none is asked for.
-    const wanted = isPatrol(view.mission) ? false : view.choice ? view.choice.wanted > 0 : view.activeItems === 0
+    // A patrol has no lead or tasking behind it, so none is asked for; nor is one for a call-out the team answered.
+    const wanted = isPatrol(view.mission) || view.mission.callOut !== undefined ? false : view.choice ? view.choice.wanted > 0 : view.activeItems === 0
     if (wanted && view.mission.instructions.length === 0) {
       try {
         await stage(api, id, say, `The ${words.briefer} is going through the reports…`, () => api.aiFindOpportunities(id))
@@ -218,6 +225,12 @@ export async function closeCycle(api: Api, id: string, debrief: Debrief, say: (l
     } catch (e) {
       if (!(e instanceof Stopped)) throw e
       journal = ` The journal could not be written up: ${e.message} ${STORY_BY_HAND}`
+    }
+    // Last, whether an emergency comes in before the team's next mission. Nothing is lost if it fails.
+    try {
+      await stage(api, id, say, 'Checking the radio log…', () => api.aiCallOut(id))
+    } catch (e) {
+      if (!(e instanceof Stopped)) throw e
     }
     return { ok: true, message: `${head} The results and your debrief have been worked into the campaign.${journal}`, cost: await spentSince(api, id, before), campaign }
   } catch (e) {

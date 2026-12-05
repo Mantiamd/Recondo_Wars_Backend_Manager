@@ -1,10 +1,9 @@
 import type { PlaceForAi } from './terrainNames'
 import { WEATHER_LABELS } from './mission'
 import type { AiRequest, PlayerStory } from './aiJobs'
-import { isActive, type IntelReport, type MissionItem } from './briefing'
+import { callOutOf, isLiveItem, type IntelReport, type MissionItem } from './briefing'
 import { choiceLabel, isPatrol, type BriefingGuidance, type OrderFormat } from './guidance'
 import { mapLabel } from './maps'
-import catalog from './missionCatalog.json'
 import { firstCycleOf, formatGameTime, operatingArea, type Mission, type MissionBrief, type MissionInstruction } from './mission'
 import { faceOf } from './cast'
 import { faceSent } from './photos'
@@ -16,6 +15,8 @@ import prompts from './prompts.json'
 import { normalizeGrid } from './rw2/contract'
 import { systemFor } from './rw2/registry'
 import { find, nameOf, type WorldState } from './world'
+import { playerTask, isPlayerTask, PLAYER_TASKS } from './tasks'
+export { PLAYER_TASKS }
 
 // The mission brief (the OPORD): what the players are told before they go. The model writes it in the briefing
 // officer's voice from the players' own picture only. Its request is built without the enemy's true positions,
@@ -24,7 +25,6 @@ import { find, nameOf, type WorldState } from './world'
 // a coarse operating area.
 
 // The systems that are a task for the players, and how each is put to them.
-export const PLAYER_TASKS: Record<string, string> = catalog.playerTasks
 
 export interface BriefInput {
   campaign: { name: string; cycle: number; gameTime: string }
@@ -79,11 +79,12 @@ export function writeOpordRequest(input: BriefInput): AiRequest {
   const { mission, state, profile, guidance } = input
   const onMap = (map: unknown) => typeof map === 'string' && (map === '' || map.toLowerCase() === mission.map.toLowerCase())
   // Judged at the mission's first cycle, as the planner judged them (see isStale in briefing.ts).
-  const live = input.items.filter((m) => isActive(m, firstCycleOf(mission)))
+  const live = input.items.filter((m) => isLiveItem(m, firstCycleOf(mission)))
   // Leads: the one the team selected is this mission; the others still on offer are not.
   const selected = live.filter((m) => m.kind === 'leads' && m.status === 'accepted')
-  // A patrol has no lead or tasking behind it: the order is given none.
-  const open = isPatrol(mission) ? [] : selected.length > 0 ? selected : live
+  // A call-out replaces the planned mission: the order is given it alone. A patrol has no lead or tasking behind it.
+  const callOut = callOutOf(input.items, mission)
+  const open = callOut ? [callOut] : isPatrol(mission) ? [] : selected.length > 0 ? selected : live
   // The newest reports, and those the lead or tasking rests on.
   const behind = new Set(open.flatMap((m) => m.basis ?? []))
   const newest = [...input.reports].sort((a, b) => b.id - a.id)
@@ -100,8 +101,9 @@ export function writeOpordRequest(input: BriefInput): AiRequest {
     ...(mission.missionType ? { typeOfMission: choiceLabel(guidance.missionTypes, mission.missionType) } : {}),
     operatingArea: operatingArea(mission) ?? 'not set',
     whatTheTeamIsSentToDo: mission.instructions
-      .filter((i) => i.type in PLAYER_TASKS && !i.scenery)
-      .map((i) => ({ task: PLAYER_TASKS[i.type], what: systemFor('instruction', i.type)?.label ?? i.type, name: i.label, grid: normalizeGrid(i.grid) ?? '', ...whoOf(i) })),
+      .filter(isPlayerTask)
+      // A hunted target (a call-out's mortar) is known only by the area it is suspected in, never its own grid.
+      .map((i) => ({ task: playerTask(i)!, what: systemFor('instruction', i.type)?.label ?? i.type, name: i.label, grid: i.hunted ? (callOut?.grid ?? '') : (normalizeGrid(i.grid) ?? ''), ...(i.hunted ? { gridIs: 'the suspected area only: the team must find it' } : {}), ...whoOf(i) })),
     [profile.briefer.itemPlural]: open.map((m) => ({ type: choiceLabel(guidance.missionTypes, m.missionType), target: m.target, grid: m.grid, summary: m.summary, status: m.status })),
     weatherAndTimeOfDay: weather ? { weather: weather.defaultWeather, timeOfDay: weather.defaultTime } : 'not set',
     ...(mission.forecast ? { weatherForecast: mission.forecast.map((f, i) => ({ day: i + 1, weather: WEATHER_LABELS[f.weather] ?? f.weather, forecasterAdds: f.note })) } : {}),

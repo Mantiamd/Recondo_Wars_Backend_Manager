@@ -78,6 +78,8 @@ export interface BoardItem {
   response?: string
   // The reports it rests on, one line each: grade, age and subject (intelLines). Every report is on every board.
   intel?: string[]
+  // A call-out: an emergency that replaces the team's planned mission.
+  callOut?: true
 }
 
 export interface BoardReport {
@@ -243,6 +245,7 @@ export function teamBoard(sources: BoardSources, team: number, stamp: BoardStamp
       issuedCycle: item.cycle,
       ...(item.expiresCycle !== undefined ? { expiresCycle: item.expiresCycle } : {}),
       ...optional('response', item.response),
+      ...(item.callOut ? { callOut: true as const } : {}),
       ...(intelLines(item, sources.reports, { gameTime: inHand?.time ?? campaign.gameTime, cycle: leadCycle }).length > 0 ? { intel: intelLines(item, sources.reports, { gameTime: inHand?.time ?? campaign.gameTime, cycle: leadCycle }) } : {})
     })),
     reports: sources.reports.map((r) => ({
