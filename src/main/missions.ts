@@ -1,9 +1,11 @@
-import { copyFileSync, existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs'
+import { copyFileSync, createReadStream, existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs'
+import { createInterface } from 'node:readline'
 import { basename, dirname, join, resolve, sep } from 'node:path'
 import { app, BrowserWindow, dialog, ipcMain, type IpcMainInvokeEvent } from 'electron'
 import type { MissionResult } from '../shared/api'
 import { isCampaignId } from '../shared/campaign'
 import { isWorldName } from '../shared/maps'
+import { pickRptExport, RptExportReader } from '../shared/rw2/rptExport'
 import { MissionService, type MissionIo } from './missionService'
 import type { CampaignStore } from './storage/campaignStore'
 import type { MapStore } from './storage/mapStore'
@@ -83,6 +85,40 @@ export function registerMissionIpc(campaigns: CampaignStore, maps: MapStore, sna
   ipcMain.handle('missions:brief', (_event, id: unknown, brief: unknown) => (isCampaignId(id) ? service.setBrief(id, brief) : bad))
   ipcMain.handle('missions:reopen', (_event, id: unknown) => (isCampaignId(id) ? service.reopen(id) : bad))
   ipcMain.handle('missions:export', (_event, id: unknown, text: unknown) => (isCampaignId(id) ? service.acceptExport(id, text) : bad))
+  // The results from the server's RPT log instead of pasted text (RW_2 0.9.20 writes them there): the newest complete
+  // copy for this campaign and the mission in play. The log is only read, line by line, so a large one is fine.
+  ipcMain.handle('missions:exportFromRpt', async (event, id: unknown): Promise<MissionResult> => {
+    if (!isCampaignId(id)) return bad
+    const view = service.view(id)
+    if (!view) return bad
+    if (view.mission.status !== 'issued' && view.mission.status !== 'results') return { ok: false, message: 'There is no mission in play to take results for.' }
+    const local = process.env.LOCALAPPDATA ? join(process.env.LOCALAPPDATA, 'Arma 3') : undefined
+    const pick = await dialog.showOpenDialog(BrowserWindow.fromWebContents(event.sender)!, {
+      title: "Choose the host's RPT log from this session",
+      ...(local && existsSync(local) ? { defaultPath: local } : {}),
+      filters: [
+        { name: 'Arma log', extensions: ['rpt', 'log', 'txt'] },
+        { name: 'All files', extensions: ['*'] }
+      ],
+      properties: ['openFile']
+    })
+    const file = pick.filePaths[0]
+    if (pick.canceled || !file) return { ok: false, message: 'No log was chosen.', canceled: true }
+    const reader = new RptExportReader()
+    try {
+      const lines = createInterface({ input: createReadStream(file, { encoding: 'utf8' }), crlfDelay: Infinity })
+      for await (const line of lines) reader.push(line)
+    } catch (e) {
+      return { ok: false, message: `That log could not be read: ${(e as Error).message}` }
+    }
+    const found = pickRptExport(reader, id, view.mission.cycle)
+    if (!found.ok) return found
+    const result = service.acceptExport(id, found.copy.text)
+    if (!result.ok) return result
+    const what = found.copy.source === 'end' ? 'written at mission end' : found.copy.source === 'admin' ? 'written on #rwexport' : 'written during play'
+    const note = `Read the newest export in ${basename(file)} (copy ${found.copy.n}, ${what}).`
+    return { ...result, message: [note, result.message].filter(Boolean).join(' ') }
+  })
   ipcMain.handle('missions:close', (_event, id: unknown, debrief: unknown) => (isCampaignId(id) ? service.close(id, debrief) : bad))
   ipcMain.handle('missions:end', (_event, id: unknown, date: unknown) => (isCampaignId(id) ? service.setEndDate(id, date) : bad))
   ipcMain.handle('missions:workingTeam', (_event, id: unknown, team: unknown) => (isCampaignId(id) ? service.setWorkingTeam(id, team) : bad))

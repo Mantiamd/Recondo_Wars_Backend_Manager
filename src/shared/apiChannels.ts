@@ -23,6 +23,7 @@ export function makeApi(invoke: Invoke): RwbmApi {
     reopenMission: (id) => invoke('missions:reopen', id),
     setMissionBrief: (id, brief) => invoke('missions:brief', id, brief),
     pasteExport: (id, text) => invoke('missions:export', id, text),
+    exportFromRpt: (id) => invoke('missions:exportFromRpt', id),
     closeMission: (id, debrief) => invoke('missions:close', id, debrief),
     ronMission: (id, report) => invoke('missions:ron', id, report),
     takeCallOut: (id) => invoke('missions:takeCallOut', id),

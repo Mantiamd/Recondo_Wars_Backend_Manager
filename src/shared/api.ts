@@ -147,6 +147,8 @@ export interface RwbmApi {
   // Saves the mission brief after the user has edited it, or clears it with null.
   setMissionBrief: (id: string, brief: MissionBrief | null) => Promise<MissionResult>
   pasteExport: (id: string, text: string) => Promise<MissionResult>
+  // The same from the host's RPT log, picked in an open dialog (RW_2 0.9.20 or later writes the export there).
+  exportFromRpt: (id: string) => Promise<MissionResult>
   closeMission: (id: string, debrief: Debrief) => Promise<MissionResult>
   // Who goes out on the mission in hand: one team, and the people of it who go. Can be corrected until it closes.
   setMissionParty: (id: string, team: number, people: number[], support?: number[]) => Promise<MissionResult>

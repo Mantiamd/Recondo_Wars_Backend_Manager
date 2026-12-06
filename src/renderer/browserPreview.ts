@@ -249,6 +249,7 @@ export function installBrowserPreview(): void {
         if (m.mission.status !== 'issued') return 'Only a mission that is in play with no results yet can go back to a draft.'
         m.mission = { ...m.mission, status: 'draft' }
       }),
+    exportFromRpt: async (id) => missionStep(id, () => 'Not available in a browser preview: start the app with npm run dev.'),
     pasteExport: async (id, text) =>
       missionStep(id, (m, campaign) => {
         if (m.mission.status !== 'issued' && m.mission.status !== 'results') return 'There is no mission in play to take results for.'

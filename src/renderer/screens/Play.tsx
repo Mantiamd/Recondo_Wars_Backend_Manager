@@ -1065,6 +1065,14 @@ export function AfterAction({ campaign, onCampaign, onGo }: Props) {
     await reload()
     campaignChanged()
   }
+  // The same results from the host's RPT log (RW_2 0.9.20 or later writes them there).
+  const fromLog = async () => {
+    const result = await window.rwbm.exportFromRpt(campaign.id)
+    if (!result.ok) return setPasteNote(result.canceled ? undefined : { ok: false, text: result.message })
+    setPasteNote(result.message ? { ok: true, text: result.message } : undefined)
+    await reload()
+    campaignChanged()
+  }
   const after = async (result: RunResult | undefined) => {
     if (result?.campaign) onCampaign(result.campaign)
     if (result?.ok) {
@@ -1154,12 +1162,18 @@ export function AfterAction({ campaign, onCampaign, onGo }: Props) {
           When the session is over, an admin types <code>#rwexport</code> in Arma&apos;s chat. Copy all of the text from the window that opens and paste it here.
           Do this after every session, whether the team comes home or stays out. Pasting again replaces what was pasted before.
         </p>
+        <p className="muted">
+          Or choose the RPT log of the machine that hosted the mission (a dedicated server writes it in its profiles folder; on your own PC it is in{' '}
+          <code>%LOCALAPPDATA%\Arma 3</code>). With RW_2 0.9.20 or later the results are written there as the mission goes, so nobody has to remember{' '}
+          <code>#rwexport</code>; the app takes the newest.
+        </p>
         {hasResults && <p>Results received {new Date(mission.resultsPastedAt!).toLocaleString()}.</p>}
         <textarea rows={4} className="mono" value={paste} onChange={(e) => setPaste(e.target.value)} placeholder="Paste the #rwexport text here" />
         <div className="button-row">
           <button onClick={() => void save()} disabled={paste.trim() === ''}>
             {BUTTONS.results}
           </button>
+          <button onClick={() => void fromLog()}>{BUTTONS.resultsFromLog}</button>
         </div>
         <Message note={pasteNote} />
       </section>
