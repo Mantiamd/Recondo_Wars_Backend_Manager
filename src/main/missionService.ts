@@ -580,6 +580,11 @@ export class MissionService {
     })
   }
 
+  // Every day of every mission kept, oldest first: for the players' service records (shared/personnel.ts).
+  allMissions(campaignId: string): Mission[] {
+    return this.campaigns.withDb(campaignId, (db) => this.all(db))
+  }
+
   // Every mission as its newest day, for the operations map: with the after action report once the team is back
   // at base, and without it while the team is still out.
   operations(campaignId: string): { mission: Mission; report?: AfterActionReport }[] {

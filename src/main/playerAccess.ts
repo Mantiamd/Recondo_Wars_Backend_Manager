@@ -5,6 +5,7 @@ import type { DatabaseSync } from 'node:sqlite'
 import { ipcMain } from 'electron'
 import { announcement, ANNOUNCE_KINDS, boardMarks, FROM_THE_BOARD, headlines, type AnnounceKind } from '../shared/announce'
 import { teamBoard, teamBoards, type TeamBoard } from '../shared/board'
+import type { Personnel } from '../shared/personnel'
 import { cleanNewNote, cleanStrokes, cleanString, LIMITS } from '../shared/tocMap'
 import { cleanAnswers, questionsFor } from '../shared/debrief'
 import { mergeDebriefs, type PlayerDebrief } from '../shared/debriefMerge'
@@ -153,6 +154,9 @@ export interface PlayerAccessOptions {
   roster?: () => Roster
   // Each campaign team's patch from the roster, by the campaign's team id.
   patches?: (campaignId: string) => Record<number, string>
+  // The players' pages and The Wall (docs/PLAYER_PAGES_PROPOSAL.md), and each paired Discord account's /me line.
+  personnel?: (campaignId: string) => Personnel | undefined
+  meLines?: (campaignId: string) => Record<string, string>
   // Whether the bot has connected to Discord's gateway once, which Discord asks before it may send messages.
   gatewayMark?: { done(): boolean; mark(): void }
   openSocket?: OpenSocket
@@ -184,7 +188,9 @@ export class PlayerAccessService {
   private sources(id: string) {
     const sources = boardSources(this.campaigns, this.maps, this.missions, id)
     const patches = this.options.patches?.(id)
-    return sources && patches && Object.keys(patches).length > 0 ? { ...sources, patches } : sources
+    const personnel = this.options.personnel?.(id)
+    if (!sources) return sources
+    return { ...sources, ...(patches && Object.keys(patches).length > 0 ? { patches } : {}), ...(personnel ? { personnel } : {}) }
   }
 
   private codes(db: DatabaseSync): StoredCode[] {
@@ -925,11 +931,13 @@ export class PlayerAccessService {
       const place = settings.places[String(team.id)]
       if (place && settings.webhooks[String(team.id)]) channels[place.channel] = team.name
     }
-    const extra = { lookups, channels, ...(view.url ? { site: view.url } : {}), ...(publishedAt ? { publishedAt } : {}), ...(settings.app ? { discordKey: settings.app.publicKey } : {}) }
+    // /me: each paired Discord account's line (name, team, roles and counts; nothing of any mission).
+    const me = this.options.meLines?.(id) ?? {}
+    const extra = { lookups, channels, me, ...(view.url ? { site: view.url } : {}), ...(publishedAt ? { publishedAt } : {}), ...(settings.app ? { discordKey: settings.app.publicKey } : {}) }
     const sorted = (o: Record<string, unknown>) => Object.entries(o).sort(([a], [b]) => a.localeCompare(b))
     const print = createHash('sha256')
       .update(inbox.url)
-      .update(JSON.stringify([sorted(receipts), sorted(lookups), sorted(channels), extra.site ?? '', extra.publishedAt ?? '', extra.discordKey ?? '']))
+      .update(JSON.stringify([sorted(receipts), sorted(lookups), sorted(channels), sorted(me), extra.site ?? '', extra.publishedAt ?? '', extra.discordKey ?? '']))
       .digest('hex')
     if (print === sent) return
     const result = await configureInbox(inbox, receipts, this.options.inboxFetch, extra)

@@ -1,7 +1,9 @@
-import { useEffect, useRef, useState } from 'react'
-import type { RosterMemberView, RosterResult, RosterView } from '../../shared/roster'
+import { Fragment, useEffect, useRef, useState } from 'react'
+import type { Career } from '../../shared/personnel'
+import { PAGE_NOTES_LIMIT, ROLE_LENGTH, ROLES_LIMIT, type RosterMemberView, type RosterResult, type RosterView } from '../../shared/roster'
 import { RosterDiscord } from './RosterDiscord'
-import { makePatch, TeamPatch } from '../TeamPatch'
+import { makePatch, makePicture, TeamPatch } from '../TeamPatch'
+import { PlayerPicture } from '../PersonnelView'
 
 // The roster on the main menu (docs/ROSTER_PROPOSAL.md): the group's teams and members, kept on this PC and shared
 // by every campaign and single mission. A name or team changed here changes in every campaign the member is in
@@ -12,9 +14,13 @@ export function RosterScreen({ onBack }: { onBack: () => void }) {
   const [newTeam, setNewTeam] = useState('')
   const [newMember, setNewMember] = useState({ name: '', team: '' })
   const [showLeft, setShowLeft] = useState(false)
+  // The player whose page is open, and every player's record (worked out from the campaigns on this PC).
+  const [page, setPage] = useState<string>()
+  const [careers, setCareers] = useState<Record<string, Career>>({})
 
   useEffect(() => {
     void window.rwbm.roster().then(setView)
+    void window.rwbm.careers().then(setCareers)
   }, [])
 
   const run = async (call: () => Promise<RosterResult>, done?: () => void) => {
@@ -116,12 +122,14 @@ export function RosterScreen({ onBack }: { onBack: () => void }) {
               <th>Team</th>
               <th>Discord</th>
               <th>In campaigns</th>
+              <th>Page</th>
               <th />
             </tr>
           </thead>
           <tbody>
             {members.map((m) => (
-              <tr key={m.id} className={m.inGroup ? undefined : 'muted'}>
+              <Fragment key={m.id}>
+              <tr className={m.inGroup ? undefined : 'muted'}>
                 <td>
                   <input defaultValue={m.name} aria-label="Name" onBlur={(e) => e.target.value.trim() !== m.name && saveMember(m, { name: e.target.value })} />
                 </td>
@@ -138,6 +146,11 @@ export function RosterScreen({ onBack }: { onBack: () => void }) {
                 <td className="muted">{m.discordName || '—'}</td>
                 <td className="muted">{m.campaigns.length === 0 ? '—' : m.campaigns.map((c) => `${c.name} (${c.status})`).join(', ')}</td>
                 <td>
+                  <button className="link" onClick={() => setPage(page === m.id ? undefined : m.id)}>
+                    {page === m.id ? 'Close Page' : 'Edit Page'}
+                  </button>
+                </td>
+                <td>
                   <label title="Someone who has left keeps their place in old campaigns.">
                     <input type="checkbox" checked={m.inGroup} onChange={(e) => saveMember(m, { inGroup: e.target.checked })} /> In the group
                   </label>{' '}
@@ -148,6 +161,14 @@ export function RosterScreen({ onBack }: { onBack: () => void }) {
                   )}
                 </td>
               </tr>
+              {page === m.id && (
+                <tr>
+                  <td colSpan={6}>
+                    <PageEditor member={m} career={careers[m.id]} onSave={(change) => saveMember(m, change)} onPicture={(picture) => void run(() => window.rwbm.setPlayerPicture(m.id, picture))} onProblem={(text) => setMessage({ ok: false, text })} />
+                  </td>
+                </tr>
+              )}
+              </Fragment>
             ))}
           </tbody>
         </table>
@@ -178,6 +199,67 @@ export function RosterScreen({ onBack }: { onBack: () => void }) {
     </div>
   )
 }
+
+// A player's page (docs/PLAYER_PAGES_PROPOSAL.md): picture, roles and notes, which every player reads in every
+// campaign and on every board, and the record the app works out. The roster's own Notes are not on it.
+function PageEditor({ member, career, onSave, onPicture, onProblem }: {
+  member: RosterMemberView
+  career: Career | undefined
+  onSave: (change: Partial<RosterMemberView>) => void
+  onPicture: (picture: string | null) => void
+  onProblem: (text: string) => void
+}) {
+  const c = career?.counts
+  return (
+    <div className="person-page-head">
+      <div style={{ flex: 'none' }}>
+        <PlayerPicture src={member.picture || undefined} name={member.name} size={96} />
+        <div>
+          <PatchUpload
+            label={member.picture ? 'Change Picture' : 'Upload Picture'}
+            onPicked={(file) =>
+              void makePicture(file)
+                .then(onPicture)
+                .catch((error: unknown) => onProblem(error instanceof Error ? error.message : 'That picture could not be read.'))
+            }
+          />
+          {member.picture && (
+            <button className="link" onClick={() => onPicture(null)}>
+              Remove
+            </button>
+          )}
+        </div>
+      </div>
+      <div>
+        <label className="field">
+          Roles <span className="muted">(tags, separated by commas: up to {ROLES_LIMIT}, e.g. RTO, Medic, Point)</span>
+          <input
+            key={member.roles.join(',')}
+            defaultValue={member.roles.join(', ')}
+            maxLength={ROLES_LIMIT * (ROLE_LENGTH + 2)}
+            onBlur={(e) => {
+              const roles = e.target.value.split(',').map((r) => r.trim()).filter(Boolean)
+              if (roles.join(',') !== member.roles.join(',')) onSave({ roles })
+            }}
+          />
+        </label>
+        <label className="field">
+          Notes on the page <span className="muted">(every player can read these, on every board)</span>
+          <textarea key={member.pageNotes} defaultValue={member.pageNotes} rows={3} maxLength={PAGE_NOTES_LIMIT} onBlur={(e) => e.target.value.trim() !== member.pageNotes && onSave({ pageNotes: e.target.value })} />
+        </label>
+        {c && (
+          <p className="muted">
+            Record: {plural(c.missions, 'mission')}, {plural(c.days, 'day')} in the field, {plural(c.ronNights, 'RON night')}, {c.support} in support; wounded {c.wounded}×, killed {c.killed}×
+            {c.missing > 0 ? `, missing ${c.missing}×` : ''}; {career.campaigns} {career.campaigns === 1 ? 'campaign' : 'campaigns'}
+            {career.singles > 0 ? ` and ${career.singles} single ${career.singles === 1 ? 'mission' : 'missions'}` : ''}.
+          </p>
+        )}
+      </div>
+    </div>
+  )
+}
+
+const plural = (n: number, one: string) => `${n} ${n === 1 ? one : `${one}s`}`
 
 // A button that opens the file picker for a picture.
 function PatchUpload({ label, onPicked }: { label: string; onPicked: (file: File) => void }) {

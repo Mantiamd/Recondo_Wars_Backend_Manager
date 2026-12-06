@@ -151,7 +151,7 @@ export const WORLD: Record<WorldTable, TableDef> = {
     fields: [
       NAME,
       { key: 'rank', label: 'Rank', type: 'text', list: true },
-      { key: 'role', label: 'Role', type: 'text', list: true },
+      { key: 'role', label: 'Position', type: 'text', list: true, help: 'Their place in this campaign’s team (team leader, 1-0, RTO). Roles, the tags on their page, are kept on the roster.' },
       { key: 'team', label: 'Team', type: 'ref', ref: 'team', list: true },
       { key: 'status', label: 'Status', type: 'choice', choices: ['active', 'wounded', 'KIA', 'MIA', 'rotated out'], required: true, list: true },
       { key: 'notes', label: 'Notes', type: 'long' },

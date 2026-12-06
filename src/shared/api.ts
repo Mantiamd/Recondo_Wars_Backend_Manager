@@ -315,6 +315,11 @@ export interface RwbmApi {
   // by the campaign's team id.
   setTeamPatch: (teamId: string, patch: string | null) => Promise<RosterResult>
   teamPatches: (campaignId: string) => Promise<Record<number, string>>
+  // Player pages (docs/PLAYER_PAGES_PROPOSAL.md): a player's picture, every player's whole record by roster member,
+  // and the pages of everyone in a campaign with The Wall.
+  setPlayerPicture: (memberId: string, picture: string | null) => Promise<RosterResult>
+  careers: () => Promise<Record<string, import('./personnel').Career>>
+  personnel: (campaignId: string) => Promise<import('./personnel').Personnel | undefined>
   // A new code for each player, sent by Discord direct message; those it cannot reach are listed once to hand over.
   sendInvites: (campaignId: string, everyone: boolean) => Promise<InvitesResult>
   // The setup wizard (docs/PLAYER_ACCESS_SETUP_PROPOSAL.md section 3): its steps, the level chosen, and the Game

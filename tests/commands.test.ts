@@ -84,6 +84,18 @@ describe('slash commands, answered by the inbox', () => {
     expect((await command('spotrep', BRAVO)).data.content).toContain('[Send a spot report](https://me.github.io/team-boards/#spot)')
     for (const name of ['status', 'board', 'spotrep']) expect(JSON.stringify(await command(name, ALPHA))).not.toContain('SECRET')
   })
+
+  it('answers /me with the asker’s own line only, privately', async () => {
+    const MILLER = '300000000000000001'
+    await call('/config', JSON.stringify({ receipts: {}, discordKey: publicKey, site: 'https://me.github.io/team-boards/', me: { [MILLER]: '**PO2 Miller**, Alpha Squad. 3 missions.', 'not-an-id': 'dropped' } }), { Authorization: 'Bearer secret-key' })
+    const ask = async (user: object) => ((await (await discord({ type: 2, data: { name: 'me' }, channel_id: ALPHA, ...user })).json()) as { data: { content: string; flags: number } })
+    const own = await ask({ member: { user: { id: MILLER } } })
+    expect(own.data).toMatchObject({ content: '**PO2 Miller**, Alpha Squad. 3 missions. [Your page](https://me.github.io/team-boards/#people)', flags: 64 })
+    // In a DM Discord sends the user on its own.
+    expect((await ask({ user: { id: MILLER } })).data.content).toContain('PO2 Miller')
+    // Someone not paired learns nothing of anyone else.
+    expect((await ask({ member: { user: { id: '300000000000000002' } } })).data.content).toMatch(/^The Game Master has not paired your Discord account/)
+  })
 })
 
 const fakeCloudflare = (): CfFetch => async (url, init = {}) => {
@@ -171,7 +183,7 @@ describe('the app’s side of Discord and the scheduled run', () => {
     expect(done).toMatchObject({ ok: true, message: expect.stringContaining('/interactions'), view: { discord: { commands: { appId: APP, endpoint: expect.stringMatching(/workers\.dev\/interactions$/), install: expect.stringContaining(`client_id=${APP}`) }, hasBotToken: true } } })
     const put = calls.filter((c) => c.method === 'PUT').at(-1)!
     expect(put).toMatchObject({ url: `https://discord.com/api/v10/applications/${APP}/guilds/800000000000000001/commands`, auth: `Bot ${BOT}` })
-    expect((JSON.parse(put.body!) as { name: string }[]).map((c) => c.name)).toEqual(['board', 'status', 'spotrep'])
+    expect((JSON.parse(put.body!) as { name: string }[]).map((c) => c.name)).toEqual(['board', 'status', 'spotrep', 'me'])
     const config = JSON.parse(kv.data.get('config:receipts')!.value) as Record<string, unknown>
     expect(config).toMatchObject({ discordKey: KEY, channels: { [ALPHA]: 'Alpha Squad' }, site: 'https://me.github.io/team-boards/' })
     expect(Object.values(config.lookups as object)).toEqual(['Alpha Squad'])

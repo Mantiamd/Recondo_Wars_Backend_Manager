@@ -6,6 +6,7 @@ import { DESTROYED_THINGS, HOW_WORDS, questionsFor, type DebriefQuestion } from 
 import { choiceLabel, type BriefingGuidance } from './guidance'
 import { dayOf, firstCycleOf, formatGameTime, type Mission } from './mission'
 import { orderPhotos, photoViews } from './photos'
+import type { Personnel, ServiceCounts } from './personnel'
 import type { CampaignProfile } from './profiles'
 import { missionIsKnown, missionSheet, STANDING_SHEET, tocNotes, tocSheets, type MapString, type PinnedNote, type Stroke, type TocMapInfo, type TocNote, type TocOperation, type TocSheet } from './tocMap'
 import { BELIEF_STATUS_LABELS, nameOf, type FieldValue, type WorldState } from './world'
@@ -45,6 +46,8 @@ export interface BoardSources {
   patches?: Record<number, string>
   // The intelligence photo of a character face, as a data URL (src/main/portraits.ts); none when not given.
   portraits?: (face: string) => string | undefined
+  // The players' pages and The Wall (docs/PLAYER_PAGES_PROPOSAL.md), from the roster; none when not given.
+  personnel?: Personnel
 }
 
 export interface BoardStamp {
@@ -138,6 +141,32 @@ export interface BoardDebrief {
   hows: { id: string; label: string }[]
 }
 
+// A player's page on a board (docs/PLAYER_PAGES_PROPOSAL.md). Every board has everyone's: who they are, their roles
+// and page notes, and their record in counts. The missions by name are on their own team's board only, and only the
+// missions of that team, so nothing of one team's operations reaches another's board.
+export interface BoardPersonPage {
+  person: number
+  name: string
+  rank: string
+  team: string
+  position: string
+  status: string
+  picture?: string
+  roles: string[]
+  notes?: string
+  here: ServiceCounts
+  career: ServiceCounts & { campaigns: number }
+  missions?: { title: string; days: number; as: 'team' | 'support' }[]
+}
+
+// The pictures are on the pages already, so a board's Wall carries none.
+export interface BoardWallEntry {
+  name: string
+  team: string
+  killed: number
+  picture?: string
+}
+
 export interface TeamBoard {
   format: typeof BOARD_FORMAT
   version: number
@@ -160,6 +189,44 @@ export interface TeamBoard {
   debrief?: BoardDebrief
   // Where to send a spot report; inside the encryption, so only the team knows it.
   inbox?: string
+  // The players' pages and The Wall, when the roster gave them.
+  personnel?: BoardPersonPage[]
+  wall?: BoardWallEntry[]
+}
+
+const counts = (c: ServiceCounts): ServiceCounts => ({ missions: c.missions, days: c.days, ronNights: c.ronNights, support: c.support, wounded: c.wounded, killed: c.killed, missing: c.missing })
+
+// Everyone's page for one team's board: an allow-list of fields, the missions by name for that team's own people only.
+function personnelFor(sources: BoardSources, team: number): Pick<TeamBoard, 'personnel' | 'wall'> {
+  const given = sources.personnel
+  if (!given) return {}
+  const single = sources.state.team.length === 1
+  const ownMission = (m: { team?: number }) => m.team === team || (m.team === undefined && single)
+  return {
+    personnel: given.pages.flatMap((page) => {
+      const record = sources.state.person.find((p) => p.id === page.person)
+      if (!record) return []
+      const own = record.values.team === team
+      const missions = own ? page.here.missions.filter(ownMission).map((m) => ({ title: m.title, days: m.days, as: m.as })) : []
+      return [
+        {
+          person: page.person,
+          name: nameOf('person', record.values),
+          rank: text(record.values.rank),
+          team: page.here.team,
+          position: page.here.position,
+          status: page.here.status,
+          ...optional('picture', page.member?.picture),
+          roles: [...(page.member?.roles ?? [])],
+          ...optional('notes', page.member?.pageNotes),
+          here: counts(page.here.counts),
+          career: { ...counts(page.career.counts), campaigns: page.career.campaigns },
+          ...(missions.length > 0 ? { missions } : {})
+        }
+      ]
+    }),
+    wall: given.wall.map((w) => ({ name: w.name, team: w.team, killed: w.killed }))
+  }
 }
 
 // The order's photos, each an allow-list of fields with its image; none without images.
@@ -307,6 +374,7 @@ export function teamBoard(sources: BoardSources, team: number, stamp: BoardStamp
       entries: journal.entries.map((e) => ({ cycle: e.cycle, title: e.title, text: e.text, gameTime: e.gameTime }))
     },
     ...(stamp.inbox ? { inbox: stamp.inbox } : {}),
+    ...personnelFor(sources, team),
     ...(toDebrief ? { debrief: { mission: firstCycleOf(toDebrief), title: missionTitle(toDebrief), questions: questionsFor(campaign.profileId).filter((q) => !q.gameMasterOnly), things: DESTROYED_THINGS, hows: Object.entries(HOW_WORDS).map(([id, label]) => ({ id, label })) } } : {})
   }
 }

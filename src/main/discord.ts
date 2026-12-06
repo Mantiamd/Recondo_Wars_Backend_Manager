@@ -58,7 +58,8 @@ export async function webhookPlace(url: string, fetchImpl: DiscordFetch = fetch 
 export const SLASH_COMMANDS = [
   { name: 'board', description: "The address of your team's board", type: 1 },
   { name: 'status', description: "Reports waiting for the Game Master's app, and when the boards were last published", type: 1 },
-  { name: 'spotrep', description: 'Where to send a spot report', type: 1 }
+  { name: 'spotrep', description: 'Where to send a spot report', type: 1 },
+  { name: 'me', description: 'Your own page: your roles and your record', type: 1 }
 ]
 
 export const isAppId = (value: unknown): value is string => typeof value === 'string' && /^\d{15,25}$/.test(value)

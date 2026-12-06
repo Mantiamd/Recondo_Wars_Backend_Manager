@@ -90,7 +90,7 @@ async function start(): Promise<void> {
   // The Discord bot's token: app-wide, shared by the slash commands and the roster's invites.
   const discordBotStore = new KeyStore(join(dataDir, 'discord', 'bot.bin'), sealed)
   // The roster: one list of teams and members for every campaign (docs/ROSTER_PROPOSAL.md).
-  const roster = new RosterService(campaigns, new RosterStore(join(dataDir, 'roster.sqlite')), { botStore: discordBotStore })
+  const roster = new RosterService(campaigns, new RosterStore(join(dataDir, 'roster.sqlite')), { botStore: discordBotStore }, (id) => missions.allMissions(id))
   registerRosterIpc(roster)
   const access = registerIpc(campaigns, (id) => missions.workingTeamOf(id), (id) => missions.leadCycle(id), roster)
   registerTocMapIpc(campaigns, maps, missions, access)
@@ -114,6 +114,8 @@ async function start(): Promise<void> {
     discordBotStore,
     roster: () => roster.roster(),
     patches: (id) => roster.patchesFor(id),
+    personnel: (id) => roster.personnel(id),
+    meLines: (id) => roster.meLines(id),
     gatewayMark: { done: () => existsSync(gatewayFile), mark: () => writeFileSync(gatewayFile, new Date().toISOString()) },
     // The scheduled task starts this same program: the exe when packaged, electron.exe with the app's folder in dev.
     scheduler: new TaskScheduler({ exe: process.execPath, args: app.isPackaged ? [] : [app.getAppPath()] }),

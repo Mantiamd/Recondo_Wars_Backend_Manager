@@ -1791,3 +1791,65 @@ input.short {
 .callout-card h2 {
   margin-top: 0;
 }
+
+/* Player pages (docs/PLAYER_PAGES_PROPOSAL.md): the Personnel screen, the boards' Personnel and The Wall. */
+.player-picture {
+  object-fit: cover;
+  border: 1px solid #8a8370;
+  border-radius: 2px;
+  background: #d9d3c2;
+  flex: none;
+}
+.player-picture.empty {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: #6b6553;
+  font-weight: 600;
+}
+.person-cards {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-bottom: 12px;
+}
+.person-card {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  width: 140px;
+  padding: 8px;
+  text-align: center;
+  background: transparent;
+  color: inherit;
+  border: 1px solid #b9b19c;
+  border-radius: 3px;
+  cursor: pointer;
+}
+.person-card.open {
+  border-color: #3d5a2a;
+  box-shadow: 0 0 0 1px #3d5a2a;
+}
+.person-card-name {
+  font-weight: 600;
+}
+.person-page-head {
+  display: flex;
+  gap: 14px;
+  align-items: flex-start;
+}
+.person-page-head > div {
+  flex: 1;
+}
+.role-tag {
+  display: inline-block;
+  margin: 0 6px 4px 0;
+  padding: 1px 8px;
+  border: 1px solid #8a8370;
+  border-radius: 10px;
+  font-size: 0.85em;
+}
+.the-wall td {
+  vertical-align: middle;
+}

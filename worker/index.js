@@ -7,8 +7,9 @@
 //   POST /ack     deletes the reports the app has taken.
 //   POST /config  what the app tells it: where receipts go (per sign-in lookup, the team's name and Discord webhook),
 //                 which team each sign-in and each Discord channel belongs to, the boards' address and when they were
-//                 last published, and the Discord application's public key.
-//   POST /interactions  Discord's slash commands (/board, /status, /spotrep), answered from what the Worker holds;
+//                 last published, the Discord application's public key, and each paired Discord account's /me line
+//                 (the player's name, team, roles and record in counts; nothing of any mission).
+//   POST /interactions  Discord's slash commands (/board, /status, /spotrep, /me), answered from what the Worker holds;
 //                 each request is checked against the application's public key, as Discord requires.
 // A receipt names the kind and the team, never what the report says. The Worker cannot check a signature, so a
 // receipt says only that something arrived; the app still checks every one before taking it in.
@@ -83,7 +84,11 @@ async function answer(env, config, interaction) {
   if (!site) content = 'The Game Master has not published the team boards yet.'
   // Links are masked: Discord shows only their words.
   else if (name === 'board') content = `Open [${team ? `${team}'s board` : 'Team Boards'}](${site}) and sign in with your own code.`
-  else if (name === 'spotrep') content = `[Send a spot report](${site}#spot): sign in with your code; the form is under the board.`
+  else if (name === 'me') {
+    const user = (interaction.member && interaction.member.user) || interaction.user || {}
+    const line = typeof user.id === 'string' ? (config.me || {})[user.id] : undefined
+    content = line ? `${line} [Your page](${site}#people)` : `The Game Master has not paired your Discord account with the roster yet. [Team Boards](${site})`
+  } else if (name === 'spotrep') content = `[Send a spot report](${site}#spot): sign in with your code; the form is under the board.`
   else if (name === 'status') {
     if (!team) content = `Ask in your team's channel. [Team Boards](${site})`
     else {
@@ -209,10 +214,18 @@ export default {
         for (const [k, v] of Object.entries(given).slice(0, 500)) if (keyOk(k) && typeof v === 'string') out[k] = v.slice(0, 80)
         return out
       }
+      // /me lines are longer than names: up to 600 characters each, by Discord user id.
+      const lines = (map) => {
+        const out = {}
+        const given = map && typeof map === 'object' ? map : {}
+        for (const [k, v] of Object.entries(given).slice(0, 500)) if (/^\d{15,25}$/.test(k) && typeof v === 'string') out[k] = v.slice(0, 600)
+        return out
+      }
       const config = {
         receipts,
         lookups: names(body.lookups, (k) => k.length <= 100),
         channels: names(body.channels, (k) => /^\d{5,25}$/.test(k)),
+        me: lines(body.me),
         ...(typeof body.site === 'string' && /^https:\/\//.test(body.site) ? { site: body.site.slice(0, 300) } : {}),
         ...(typeof body.publishedAt === 'string' ? { publishedAt: body.publishedAt.slice(0, 40) } : {}),
         ...(typeof body.discordKey === 'string' && /^[0-9a-f]{64}$/i.test(body.discordKey) ? { discordKey: body.discordKey } : {})

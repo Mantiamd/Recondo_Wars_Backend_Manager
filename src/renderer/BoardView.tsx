@@ -3,6 +3,7 @@ import type { TeamBoard } from '../shared/board'
 import { MARK_LIMITS, MARK_PAPERS, MARK_PENS, markLength, thinLine, type MapMark, type MarkPoint } from '../shared/mapMark'
 import { fromSet, setsIn, tileOffset } from '../shared/mapSets'
 import { mapSheet, setSheet } from './mapImages'
+import { PersonnelPages, TheWall } from './PersonnelView'
 
 // A team's board as a player reads it. The same component is the Player Access try-out in the app and the players'
 // web page (src/web), so the try-out shows exactly what the players get.
@@ -862,6 +863,20 @@ export function BoardView({ board, onMark }: { board: TeamBoard; onMark?: SendMa
               <li key={q.id}>{q.question}</li>
             ))}
           </ol>
+        </section>
+      )}
+
+      {board.personnel && (
+        <section className="panel" id="people">
+          <h2>Personnel</h2>
+          <PersonnelPages pages={board.personnel} />
+        </section>
+      )}
+
+      {board.wall && (
+        <section className="panel" id="wall">
+          <h2>The Wall</h2>
+          <TheWall wall={board.wall} />
         </section>
       )}
 

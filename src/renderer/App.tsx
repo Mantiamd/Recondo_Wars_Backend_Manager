@@ -27,6 +27,7 @@ import { AiSettings } from './screens/Settings'
 import { SingleMissionShell } from './screens/SingleMission'
 import { TocMap } from './screens/TocMap'
 import { CampaignRecordScreen, UnitJournal } from './screens/Journal'
+import { PersonnelScreen } from './screens/Personnel'
 import { loadTheme, saveTheme, THEMES, type Theme } from './theme'
 
 function ThemePicker({ theme, onChange }: { theme: Theme; onChange: (theme: Theme) => void }) {
@@ -288,6 +289,8 @@ export function App() {
           <BriefingMissions campaign={campaign} profile={profile} mode={mode} title={screen.label} onShowOnMap={showOnMap} />
         ) : screen.id === 'tocmap' ? (
           <TocMap campaign={campaign} profile={profile} mode={mode} focus={mapFocus} onGo={go} />
+        ) : screen.id === 'personnel' ? (
+          <PersonnelScreen campaign={campaign} />
         ) : screen.id === 'journal' ? (
           <UnitJournal campaign={campaign} profile={profile} mode={mode} />
         ) : screen.id === 'record' ? (

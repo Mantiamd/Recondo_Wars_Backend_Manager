@@ -132,6 +132,8 @@ export type ReceiptConfig = Record<string, { team: string; hook: string; name?: 
 export interface InboxExtra {
   lookups?: Record<string, string>
   channels?: Record<string, string>
+  // /me: per Discord user id, the player's line (docs/PLAYER_PAGES_PROPOSAL.md).
+  me?: Record<string, string>
   site?: string
   publishedAt?: string
   discordKey?: string

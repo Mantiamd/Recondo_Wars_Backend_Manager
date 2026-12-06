@@ -32,6 +32,7 @@ export const SCREENS: ScreenDef[] = [
   { id: 'intel', group: 'Team Room', label: 'S-2 Shop', purpose: 'The enemy situation as your side holds it; submit spot reports.' },
   { id: 'intel-briefer', group: 'Team Room', parent: 'intel', briefer: 'reports', label: 'Briefer Reports', purpose: 'Graded intel reports from the briefing officer.' },
   { id: 'journal', group: 'Team Room', label: 'Unit Journal', purpose: 'The unit’s own record: the background you were briefed on and an entry for each mission.' },
+  { id: 'personnel', group: 'Team Room', label: 'Personnel', purpose: 'Every player’s page: picture, roles, notes and service record, and The Wall.' },
   { id: 'forces', group: 'Team Room', label: 'Task Organization', purpose: 'Teams and the people in them (add or remove a name at any time), bases and assets.' },
 
   { id: 'approvals', group: 'Game Master', label: 'Approvals', purpose: 'What the AI proposed and what became of it; run a step by hand.', devOnly: true },

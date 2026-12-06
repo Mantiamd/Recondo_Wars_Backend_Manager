@@ -18,6 +18,7 @@ import {
   type RosterView,
   suggestDiscordMatches,
   isPatch,
+  isPicture,
   type DiscordPerson,
   type DiscordStatus
 } from '../shared/roster'
@@ -26,6 +27,9 @@ import type { CampaignStore } from './storage/campaignStore'
 import type { RosterStore } from './storage/rosterStore'
 import { WorldStore, type ApplyResult } from './storage/worldStore'
 import type { KeyStore } from './ai/keyStore'
+import { statSync } from 'node:fs'
+import type { Mission } from '../shared/mission'
+import { campaignService, careerOf, serviceLine, serviceOf, wallOrder, type CampaignService, type Career, type Personnel } from '../shared/personnel'
 import { botApplication, botServers, installUrl, isBotToken, serverMembers, type DiscordFetch } from './discord'
 
 // The roster service (docs/ROSTER_PROPOSAL.md): the one list of teams and members, and keeping every campaign's
@@ -42,7 +46,9 @@ export class RosterService {
     private readonly campaigns: CampaignStore,
     private readonly store: RosterStore,
     // The Discord bot's token (app-wide, encrypted; shared with the slash commands) and the way to reach Discord.
-    private readonly discord: { botStore?: KeyStore; fetch?: DiscordFetch } = {}
+    private readonly discord: { botStore?: KeyStore; fetch?: DiscordFetch } = {},
+    // Every day of every mission of a campaign, for the players' service records (docs/PLAYER_PAGES_PROPOSAL.md).
+    private readonly missions?: (campaignId: string) => Mission[]
   ) {
     this.world = new WorldStore(campaigns)
   }
@@ -114,6 +120,99 @@ export class RosterService {
     for (const team of state.team) {
       const patch = teams.get(String(team.values.rosterTeam ?? ''))
       if (patch) out[team.id] = patch
+    }
+    return out
+  }
+
+  // A player's picture: a JPEG data URL made in the window (resized there), or null to take it off.
+  setPicture(id: unknown, picture: unknown): RosterResult {
+    const member = this.roster().members.find((m) => m.id === id)
+    if (!member) return { ok: false, message: 'That player could not be found.' }
+    if (picture !== null && !isPicture(picture)) return { ok: false, message: 'That picture could not be used. Try a PNG or JPG under a few megabytes.' }
+    this.store.saveMember({ ...member, picture: picture ?? '' })
+    return { ok: true, view: this.view() }
+  }
+
+  // --- Player pages (docs/PLAYER_PAGES_PROPOSAL.md) ----------------------------------------------------------------
+
+  // Each campaign file as last read into the service ledger (its size and time), so only a changed file is read again.
+  private readonly scanned = new Map<string, string>()
+
+  // Reads every campaign changed since it was last read into the service ledger. A campaign no longer on this PC
+  // keeps its part of each record; one that cannot be read now is read when it can be.
+  refreshService(now = new Date()): void {
+    if (!this.missions) return
+    for (const campaign of this.campaigns.list()) {
+      const file = this.campaigns.fileFor(campaign.id)
+      if (!file) continue
+      try {
+        const stat = statSync(file)
+        const stamp = `${stat.size}:${stat.mtimeMs}`
+        if (this.scanned.get(campaign.id) === stamp) continue
+        const state = this.world.state(campaign.id)
+        if (!state) continue
+        const records = campaignService(campaign, state, this.world.events(campaign.id), this.missions(campaign.id))
+        // A campaign with nobody linked writes nothing, so the ledger is not touched for every test campaign.
+        if (records.length > 0 || this.store.service().some((r) => r.record.campaign === campaign.id)) this.store.saveService(campaign.id, records, now)
+        this.scanned.set(campaign.id, stamp)
+      } catch {
+        // Read next time.
+      }
+    }
+  }
+
+  // Every player's whole record, by roster member.
+  careers(): Map<string, Career> {
+    this.refreshService()
+    const records = new Map<string, CampaignService[]>()
+    for (const { member, record } of this.store.service()) records.set(member, [...(records.get(member) ?? []), record])
+    return new Map(this.roster().members.map((m) => [m.id, careerOf(records.get(m.id) ?? [])]))
+  }
+
+  // The pages of everyone in one campaign, and The Wall. A person not linked to the roster has this campaign's record
+  // only, and no picture, roles or notes.
+  personnel(campaignId: unknown): Personnel | undefined {
+    if (!isCampaignId(campaignId)) return undefined
+    const campaign = this.campaigns.get(campaignId)
+    const state = campaign && this.world.state(campaignId)
+    if (!campaign || !state) return undefined
+    const events = this.world.events(campaignId)
+    const missions = this.missions?.(campaignId) ?? []
+    const careers = this.careers()
+    const roster = this.roster()
+    const members = new Map(roster.members.map((m) => [m.id, m]))
+    const teams = new Map(roster.teams.map((t) => [t.id, t.name]))
+    return {
+      pages: state.person.flatMap((p) => {
+        const here = serviceOf(campaign, state, events, missions, p.id)
+        if (!here) return []
+        const linked = memberOf(p)
+        const member = linked ? members.get(linked) : undefined
+        if (!member) return [{ person: p.id, here, career: careerOf([here]) }]
+        return [{ person: p.id, here, member: { id: member.id, name: member.name, picture: member.picture, roles: member.roles, pageNotes: member.pageNotes }, career: careers.get(member.id) ?? careerOf([here]) }]
+      }),
+      wall: roster.members
+        .filter((m) => m.inGroup)
+        .map((m) => ({ member: m.id, name: m.name, team: m.team ? (teams.get(m.team) ?? '') : '', killed: careers.get(m.id)?.counts.killed ?? 0, ...(m.picture ? { picture: m.picture } : {}) }))
+        .sort(wallOrder)
+    }
+  }
+
+  // /me in Discord: per paired Discord account of someone in the group, their line. In a campaign they are in, with
+  // the rank and team they have there.
+  meLines(campaignId: unknown): Record<string, string> {
+    const careers = this.careers()
+    const roster = this.roster()
+    const state = isCampaignId(campaignId) ? this.world.state(campaignId) : undefined
+    const teams = new Map(roster.teams.map((t) => [t.id, t.name]))
+    const out: Record<string, string> = {}
+    for (const m of roster.members) {
+      if (!m.discordId || !m.inGroup) continue
+      const person = state?.person.find((p) => memberOf(p) === m.id)
+      const rank = person && typeof person.values.rank === 'string' ? person.values.rank : ''
+      const team = person ? state!.team.find((t) => t.id === person.values.team) : undefined
+      const teamName = team ? String(team.values.name ?? '') : m.team ? (teams.get(m.team) ?? '') : ''
+      out[m.discordId] = serviceLine([rank, m.name].filter(Boolean).join(' '), teamName, m.roles, careers.get(m.id) ?? careerOf([]))
     }
     return out
   }
@@ -406,6 +505,9 @@ export function registerRosterIpc(service: RosterService): void {
   ipcMain.handle('roster:link', (_e, campaignId, answers) => service.link(campaignId, answers))
   ipcMain.handle('roster:add', (_e, campaignId, members, teams) => service.addToCampaign(campaignId, members, teams))
   ipcMain.handle('roster:discord', () => service.discordStatus())
+  ipcMain.handle('roster:setPicture', (_e, id, picture) => service.setPicture(id, picture))
+  ipcMain.handle('roster:careers', () => Object.fromEntries(service.careers()))
+  ipcMain.handle('roster:personnel', (_e, campaignId) => service.personnel(campaignId))
   ipcMain.handle('roster:setPatch', (_e, id, patch) => service.setPatch(id, patch))
   ipcMain.handle('roster:patches', (_e, campaignId) => service.patchesFor(campaignId))
   ipcMain.handle('roster:setBot', (_e, token) => service.setBotToken(token))

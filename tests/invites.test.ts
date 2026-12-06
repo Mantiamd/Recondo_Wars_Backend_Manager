@@ -18,7 +18,7 @@ import { suggestDiscordMatches, type RosterMember } from '../src/shared/roster'
 import { FakeGitHub } from './fakeGitHub'
 
 const BOT = 'MTEx.' + 'b'.repeat(60)
-const member = (id: string, name: string, discordId = ''): RosterMember => ({ id, name, team: null, notes: '', inGroup: true, discordName: '', discordId })
+const member = (id: string, name: string, discordId = ''): RosterMember => ({ id, name, team: null, notes: '', inGroup: true, discordName: '', discordId, picture: '', roles: [], pageNotes: '' })
 
 describe('pairing players with Discord accounts', () => {
   it('pairs a name with the one account that goes by it, and leaves the rest to choose', () => {

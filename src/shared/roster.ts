@@ -36,6 +36,31 @@ export interface RosterMember {
   // Their Discord account, once matched (docs/ROSTER_PROPOSAL.md section 5). Never written into a campaign.
   discordName: string
   discordId: string
+  // Their page (docs/PLAYER_PAGES_PROPOSAL.md), read by every player in every campaign and on every board: a picture
+  // (a small JPEG data URL, or ''), roles as plain tags, and notes written to be seen. `notes` above stays private.
+  picture: string
+  roles: string[]
+  pageNotes: string
+}
+
+// A player's picture is a JPEG of at most PICTURE_WIDTH by PICTURE_HEIGHT pixels, as a data URL no longer than
+// PICTURE_LIMIT characters: small, since every board carries every player's.
+export const PICTURE_WIDTH = 192
+export const PICTURE_HEIGHT = 240
+export const PICTURE_LIMIT = 60_000
+export const isPicture = (value: unknown): value is string => typeof value === 'string' && value.length <= PICTURE_LIMIT && /^data:image\/jpeg;base64,[A-Za-z0-9+/]+=*$/.test(value)
+
+// Roles are tags: at most ROLES_LIMIT, each at most ROLE_LENGTH characters, no two the same (any case).
+export const ROLES_LIMIT = 8
+export const ROLE_LENGTH = 30
+export const PAGE_NOTES_LIMIT = 2000
+export function cleanRoles(value: unknown): string[] {
+  const out: string[] = []
+  for (const role of Array.isArray(value) ? value : []) {
+    const tag = typeof role === 'string' ? role.replace(/\s+/g, ' ').trim().slice(0, ROLE_LENGTH) : ''
+    if (tag !== '' && !out.some((r) => same(r, tag))) out.push(tag)
+  }
+  return out.slice(0, ROLES_LIMIT)
 }
 
 export interface Roster {
@@ -97,7 +122,12 @@ export function cleanMember(input: unknown, roster: Roster): Checked<RosterMembe
       notes: text(i.notes, NOTES_LIMIT),
       inGroup: i.inGroup !== false,
       discordName: text(i.discordName ?? before?.discordName, 40),
-      discordId
+      discordId,
+      // The picture is changed only through its own call (setPicture); roles and page notes are kept when not given,
+      // since a name or team edit (here, a link or a campaign's edit) passes only some fields.
+      picture: before?.picture ?? '',
+      roles: i.roles === undefined ? (before?.roles ?? []) : cleanRoles(i.roles),
+      pageNotes: i.pageNotes === undefined ? (before?.pageNotes ?? '') : text(i.pageNotes, PAGE_NOTES_LIMIT)
     }
   }
 }

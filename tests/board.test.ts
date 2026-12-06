@@ -16,6 +16,7 @@ import { prepareMission, prepareReport } from '../src/shared/briefing'
 import { questionsFor } from '../src/shared/debrief'
 import { missionSheet, STANDING_SHEET } from '../src/shared/tocMap'
 import { newInstruction } from '../src/shared/mission'
+import { careerOf, serviceOf, type Personnel } from '../src/shared/personnel'
 
 const MAP = 'rtbf_tien_giang'
 const STAMP = { version: 7, publishedAt: '2026-11-24T18:30:00.000Z' }
@@ -122,6 +123,38 @@ describe('a team board', () => {
 
   const sources = (): BoardSources => boardSources(campaigns, maps, missions, id)!
   const boardOf = (team: number): TeamBoard => teamBoard(sources(), team, STAMP)!
+
+  it('shows every player’s page on every board, and the missions by name only on their own team’s', () => {
+    fill()
+    const state = world.state(id)!
+    const campaign = campaigns.get(id)!
+    const all = missions.allMissions(id)
+    const events = world.events(id)
+    const personnel: Personnel = {
+      pages: state.person.map((p) => {
+        const here = serviceOf(campaign, state, events, all, p.id)!
+        return { person: p.id, here, member: { id: 'aaaaaaaaaaaaaaaa', name: here.personName, picture: 'data:image/jpeg;base64,BBBB', roles: ['Point'], pageNotes: `${here.personName} reads the trail` }, career: careerOf([here]) }
+      }),
+      wall: [{ member: 'aaaaaaaaaaaaaaaa', name: 'Miller', team: 'Alpha Squad', killed: 1 }]
+    }
+    const s = { ...sources(), personnel }
+    const alpha = teamBoard(s, 1, STAMP)!
+    const bravo = teamBoard(s, 2, STAMP)!
+    for (const board of [alpha, bravo]) {
+      expect(board.personnel!.map((p) => [p.rank, p.name, p.roles, p.picture, p.here.missions])).toEqual([
+        ['PO2', 'Miller', ['Point'], 'data:image/jpeg;base64,BBBB', 1],
+        ['PO3', 'Ruiz', ['Point'], 'data:image/jpeg;base64,BBBB', 1]
+      ])
+      expect(board.wall).toEqual([{ name: 'Miller', team: 'Alpha Squad', killed: 1 }])
+      expect(JSON.stringify(board)).not.toContain('SECRET PERSON NOTE')
+    }
+    expect(alpha.personnel![0]!.missions).toEqual([{ title: 'ALPHA ORDER', days: 1, as: 'team' }])
+    expect(alpha.personnel![1]!.missions).toBeUndefined()
+    expect(bravo.personnel![0]!.missions).toBeUndefined()
+    expect(bravo.personnel![1]!.missions).toEqual([{ title: 'BRAVO ORDER', days: 1, as: 'team' }])
+    for (const word of ALPHA) expect(JSON.stringify(bravo), word).not.toContain(word)
+    for (const word of BRAVO) expect(JSON.stringify(alpha), word).not.toContain(word)
+  })
 
   it('carries nothing of the enemy or the game master, for any team', () => {
     fill()
