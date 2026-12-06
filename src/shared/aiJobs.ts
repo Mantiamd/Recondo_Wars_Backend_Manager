@@ -317,6 +317,14 @@ const entityView = (state: WorldState) =>
 
 // The game master's view: the whole truth and both sides' beliefs. Roles that must not see everything (the enemy
 // commander, later) get their own builders; fog of war comes from what is put in the prompt.
+// What RW_2's spawn lines say an instruction put on the ground (Mission.spawns), when the results were read from the
+// host's log: men and vehicles made, still there at the end, and why the rest went (RW_2's own reason words).
+function onTheGround(mission: Mission, id: string): { onTheGround?: { menAndVehiclesMade: number; stillThereAtTheEnd: number; gone: Record<string, number> } | 'nothing' } {
+  if (!mission.spawns) return {}
+  const s = mission.spawns.instructions.find((x) => x.id === id)
+  return { onTheGround: s ? { menAndVehiclesMade: s.spawned, stillThereAtTheEnd: s.remaining, gone: s.reasons } : 'nothing' }
+}
+
 export function evaluateResultsRequest(input: EvaluationInput): AiRequest {
   const { mission, state } = input
   const view = {
@@ -337,7 +345,15 @@ export function evaluateResultsRequest(input: EvaluationInput): AiRequest {
       // The players' own people as the debrief left them: who came back in what state.
       ...(mission.team !== undefined && find(state, 'team', mission.team) ? { theTeamThatWentOut: nameOf('team', find(state, 'team', mission.team)!.values) } : {}),
       rosterAfterTheDebrief: state.person.map((p) => ({ name: nameOf('person', p.values), rank: p.values.rank, status: p.values.status, ...(mission.party ? { wentOnTheMission: mission.party.includes(p.id) } : {}), ...(mission.support?.includes(p.id) ? { inSupportOfTheMission: true } : {}) })),
-      instructions: mission.instructions.map((i) => ({ id: i.id, system: i.type, name: i.label, grid: i.grid, troops: [i.faction, i.tier].filter(Boolean).join(' '), standsForEntityId: i.entity }))
+      instructions: mission.instructions.map((i) => ({
+        id: i.id,
+        system: i.type,
+        name: i.label,
+        grid: i.grid,
+        troops: [i.faction, i.tier].filter(Boolean).join(' '),
+        standsForEntityId: i.entity,
+        ...onTheGround(mission, i.id)
+      }))
     },
     results: input.results.map((r) => ({ id: r.id, fromThisMission: r.known, standsForEntityId: r.entity, fields: Object.fromEntries(r.fields) })),
     ...habitsView(input.teamHabits),

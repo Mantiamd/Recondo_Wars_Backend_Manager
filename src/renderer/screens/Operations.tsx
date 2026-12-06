@@ -24,6 +24,7 @@ import type { CampaignProfile } from '../../shared/profiles'
 import { campaignChanged } from '../Guide'
 import { BUTTONS } from '../../shared/guide'
 import { EvaluateResults } from './AiScreens'
+import { despawnWords } from '../../shared/rw2/spawnLines'
 import { BriefPanel } from './Brief'
 import { Busy } from '../Hourglass'
 
@@ -707,6 +708,7 @@ export function Operations({ campaign, profile, onCampaign }: { campaign: Campai
             )}
           </div>
 
+          <OnTheGround mission={view.mission} />
           {view.results.length > 0 && <EvaluateResults campaign={campaign} />}
           {view.results.length > 0 && (
             <>
@@ -857,6 +859,70 @@ export function Operations({ campaign, profile, onCampaign }: { campaign: Campai
           </details>
         </section>
       )}
+    </>
+  )
+}
+
+// What RW_2 actually put on the ground, from its spawn lines (Mission.spawns, set when the results are read from the
+// host's RPT). An instruction that made nothing was never reached, was skipped by RW_2, or is a system with no men or
+// vehicles of its own. The enemy's side: Mission Builder only.
+function OnTheGround({ mission }: { mission: Mission }) {
+  const spawns = mission.spawns
+  if (!spawns) {
+    return (
+      <p className="muted">
+        Read the results with <strong>{BUTTONS.resultsFromLog}</strong> to see here what RW_2 actually put on the ground for each instruction (RW_2 0.9.20 or
+        later).
+      </p>
+    )
+  }
+  const byId = new Map(spawns.instructions.map((s) => [s.id, s]))
+  const sent = new Set(mission.instructions.map((i) => i.id))
+  const others = spawns.instructions.filter((s) => !sent.has(s.id))
+  const none = mission.instructions.filter((i) => !byId.has(i.id)).length
+  return (
+    <>
+      <h2>On the ground</h2>
+      <p className="muted">
+        From RW_2&apos;s spawn lines in the log read {new Date(spawns.at).toLocaleString()}: the men and vehicles each instruction made, how many were still there
+        when the log ends, and why the rest went.
+        {none > 0 && ` ${none} made nothing: never reached, skipped by RW_2, or a system with no men or vehicles of its own.`}
+      </p>
+      <table>
+        <thead>
+          <tr>
+            <th>Instruction</th>
+            <th>Made</th>
+            <th>Still there</th>
+            <th>Gone</th>
+          </tr>
+        </thead>
+        <tbody>
+          {mission.instructions.map((i) => {
+            const s = byId.get(i.id)
+            return (
+              <tr key={i.id} className={s ? undefined : 'muted'}>
+                <td>
+                  {i.label || i.id} <span className="muted">({i.type})</span>
+                </td>
+                <td>{s ? s.spawned : 'nothing'}</td>
+                <td>{s ? s.remaining : ''}</td>
+                <td>{s ? despawnWords(s.reasons) : ''}</td>
+              </tr>
+            )
+          })}
+          {others.map((s) => (
+            <tr key={s.id}>
+              <td>
+                {s.id} <span className="muted">(not in this mission)</span>
+              </td>
+              <td>{s.spawned}</td>
+              <td>{s.remaining}</td>
+              <td>{despawnWords(s.reasons)}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
     </>
   )
 }

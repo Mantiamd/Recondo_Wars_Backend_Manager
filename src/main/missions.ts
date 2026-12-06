@@ -6,6 +6,7 @@ import type { MissionResult } from '../shared/api'
 import { isCampaignId } from '../shared/campaign'
 import { isWorldName } from '../shared/maps'
 import { pickRptExport, RptExportReader } from '../shared/rw2/rptExport'
+import { SpawnLineReader, summarizeSpawns } from '../shared/rw2/spawnLines'
 import { MissionService, type MissionIo } from './missionService'
 import type { CampaignStore } from './storage/campaignStore'
 import type { MapStore } from './storage/mapStore'
@@ -105,15 +106,22 @@ export function registerMissionIpc(campaigns: CampaignStore, maps: MapStore, sna
     const file = pick.filePaths[0]
     if (pick.canceled || !file) return { ok: false, message: 'No log was chosen.', canceled: true }
     const reader = new RptExportReader()
+    // RW_2's spawn lines for this mission's day, read in the same pass: what it actually put on the ground.
+    const spawnReader = new SpawnLineReader(id, view.mission.cycle)
     try {
       const lines = createInterface({ input: createReadStream(file, { encoding: 'utf8' }), crlfDelay: Infinity })
-      for await (const line of lines) reader.push(line)
+      for await (const line of lines) {
+        reader.push(line)
+        spawnReader.push(line)
+      }
     } catch (e) {
       return { ok: false, message: `That log could not be read: ${(e as Error).message}` }
     }
     const found = pickRptExport(reader, id, view.mission.cycle)
     if (!found.ok) return found
-    const result = service.acceptExport(id, found.copy.text)
+    const spawned = summarizeSpawns(spawnReader.result())
+    const spawns = spawned.length > 0 ? { at: new Date().toISOString(), instructions: spawned.map((s) => ({ id: s.instructionId, spawned: s.spawned, remaining: s.remaining, reasons: s.reasons })) } : undefined
+    const result = service.acceptExport(id, found.copy.text, new Date(), spawns)
     if (!result.ok) return result
     const what =
       found.copy.source === 'end'

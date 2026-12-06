@@ -1,5 +1,8 @@
 import { describe, expect, it } from 'vitest'
-import { readSpawnLines, silentInstructions, summarizeSpawns } from '../src/shared/rw2/spawnLines'
+import { evaluateResultsRequest } from '../src/shared/aiJobs'
+import { emptyMission, type Mission } from '../src/shared/mission'
+import { despawnWords, readSpawnLines, silentInstructions, summarizeSpawns } from '../src/shared/rw2/spawnLines'
+import { emptyWorldData } from '../src/shared/world'
 
 // Lines as RW_2 0.9.20 writes them (copied in shape from a dedicated-server run's RPT).
 const rpt = [
@@ -46,5 +49,31 @@ describe('RW_2 spawn and despawn lines', () => {
   it('reads quoted IDs', () => {
     const log = readSpawnLines(rpt, 'RW "Q" 7', 1)
     expect(log.byNetId.get('2:5')?.instructionId).toBe('My "odd" id')
+  })
+})
+
+describe('what spawned, for the game master', () => {
+  const mission = (spawns?: Mission['spawns']): Mission => ({
+    ...emptyMission(1, 'rtbf_tien_giang'),
+    instructions: [
+      { id: 'A1', type: 'areaPatrol', label: 'Patrol', grid: '04520873' },
+      { id: 'B2', type: 'camp', label: 'Camp', grid: '04600900' }
+    ] as Mission['instructions'],
+    ...(spawns ? { spawns } : {})
+  })
+  const ask = (m: Mission) => {
+    const req = evaluateResultsRequest({ campaign: { id: 'X', gameTime: '1968-02-01T06:00' }, mission: m, state: emptyWorldData().state, results: [], debrief: { hours: 0, notes: '' } } as unknown as Parameters<typeof evaluateResultsRequest>[0])
+    return JSON.parse(req.user.replace(/^[^{]*/, '')).mission.instructions as Record<string, unknown>[]
+  }
+
+  it('gives the evaluation what each instruction spawned, and nothing when the log was not read', () => {
+    const read = ask(mission({ at: '2026-12-06T10:00:00Z', instructions: [{ id: 'A1', spawned: 8, remaining: 0, reasons: { cache: 8 } }] }))
+    expect(read[0]!.onTheGround).toEqual({ menAndVehiclesMade: 8, stillThereAtTheEnd: 0, gone: { cache: 8 } })
+    expect(read[1]!.onTheGround).toBe('nothing')
+    expect(ask(mission()).every((i) => !('onTheGround' in i))).toBe(true)
+  })
+
+  it('puts the reasons in plain words', () => {
+    expect(despawnWords({ cache: 2, arrived: 5, brandNew: 1 })).toBe('arrived 5, cached (no players near) 2, brandNew 1')
   })
 })

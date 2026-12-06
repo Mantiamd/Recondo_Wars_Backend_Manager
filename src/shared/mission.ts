@@ -129,9 +129,20 @@ export interface Mission {
   // reported them (SQF array text, untouched; sensors.ts). Stamped by MissionService.issue from the campaign's
   // sensors and sent in the sensorSystem settings section; it also records which sensors this import carried.
   sensors?: string
+  // What RW_2 actually put on the ground this day, from its spawn lines in the host's RPT (spawnLines.ts), set when
+  // the results are read from the log (missions:exportFromRpt). Per instruction: men and vehicles made, how many were
+  // still there when the log ends, and why the rest went. An instruction with none made nothing. The enemy's side:
+  // shown in the Mission Builder and given to the game master's evaluation, never to a player view.
+  spawns?: MissionSpawns
   issuedAt?: string
   resultsAt?: string
   closedAt?: string
+}
+
+export interface MissionSpawns {
+  // When the log was read.
+  at: string
+  instructions: { id: string; spawned: number; remaining: number; reasons: Record<string, number> }[]
 }
 
 export interface ForecastDay {
@@ -282,7 +293,7 @@ export function nextDay(mission: Mission, doc: ExportDocument | undefined, cycle
   const emplaced = emplacedFrom(doc)
   // Likewise the RON saves: only the ones made that day are in its export, and RW_2 never exports a save again.
   const ronSaves = ronSavesFrom(doc)
-  const { issuedAt: _i, resultsAt: _r, closedAt: _c, ron: _ron, unfinished: _u, nightWorked: _n, emplaced: _e, ronSaves: _s, sensors: _sn, ...rest } = mission
+  const { issuedAt: _i, resultsAt: _r, closedAt: _c, ron: _ron, unfinished: _u, nightWorked: _n, emplaced: _e, ronSaves: _s, sensors: _sn, spawns: _sp, ...rest } = mission
   return withWeather({ ...rest, cycle, status: 'draft', day: dayOf(mission) + 1, firstCycle: firstCycleOf(mission), notes: '', instructions, ...(emplaced ? { emplaced } : {}), ...(ronSaves ? { ronSaves } : {}), ...(night ? { time: night.time, nightHours: night.hours } : {}) }, night?.time)
 }
 

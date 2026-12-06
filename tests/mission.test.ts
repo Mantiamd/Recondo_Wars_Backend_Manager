@@ -22,6 +22,7 @@ import {
   campaignIdProblem,
   missionFileCampaignId,
   newInstruction,
+  nextDay,
   type Mission,
   type MissionContext
 } from '../src/shared/mission'
@@ -261,6 +262,21 @@ describe('the manual loop', () => {
     mkdirSync(mod, { recursive: true })
     writeFileSync(join(mod, 'mission.sqm'), '')
     expect(service.setFolder(id, 'rtbf_tien_giang', mod)).toMatchObject({ ok: false, message: expect.stringContaining('never writes to') })
+  })
+
+  it('keeps what RW_2 put on the ground when the results are read from the log', () => {
+    ready()
+    service.issue(id, at(2))
+    const spawns = { at: at(3).toISOString(), instructions: [{ id: 'camp_1_1', spawned: 6, remaining: 2, reasons: { cache: 4 } }] }
+    expect(service.acceptExport(id, exportText(1, campResult), at(3), spawns)).toMatchObject({ ok: true, mission: { status: 'results', spawns } })
+    // A paste of other results keeps what the log found.
+    expect(service.acceptExport(id, exportText(1, campResult.replace('["kia",3]', '["kia",4]')), at(4))).toMatchObject({ ok: true, mission: { spawns } })
+    // The same results read again from a later log bring the newer spawns.
+    const newer = { ...spawns, instructions: [{ id: 'camp_1_1', spawned: 7, remaining: 0, reasons: { cache: 7 } }] }
+    const again = service.acceptExport(id, exportText(1, campResult.replace('["kia",3]', '["kia",4]')), at(5), newer)
+    expect(again).toMatchObject({ ok: true, message: expect.stringContaining('already saved'), mission: { spawns: newer } })
+    // The next day starts with none of its own.
+    expect(nextDay(service.view(id)!.mission, undefined, 2).spawns).toBeUndefined()
   })
 
   it('runs a whole cycle: issue, results, debrief, close', () => {

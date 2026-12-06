@@ -1,0 +1,30 @@
+{
+  "_about": "Ground checks over a replay recording (groundChecks.ts, docs/RW2_REPLAY_RECORDER_IDEA.md). Numbers are first guesses, to be tuned on the trial recording.",
+  "wet": {
+    "seconds": 10,
+    "_seconds": "How long a man on foot or a land vehicle must stay in water before it is reported.",
+    "systemsAllowed": [],
+    "_systemsAllowed": "Systems whose men may stand in water (none yet: a man in a boat is mounted, and mounted men are never judged)."
+  },
+  "stuck": {
+    "minutes": 5,
+    "metres": 15,
+    "graceSeconds": 60,
+    "playersWithinMetres": 300,
+    "_": "A unit of a moving system that stays within `metres` of one spot for `minutes`, after `graceSeconds` from its spawn, with no player within `playersWithinMetres` (a halt in contact is not stuck).",
+    "moving": {
+      "areaPatrol": { "minutes": 5 },
+      "footPatrol": { "minutes": 10, "_": "Its waypoints may carry pauses." },
+      "convoy": { "minutes": 4 },
+      "logisticsRoute": { "minutes": 8, "_": "Loading and handoffs stop it for a while." },
+      "boatRoute": { "minutes": 4 },
+      "civilianTrailPatrol": { "minutes": 8 },
+      "civilianTraffic": { "minutes": 4 },
+      "mountedQrf": { "minutes": 4, "afterMoving": true },
+      "reinforcements": { "minutes": 4, "afterMoving": true },
+      "tracker": { "minutes": 6, "afterMoving": true }
+    },
+    "_afterMoving": "Systems that wait for a call are judged only once they have moved `startMetres` from where they spawned.",
+    "startMetres": 50
+  }
+}

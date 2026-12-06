@@ -135,3 +135,29 @@ export function summarizeSpawns(log: SpawnLog): InstructionSummary[] {
 export function silentInstructions(log: SpawnLog, instructionIds: string[]): string[] {
   return instructionIds.filter((id) => !log.instructions.has(id))
 }
+
+// Plain words for RW_2's despawn reasons, for the Game Master's screens.
+export const DESPAWN_WORDS: Record<string, string> = {
+  cache: 'cached (no players near)',
+  leave: 'left the map',
+  arrived: 'arrived',
+  handoff: 'handed on',
+  caDespawn: 'villagers sent home',
+  lrDespawn: 'Logistics Route cleared',
+  despawn: 'traffic removed',
+  done: 'traffic done',
+  stuckFar: 'stuck far from players',
+  deleted: 'deleted alive',
+  corpse: 'body removed',
+  acRelease: 'gunners released',
+  pack: 'mortar packed up',
+  unsprung: 'ambush never sprung',
+  leftover: 'Logistics Route leftovers',
+  guard: 'guard removed'
+}
+
+export const despawnWords = (reasons: Record<string, number>): string =>
+  Object.entries(reasons)
+    .sort((a, b) => b[1] - a[1])
+    .map(([r, n]) => `${DESPAWN_WORDS[r] ?? r} ${n}`)
+    .join(', ')

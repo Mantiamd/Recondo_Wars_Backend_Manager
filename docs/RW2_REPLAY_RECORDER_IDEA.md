@@ -131,6 +131,9 @@ timeline for the AI's evaluation, and a debrief pre-filled from the team's own t
 
 Built on the app side (6 December 2026): the spawn-line reader (`src/shared/rw2/spawnLines.ts`), the RPT checks in
 every e2e session's report (`src/shared/e2e/rptChecks.ts`), and `--record <Drewski toolkit folder>` for local and server
-runs through `-MissionHook` (`docs/E2E_TESTS.md`). Step 1's trial is the next Arma run asked of the E2E session.
+runs through `-MissionHook` (`docs/E2E_TESTS.md`). Step 1's trial is the next Arma run asked of the E2E session. Also built: the spawn lines read in normal play into
+`Mission.spawns` (Mission Builder's On the ground, and the evaluation), and the Wet and Stuck checks over plain tracks
+(`src/shared/groundChecks.ts`, thresholds in `groundChecks.json`, first guesses); what remains is the reader that turns
+the recording into tracks, then wiring the findings into the e2e report.
 
 Every Arma run still waits for the user's go.

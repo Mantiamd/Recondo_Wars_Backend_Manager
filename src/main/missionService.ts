@@ -38,6 +38,7 @@ import {
   resultRows,
   type Mission,
   type MissionContext,
+  type MissionSpawns,
   type ResultRow
 } from '../shared/mission'
 import { checkExport, readExport, type ExportDocument } from '../shared/rw2/exportDocument'
@@ -784,8 +785,9 @@ export class MissionService {
   }
 
   // Takes the text pasted from the #rwexport window. A later paste for the same cycle replaces the earlier one;
-  // every paste is kept in the exchange log.
-  acceptExport(campaignId: string, text: unknown, now = new Date()): MissionResult {
+  // every paste is kept in the exchange log. Read from the host's RPT, it also brings what RW_2 put on the ground
+  // (spawns, from its spawn lines); a paste keeps what an earlier read of the log found.
+  acceptExport(campaignId: string, text: unknown, now = new Date(), spawns?: MissionSpawns): MissionResult {
     if (typeof text !== 'string' || text.trim() === '') return fail('Paste the text from the #rwexport window first.')
     if (text.length > 10 * 1024 * 1024) return fail('This text is too large to be an export.')
     const trimmed = text.trim()
@@ -800,7 +802,12 @@ export class MissionService {
       if (hasErrors(all)) return all.find((i) => i.level === 'error')!.message
       const hash = sha(trimmed)
       const last = db.prepare("SELECT sha256 FROM exchange_log WHERE cycle = ? AND direction = 'export' ORDER BY id DESC LIMIT 1").get(mission.cycle) as { sha256: string } | undefined
-      if (last?.sha256 === hash) return 'This is the same export that is already saved.'
+      if (last?.sha256 === hash) {
+        if (!spawns) return 'This is the same export that is already saved.'
+        this.store(db, { ...mission, spawns }, now)
+        message = 'These results were already saved; what RW_2 put on the ground was read from the log.'
+        return
+      }
       db.prepare("INSERT INTO exchange_log (cycle, direction, at, sha256, text, note) VALUES (?, 'export', ?, ?, ?, ?)").run(
         mission.cycle,
         now.toISOString(),
@@ -808,7 +815,7 @@ export class MissionService {
         trimmed,
         all.map((i) => i.message).join(' ')
       )
-      this.store(db, { ...mission, status: 'results', resultsAt: now.toISOString() }, now)
+      this.store(db, { ...mission, status: 'results', resultsAt: now.toISOString(), ...(spawns ? { spawns } : {}) }, now)
       const sensors = sensorsFrom(doc)
       if (sensors) {
         const latest = Number((db.prepare('SELECT MAX(id) AS id FROM event').get() as { id: number | null }).id ?? 0)
