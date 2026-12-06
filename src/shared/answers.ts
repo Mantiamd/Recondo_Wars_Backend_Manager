@@ -344,8 +344,11 @@ function buildStages(drafted: DraftedStage[], ctx: AnswerContext): { stages: Sqf
     if (LEGS.includes(type)) {
       const from = placeOf(d.from)
       const to = placeOf(d.to)
-      if (from) pairs.push(['from', (stage.from = from)])
-      // A leg followed by a stash or drop ends at that stop; RW_2 ignores its `to` there and warns, so none is sent.
+      // A leg that follows a stash or drop starts at that stop, and one followed by a stash or drop ends there; RW_2
+      // ignores its `from` or `to` there and warns (fn_lrStages), so none is sent.
+      const prev = drafted[i - 1]
+      const startsAtStop = prev !== undefined && !LEGS.includes(String(prev.type))
+      if (from && !startsAtStop) pairs.push(['from', (stage.from = from)])
       const next = drafted[i + 1]
       const endsAtStop = next !== undefined && !LEGS.includes(String(next.type))
       if (to && !endsAtStop) pairs.push(['to', (stage.to = to)])

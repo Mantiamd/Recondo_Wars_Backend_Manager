@@ -166,7 +166,9 @@ function airLines(mission: Mission, air: AirKills): string[] {
   if (civilians.length > 0) lines.push(`Air support${callsigns(civilians.flatMap((m) => m.by))} killed ${plural(sum(civilians), 'civilian')}.`)
   if (air.destroyed.length > 0) {
     const kinds = air.destroyed.map((d) => (d.classname && thingOfClass(d.classname)) || UNKNOWN)
-    const what = [...new Set(kinds)].map((k) => countOf(k, kinds.filter((x) => x === k).length)).join(', ')
+    // A vehicle or object the wreck table does not know is named only as a target.
+    const named = (k: string, n: number) => (k === UNKNOWN ? (n === 1 ? '1 target' : `${n} targets`) : countOf(k, n))
+    const what = [...new Set(kinds)].map((k) => named(k, kinds.filter((x) => x === k).length)).join(', ')
     lines.push(`Air support${callsigns(air.destroyed.map((d) => d.by).filter(Boolean))} destroyed ${what}.`)
   }
   return lines

@@ -235,6 +235,8 @@ interface Session {
 }
 
 interface Report {
+  // --call-out leave: the call-outs left to another unit that a world turn was seen to take (kept across a resume).
+  callOutsTaken?: number[]
   runId: string
   started: string
   finished?: string
@@ -667,8 +669,6 @@ async function main(): Promise<number> {
 
   // ---- The missions, as a loop over the mission's own state, so a run picks up wherever it stopped.
   let take = opt.take
-  // --call-out leave: the call-out left to another unit, until a world turn has taken it.
-  let leftCallOut: number | undefined
   for (let guard = 0; guard < 50; guard++) {
     const view = (await api.mission(id))!
     const m = view.mission
@@ -723,11 +723,15 @@ async function main(): Promise<number> {
         }
         let prepared = await stage(`Mission ${missionNo}: reports, tasking, plan and order`, (say) => prepareMission(api, id, words, say))
         // A call-out left to another unit before this mission: the world turn just run should have taken it.
-        if (leftCallOut !== undefined) {
+        // Read from the campaign itself, so a resumed run checks it too.
+        if (opt.callOut === 'leave') {
           const b = await api.getBriefing(id)
-          const left = b.ok ? b.briefing.missions.find((m) => m.id === leftCallOut) : undefined
-          report.setup.push({ level: left?.callOut?.handledElsewhere === 'done' ? 'pass' : 'warn', what: `Mission ${missionNo}: call-out #${leftCallOut} left to another unit is ${left?.callOut?.handledElsewhere === 'done' ? 'taken by the world turn' : `still ${left?.callOut?.handledElsewhere ?? 'missing'} (taken at the next full world turn)`}.` })
-          if (left?.callOut?.handledElsewhere === 'done') leftCallOut = undefined
+          for (const left of b.ok ? b.briefing.missions.filter((m) => m.callOut?.handledElsewhere) : []) {
+            const taken = left.callOut!.handledElsewhere === 'done'
+            if (taken && (report.callOutsTaken ?? []).includes(left.id)) continue
+            report.setup.push({ level: taken ? 'pass' : 'info', what: `Mission ${missionNo}: call-out #${left.id} left to another unit is ${taken ? 'taken by the world turn' : 'still pending (taken at the next full world turn)'}.` })
+            if (taken) report.callOutsTaken = [...(report.callOutsTaken ?? []), left.id]
+          }
           save()
         }
         // --call-out leave: the test team says Not Tonight, and gets its ordinary mission instead.
@@ -735,7 +739,6 @@ async function main(): Promise<number> {
           const view = await api.mission(id)
           const left = await api.notTonight(id)
           if (!left.ok) return stop(`Mission ${missionNo}: Not Tonight was refused: ${left.message}`)
-          leftCallOut = view?.callOut?.id
           report.setup.push({ level: 'pass', what: `Mission ${missionNo}: a call-out came in (${view?.callOut?.missionType}, "${view?.callOut?.target}" at ${view?.callOut?.grid}); the team said Not Tonight.` })
           save()
           prepared = await stage(`Mission ${missionNo}: reports, tasking, plan and order after Not Tonight`, (say) => prepareMission(api, id, words, say))

@@ -92,6 +92,18 @@ describe('Logistics Route', () => {
     expect(stages[5]).toContainEqual(['to', 'edge'])
   })
 
+  it('a leg that starts at a stash or drop sends no "from" (2026-12-06 SOG run: RW_2 warned that it ignores it)', () => {
+    const { mission, dropped } = draft([{ system: 'logisticsRoute', faction: 'vc', stages: [leg('boat', 'edge', null, ['00600279']), stop('stash', '00880304'), leg('carry', '00880304', '00950330'), leg('truck', '00950330', null), stop('drop', '01200410'), leg('truck', '01200410', 'edge')] }])
+    expect(dropped).toEqual([])
+    const stages = parseSqf(mission.instructions[0]!.extra.stages!) as [string, unknown][][]
+    expect(stages[2]!.some(([k]) => k === 'from')).toBe(false)
+    expect(stages[5]!.some(([k]) => k === 'from')).toBe(false)
+    // A hand-over between two legs keeps it, and so does the first leg's edge.
+    expect(stages[3]).toContainEqual(['from', '00950330'])
+    expect(stages[0]).toContainEqual(['from', 'edge'])
+    expect(errors(mission)).toEqual([])
+  })
+
   it('one that would not run is left out and said why, and the mission check finds it in one built by hand', () => {
     expect(draft([{ system: 'logisticsRoute', stages: [leg('carry', 'edge', 'edge')] }]).dropped[0]).toMatch(/must start with a boat or truck leg from the map edge/)
     expect(stagesProblem([{ type: 'truck', from: 'edge' }, { type: 'stash', grid: '1' }, { type: 'drop', grid: '2' }, { type: 'truck', to: 'edge' }])).toMatch(/two stops in a row/)

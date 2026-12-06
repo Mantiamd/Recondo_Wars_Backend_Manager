@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs'
+import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { afterActionReport, airKillsFrom, mergeReports, prisonersFrom, prisonersTaken, taskingOutcome } from '../src/shared/afterAction'
 import { debriefPrefill, questionsFor } from '../src/shared/debrief'
@@ -113,5 +115,30 @@ describe('RW_2 air and prisoners results', () => {
     const air = rows.find((r) => r.id === 'air')!
     expect(air.known).toBe(false)
     expect(air.fields.find(([k]) => k === 'destroyed')![1]).toContain('destroy_3_1')
+  })
+})
+
+// The export of RW_2's own Arma test of 0.9.19 (probe_airprisoners_ded1, 5 December 2026), rebuilt from the server
+// log: real shapes, with `by` a list in the men rows and one name in the destroyed rows. RW_2 noted the pilot's bomb
+// kills of a foot patrol were missing from it, so its counts are not complete; the shapes are what is tested.
+describe('RW_2’s own export of 0.9.19', () => {
+  const doc = readExport(readFileSync(join(__dirname, 'fixtures', 'rw2-0.9.19-air-prisoners-export.txt'), 'utf8')).doc!
+  it('reads its air and prisoners results', () => {
+    expect(airKillsFrom(doc)).toEqual({
+      men: [
+        { from: 'L06_DS_Cache', count: 1, by: ['Alpha 1-2'] },
+        { from: 'RWP_retroCaller', count: 1, by: ['Alpha 1-1'] },
+        { from: 'RWP_retroNoShooter', count: 1, by: ['Alpha 1-1'] }
+      ],
+      destroyed: [{ from: 'RWP_retroTruck', classname: 'O_Truck_02_covered_F', grid: '04230411', by: 'Alpha 1-1' }]
+    })
+    expect(prisonersFrom(doc)).toEqual([{ grid: '03060713', by: 'Alpha 1-1' }])
+  })
+
+  it('tells the team what it did in plain words, a vehicle the wreck table does not know as a target', () => {
+    const report = afterActionReport(emptyMission(1, MAP), doc)
+    expect(report.air).toEqual(['Air support (Alpha 1-2, Alpha 1-1) killed 3 enemy soldiers.', 'Air support (Alpha 1-1) destroyed 1 target.'])
+    expect(report.prisoners).toEqual(['An enemy soldier taken at 03060713 was brought into base by Alpha 1-1.'])
+    expect(prisonersTaken(report)).toBe(1)
   })
 })
