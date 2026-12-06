@@ -7,7 +7,7 @@
 // bare after the RPT's time prefix (" 1:23:45 RW Spawn ..."). Each ID is SQF str: outer quotes, any " inside doubled.
 // An uncache or respawn makes new units and so new Spawn lines. Reasons (RW_2's docs/USER_GUIDE.md, "Spawn and
 // despawn lines"): cache, leave, arrived, handoff, caDespawn, lrDespawn, despawn, done, stuckFar, deleted, corpse,
-// acRelease, pack, unsprung, leftover, guard; any later one is kept as written. Nothing is logged after mission end.
+// acRelease, pack, unsprung, stash, leftover, guard; any later one is kept as written. Nothing is logged after mission end.
 //
 // This is the key a replay recording is read through (docs/RW2_REPLAY_RECORDER_IDEA.md): the recorder logs each
 // unit's netId, so a recorded unit belongs to the instruction whose Spawn line named that netId. Units RW_2 does not
@@ -22,7 +22,7 @@ const unquote = (s: string) => s.replace(/""/g, '"')
 
 export type DespawnReason =
   | 'cache' | 'leave' | 'arrived' | 'handoff' | 'caDespawn' | 'lrDespawn' | 'despawn' | 'done' | 'stuckFar'
-  | 'deleted' | 'corpse' | 'acRelease' | 'pack' | 'unsprung' | 'leftover' | 'guard' | string
+  | 'deleted' | 'corpse' | 'acRelease' | 'pack' | 'unsprung' | 'stash' | 'leftover' | 'guard' | string
 
 // One unit's life as the lines tell it. Times are the RPT's own clock in seconds (it runs past 24 h as hours), or
 // undefined when a line had no time prefix.
@@ -152,6 +152,7 @@ export const DESPAWN_WORDS: Record<string, string> = {
   acRelease: 'gunners released',
   pack: 'mortar packed up',
   unsprung: 'ambush never sprung',
+  stash: 'boat left at the stash',
   leftover: 'Logistics Route leftovers',
   guard: 'guard removed'
 }

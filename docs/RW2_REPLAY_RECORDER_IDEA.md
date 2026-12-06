@@ -110,7 +110,8 @@ timeline for the AI's evaluation, and a debrief pre-filled from the team's own t
     Waterway Ambience.
   - `RW Site` is not built.
   - Later still (not yet run in Arma): despawn reasons `unsprung` (Near Ambush group deleted before springing),
-    `leftover` (Logistics Route leftovers) and `guard` (Logistics Route guard removed or too far). RW_2's
+    `leftover` (Logistics Route leftovers) and `guard` (Logistics Route guard removed or too far); then `stash` (a
+    Logistics Route boat deleted once its crew is out at the stash, logged as `deleted` before). RW_2's
     `docs/USER_GUIDE.md` ("Spawn and despawn lines") holds the full list.
   - Parsing: Spawn and Despawn lines are written with `diag_log text`, bare after the RPT time prefix
     (` 1:23:45 RW Spawn ...`). Each ID is SQF `str`: strip the outer quotes and turn `""` into `"`. The `RWT HOOK`

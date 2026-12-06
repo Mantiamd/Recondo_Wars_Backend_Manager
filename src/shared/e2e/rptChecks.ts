@@ -43,6 +43,10 @@ export interface RptCheckInput {
   recorded: boolean
 }
 
+// The export with its game clock (["time","hh:mm"]) left out: RW_2 writes a copy when a result changes, not when the
+// clock moves, so the newest copy's clock is usually a minute or two behind the export at the end.
+const withoutClock = (text: string) => text.trim().replace(/\["time","\d{1,2}:\d{2}"\],?/g, '')
+
 export interface RptCheckResult {
   checks: RptCheck[]
   spawns: SpawnLog
@@ -68,6 +72,8 @@ export function rptChecks(input: RptCheckInput): RptCheckResult {
     if (!parsed.doc) checks.push({ level: 'fail', what: `${base}, but it does not read as an export.`, detail: parsed.issues.map((i) => i.message).join('\n') })
     else if (input.runnerExport === undefined) checks.push({ level: 'pass', what: `${base}; it reads as an export.` })
     else if (input.runnerExport.trim() === copy.text.trim()) checks.push({ level: 'pass', what: `${base}; it is the same as the runner's own export.` })
+    else if (withoutClock(input.runnerExport) === withoutClock(copy.text))
+      checks.push({ level: 'pass', what: `${base}; it is the same as the runner's own export apart from the game clock (RW_2 does not write a copy for a clock tick).` })
     else
       checks.push({
         level: 'warn',

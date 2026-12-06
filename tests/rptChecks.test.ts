@@ -38,6 +38,13 @@ describe('the e2e RPT checks', () => {
     expect(text).toContainEqual(expect.stringMatching(/^fail: The run was recorded, but the RPT has no BAR1 lines/))
   })
 
+  it('passes a copy whose only difference is the game clock', () => {
+    const timed = (t: string) => EXPORT.replace('["results",[]]', `["results",[["ron",[["type","ron"],["time","${t}"]]]]]`)
+    const clockRpt = block(1, timed('06:01')).join('\n')
+    const text = levels(rptChecks({ rpt: clockRpt, campaignId: ID, cycle: 1, sent: [], runnerExport: timed('06:03'), recorded: false }).checks)
+    expect(text).toContainEqual(expect.stringMatching(/^pass: .*apart from the game clock/))
+  })
+
   it('says so when the log has no export or spawn lines', () => {
     const text = levels(rptChecks({ rpt: ' 1:00:00 nothing', campaignId: ID, cycle: 1, sent: [], recorded: false }).checks)
     expect(text).toContainEqual(expect.stringMatching(/^warn: RW_2's export copies in the RPT: This log has no export/))
