@@ -98,10 +98,14 @@ timeline for the AI's evaluation, and a debrief pre-filled from the team's own t
   - Logged from `RW_fnc_tagFrom`, the first time a man or vehicle is tagged. An uncache or respawn makes new units,
     so it gives new Spawn lines. A man handed between Logistics Route stages keeps the first stage's ID. Only men and
     non-Man vehicles are listed: no animals or compositions.
-  - No Spawn line (unmatched): the Bright Light pilot, the Kit Carson scout, HVT/POW captives, Smarter AA gunners,
-    and an uncrewed vehicle or mortar tube no tagged man sits in or is assigned to.
+  - Later the same day (format unchanged, not yet run in Arma): the Bright Light pilot, HVT/POW captives, Kit
+    Carson, AI Crew gunners (ID of the `aiCrew` instruction) and each Mobile Mortar tube (a new tube, and a new
+    Spawn line, at every firing position) are logged too, with no `RW_from` tag, so air and prisoner results do not
+    change. New despawn reasons: `acRelease` (AI Crew gunners removed) and `pack` (a mortar tube taken down).
+  - Still no Spawn line (unmatched): an uncrewed vehicle no tagged man sits in or is assigned to.
   - Untagged helpers that Wet and Stuck must ignore: `C_Soldier_VR_F` targets created at [0,0,0] (Near Ambush
-    suppression, Tracker), the Mobile Mortar probe gunner, and animals from Land Animals and Waterway Ambience.
+    suppression, Tracker), the Mobile Mortar probe gunner and its brief probe tube, and animals from Land Animals and
+    Waterway Ambience.
   - `RW Site` is not built.
   - Parsing: Spawn and Despawn lines are written with `diag_log text`, bare after the RPT time prefix
     (` 1:23:45 RW Spawn ...`). Each ID is SQF `str`: strip the outer quotes and turn `""` into `"`. The `RWT HOOK`
