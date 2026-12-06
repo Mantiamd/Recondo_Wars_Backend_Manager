@@ -677,7 +677,8 @@ export function Operations({ campaign, profile, onCampaign }: { campaign: Campai
           <h1>Results</h1>
           <p className="muted">
             Play the mission. When it is over, an admin types <code>#rwexport</code> in Arma&apos;s chat; copy all of the text from the window that opens and
-            paste it here. Pasting again later replaces what was pasted before.
+            paste it here. Pasting again later replaces what was pasted before. Or read them from the host&apos;s RPT log (RW_2 0.9.20 or later writes them there
+            as the mission goes; the newest copy is taken).
           </p>
           <textarea rows={4} className="mono" value={paste} onChange={(e) => setPaste(e.target.value)} placeholder="Paste the #rwexport text here" />
           <div className="button-row">
@@ -688,6 +689,16 @@ export function Operations({ campaign, profile, onCampaign }: { campaign: Campai
               disabled={paste.trim() === ''}
             >
               Save Results
+            </button>
+            <button
+              className="secondary"
+              onClick={async () => {
+                const result = await window.rwbm.exportFromRpt(campaign.id)
+                if (!result.ok && result.canceled) return
+                take(result, 'Results saved.')
+              }}
+            >
+              {BUTTONS.resultsFromLog}
             </button>
             {view.mission.status === 'issued' && (
               <button className="secondary" onClick={async () => take(await window.rwbm.reopenMission(campaign.id), 'Back to a draft. Write the file again when it is ready.')}>

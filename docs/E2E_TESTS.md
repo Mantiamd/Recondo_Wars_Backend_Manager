@@ -136,6 +136,25 @@ apply: run it only when the user asks, with someone in a BLUFOR slot. The test p
 hurt, and nobody fights, so a real session with several players in contact will load the server more. The figures
 are for comparing systems and catching changes that make one heavier.
 
+## RW_2's own lines in the RPT, and recording (`--record`)
+
+Every Arma session's report (local or server) also reads RW_2 0.9.20's own lines from the host's RPT
+(`src/shared/e2e/rptChecks.ts`):
+
+- **The export copies** (`RW EXPORT`), picked as After Action's **Read the Server Log…** picks them. On a local run the
+  newest copy is compared with the runner's `rw_export.txt`. A warning means results changed after the last copy, so
+  a host reading the log would miss them.
+- **Spawn and despawn lines** (`RW Spawn` / `RW Despawn`, read by `src/shared/rw2/spawnLines.ts`): men and vehicles
+  per instruction, why they went, sent instructions with no line, and lines naming an instruction that was not sent.
+
+`--record <Drewski toolkit folder>` (or `DREWSKI_REPLAY_PATH`) puts the Drewski Replay recorder into each mission
+copy, through RW_2's runner hook (`test-run.ps1 -MissionHook`, the hook script is written to the run folder as
+`record-hook.ps1`), so the host's RPT holds a recording (`BAR1|` lines). It works with `--game rw2` and
+`rw2-server`. The report counts the recorder's lines and how many of the netIds it names match a spawn line.
+Nothing of the toolkit is bundled. The `.aar.gz` and the replay PBO are made from the kept RPT with the toolkit's
+`Convert-Replay.ps1`. The recorder adds load, so a recorded run's performance figures are not for ranking. The ground
+checks (Wet, Stuck and the rest, `docs/RW2_REPLAY_RECORDER_IDEA.md`) are written once a real recording is in hand.
+
 ## Directives: scripted outcomes
 
 Nobody fights in an unattended run, so the driver tells the game what to "make happen"

@@ -39,6 +39,7 @@ import { checkExport, readExport } from '../../shared/rw2/exportDocument'
 import { FIXED_RESULT_IDS } from '../../shared/rw2/contract'
 import { systemFor } from '../../shared/rw2/registry'
 import { directivesFor, EXIT_CODES, expectedAfter, NO_RESULT, parseRpt, resultsFromRpt, runFolderOf, simulateGame, writeDirectives, type Directive, type HarnessResults, type RptRun } from '../../shared/e2e/harness'
+import { recordHookScript, rptChecks } from '../../shared/e2e/rptChecks'
 import { analysePerf, judgeRow, parsePerf, perfMarkdown, perfRowName, type PerfAnalysis } from '../../shared/e2e/perf'
 import { perfCoverage, perfDraft, perfMapOf, type PerfCoverage } from '../../shared/e2e/perfMission'
 import { compositionsIn } from '../../shared/compositions'
@@ -113,6 +114,10 @@ interface Options {
   // --set-ron: the test player sets a RON at the end of each day a night out follows (the runner's `ron` directive)
   // and answers "Move Team to RON?" on the next day (`ronmove`), so the RON saves are tested across the night.
   setRon: boolean
+  // --record <Drewski toolkit folder>: install the Drewski Replay recorder into each mission copy through RW_2's
+  // runner hook (test-run.ps1 -MissionHook), so the host's RPT holds a recording (docs/RW2_REPLAY_RECORDER_IDEA.md).
+  // A recorded run's performance figures are not for ranking. The folder may also be given as DREWSKI_REPLAY_PATH.
+  record?: string
   // --call-out [leave]: the game master is told to send a call-out after every finished mission (CALL_OUT_TEST_KEY);
   // the test team answers each, or with `leave` says Not Tonight and the driver checks the next world turn took it.
   // A SEAL campaign is given a home base at the map's centre if it has none, since a mortar hunt needs one.
@@ -184,6 +189,7 @@ function options(argv: string[]): Options {
     emplace: flag('emplace'),
     sensor: flag('sensor'),
     setRon: flag('set-ron'),
+    record: flag('record') ? resolve(arg('record') && !arg('record')!.startsWith('--') ? arg('record')! : (process.env.DREWSKI_REPLAY_PATH ?? '')) : undefined,
     callOut: flag('call-out') ? (arg('call-out') === 'leave' ? 'leave' : 'answer') : undefined,
     time: /^\d{2}:\d{2}$/.test(arg('time') ?? '') ? arg('time') : undefined,
     loadInterval: Number(arg('load-interval')) >= 60 ? Number(arg('load-interval')) : undefined,
@@ -267,6 +273,7 @@ function markdown(r: Report): string {
   lines.push(`- Game: **${gameName[r.options.game] ?? r.options.game}**`)
   lines.push(`- Campaign: ${r.campaignName ?? '-'} (${r.campaignId ?? '-'}), ${r.options.profile} vs ${r.options.aggressor} on ${(r.options.maps ?? [r.options.map]).join(', ')}${(r.options.maps ?? []).length > 1 ? ` (${r.options.maps.length} maps in one campaign)` : ''}`)
   lines.push(`- Started ${r.started}, finished ${r.finished ?? '-'}`)
+  if (r.options.record) lines.push(`- **Recorded** with the Drewski Replay recorder (${r.options.record}): the recorder adds load, so this run's performance figures are not for ranking.`)
   lines.push(`- AI cost: $${r.totalCost.toFixed(2)} (cap $${r.options.cap})`)
   lines.push(`- Checks: ${count('pass')} pass, ${count('fail')} fail, ${count('warn')} warn, ${count('info')} info`)
   if (r.stopped) lines.push('', `**The run stopped early:** ${r.stopped}`)
@@ -468,6 +475,16 @@ async function main(): Promise<number> {
   }
   const python = findPython()
   const canStaticCheck = existsSync(staticCheck) && /--import/.test(readFileSync(staticCheck, 'utf8')) && python !== undefined
+  // --record: the hook that installs the recorder into each mission copy.
+  let missionHook: string | undefined
+  if (opt.record !== undefined && (opt.game === 'rw2' || opt.game === 'rw2-server') && !opt.handoff && !opt.take) {
+    const installer = join(opt.record, 'recorder', 'Install-Recorder.ps1')
+    if (!opt.record || !existsSync(installer)) return stop(`--record needs the Drewski Replay toolkit folder (with recorder\Install-Recorder.ps1): --record <folder>, or DREWSKI_REPLAY_PATH. Not found: ${installer}`)
+    if (!/MissionHook/.test(readFileSync(runner, 'utf8'))) return stop("RW_2's runner takes no -MissionHook yet, so the recorder cannot be put into the mission copy.")
+    missionHook = join(runDir, 'record-hook.ps1')
+    writeFileSync(missionHook, recordHookScript(installer))
+    if (!opt.resume) report.setup.push({ level: 'info', what: `Recording with the Drewski Replay recorder from ${opt.record} (RW_2's runner hook installs it into each mission copy).` })
+  } else if (opt.record !== undefined && !opt.resume) report.setup.push({ level: 'warn', what: '--record works only with --game rw2 or rw2-server; nothing is recorded.' })
   if (!opt.resume) report.setup.push({ level: 'info', what: canStaticCheck ? `RW_2's static check will check each import (${python}).` : "RW_2's static check cannot check a single import yet (no --import option, or no Python); skipped." })
 
   // The campaign in play: set below for a campaign run, by perfRun for a performance run. issueSession and playIssued
@@ -1171,6 +1188,10 @@ async function main(): Promise<number> {
     // Each contact is there to set off the instruction at its grid (perfMission.ts puts it there).
     const contactFor = Object.fromEntries(s.directives.filter(([v]) => v === 'contact').flatMap(([, grid]) => mission.instructions.filter((i) => i.grid === grid).slice(0, 1).map((i) => [grid, { id: i.id, type: i.type }])))
     s.perf = analysePerf(parsePerf(rptText), contactFor)
+    // RW_2's own lines in the host's RPT: the export copies After Action reads, the spawn lines, and the recording.
+    if (opt.game !== 'simulated') {
+      for (const c of rptChecks({ rpt: rptText, campaignId: id, cycle: mission.cycle, sent: sentIds, runnerExport: fileExport, recorded: missionHook !== undefined }).checks) check(c.level, c.what, c.detail)
+    }
     if (s.perf.source !== 'none') {
       const r = s.perf.run
       check('info', `Server performance (${s.perf.source === 'runner' ? "runner's samples" : 'Performance Monitor, rough'}): FPS average ${r.fpsAvg ?? '-'}, lowest ${r.fpsMin ?? '-'}, at most ${r.peakAi ?? '-'} AI and ${r.peakVehicles ?? '-'} vehicles.`)
@@ -1486,6 +1507,7 @@ async function main(): Promise<number> {
     if (extraMinutes > 0) args.push('-TimeoutMin', String(10 + Math.ceil(0.5 * count) + extraMinutes))
     if (opt.noBuild) args.push('-NoBuild')
     if (opt.preset) args.push('-Preset', opt.preset)
+    if (missionHook) args.push('-MissionHook', missionHook)
     log(`  Starting RW_2's runner (about ${Math.round(3 + 0.5 * count)} min or more): ${rid}`)
     const out = await new Promise<{ code: number; stdout: string }>((done) => {
       const child = spawn('powershell.exe', args, { cwd: opt.rw2, windowsHide: true })
@@ -1516,6 +1538,7 @@ async function main(): Promise<number> {
     if (opt.noBuild) args.push('-NoBuild')
     const prepared = spawnSync('powershell.exe', args, { cwd: opt.rw2, encoding: 'utf8', windowsHide: true })
     writeFileSync(join(folder, 'runner_stdout.txt'), `${prepared.stdout ?? ''}\n${prepared.stderr ?? ''}`)
+    if (missionHook) args.push('-MissionHook', missionHook)
     const runFolder = runFolderOf(prepared.stdout ?? '')
     if (prepared.status !== 0 || !runFolder || !existsSync(runFolder)) return { problem: `RW_2's runner could not prepare the mission (exit ${prepared.status}). See runner_stdout.txt.` }
     const missionName = readdirSync(runFolder).find((n) => n.toLowerCase().endsWith(`.${world.toLowerCase()}`) && statSync(join(runFolder, n)).isDirectory())

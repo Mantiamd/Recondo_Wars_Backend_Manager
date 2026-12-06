@@ -129,4 +129,8 @@ timeline for the AI's evaluation, and a debrief pre-filled from the team's own t
 3. Ground checks in the run report, starting with Wet and Stuck.
 4. Later, the same checks on real sessions' recordings, Game Master only.
 
+Built on the app side (6 December 2026): the spawn-line reader (`src/shared/rw2/spawnLines.ts`), the RPT checks in
+every e2e session's report (`src/shared/e2e/rptChecks.ts`), and `--record <Drewski toolkit folder>` for local and server
+runs through `-MissionHook` (`docs/E2E_TESTS.md`). Step 1's trial is the next Arma run asked of the E2E session.
+
 Every Arma run still waits for the user's go.
