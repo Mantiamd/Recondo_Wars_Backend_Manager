@@ -8,8 +8,9 @@
 //
 //   npm run portraits -- "<folder with the rw_portrait_*.png files>"
 //
-// Framing, as shares of the screenshot (defaults: the whole height, centred, 4:5 wide):
-//   CROP_TOP=0 CROP_HEIGHT=1 CROP_CENTRE_X=0.5 npm run portraits -- <folder>
+// Framing, as shares of the screenshot (defaults fit the probe_portraits_ded2 shots, where the head sits right of
+// centre: from 6% down, 94% of the height, centred at 58% across, 4:5 wide):
+//   CROP_TOP=0.06 CROP_HEIGHT=0.94 CROP_CENTRE_X=0.58 npm run portraits -- <folder>
 // PORTRAITS_OUT sets another output folder (default resources/portraits).
 const path = require('path')
 
@@ -38,7 +39,7 @@ const sets = new Map(Object.entries(facesData.sets).map(([id, s]) => [id, s.peop
 const lookPeople = new Set(Object.keys(facesData.photoLooks ?? {}).map((k) => k.split('.')[0]))
 const looks = [...new Set(Object.values(facesData.photoLooks ?? {}))]
 const portraits = facesData.faces.flatMap((f) => [f.face, ...(lookPeople.has(sets.get(f.set)) ? looks.map((l) => `${f.face}_${l}`) : [])])
-const crop = { top: Number(process.env.CROP_TOP ?? 0), height: Number(process.env.CROP_HEIGHT ?? 1), centreX: Number(process.env.CROP_CENTRE_X ?? 0.5) }
+const crop = { top: Number(process.env.CROP_TOP ?? 0.06), height: Number(process.env.CROP_HEIGHT ?? 0.94), centreX: Number(process.env.CROP_CENTRE_X ?? 0.58) }
 const SIZE = { w: 384, h: 480 }
 
 // Draws one photo in the page and returns it as JPEG base64.
