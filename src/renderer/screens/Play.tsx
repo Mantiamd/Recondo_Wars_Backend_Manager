@@ -1165,8 +1165,8 @@ export function AfterAction({ campaign, onCampaign, onGo }: Props) {
         <p className="muted">
           Or choose the RPT log of the machine that hosted the mission (a dedicated server writes it in its profiles folder; on your own PC it is in{' '}
           <code>%LOCALAPPDATA%\Arma 3</code>). With RW_2 0.9.20 or later the results are written there as the mission goes, so nobody has to remember{' '}
-          <code>#rwexport</code>; the app takes the newest. RW_2 writes a copy about a minute after the last result, so before the server is shut down, wait a minute
-          or have an admin type <code>#rwexport</code>, or the last minute&apos;s results are not in the log.
+          <code>#rwexport</code>; the app takes the newest. RW_2 writes a copy 15 seconds after the last result and whenever a player leaves, so if the server is shut
+          down at once, wait a little or have an admin type <code>#rwexport</code> first, or the very last results may not be in the log.
         </p>
         {hasResults && <p>Results received {new Date(mission.resultsPastedAt!).toLocaleString()}.</p>}
         <textarea rows={4} className="mono" value={paste} onChange={(e) => setPaste(e.target.value)} placeholder="Paste the #rwexport text here" />

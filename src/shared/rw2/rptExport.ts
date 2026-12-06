@@ -1,6 +1,6 @@
 // Reads RW_2's export from the server's RPT log (RW_2 0.9.20, fn_exportLog.sqf), so the results can be taken from
-// the log file instead of pasted #rwexport text. RW_2 writes a fresh copy a minute after results go quiet, every
-// ten minutes once there are results, on #rwexport and at mission end, each as one block:
+// the log file instead of pasted #rwexport text. RW_2 writes a fresh copy 15 s after results go quiet, every
+// ten minutes once there are results, when a player leaves, on #rwexport and at mission end, each as one block:
 //
 //   RW EXPORT begin <n> <source> <cycle> <lines> <chars> <campaignId>
 //   RW EXPORT line <n> <i> <up to 900 characters>
@@ -10,14 +10,14 @@
 // from 1 again: the newest copy is the last complete one in the file, never the highest <n>. The campaign ID is the
 // rest of the begin line (it may hold spaces, or be empty). The lines joined in order are the #rwexport text, and
 // <chars> counts its characters (code points, as SQF's toArray). A block with no end line, a missing line or the
-// wrong length was cut off by a crash or a shutdown and is skipped. The source (admin, auto, end) is information
+// wrong length was cut off by a crash or a shutdown and is skipped. The source (admin, auto, leave, end, or any later one) is information
 // only: every copy is built fresh, so the newest complete one wins.
 //
 // The test runner's own "RWT EXPORT" lines are not these and are left to src/shared/e2e/harness.ts.
 
 const MARKER = 'RW EXPORT '
 
-export type RptExportSource = 'admin' | 'auto' | 'end' | string
+export type RptExportSource = 'admin' | 'auto' | 'leave' | 'end' | string
 
 export interface RptExportCopy {
   n: number

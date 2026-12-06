@@ -83,7 +83,9 @@ timeline for the AI's evaluation, and a debrief pre-filled from the team's own t
   within one mission from 1, and `<chars>` counts characters as RWT does. `<source>` is `admin` (#rwexport), `auto` or
   `end` (MPEnded), and is information only. Pick the newest complete block (has its end line, joined length equals
   `<chars>`) for the campaign and cycle, whatever its source. Auto copies are written 60 s after results go quiet (at
-  most 5 min after the first unwritten change), and every 10 min once results exist. Test RPTs hold these blocks too,
+  most 5 min after the first unwritten change), and every 10 min once results exist. **Since changed (the user chose it after the spawnlines_ded1 run showed the
+  last minute missing)**: the auto copy goes 15 s after the last change, and a copy with source `leave` is written
+  when a player leaves and results exist (at most one per 5 s); the app reads any source. Test RPTs hold these blocks too,
   and the e2e parsing ignores them (it anchors on `RWT `).
 - **Hook and spawn lines as built in RW_2 0.9.20** (uncommitted; hook tested, spawn lines not yet run in Arma):
   - Hook: `test-run.ps1 -MissionHook <path>`, given only the copied mission folder, after the copy and before the
@@ -107,6 +109,9 @@ timeline for the AI's evaluation, and a debrief pre-filled from the team's own t
     suppression, Tracker), the Mobile Mortar probe gunner and its brief probe tube, and animals from Land Animals and
     Waterway Ambience.
   - `RW Site` is not built.
+  - Later still (not yet run in Arma): despawn reasons `unsprung` (Near Ambush group deleted before springing),
+    `leftover` (Logistics Route leftovers) and `guard` (Logistics Route guard removed or too far). RW_2's
+    `docs/USER_GUIDE.md` ("Spawn and despawn lines") holds the full list.
   - Parsing: Spawn and Despawn lines are written with `diag_log text`, bare after the RPT time prefix
     (` 1:23:45 RW Spawn ...`). Each ID is SQF `str`: strip the outer quotes and turn `""` into `"`. The `RWT HOOK`
     lines are on `test-run.ps1`'s stdout only, not in the RPT. A hook failure also sets `setupError` and outcome

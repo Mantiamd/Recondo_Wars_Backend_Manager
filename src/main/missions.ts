@@ -115,7 +115,14 @@ export function registerMissionIpc(campaigns: CampaignStore, maps: MapStore, sna
     if (!found.ok) return found
     const result = service.acceptExport(id, found.copy.text)
     if (!result.ok) return result
-    const what = found.copy.source === 'end' ? 'written at mission end' : found.copy.source === 'admin' ? 'written on #rwexport' : 'written during play'
+    const what =
+      found.copy.source === 'end'
+        ? 'written at mission end'
+        : found.copy.source === 'admin'
+          ? 'written on #rwexport'
+          : found.copy.source === 'leave'
+            ? 'written when a player left'
+            : 'written during play'
     const note = `Read the newest export in ${basename(file)} (copy ${found.copy.n}, ${what}).`
     return { ...result, message: [note, result.message].filter(Boolean).join(' ') }
   })

@@ -34,6 +34,7 @@ describe('reading the export from the RPT', () => {
     const rpt = [
       block(1, 'admin', 3, CAMPAIGN, long('admin')),
       block(2, 'auto', 3, CAMPAIGN, long('auto')),
+      block(3, 'leave', 3, CAMPAIGN, long('leave')),
       // A second mission in the same log counts from 1 again: it is still the newer one.
       block(1, 'end', 3, CAMPAIGN, long('end'))
     ].join('\r\n')
@@ -83,5 +84,14 @@ describe('reading the export from the RPT', () => {
     const reader = new RptExportReader()
     for (const line of noise.split('\r\n')) reader.push(line)
     expect(reader.seen().copies).toBe(0)
+  })
+})
+
+describe('sources', () => {
+  it('takes a copy written when a player left, and any source RW_2 may add later', () => {
+    for (const source of ['leave', 'someday']) {
+      const found = readRptExport(block(1, source, 3, CAMPAIGN, '["x"]'), CAMPAIGN, 3)
+      expect(found.ok && found.copy.source).toBe(source)
+    }
   })
 })
