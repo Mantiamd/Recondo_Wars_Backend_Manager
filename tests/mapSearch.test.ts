@@ -219,6 +219,14 @@ describe('supply lines on the roads', () => {
     expect(boat).toEqual({ fatal: "the stash at stage 4 is on no road the trucks of the truck leg at stage 3 can drive to, and moving it would take it off the boat's water" })
   })
 
+  it('starts a leg after a stop at the stop, whatever its own from says, as RW_2 does', () => {
+    // The AI sometimes writes from "edge" on the leg after a drop; RW_2 ignores it and starts at the drop.
+    const judged = stagesOnRoads([leg('truck', 'edge', null), stop('drop', '01500200'), leg('truck', 'edge', 'edge')], {}, lookup)
+    if (!judged || 'fatal' in judged) throw new Error(JSON.stringify(judged))
+    expect(judged.stages[2]!.waypoints).toEqual(['03990200'])
+    expect(stagesOnRoads([leg('truck', 'edge', 'edge'), stop('drop', '01500200'), leg('truck', 'edge', 'edge', ['03800200'])], {}, lookup)).toBeUndefined()
+  })
+
   it('leaves alone a line RW_2 already drives, and one with no truck', () => {
     expect(stagesOnRoads([leg('truck', 'edge', null), stop('drop', '01500200'), leg('truck', null, 'edge', ['03800200'])], {}, lookup)).toBeUndefined()
     expect(stagesOnRoads([leg('boat', 'edge', null), stop('stash', '01500200'), leg('boat', null, 'edge')], {}, lookup)).toBeUndefined()

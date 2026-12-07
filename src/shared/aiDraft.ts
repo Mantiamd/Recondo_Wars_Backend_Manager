@@ -225,13 +225,15 @@ export function stagesOnRoads(stages: DraftedStage[], settings: Record<string, u
   type End = { at: Point | 'edge'; point?: number; handoff?: 'from' | 'to' }
   const endOf = (i: number, which: 'from' | 'to'): End | undefined => {
     const text = (out[i]![which] ?? '').trim()
-    if (text.toLowerCase() === 'edge') return { at: 'edge' }
     const n = which === 'from' ? i - 1 : i + 1
     const neighbour = out[n]
+    // A leg beside a stash or drop starts or ends at that stop, whatever its own `from` or `to` says: RW_2 ignores
+    // the text there (fn_lrStages), and buildStages in answers.ts leaves it out of the import.
     if (neighbour && !isLeg(neighbour)) {
       const p = gridToPoint(neighbour.grid ?? '')
       return p ? { at: p, point: n } : undefined
     }
+    if (text.toLowerCase() === 'edge') return { at: 'edge' }
     // A handoff between two legs: this leg's own text, or the one the other leg gives.
     const shared = text || ((neighbour?.[which === 'from' ? 'to' : 'from'] ?? '').trim())
     const p = gridToPoint(shared)

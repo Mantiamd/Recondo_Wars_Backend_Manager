@@ -353,7 +353,9 @@ export function perfDraft(map: PerfMap, options: PerfOptions = {}): PerfPlan {
             { type: 'truck', from: 'edge', to: null, grid: null, waypoints: null, composition: null, waitSeconds: null },
             { type: 'drop', from: null, to: null, grid: g(at), waypoints: null, composition: null, waitSeconds: 90 },
             // Out by an entry on another side of the map: RW_2 skips one that enters and leaves on the same side.
-            { type: 'truck', from: null, to: 'edge', grid: null, waypoints: exit ? [g(exit)] : null, composition: null, waitSeconds: null }
+            // `from` is given here as the AI planner sometimes does: a leg after a stop starts at the stop, so the
+            // app must leave it out of the import (buildStages in answers.ts), or RW_2 warns it is ignored.
+            { type: 'truck', from: 'edge', to: 'edge', grid: null, waypoints: exit ? [g(exit)] : null, composition: null, waitSeconds: null }
           ]
         })
         break
