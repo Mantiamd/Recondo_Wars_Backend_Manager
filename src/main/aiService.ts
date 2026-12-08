@@ -797,6 +797,7 @@ export class AiService {
       recent: this.missions.recentFor(campaignId),
       sites: this.missions.sitesFor(campaignId),
       cast: this.missions.castFor(campaignId),
+      random: Math.random,
       story: gmStoryOf(this.story.all(campaignId)),
       standAlone: campaign.kind === 'single'
     })

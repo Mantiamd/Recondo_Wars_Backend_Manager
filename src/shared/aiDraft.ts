@@ -591,6 +591,8 @@ export interface DraftInput {
   campaignMaps?: string[]
   // The campaign's cast (cast.ts): who each character face has been, so a face stays one person.
   cast?: Map<string, CastEntry>
+  // Draws the few new faces the planner is offered (castView); without it every free face is offered.
+  random?: () => number
 }
 
 // The planner's reports: the eight newest, and any report an open lead or tasking rests on, newest first.
@@ -608,6 +610,8 @@ export function draftMissionRequest(input: DraftInput): AiRequest {
   const onMap = (map: unknown) => typeof map === 'string' && map.toLowerCase() === mission.map.toLowerCase()
   // The time the mission is played at, for how old each wreckage is.
   const now = mission.time ?? input.campaign.gameTime
+  // The people with character faces the planner may give a POW camp, a Bright Light, an HVT or an informant.
+  const people = castView(input.cast ?? new Map(), systems.map((s) => s.id), input.random)
   const view = {
     campaign: input.campaign,
     map: { worldName: mission.map, metresAcross: input.worldSize ?? 'unknown' },
@@ -651,8 +655,7 @@ export function draftMissionRequest(input: DraftInput): AiRequest {
           }
         }
       : { draftSoFar: mission.instructions.map((i) => ({ system: i.scenery ? GENERIC_COMPOSITION.id : i.type, name: i.label, grid: i.grid, ...answersView(i), troops: [i.faction, i.tier].filter(Boolean).join(' '), standsForEntityId: i.entity, ...(i.people ? { people: i.people } : {}), ...(i.composition ? { composition: i.composition } : {}) })) }),
-    // The people with character faces the planner may give a POW camp, a Bright Light, an HVT or an informant.
-    ...(castView(input.cast ?? new Map(), systems.map((s) => s.id)) ? { people: castView(input.cast ?? new Map(), systems.map((s) => s.id)) } : {}),
+    ...(people ? { people } : {}),
     // The object lists themselves are never sent: the model chooses by card.
     ...(library.length > 0 ? { compositionLibrary: library.map((c) => cardView(c, systems.map((s) => s.id))) } : {}),
     enemy: assets.map((f) => {

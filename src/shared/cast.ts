@@ -211,9 +211,27 @@ export function choosePerson(slot: Slot, asked: { person?: string | null; role?:
 
 const faceView = (f: Face) => ({ person: f.face, name: f.name, age: f.age, looks: f.looks })
 
+// How many new faces of each people (of each set, for the Vietnamese) the planner is offered when a `random` is given
+// (castView).
+export const FACES_OFFERED = 4
+
+// A few of the faces, drawn at random: the planner left to choose from every face picks the same one each time (six
+// Bright Light single missions of 7 December 2026 all gave the airman rtbf_cc_us_advisors_05). A face it names that
+// is not offered is still taken (choosePerson), and the app fills any other place from all the free faces.
+const offered = (faces: Face[], random?: () => number): Face[] => {
+  if (!random) return faces
+  const pool = [...faces]
+  for (let i = pool.length - 1; i > 0; i--) {
+    const j = Math.floor(random() * (i + 1)) % (i + 1)
+    ;[pool[i], pool[j]] = [pool[j]!, pool[i]!]
+  }
+  return pool.slice(0, FACES_OFFERED)
+}
+
 // The people the planner may use for the systems it may draft: those of the cast who may come back, and the faces
-// still free, by people. Undefined when none of its systems takes a person.
-export function castView(cast: Map<string, CastEntry>, systems: string[]): Record<string, unknown> | undefined {
+// still free, by people (with a `random`, a few of them drawn at random, in random order: `offered`). Undefined when
+// none of its systems takes a person.
+export function castView(cast: Map<string, CastEntry>, systems: string[], random?: () => number): Record<string, unknown> | undefined {
   const uses = systems.filter(usesFaces)
   if (uses.length === 0) return undefined
   const sets = new Set(uses.flatMap((s) => USES[s]!.sets))
@@ -228,8 +246,11 @@ export function castView(cast: Map<string, CastEntry>, systems: string[]): Recor
     whoMayBeUsed: uses.map((s) => ({ system: s, sets: USES[s]!.sets.map((id) => SETS[id]?.label ?? id), ...(USES[s]!.preferAge ? { mostlyAged: USES[s]!.preferAge } : {}) })),
     returning,
     newFaces: {
-      american: free.filter((f) => peopleOf(f) === 'american').map(faceView),
-      vietnamese: free.filter((f) => peopleOf(f) === 'vietnamese').map((f) => ({ ...faceView(f), set: SETS[f.set]?.label ?? f.set }))
+      american: offered(free.filter((f) => peopleOf(f) === 'american'), random).map(faceView),
+      // Each Vietnamese set is drawn from on its own, since each system takes only some sets.
+      vietnamese: [...new Set(free.filter((f) => peopleOf(f) === 'vietnamese').map((f) => f.set))]
+        .flatMap((set) => offered(free.filter((f) => f.set === set), random))
+        .map((f) => ({ ...faceView(f), set: SETS[f.set]?.label ?? f.set }))
     }
   }
 }

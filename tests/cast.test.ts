@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { castOf, castView, choosePerson, withDraft, type CastEntry, type CastPerson } from '../src/shared/cast'
+import { castOf, castView, FACES_OFFERED, choosePerson, withDraft, type CastEntry, type CastPerson } from '../src/shared/cast'
 import { emptyMission, type Mission, type MissionInstruction } from '../src/shared/mission'
 import type { ExportDocument } from '../src/shared/rw2/exportDocument'
 import type { SqfValue } from '../src/shared/sqf/codec'
@@ -84,5 +84,28 @@ describe('the campaign’s cast', () => {
     expect(view.newFaces.american).toHaveLength(7)
     expect(view.newFaces.vietnamese.length).toBeGreaterThan(0)
     expect(castView(cast, ['footPatrol'])).toBeUndefined()
+  })
+
+  it('offers a few free faces at random, so the planner does not pick the same man every time', () => {
+    type View = { returning: { person: string }[]; newFaces: { american: { person: string }[]; vietnamese: { person: string; set: string }[] } }
+    const cast = new Map([entry('rtbf_cc_us_rafael_ortega', 'prisoner', 'held')])
+    let seed = 1
+    const random = () => ((seed = (seed * 16807) % 2147483647) - 1) / 2147483646
+    const seen = new Set<string>()
+    for (let n = 0; n < 20; n++) {
+      const view = castView(cast, ['pow', 'brightlight', 'hvt'], random) as View
+      expect(view.returning.map((r) => r.person)).toEqual(['rtbf_cc_us_rafael_ortega'])
+      expect(view.newFaces.american).toHaveLength(FACES_OFFERED)
+      // A few of each Vietnamese set, never more.
+      const sets = new Map<string, number>()
+      for (const f of view.newFaces.vietnamese) sets.set(f.set, (sets.get(f.set) ?? 0) + 1)
+      for (const count of sets.values()) expect(count).toBeLessThanOrEqual(FACES_OFFERED)
+      view.newFaces.american.forEach((f) => seen.add(f.person))
+      seen.add(`first:${view.newFaces.american[0]!.person}`)
+    }
+    // Over twenty missions every free American face is offered, and not always first in the same order.
+    const everyFree = (castView(cast, ['pow', 'brightlight', 'hvt']) as View).newFaces.american.map((f) => f.person)
+    expect([...seen].filter((s) => !s.startsWith('first:')).sort()).toEqual(everyFree.sort())
+    expect([...seen].filter((s) => s.startsWith('first:')).length).toBeGreaterThan(2)
   })
 })

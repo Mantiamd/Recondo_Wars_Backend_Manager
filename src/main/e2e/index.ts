@@ -129,6 +129,9 @@ interface Options {
   // --single: the team going out and its people (comma-separated); a test team when not given.
   team?: string
   members?: string[]
+  // --play-single <ids or names, comma-separated>: issue and play single missions already made (by --single or the
+  // Single Mission Generator), one day each, and bring the results back.
+  playSingle?: string[]
 }
 
 function options(argv: string[]): Options {
@@ -200,7 +203,9 @@ function options(argv: string[]): Options {
     // check each holds a system the type needs (its needsSystems in guidance/<profile>.json).
     single: arg('single'),
     team: arg('team'),
-    members: arg('members')?.split(',').map((m) => m.trim()).filter(Boolean)
+    members: arg('members')?.split(',').map((m) => m.trim()).filter(Boolean),
+    // npm on Windows passes a name with spaces as ^E2E^ SINGLE^ ...: the carets are dropped.
+    playSingle: arg('play-single')?.replace(/\^/g, '').split(',').map((m) => m.trim()).filter(Boolean)
   }
 }
 
@@ -507,6 +512,7 @@ async function main(): Promise<number> {
   if (!connection.ok) return stop(`The AI connection test failed: ${connection.message}`)
   if (!opt.resume) report.setup.push({ level: 'pass', what: `AI connected: ${ai.settings.model}, effort ${ai.settings.effort}.` })
   if (opt.single) return await singleRun(opt.single)
+  if (opt.playSingle) return await playSingleRun(opt.playSingle)
 
   function stop(message: string): number {
     report.stopped = message
@@ -558,6 +564,55 @@ async function main(): Promise<number> {
     report.finished = new Date().toISOString()
     save()
     log(`Single ${type}: ${planned - failed} of ${planned} passed, $${report.totalCost.toFixed(2)}.`)
+    return failed ? 1 : 0
+  }
+
+  // ---- Single missions already made, played (--play-single): each issued, played for one day by the game chosen
+  // (--game), its export brought back, and its Bright Light airman and after action report checked.
+  async function playSingleRun(wanted: string[]): Promise<number> {
+    const all = (await api.listCampaigns()) as { id: string; name: string; kind?: string }[]
+    for (const [n, w] of wanted.entries()) {
+      const found = all.filter((c) => c.id === w || c.name === w)
+      if (found.length !== 1) {
+        report.setup.push({ level: 'fail', what: `Single mission "${w}": ${found.length === 0 ? 'not found' : 'more than one has that name'}.` })
+        continue
+      }
+      const c = found[0]!
+      if (c.kind !== 'single') report.setup.push({ level: 'warn', what: `"${c.name}" is not a single mission; played as one day anyway.` })
+      id = c.id
+      report.campaignId = c.id
+      report.campaignName = c.name
+      await api.enterCampaign(id, 'dev')
+      const before = (await api.mission(id))!.mission
+      log(`Single mission ${n + 1} of ${wanted.length}: ${c.name} ("${before.title}") on ${before.map}`)
+      const s = await issueSession(report.sessions.length + 1, n + 1, 1, true, undefined)
+      if (!s.importFile) continue
+      await playIssued(s)
+      if (!s.played) continue
+      const check = (level: Level, what: string) => {
+        s.checks.push({ level, what })
+        log(`  ${icon[level]} ${what}`)
+      }
+      // The Bright Light's airman: the face the app sent, and what the game reports of him.
+      const view = (await api.mission(id))!
+      for (const bl of before.instructions.filter((i) => i.type === 'brightlight')) {
+        const sent = readFileSync(s.importFile, 'utf8')
+        const face = String(bl.overrides.pilotFace ?? '')
+        check(face && sent.includes(face) ? 'pass' : 'fail', `${bl.id}: the import sends the airman ${String(bl.overrides.pilotName ?? '-')} with face ${face || 'none'}.`)
+        const result = readExport(readFileSync(join(s.folder, 'rw_export.txt'), 'utf8')).doc?.results.get(bl.id)
+        const row = { status: result?.get('status'), pilotState: result?.get('pilotState'), pilotName: result?.get('pilotName') }
+        // The stand-in game writes no pilot fields, so only RW_2 itself can judge them.
+        const ok = row.status === 'rescued' && row.pilotState === 'extracted' && String(row.pilotName ?? '') === String(bl.overrides.pilotName ?? '')
+        check(opt.game === 'simulated' ? 'info' : ok ? 'pass' : 'fail', `${bl.id}: the game reports status ${String(row.status ?? '-')}, pilot ${String(row.pilotState ?? '-')}, named ${String(row.pilotName ?? '-')} (want rescued, extracted, ${String(bl.overrides.pilotName ?? '-')}).`)
+      }
+      // A single mission stops at its results (its window has no After Action): what came back is listed.
+      check('info', `The single mission holds ${view.results.length} result row(s), status ${view.mission.status}: ${view.results.filter((r) => r.known).map((r) => `${r.id} ${r.status ?? '-'}`).join(', ')}.`)
+      save()
+    }
+    report.finished = new Date().toISOString()
+    save()
+    const failed = [...report.setup, ...report.sessions.flatMap((x) => x.checks)].filter((x) => x.level === 'fail').length
+    log(`Single missions played: ${report.sessions.filter((x) => x.played).length} of ${wanted.length}, ${failed} failed check(s).`)
     return failed ? 1 : 0
   }
 
