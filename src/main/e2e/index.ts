@@ -126,6 +126,9 @@ interface Options {
   time?: string
   loadInterval?: number
   single?: string
+  // --single: the team going out and its people (comma-separated); a test team when not given.
+  team?: string
+  members?: string[]
 }
 
 function options(argv: string[]): Options {
@@ -195,7 +198,9 @@ function options(argv: string[]): Options {
     loadInterval: Number(arg('load-interval')) >= 60 ? Number(arg('load-interval')) : undefined,
     // --single <mission type>: plan that many single missions of the type (--missions, default 2) with no game, and
     // check each holds a system the type needs (its needsSystems in guidance/<profile>.json).
-    single: arg('single')
+    single: arg('single'),
+    team: arg('team'),
+    members: arg('members')?.split(',').map((m) => m.trim()).filter(Boolean)
   }
 }
 
@@ -530,7 +535,7 @@ async function main(): Promise<number> {
       const created = await api.createCampaign({ name: `E2E SINGLE ${runId} ${n}`, profileId: opt.profile, aggressorId: opt.aggressor, maps: [map], assets: startingCampaignAssets(opt.aggressor), gameTime: startingGameTime(profile.period.start), kind: 'single' })
       if (!created.ok) return stop(`Single mission ${n} could not be created: ${created.message}`)
       id = created.campaign.id
-      const set = await setUpSingle(api, created.campaign, { missionType: type, notes: '', team: 'RT Test', members: ['Test One', 'Test Two'] })
+      const set = await setUpSingle(api, created.campaign, { missionType: type, notes: '', team: opt.team || 'RT Test', members: opt.members ?? ['Test One', 'Test Two'] })
       if (!set.ok) return stop(`Single mission ${n} could not be set up: ${set.message}`)
       await api.enterCampaign(id, 'dev')
       log(`AI: single mission ${n} of ${opt.missions}, ${choice.label}, on ${map}`)

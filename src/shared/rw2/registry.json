@@ -1354,6 +1354,22 @@
           "help": "Name shown for the pilot in game. Empty keeps the unit name."
         },
         {
+          "key": "pilotFace",
+          "eden": "PilotFace",
+          "type": "text",
+          "default": "",
+          "label": "Pilot face",
+          "help": "Face classname. Empty keeps the unit face."
+        },
+        {
+          "key": "pilotSpeaker",
+          "eden": "PilotSpeaker",
+          "type": "text",
+          "default": "",
+          "label": "Pilot voice",
+          "help": "Speaker classname. Empty keeps the unit voice."
+        },
+        {
           "key": "pilotSide",
           "eden": "PilotSide",
           "type": "text",

@@ -262,8 +262,8 @@ export function applyAnswers(system: string, answers: DraftedAnswers, ctx: Answe
       }
     }
   }
-  // An HVT, and a Bright Light's downed airman. Bright Light takes a face and a voice only once RW_2 has them
-  // (docs/RW2_PILOT_FACE_REQUEST.md); until then he gets the name alone.
+  // An HVT, and a Bright Light's downed airman (pilotFace and pilotSpeaker since RW_2 0.9.21,
+  // docs/RW2_PILOT_FACE_REQUEST.md). An American keeps his unit's own voice: faces.json gives his people none.
   const personKeys = system === 'hvt' ? ['hvtName', 'hvtFace', 'hvtSpeaker'] : system === 'brightlight' ? ['pilotName', 'pilotFace', 'pilotSpeaker'] : undefined
   if (personKeys) {
     const [nameKey, faceKey, speakerKey] = personKeys as [string, string, string]
