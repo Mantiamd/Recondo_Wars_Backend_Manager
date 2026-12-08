@@ -122,7 +122,17 @@ timeline for the AI's evaluation, and a debrief pre-filled from the team's own t
   allot.
 - **RW_2's order**: RPT export, then the hook, then spawn lines.
 
-## Proposed order
+## Decision (7 December 2026): watch, do not read
+
+The user runs the Drewski recorder and viewer on their own, alongside missions, and the app writes **no reader** of
+the recording. RW_2's export copies and spawn lines in the RPT already give the backend everything it needs (results,
+and what each instruction put on the ground: Mission Builder's On the ground, and the evaluation); a recording adds
+nothing the backend needs. Problems on the ground (wet, stuck, off route) are found by watching the replay, with On
+the ground saying which systems to look for. `--record` stays, so a test run can be watched. The Wet and Stuck code
+(`src/shared/groundChecks.ts`) is kept, unused, should automatic checks be wanted later. The table and order below
+are the original idea, kept for the record.
+
+## Proposed order (superseded)
 
 1. One trial: a short `--perf` run on the server with the recorder installed on the copy; the app writes a reader
    against the real `.aar.gz`.
@@ -134,7 +144,7 @@ Built on the app side (6 December 2026): the spawn-line reader (`src/shared/rw2/
 every e2e session's report (`src/shared/e2e/rptChecks.ts`), and `--record <Drewski toolkit folder>` for local and server
 runs through `-MissionHook` (`docs/E2E_TESTS.md`). Step 1's trial is the next Arma run asked of the E2E session. Also built: the spawn lines read in normal play into
 `Mission.spawns` (Mission Builder's On the ground, and the evaluation), and the Wet and Stuck checks over plain tracks
-(`src/shared/groundChecks.ts`, thresholds in `groundChecks.json`, first guesses); what remains is the reader that turns
-the recording into tracks, then wiring the findings into the e2e report.
+(`src/shared/groundChecks.ts`, thresholds in `groundChecks.json`, first guesses). The reader that would turn the recording
+into tracks is not to be written (decision above).
 
 Every Arma run still waits for the user's go.

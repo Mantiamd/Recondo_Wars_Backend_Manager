@@ -152,8 +152,9 @@ copy, through RW_2's runner hook (`test-run.ps1 -MissionHook`, the hook script i
 `record-hook.ps1`), so the host's RPT holds a recording (`BAR1|` lines). It works with `--game rw2` and
 `rw2-server`. The report counts the recorder's lines and how many of the netIds it names match a spawn line.
 Nothing of the toolkit is bundled. The `.aar.gz` and the replay PBO are made from the kept RPT with the toolkit's
-`Convert-Replay.ps1`. The recorder adds load, so a recorded run's performance figures are not for ranking. The ground
-checks (Wet, Stuck and the rest, `docs/RW2_REPLAY_RECORDER_IDEA.md`) are written once a real recording is in hand.
+`Convert-Replay.ps1`. The recorder adds load, so a recorded run's performance figures are not for ranking. The
+recording is for watching in the Drewski viewer: the app writes no reader of it (the user's decision of 7 December
+2026), so the ground checks (`src/shared/groundChecks.ts`) are not run.
 
 ## Directives: scripted outcomes
 
