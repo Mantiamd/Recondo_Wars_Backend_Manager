@@ -311,6 +311,48 @@ export function stagesOnRoads(stages: DraftedStage[], settings: Record<string, u
   return { stages: out, notes }
 }
 
+// The nearest waterway within so many metres (MapTools.nearWater): the nearest point on its line, how far that is,
+// and the Map Index's narrowest and average width for the whole line.
+export type NearWaterLookup = (pos: Point, within: number) => { pos: Point; distance: number; least: number; average: number } | undefined
+
+// For a Logistics Route: each stash beside a boat leg within reach of water, as RW_2 wants it (fn_lrPlan: water within
+// waterSnapRadius of the stash, or the whole route is skipped). The index gives one width for a whole waterway, so a
+// stash counts as near enough only when it is even at the waterway's narrowest, with catalog.stashOnWater.margin to
+// spare; one that is not is moved to the bank on the side it was drafted, `bank` metres past the waterway's average
+// half width (never further out than the narrowest still allows). A neighbouring leg's waypoint at the old grid moves
+// with it. `fatal` when a stash has no water within maxMove.
+export function stashesOnWater(stages: DraftedStage[], settings: Record<string, unknown>, near: NearWaterLookup): { stages: DraftedStage[]; notes: string[] } | { fatal: string } | undefined {
+  const { margin, bank, maxMove } = catalog.stashOnWater
+  const fallback = Number(systemFor('instruction', 'logisticsRoute')?.settings.find((s) => s.key === 'waterSnapRadius')?.default ?? 50)
+  const reach = typeof settings.waterSnapRadius === 'number' && settings.waterSnapRadius >= 0 ? settings.waterSnapRadius : fallback
+  const out = stages.map((s) => ({ ...s, waypoints: s.waypoints ? [...s.waypoints] : s.waypoints }))
+  const notes: string[] = []
+  for (let i = 0; i < out.length; i++) {
+    const stash = out[i]!
+    if (stash.type !== 'stash' || (out[i - 1]?.type !== 'boat' && out[i + 1]?.type !== 'boat')) continue
+    const was = normalizeGrid(stash.grid ?? '')
+    const at = was ? gridToPoint(was) : undefined
+    if (!was || !at) continue
+    const water = near(at, maxMove)
+    if (!water) return { fatal: `the stash at stage ${i + 1} is beside a boat leg, RW_2 needs water within ${reach} m of it, and the map shows none within ${maxMove} m of ${was}` }
+    if (water.distance - water.least / 2 <= reach - margin) continue
+    const fromLine = Math.min(water.average / 2 + bank, water.least / 2 + reach - margin)
+    const [dx, dy] = [at[0] - water.pos[0], at[1] - water.pos[1]]
+    const scale = fromLine / Math.hypot(dx, dy)
+    const grid = gridOf([Math.round(water.pos[0] + dx * scale), Math.round(water.pos[1] + dy * scale)])
+    out[i] = { ...stash, grid }
+    for (const n of [i - 1, i + 1]) {
+      const leg = out[n]
+      if (leg && LEG_TYPES.includes(String(leg.type)) && leg.type !== 'boat' && leg.waypoints?.some((w) => normalizeGrid(w) === was)) {
+        out[n] = { ...leg, waypoints: leg.waypoints.map((w) => (normalizeGrid(w) === was ? grid : w)) }
+      }
+    }
+    const moved = Math.round(Math.hypot(at[0] - gridToPoint(grid)![0], at[1] - gridToPoint(grid)![1]))
+    notes.push(`the stash at stage ${i + 1} moved ${moved} m from ${was} to ${grid}, to the bank of the water its boat comes by, since RW_2 needs water within ${reach} m of it`)
+  }
+  return notes.length > 0 ? { stages: out, notes } : undefined
+}
+
 // The radius of the mod's own site for an objective with no composition from the library, or undefined for one
 // that is left where it is: not an objective, or one that belongs on a road or waterway (missionCatalog onRoutes).
 export function ownSiteRadius(type: string, overrides: Record<string, unknown>): number | undefined {
@@ -738,6 +780,8 @@ export interface DraftOptions {
   roadChain?: RoadChainLookup
   // The nearest road of these kinds within so many metres (MapTools.nearRoad; missionCatalog onRoad).
   nearRoad?: NearRoadLookup
+  // The nearest waterway within so many metres (MapTools.nearWater), for a Logistics Route's stashes beside a boat leg.
+  nearWater?: NearWaterLookup
   // The nearest waterway of a width between two values within so many metres (MapTools.nearChannel; missionCatalog onChannel).
   nearChannel?: (pos: Point, minWidth: number, maxWidth: number, within: number) => { pos: Point; distance: number } | undefined
   // Where a system that needs homes within a radius of its grid should stand (MapTools.nearHomes; missionCatalog onHomes).
@@ -988,20 +1032,35 @@ export function draftToMission(reply: DraftReply, current: Mission, assets: Camp
       continue
     }
     if (roads) dropped.push(...roads.notes.map((n) => `${name}: ${n}.`))
-    // A supply line's truck legs likewise, and out by another side of the map than it came in by.
-    const trucks = options.roadChain && catalog.roadChain.stages.includes(type) && (drafted.stages ?? []).length > 0 ? stagesOnRoads(drafted.stages ?? [], { ...made.overrides, ...authorSettings(type, profileId) }, options.roadChain) : undefined
+    // A supply line's stashes beside a boat leg within reach of the water, or RW_2 skips the whole line.
+    const lineSettings = { ...made.overrides, ...authorSettings(type, profileId) }
+    const wet = options.nearWater && catalog.roadChain.stages.includes(type) && (drafted.stages ?? []).length > 0 ? stashesOnWater(drafted.stages ?? [], lineSettings, options.nearWater) : undefined
+    if (wet && 'fatal' in wet) {
+      dropped.push(`${name}: left out, because ${wet.fatal}.`)
+      continue
+    }
+    if (wet) dropped.push(...wet.notes.map((n) => `${name}: ${n}.`))
+    const lineStages = wet ? wet.stages : (drafted.stages ?? [])
+    // Its truck legs likewise on roads, and out by another side of the map than it came in by.
+    const trucks = options.roadChain && catalog.roadChain.stages.includes(type) && lineStages.length > 0 ? stagesOnRoads(lineStages, lineSettings, options.roadChain) : undefined
     if (trucks && 'fatal' in trucks) {
       dropped.push(`${name}: left out, because ${trucks.fatal}.`)
       continue
     }
     if (trucks) dropped.push(...trucks.notes.map((n) => `${name}: ${n}.`))
-    const answers = steered ? { ...drafted, waypoints: steered.waypoints, haltAt: steered.haltAt } : roads ? { ...drafted, ...roads.answers } : trucks ? { ...drafted, stages: trucks.stages } : drafted
+    const answers = steered ? { ...drafted, waypoints: steered.waypoints, haltAt: steered.haltAt } : roads ? { ...drafted, ...roads.answers } : trucks ? { ...drafted, stages: trucks.stages } : wet ? { ...drafted, stages: wet.stages } : drafted
     const answered = applyAnswers(type, answers, { profileId, grid, overrides: made.overrides, random, composition: compositionById, fields: options.fields, cast, taken })
     if (answered.fatal) {
       dropped.push(`${name}: ${answered.fatal}.`)
       continue
     }
     dropped.push(...answered.problems.map((p) => `${name}: ${p}.`))
+    // A composition that sets its own crash type (the CH-47 wreck: uh1) keeps it over the aircraft the planner named,
+    // or a jet pilot and an ejector seat would come down beside a helicopter.
+    if (placed?.overrides.crashType !== undefined && answered.overrides.crashType !== undefined) {
+      if (answered.overrides.crashType !== placed.overrides.crashType) dropped.push(`${name}: its aircraft (${answered.overrides.crashType}) gives way to the crash type its composition needs (${placed.overrides.crashType}).`)
+      delete answered.overrides.crashType
+    }
     if (answered.informant) informants.set(made.id, answered.informant)
     // Anything still starting inside a base (a route's start or stop, or a site moved back in) is left out.
     const inBase = baseProblem({ type, scenery, grid, extra: answered.extra, overrides: answered.overrides }, bases)

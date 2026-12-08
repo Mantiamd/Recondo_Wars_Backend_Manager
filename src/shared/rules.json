@@ -265,6 +265,18 @@
       "text": "A MACV-SOG area of operations lies across the border, in country where the US has no bases, firebases or FOBs, so no aircraft is ever there on a supply run, a ferry flight or a flight between bases. An aircraft that comes down there was doing one of two things: supporting another MACV-SOG recon team or Hatchet Force on the ground (inserting or extracting it, flying gunship cover, or Covey overhead), or flying aerial reconnaissance over the area. When you write a downed aircraft into a call-out, a lead or a tasking, say which, and name the aircraft type. Say what is known of its whole crew, not only the man to be recovered: how many were aboard, and that the others were killed in the crash or seen dead and none of them is known to be alive. The one living man is the one the team goes for: say who saw him and when, for example that a Covey saw him scramble clear of the wreckage just before NVA troops reached the crash site. Give this even if it takes a sentence more than usual."
     },
     {
+      "id": "bright-light-aircraft",
+      "scope": "overall",
+      "role": "gameMaster",
+      "text": "A downed aircraft the team is sent to recover is always one the game has a wreck for: an F-4 Phantom, an F-100 Super Sabre, an A-1 Skyraider, a UH-1 Huey, or a CH-47 Chinook where the composition library's Chinook wreck is used. Never write it as a Bird Dog, an O-2, an OV-10, a T-28 or any other type, in a call-out, a lead, a tasking or a mission plan: the wreck on the ground would not match. A Covey or other forward air controller may be the aircraft overhead that saw the crew, never the one that went down. In the mission plan give the Bright Light's airman the same aircraft the call-out, lead or tasking names, and name it in his role."
+    },
+    {
+      "id": "bright-light-aircraft-toc",
+      "scope": "overall",
+      "role": "bluforToc",
+      "text": "A downed aircraft in a lead or tasking for a recovery is always an F-4 Phantom, an F-100 Super Sabre, an A-1 Skyraider, a UH-1 Huey or a CH-47 Chinook, never a Bird Dog, an O-2, an OV-10, a T-28 or any other type. A Covey or other forward air controller may be the aircraft overhead that saw the crew, never the one that went down."
+    },
+    {
       "id": "seal-mortar-hunt",
       "scope": "seal",
       "role": "gameMaster",

@@ -843,6 +843,7 @@ export class AiService {
         roadChain: (from, anchor, stops, to, options) => this.mapTools.roadChain(mission.map, from, anchor, stops, to, options),
         nearRoad: (pos, kinds, within) => this.mapTools.nearRoad(mission.map, pos, kinds, within),
         nearChannel: (pos, least, most, within) => this.mapTools.nearChannel(mission.map, pos, least, most, within),
+        nearWater: (pos, within) => this.mapTools.nearWater(mission.map, pos, within),
         nearHomes: (pos, radius, within) => this.mapTools.nearHomes(mission.map, pos, radius, within),
         now: mission.time ?? this.clock(campaignId, campaign),
         roadside: (losses, how, stage, seed) => this.mapTools.roadside(mission.map, losses, how, stage, seed),

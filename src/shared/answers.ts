@@ -82,6 +82,22 @@ export const prisonersFor = (profileId?: ProfileId): string[] => prisonerClasses
 export const PAYMENTS = KIT_CARSON.payments
 export const INFORMANTS = KIT_CARSON.informants
 
+// The aircraft a Bright Light may have lost: RW_2's crash types (fn_blParseSettings), each its own wreck, pilot class
+// and what falls. The planner gives one as the airman's classname, so the story's aircraft is the wreck on the ground.
+export interface Aircraft {
+  crashType: string
+  name: string
+  about: string
+}
+const BRIGHT_LIGHT = CATALOG.find((s) => s.id === 'brightlight') as { aircraft?: Aircraft[] } | undefined
+export const AIRCRAFT: Aircraft[] = BRIGHT_LIGHT?.aircraft ?? []
+// The crash type an answer names: its code, or its name as written (case and spacing aside); undefined for any other.
+export function aircraftOf(text: string | null | undefined): Aircraft | undefined {
+  const t = (text ?? '').trim().toLowerCase().replace(/\s+/g, ' ')
+  if (t === '') return undefined
+  return AIRCRAFT.find((a) => a.crashType === t) ?? AIRCRAFT.find((a) => a.name.toLowerCase() === t)
+}
+
 // --- The schema ----------------------------------------------------------------------------------------------------
 
 // The API compiles the schema into a grammar and allows only 16 fields with a union (anyOf, or a type that may be
@@ -120,9 +136,13 @@ export function answerSchema(profileId?: ProfileId, stashCards: string[] = []): 
     // of 2 December 2026). The class is plain text, checked by applyAnswers.
     people: {
       type: 'array',
-      description: `Only for POW, HVT, Bright Light and Kit Carson; empty for every other system. POW: who is held, at least one, each with a classname. HVT, Bright Light, Kit Carson: one entry for the HVT, the downed airman or the informant, classname empty.`,
+      description: `Only for POW, HVT, Bright Light and Kit Carson; empty for every other system. POW: who is held, at least one, each with a classname. HVT, Bright Light, Kit Carson: one entry for the HVT, the downed airman or the informant; its classname is empty, except for the airman, where it is his aircraft.`,
       items: obj({
-        classname: text(`POW only: what he is, one classname from this list exactly as written: ${prisonerClasses(profileId).map((p) => `${p.classname} ${p.who} (${p.people})`).join('; ')}. Empty for the others.`),
+        // Bright Light's aircraft rides here rather than in a field of its own: the instruction object is at the edge of
+        // the grammar size the API accepts (CLAUDE.md, aiJobs.ts SCHEMA_LIMITS).
+        classname: text(
+          `POW: what he is, one classname from this list exactly as written: ${prisonerClasses(profileId).map((p) => `${p.classname} ${p.who} (${p.people})`).join('; ')}. Bright Light: the aircraft that went down, one crash type from this list exactly as written: ${AIRCRAFT.map((a) => `${a.crashType} ${a.name} (${a.about})`).join('; ')}. Empty for the others.`
+        ),
         person: text('Who he is: a person id from people (an American face for an American prisoner or a downed airman, a Vietnamese one for a Vietnamese prisoner, an HVT or an informant). Empty lets the app choose a new face.'),
         role: text('What he is in this campaign: e.g. "Captain, US Army, district advisor"; for an HVT his post and standing; for a downed airman his service, rank and seat in the aircraft; for an informant what he is (a former VC who came over, a hamlet chief). Empty for a returning person keeps the role he had.')
       })
@@ -271,6 +291,14 @@ export function applyAnswers(system: string, answers: DraftedAnswers, ctx: Answe
     if (chosen.person && has(system, nameKey)) out.overrides[nameKey] = chosen.person.name
     if (chosen.face && has(system, faceKey)) out.overrides[faceKey] = chosen.face.face
     if (chosen.speaker && has(system, speakerKey)) out.overrides[speakerKey] = chosen.speaker
+  }
+  // The aircraft the airman came down in decides the wreck, his class and what falls. One not on the list keeps the
+  // mod's default and is reported; a composition that sets its own crash type wins over it (draftToMission).
+  if (system === 'brightlight' && has(system, 'crashType')) {
+    const said = (answers.people?.[0]?.classname ?? '').trim()
+    const aircraft = aircraftOf(said)
+    if (aircraft) out.overrides.crashType = aircraft.crashType
+    else if (said) out.problems.push(`its aircraft '${said.slice(0, 60)}' is not one RW_2 has a wreck for, so the mod's default is used`)
   }
   if (people.length > 0) out.people = people
   if (system === 'civilianActivity' && ctx.fields) {

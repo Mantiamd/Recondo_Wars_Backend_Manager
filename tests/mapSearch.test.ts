@@ -6,7 +6,7 @@ import { seedBundledMaps } from '../src/main/mapLibrary'
 import { MapTools } from '../src/main/mapTools'
 import { MapStore } from '../src/main/storage/mapStore'
 import { cleanPlace } from '../src/shared/mapLibrary'
-import { gridToPoint, onRoad, stagesOnRoads, type RoadChainLookup } from '../src/shared/aiDraft'
+import { gridToPoint, onRoad, stagesOnRoads, stashesOnWater, type NearWaterLookup, type RoadChainLookup } from '../src/shared/aiDraft'
 import type { DraftedStage } from '../src/shared/answers'
 import { bearing, distance, distanceTo, findRoute, flatSitesNear, gridOf, nearest, nearestClearSpot, nearestFlatClearSpot, offRoadSpot, onFlatSite, positionOf, roadChain, siteClearOf, summarizeArea, summarizeSquares, type Point, type Terrain } from '../src/shared/mapSearch'
 import type { MapFeature } from '../src/shared/rw2/mapIndex'
@@ -233,6 +233,35 @@ describe('supply lines on the roads', () => {
   })
 })
 
+describe('a Logistics Route stash beside a boat leg', () => {
+  const leg = (type: string, waypoints: string[] | null = null): DraftedStage => ({ type, from: null, to: null, grid: null, waypoints, composition: null, waitSeconds: null })
+  const stop = (type: string, grid: string): DraftedStage => ({ type, from: null, to: null, grid, waypoints: null, composition: null, waitSeconds: null })
+  // A river running east along y = 1000, 40 m wide at its narrowest and 60 m on average.
+  const river: NearWaterLookup = (pos, within) => (Math.abs(pos[1] - 1000) <= within ? { pos: [pos[0], 1000], distance: Math.abs(pos[1] - 1000), least: 40, average: 60 } : undefined)
+
+  it('moves a stash RW_2 would find no water near to the bank, on its own side, with the carry leg’s waypoint', () => {
+    const moved = stashesOnWater([leg('boat'), stop('stash', '05000116'), leg('carry', ['05000116', '05000130'])], {}, river)
+    if (!moved || 'fatal' in moved) throw new Error(JSON.stringify(moved))
+    // 10 m past the average half width; even at the narrowest the water is then 20 m off, inside RW_2's 50 m.
+    expect(moved.stages[1]!.grid).toBe('05000104')
+    expect(moved.stages[2]!.waypoints).toEqual(['05000104', '05000130'])
+    expect(moved.notes).toEqual(['the stash at stage 2 moved 120 m from 05000116 to 05000104, to the bank of the water its boat comes by, since RW_2 needs water within 50 m of it'])
+    // South of the river it goes to the south bank.
+    const south = stashesOnWater([leg('carry'), stop('stash', '05000080'), leg('boat')], {}, river)
+    expect(south && 'stages' in south && south.stages[1]!.grid).toBe('05000096')
+  })
+
+  it('leaves a stash near enough alone, and one beside no boat; follows the route’s own reach', () => {
+    expect(stashesOnWater([leg('boat'), stop('stash', '05000105'), leg('carry')], {}, river)).toBeUndefined()
+    expect(stashesOnWater([leg('truck'), stop('stash', '05000130'), leg('carry')], {}, river)).toBeUndefined()
+    expect(stashesOnWater([leg('boat'), stop('stash', '05000105'), leg('carry')], { waterSnapRadius: 30 }, river)).toMatchObject({ stages: [{}, { grid: '05000104' }, {}] })
+  })
+
+  it('leaves the route out when no water lies within reach of the stash', () => {
+    expect(stashesOnWater([leg('boat'), stop('stash', '05000200'), leg('carry')], {}, river)).toEqual({ fatal: 'the stash at stage 2 is beside a boat leg, RW_2 needs water within 50 m of it, and the map shows none within 500 m of 05000200' })
+  })
+})
+
 describe('area summaries', () => {
   const terrain: Terrain = {
     worldName: 'Test_Map',
@@ -386,6 +415,33 @@ describe('the official maps', () => {
     // The delta's paths are in more than a hundred separate pieces, so there is no way through on foot.
     expect(tools.route('rtbf_tien_giang', from, to, 'foot')).toBeUndefined()
     expect(tools.route('rtbf_tien_giang', from, [from[0] + 300, from[1] + 200], 'foot')).toBeDefined()
+  })
+
+  it('Oscar Eight: the stashes of the SOG run of 8 December 2026 go to the river bank, where RW_2 finds water', () => {
+    // RW_2 skipped this route: "stash stage 2 has no water within 50 m". Stage 6 was as far off; RW_2 stops at the first.
+    const s = (type: string, grid: string | null, waypoints: string[] | null = null): DraftedStage => ({ type, from: null, to: null, grid, waypoints, composition: null, waitSeconds: null })
+    const stages = [
+      s('boat', null, ['11070058', '13310464']),
+      s('stash', '13220478'),
+      s('carry', null, ['13220478', '14220522']),
+      s('drop', '14220522'),
+      s('carry', null, ['14220522', '15000580']),
+      s('stash', '15000580'),
+      s('boat', null, ['15000549', '19970521'])
+    ]
+    const moved = stashesOnWater(stages, {}, (pos, within) => tools.nearWater('rtbf_oscar_eight', pos, within))
+    if (!moved || 'fatal' in moved) throw new Error(JSON.stringify(moved))
+    expect(moved.notes).toHaveLength(2)
+    const river = (tools.terrain('rtbf_oscar_eight')!.lists['water.lines'] ?? [])
+    for (const i of [1, 5]) {
+      const at = gridToPoint(moved.stages[i]!.grid!)!
+      const near = nearest(river, at, { limit: 1 })[0]!
+      // Within RW_2's 50 m of the water even where the river is at its narrowest, and on the bank where it is average.
+      expect(near.distance - Number(near.feature.data.minWidth) / 2, moved.stages[i]!.grid!).toBeLessThanOrEqual(45)
+      expect(near.distance, moved.stages[i]!.grid!).toBeGreaterThan(Number(near.feature.data.avgWidth) / 2)
+    }
+    expect(moved.stages[2]!.waypoints![0]).toBe(moved.stages[1]!.grid)
+    expect(moved.stages[4]!.waypoints!.at(-1)).toBe(moved.stages[5]!.grid)
   })
 
   it('trucks can be set 40 m off a road or trail, clear of water and buildings, near most stretches of both maps', () => {

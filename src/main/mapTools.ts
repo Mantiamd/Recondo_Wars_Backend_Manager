@@ -279,6 +279,17 @@ export class MapTools {
     return best
   }
 
+  // The nearest point on any waterway within `within` metres, with the Map Index's narrowest and average width for
+  // that whole line (a Logistics Route stash beside a boat leg). Undefined when none, or the map is unknown.
+  nearWater(worldName: string, pos: Point, within: number): { pos: Point; distance: number; least: number; average: number } | undefined {
+    const terrain = this.terrain(worldName)
+    const found = terrain ? nearest(terrain.lists['water.lines'] ?? [], pos, { maxDistance: within, limit: 1 })[0] : undefined
+    if (!found) return undefined
+    const average = num(found.feature.data.avgWidth) || num(found.feature.data.width) || num(found.feature.data.minWidth)
+    const least = num(found.feature.data.minWidth) || average
+    return { pos: found.pos, distance: found.distance, least, average }
+  }
+
   // Where a system that needs homes within `radius` of its grid should stand (Civilian Activity: RW_fnc_caHomes skips a
   // village with none). Homes are the Map Index's buildings of role "home", decided the way RW_2 decides them
   // (RW_fnc_biRole). The point itself (distance 0) when a home is already in reach; otherwise the middle of the homes

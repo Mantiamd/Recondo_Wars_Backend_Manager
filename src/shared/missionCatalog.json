@@ -90,9 +90,19 @@
     },
     {
       "id": "brightlight",
-      "placement": "Any ground. An objective: a downed aircraft and its crew to recover. people holds one entry for the downed airman: an American face from people, and his service, rank and seat in the aircraft as his role.",
+      "placement": "Any ground. An objective: a downed aircraft and its crew to recover. people holds one entry for the downed airman: an American face from people, his service, rank and seat in the aircraft as his role, and as his classname the aircraft that went down, one crash type from the list his classname gives. Name the same aircraft in his role, and the one the call-out, lead or tasking names when it is on that list.",
       "answers": [
         "people"
+      ],
+      "aircraft": [
+        { "crashType": "f4", "name": "F-4 Phantom", "about": "two-seat jet fighter-bomber; the crew ejects" },
+        { "crashType": "f100", "name": "F-100 Super Sabre", "about": "single-seat jet fighter-bomber, also flown as a fast FAC; the pilot ejects" },
+        { "crashType": "a1", "name": "A-1 Skyraider", "about": "propeller attack aircraft, the Sandy that covers rescues and team extractions; the pilot ejects" },
+        { "crashType": "uh1", "name": "UH-1 Huey (slick)", "about": "helicopter that inserts and extracts teams; a crew of four, who come down with it" },
+        { "crashType": "uh1b", "name": "UH-1 Huey (slick), crew fought at the wreck", "about": "the same Huey, where the crew held off the first attackers and treated their wounded at the wreck" }
+      ],
+      "aircraftLeftOut": [
+        { "crashType": "c1a", "why": "its wreck needs the Unsung mod, and the app cannot tell whether a server has it" }
       ]
     },
     {
@@ -204,6 +214,12 @@
   "onRoadNote": "Systems RW_2 builds on the road nearest their grid, within their snapRadius, over their roadTypes (a Wiretap's poles go along it), and skips when there is none: the app moves the grid onto the nearest road of those types when it is more than half the snap radius off, up to maxMove metres, and leaves the instruction out when there is none that near (overnight 2026-11-26: a wiretap 167 m from Oscar Eight's nearest trail).",
   "onRoad": { "systems": ["wiretap"], "maxMove": 500 },
   "onChannelNote": "Systems RW_2 builds on a river channel only of a certain width, measured where it stands (a Waterway Ambush: 4 to 55 m, RW_fnc_wyReach in fn_wyCreate), and skips otherwise: the app moves the grid onto the nearest waterway whose whole Map Index width lies inside that range (maxWidth at most maxWidth, minWidth at least minWidth), up to maxMove metres, and leaves the instruction out when there is none (overnight 2026-11-26: a 58 m channel on U Minh).",
+  "stashOnWater": {
+    "about": "A Logistics Route stash beside a boat leg: RW_2 needs water within the route's waterSnapRadius of it (fn_lrPlan) or skips the whole route. The Map Index gives one width per waterway, so the stash is set where it passes even at the waterway's narrowest (margin metres to spare), on the bank on the side it was drafted, and a stash with no water within maxMove leaves the route out.",
+    "margin": 10,
+    "bank": 10,
+    "maxMove": 500
+  },
   "onChannel": { "systems": ["waterwayAmbush"], "minWidth": 4, "maxWidth": 55, "maxMove": 500 },
   "onHomesNote": "Systems RW_2 builds around the homes within its radius setting of the grid (Civilian Activity: RW_fnc_caHomes skips a village with none). A named village on the map may hold no homes at all (a market, a shelter). The app moves such a system to the middle of the homes around the nearest home (the Map Index's buildings of role home) within maxMove, or leaves it out when there is none.",
   "onHomes": { "systems": ["civilianActivity"], "maxMove": 1000 },

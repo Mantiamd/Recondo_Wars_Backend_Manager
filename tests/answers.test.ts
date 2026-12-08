@@ -1,6 +1,9 @@
+import { existsSync, readFileSync } from 'node:fs'
+import { join } from 'node:path'
+import { fileURLToPath } from 'node:url'
 import { describe, expect, it } from 'vitest'
 import { DRAFTABLE, draftMissionRequest, draftToMission, type DraftedInstruction, type DraftReply } from '../src/shared/aiDraft'
-import { ANSWERS, answerSchema, answersOf, fieldProblems, stagesProblem } from '../src/shared/answers'
+import { AIRCRAFT, ANSWERS, answerSchema, answersOf, fieldProblems, stagesProblem } from '../src/shared/answers'
 import { startingCampaignAssets } from '../src/shared/assets/campaign'
 import catalog from '../src/shared/missionCatalog.json'
 import { buildImport, checkMission, emptyMission } from '../src/shared/mission'
@@ -177,6 +180,55 @@ describe('HVT and Bright Light', () => {
     expect(bl.overrides.pilotName).toBe('Thomas Reed Malloy')
     expect(bl.people).toEqual([{ face: 'rtbf_cc_us_advisors_05', name: 'Thomas Reed Malloy', role: '1st Lieutenant, USAF, F-4 back-seater', as: 'pilot' }])
     if (!('pilotFace' in bl.overrides)) expect(bl.overrides.pilotSpeaker).toBeUndefined()
+  })
+})
+
+describe('the aircraft a Bright Light lost', () => {
+  const bright = (classname: string, extra: Partial<DraftedInstruction> = {}) =>
+    draft([{ system: 'brightlight', faction: 'vc', grid: '07000700', people: [{ classname, person: 'rtbf_cc_us_advisors_05', role: 'Captain, USAF, Sandy lead' }], ...extra }], 'sog')
+
+  it('sends the crash type the planner names, by code or by name, so the wreck is the aircraft in the story', () => {
+    expect(bright('a1').mission.instructions[0]!.overrides.crashType).toBe('a1')
+    expect(bright('  UH-1 Huey (slick) ').mission.instructions[0]!.overrides.crashType).toBe('uh1')
+    expect(bright('uh1b').mission.instructions[0]!.overrides.crashType).toBe('uh1b')
+    // The airman is still who the planner named.
+    expect(bright('a1').mission.instructions[0]!.overrides.pilotName).toBe('Thomas Reed Malloy')
+  })
+
+  it('keeps the mod’s default for an aircraft RW_2 has no wreck for, and says so', () => {
+    const { mission, dropped } = bright('O-1 Bird Dog')
+    expect(mission.instructions[0]!.overrides).not.toHaveProperty('crashType')
+    expect(dropped).toEqual([expect.stringContaining("its aircraft 'O-1 Bird Dog' is not one RW_2 has a wreck for")])
+    // Empty is no aircraft named, and no complaint.
+    expect(bright('').dropped).toEqual([])
+    expect(bright('').mission.instructions[0]!.overrides).not.toHaveProperty('crashType')
+    // The C-1A is left out: its wreck needs the Unsung mod.
+    expect(bright('c1a').mission.instructions[0]!.overrides).not.toHaveProperty('crashType')
+  })
+
+  it('gives way to a composition that sets its own crash type', () => {
+    const { mission, dropped } = bright('f4', { composition: 'any/crash/ch47_crash', compositionTarget: null })
+    expect(mission.instructions[0]).toMatchObject({ composition: 'any/crash/ch47_crash', overrides: { crashType: 'uh1' } })
+    expect(dropped).toEqual(expect.arrayContaining([expect.stringContaining('its aircraft (f4) gives way to the crash type its composition needs (uh1)')]))
+    expect(bright('uh1', { composition: 'any/crash/ch47_crash', compositionTarget: null }).dropped.some((d) => d.includes('gives way'))).toBe(false)
+  })
+
+  it('offers the list in the airman’s classname, with no new field in the planner’s grammar', () => {
+    const people = (answerSchema('sog') as { people: { items: { properties: Record<string, { description: string }> } } }).people.items.properties
+    expect(Object.keys(people)).toEqual(['classname', 'person', 'role'])
+    for (const a of AIRCRAFT) expect(people.classname!.description).toContain(`${a.crashType} ${a.name}`)
+    expect(people.classname!.description).not.toContain('c1a')
+  })
+
+  // RW_2's own list (its Eden Combo for Crash type), read-only: every type is offered or left out with a reason.
+  const config = join(process.env.RW2_PATH ?? fileURLToPath(new URL('../../RW_2/', import.meta.url)), 'addons', 'rw_core', 'config.cpp')
+  it.skipIf(!existsSync(config))('covers every crash type RW_2 has', () => {
+    const text = readFileSync(config, 'utf8')
+    const combo = text.slice(text.indexOf('class CrashType: Combo'))
+    const values = [...combo.slice(0, combo.indexOf('class Composition')).matchAll(/value = "([^"]+)"/g)].map((m) => m[1])
+    expect(values.length).toBeGreaterThan(3)
+    const bl = catalog.systems.find((s) => s.id === 'brightlight') as { aircraft: { crashType: string }[]; aircraftLeftOut: { crashType: string }[] }
+    expect([...bl.aircraft, ...bl.aircraftLeftOut].map((a) => a.crashType).sort()).toEqual([...values].sort())
   })
 })
 

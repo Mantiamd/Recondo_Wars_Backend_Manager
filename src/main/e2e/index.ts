@@ -995,6 +995,7 @@ async function main(): Promise<number> {
         roadChain: (from, anchor, stops, to, options) => mapTools.roadChain(opt.map, from, anchor, stops, to, options),
         nearRoad: (pos, kinds, within) => mapTools.nearRoad(opt.map, pos, kinds, within),
         nearChannel: (pos, least, most, within) => mapTools.nearChannel(opt.map, pos, least, most, within),
+        nearWater: (pos, within) => mapTools.nearWater(opt.map, pos, within),
         nearHomes: (pos, radius, within) => mapTools.nearHomes(opt.map, pos, radius, within)
       })
       if (mission.instructions.length === 0) {
