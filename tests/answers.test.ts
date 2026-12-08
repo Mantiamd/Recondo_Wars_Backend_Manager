@@ -191,6 +191,10 @@ describe('the aircraft a Bright Light lost', () => {
     expect(bright('a1').mission.instructions[0]!.overrides.crashType).toBe('a1')
     expect(bright('  UH-1 Huey (slick) ').mission.instructions[0]!.overrides.crashType).toBe('uh1')
     expect(bright('uh1b').mission.instructions[0]!.overrides.crashType).toBe('uh1b')
+    // His clothes are the aircraft's too: an empty pilot class is RW_2's "the pilot of the crash type".
+    expect(bright('a1').mission.instructions[0]!.overrides.pilotClass).toBe('')
+    expect(bright('O-1 Bird Dog').mission.instructions[0]!.overrides).not.toHaveProperty('pilotClass')
+    expect(bright('', { composition: 'any/crash/ch47_crash', compositionTarget: null }).mission.instructions[0]!.overrides).not.toHaveProperty('pilotClass')
     // The airman is still who the planner named.
     expect(bright('a1').mission.instructions[0]!.overrides.pilotName).toBe('Thomas Reed Malloy')
   })

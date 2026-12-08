@@ -297,8 +297,12 @@ export function applyAnswers(system: string, answers: DraftedAnswers, ctx: Answe
   if (system === 'brightlight' && has(system, 'crashType')) {
     const said = (answers.people?.[0]?.classname ?? '').trim()
     const aircraft = aircraftOf(said)
-    if (aircraft) out.overrides.crashType = aircraft.crashType
-    else if (said) out.problems.push(`its aircraft '${said.slice(0, 60)}' is not one RW_2 has a wreck for, so the mod's default is used`)
+    if (aircraft) {
+      out.overrides.crashType = aircraft.crashType
+      // RW_2 dresses the airman as its crash type's own pilot (jet pilot or helicopter crew) only when pilotClass is
+      // empty; the setting's default is helicopter aircrew, which put A-1 and jet pilots in a Huey crewman's kit.
+      if (has(system, 'pilotClass')) out.overrides.pilotClass = ''
+    } else if (said) out.problems.push(`its aircraft '${said.slice(0, 60)}' is not one RW_2 has a wreck for, so the mod's default is used`)
   }
   if (people.length > 0) out.people = people
   if (system === 'civilianActivity' && ctx.fields) {
