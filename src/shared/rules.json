@@ -259,6 +259,12 @@
       "text": "In a Bright Light call-out, place the Bright Light crash site within about 500 m of the call-out's grid, where the aircraft came down. The enemy nearby is already moving toward the crash: let what you place show it."
     },
     {
+      "id": "sog-bright-light-why-down",
+      "scope": "sog",
+      "role": "gameMaster",
+      "text": "A MACV-SOG area of operations lies across the border, in country where the US has no bases, firebases or FOBs, so no aircraft is ever there on a supply run, a ferry flight or a flight between bases. An aircraft that comes down there was doing one of two things: supporting another MACV-SOG recon team or Hatchet Force on the ground (inserting or extracting it, flying gunship cover, or Covey overhead), or flying aerial reconnaissance over the area. When you write a downed aircraft into a call-out, a lead or a tasking, say which, and name the aircraft type. Say what is known of its whole crew, not only the man to be recovered: how many were aboard, and that the others were killed in the crash or seen dead and none of them is known to be alive. The one living man is the one the team goes for: say who saw him and when, for example that a Covey saw him scramble clear of the wreckage just before NVA troops reached the crash site. Give this even if it takes a sentence more than usual."
+    },
+    {
       "id": "seal-mortar-hunt",
       "scope": "seal",
       "role": "gameMaster",
@@ -269,6 +275,12 @@
       "scope": "overall",
       "role": "bluforToc",
       "text": "An order for a call-out is written in a hurry for an emergency: short, to the point, with what the TOC knows of the situation now and nothing it does not. For a mortar hunt give the suspected area, never a firing point, and say the team must find the tube."
+    },
+    {
+      "id": "sog-bright-light-crew-toc",
+      "scope": "sog",
+      "role": "bluforToc",
+      "text": "A MACV-SOG area of operations lies across the border, where the US has no bases, so an aircraft down there was supporting another recon team or Hatchet Force, or flying aerial reconnaissance: never on a supply run or a flight between bases. In a Bright Light order, and in any lead or tasking for one, say what the aircraft was and what it was doing when it came down, as the call-out, lead or tasking gives it. Account for the whole crew: how many were aboard, what is known of each (killed in the crash, seen dead, not seen), and that the one living man the team is sent for was seen at the wreck, by whom and when, for example by a Covey as he scrambled clear just before NVA troops reached the crash site. Put the aircraft's mission and the crew in the Friendly Forces paragraph, and what was seen of the enemy at the crash site in the Enemy Forces paragraph."
     },
     {
       "id": "prisoner-snatch",
