@@ -14,6 +14,7 @@ import type { CampaignAssets } from './assets/campaign'
 import type { AiActionResult, AiSettings, AiStatus, AiTestResult } from './ai'
 import type { BriefingResult, MissionStatus, NewIntelReport, NewMissionItem } from './briefing'
 import type { CampaignSummary, NewCampaign } from './campaign'
+import type { CampaignPlan, PlanProgress } from './campaignPlan'
 import type { MapImportResult, MapLayers, MapProbe, MapResult, MapSummary, NewMapPlace, RouteMode, RouteResult } from './mapLibrary'
 import type { Point } from './mapSearch'
 import type { ResultSummary } from './rw2/exportDocument'
@@ -90,6 +91,8 @@ export interface MissionView {
   // it, so no new mission is got. No end date: the campaign runs on.
   endDate?: string
   tourOver?: boolean
+  // Why no new mission is got, in words for the team: the end date passed, or the campaign plan's sessions are played.
+  tourOverText?: string
   // What is wrong with a draft. Empty once it is issued.
   issues: Issue[]
   // The mission folder chosen for the mission's map, and why it cannot be used, if it cannot.
@@ -113,6 +116,16 @@ export interface MissionView {
 }
 
 // `canceled` is set when the user closed a file or folder picker without choosing: nothing happened, nothing to say.
+// The campaign plan (campaignPlan.ts) and where it stands, for the Game Master's Campaign Plan screen only. Never part
+// of MissionView, which the team's screens are given.
+export interface PlanView {
+  plan: CampaignPlan
+  progress?: PlanProgress
+  // A single mission has no plan.
+  single: boolean
+}
+export type PlanResult = ({ ok: true } & PlanView) | { ok: false; message: string }
+
 export type MissionResult = ({ ok: true; message?: string } & MissionView) | { ok: false; message: string; canceled?: true }
 
 export type AiResult = ({ ok: true; message?: string } & AiView) | { ok: false; message: string }
@@ -156,6 +169,9 @@ export interface RwbmApi {
   setWorkingTeam: (id: string, team: number) => Promise<MissionResult>
   // The campaign's end date ("YYYY-MM-DD"), or "" for none. Dev mode.
   setCampaignEnd: (id: string, date: string) => Promise<MissionResult>
+  // The campaign plan (Game Master only): read it, or set it (an empty plan takes it away).
+  campaignPlan: (id: string) => Promise<PlanView | undefined>
+  setCampaignPlan: (id: string, plan: CampaignPlan) => Promise<PlanResult>
   // The team remains overnight: the day ends, the clock moves, and the same mission is made ready for the next
   // day with what was done kept done. No debrief; the tasking stays open.
   ronMission: (id: string, report: RonReport) => Promise<MissionResult>

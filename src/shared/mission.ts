@@ -94,6 +94,9 @@ export interface Mission {
   // Set when the cycle closed with the team's tasks not all done: what is left, for the briefing officer's
   // follow-up.
   unfinished?: string[]
+  // The campaign plan's steps (campaignPlan.ts) the leads or taskings this mission was judged on were issued for, set
+  // when it closed, so a step a mission went out to and did not finish is known to be settled.
+  planSteps?: number[]
   // A mission may run over several days, the team remaining overnight (RON) between them. Each day is its own
   // cycle and its own file for the game. day counts from 1; firstCycle is the cycle of day 1, the same on every
   // day of the mission. ron marks a day that ended with the team still in the field.

@@ -14,6 +14,7 @@ import { enemyKnowledge, gmSystemsView } from './systemGuidance'
 import type { PastMission } from './variety'
 import { isGoal, type WorldState } from './world'
 import { SENSOR_SOURCE } from './sensors'
+import type { gmPlanView, staffPlanView } from './campaignPlan'
 
 // The sources the briefing officer's staff may cite. A sensor's reports are filed by the app from what it picked up
 // (sensors.ts), never written by the staff.
@@ -64,6 +65,9 @@ export interface WorldInput {
   // Call-outs the players' unit left to another unit ("not tonight"): the game master decides off screen what came of
   // each. Never given to the enemy commander.
   callOutsHandledElsewhere?: { kind: string; map?: string; grid?: string; target: string; whatTheTocKnew: string; cameIn: string }[]
+  // The campaign plan and where it stands (campaignPlan.ts), when the campaign has one. For advanceWorld only: set on
+  // the game master's input, never on the input the enemy commander's request is built from.
+  gmPlan?: ReturnType<typeof gmPlanView>
 }
 
 const current = (state: WorldState, side: string) => state.knowledge.filter((k) => k.values.side === side && k.values.status !== 'superseded')
@@ -191,6 +195,7 @@ export function advanceWorldRequest(input: WorldInput, opfor: OpforReply): AiReq
     ...(input.enemyOrders ? { theEnemysOrdersFromHigher: input.enemyOrders } : {}),
     ...habitsView(input.teamHabits),
     ...((input.callOutsHandledElsewhere ?? []).length > 0 ? { callOutsHandledElsewhere: input.callOutsHandledElsewhere } : {}),
+    ...(input.gmPlan ? { theCampaignPlan: { ...input.gmPlan, howToUseIt: prompts.advanceWorld.campaignPlan } } : {}),
     whatTheEnemyIntends: { assessment: opfor.assessment, ...(opfor.standingPlan ? { standingPlan: opfor.standingPlan } : {}), intents: opfor.intents },
     world: {
       areas: areasOf(state),
@@ -220,7 +225,8 @@ export interface OpportunitiesReply {
   // request), "N1" for the first report of this same answer.
   // replaces: the id of an open lead or tasking of the players' this one takes the place of (a sharper offer on the same
   // target, resting on newer intel), or 0. The app withdraws that one when this is approved.
-  items: { missionType: string; target: string; map?: string; grid: string | null; summary: string; basedOn: string[]; replaces?: number; reason: string }[]
+  // planStep: only when the campaign plan has a step for the staff: the step's number this one is given for, or 0.
+  items: { missionType: string; target: string; map?: string; grid: string | null; summary: string; basedOn: string[]; replaces?: number; planStep?: number; reason: string }[]
 }
 
 // How many reports the staff are shown, newest first, and so how many a lead can name.
@@ -256,9 +262,12 @@ export interface OpportunitiesInput extends WorldInput {
   // 0000 0000, so a grid alone does not say where a place is.
   maps?: string[]
   nextMissionMap?: string
+  // The campaign plan's step the staff should give now, or the last one left unfinished (staffPlanView). Never the
+  // steps to come.
+  staffPlan?: ReturnType<typeof staffPlanView>
 }
 
-function opportunitiesSchema(guidance: BriefingGuidance, missionTypes: GuidanceChoice[], maps: string[] = []): Record<string, unknown> {
+function opportunitiesSchema(guidance: BriefingGuidance, missionTypes: GuidanceChoice[], maps: string[] = [], plan = false): Record<string, unknown> {
   const several = maps.length > 1
   const map = { type: 'string', enum: maps, description: 'The map the grid is on (each map has its own grid from 0000 0000). With no grid, the map it concerns.' }
   return {
@@ -289,7 +298,7 @@ function opportunitiesSchema(guidance: BriefingGuidance, missionTypes: GuidanceC
         items: {
           type: 'object',
           additionalProperties: false,
-          required: ['missionType', 'target', ...(several ? ['map'] : []), 'grid', 'summary', 'basedOn', 'replaces', 'reason'],
+          required: ['missionType', 'target', ...(several ? ['map'] : []), 'grid', 'summary', 'basedOn', 'replaces', ...(plan ? ['planStep'] : []), 'reason'],
           properties: {
             missionType: { type: 'string', enum: missionTypes.map((t) => t.id) },
             target: { type: 'string', description: 'The target or area, in a few words.' },
@@ -302,6 +311,7 @@ function opportunitiesSchema(guidance: BriefingGuidance, missionTypes: GuidanceC
               description: 'Every intel report this rests on, by ref: "R12" for a report in whatThePlayersAlreadyHave.recentReports, "N1" for the first report of this answer, "N2" the second. The team is shown these reports with their grade and age beside the lead. Empty only when it rests on no report.'
             },
             replaces: { type: 'integer', description: 'When this is a newer offer on the same target as one the players still have open (whatThePlayersAlreadyHave, by its id), that id: the old one is withdrawn when this is issued. 0 otherwise.' },
+            ...(plan ? { planStep: { type: 'integer', description: 'The number of the campaign plan step (theCampaignPlan) this is given for, or 0.' } } : {}),
             reason: { type: 'string', description: 'For the game master only: which reports or beliefs this rests on, and what in the true world lies behind it.' }
           }
         }
@@ -332,6 +342,7 @@ export function findOpportunitiesRequest(input: OpportunitiesInput): AiRequest {
     ...((input.recent ?? []).length > 0 ? { recentMissionsOfTheUnit: input.recent!.map(({ enemyLayout: _layout, ...m }) => m) } : {}),
     ...((input.maps ?? []).length > 1 && input.nextMissionMap ? { theTeamsNextMission: { map: input.nextMissionMap } } : {}),
     ...(input.unfinished ? { unfinishedFromTheLastMission: { cycle: input.unfinished.cycle, stillToDo: input.unfinished.unfinished } } : {}),
+    ...(input.staffPlan ? { theCampaignPlan: { ...input.staffPlan, howToUseIt: prompts.findOpportunities.campaignPlan } } : {}),
     whatThePlayersAlreadyHave: {
       beliefs: current(state, 'blufor').map((k) => ({ belief: k.values.belief, status: k.values.status, source: k.values.source })),
       // The newest, whatever order the reports were given in.
@@ -360,7 +371,7 @@ export function findOpportunitiesRequest(input: OpportunitiesInput): AiRequest {
     job: 'findOpportunities',
     system: prompts.findOpportunities.system.join('\n'),
     user: `Write the intel reports and ${briefer.itemPlural} for cycle ${input.campaign.cycle}.\n\n${JSON.stringify(view, null, 1)}`,
-    schema: opportunitiesSchema(guidance, missionTypes, input.maps)
+    schema: opportunitiesSchema(guidance, missionTypes, input.maps, input.staffPlan !== undefined)
   }
 }
 
@@ -376,6 +387,14 @@ ${prompts.findOpportunities.nothingToWorkToAgain}` }
 export function replacedItem(i: Pick<OpportunitiesReply['items'][number], 'replaces'>, items: MissionItem[], leadCycle: number): MissionItem | undefined {
   const id = typeof i.replaces === 'number' && Number.isInteger(i.replaces) && i.replaces > 0 ? i.replaces : undefined
   return id === undefined ? undefined : items.find((m) => m.id === id && m.status === 'open' && !isStale(m, leadCycle))
+}
+
+// The campaign plan step a lead or tasking is given for: the one the staff named, when it is a step they were shown
+// (due now, or the last left unfinished). Anything else is ignored, as `replaces` is.
+export function planStepOf(i: Pick<OpportunitiesReply['items'][number], 'planStep'>, plan: OpportunitiesInput['staffPlan']): number | undefined {
+  const named = typeof i.planStep === 'number' && Number.isInteger(i.planStep) && i.planStep > 0 ? i.planStep : undefined
+  const shown = [plan?.stepDueNow?.step, plan?.lastStepNotFinished?.step]
+  return named !== undefined && shown.includes(named) ? named : undefined
 }
 
 // The same request again, for an answer that left the team too few leads to choose from (theTeamWantsAChoice).

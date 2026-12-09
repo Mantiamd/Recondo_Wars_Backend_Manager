@@ -635,6 +635,11 @@ export interface DraftInput {
   cast?: Map<string, CastEntry>
   // Draws the few new faces the planner is offered (castView); without it every free face is offered.
   random?: () => number
+  // What the campaign plan's step behind a lead or tasking is about (campaignPlan.ts), by the item's id.
+  planSteps?: Record<number, string>
+  // The campaign plan's settings, by instruction type, so the planner places each system as it will be set
+  // (Static Defense that appears on detection stands further from the objectives).
+  campaignSettings?: Record<string, Record<string, SettingValue>>
 }
 
 // The planner's reports: the eight newest, and any report an open lead or tasking rests on, newest first.
@@ -678,13 +683,15 @@ export function draftMissionRequest(input: DraftInput): AiRequest {
           : (input.items ?? []).length > 0
           ? 'Nothing further. Work from the open tasking or lead.'
             : 'Nothing given, and no tasking or lead is open. The choice is yours: pick the area and the mission the campaign’s situation makes most sensible for this team, and say in the concept why.',
+    ...((input.items ?? []).some((m) => input.planSteps?.[m.id]) ? { aboutTheCampaignPlan: prompts.draftMission.campaignPlan } : {}),
     openTaskingsOrLeads: (input.items ?? []).map((m) => ({
       type: m.missionType,
       target: m.target,
       grid: m.grid,
       summary: m.summary,
       status: m.callOut ? 'a call-out the team has answered: plan the mission to this alone' : m.kind === 'leads' && m.status === 'accepted' ? 'selected by the team: plan the mission to this lead' : m.status,
-      ...((m.basis ?? []).length > 0 ? { restsOnReports: m.basis!.map((id) => `R${id}`) } : {})
+      ...((m.basis ?? []).length > 0 ? { restsOnReports: m.basis!.map((id) => `R${id}`) } : {}),
+      ...(input.planSteps?.[m.id] ? { campaignPlanStep: input.planSteps[m.id] } : {})
     })),
     // The newest reports, and every report a lead or tasking rests on.
     intelReportsHeld: reportsForPlanner(input.reports ?? [], input.items ?? []).map((r) => ({ ref: `R${r.id}`, cycle: r.cycle, grade: `${r.reliability}-${r.credibility}`, grid: r.grid, subject: r.subject, body: r.body })),
@@ -709,7 +716,7 @@ export function draftMissionRequest(input: DraftInput): AiRequest {
         doesNotUse: f.unusedSystems
       }
     }),
-    systemsYouMayUse: systems.map((s) => ({ ...s, isAnObjective: isObjective(s.id), ...guidanceFor(s.id, input.profileId) })),
+    systemsYouMayUse: systems.map((s) => ({ ...s, isAnObjective: isObjective(s.id), ...guidanceFor(s.id, input.profileId), ...(input.campaignSettings?.[s.id] && Object.keys(input.campaignSettings[s.id]!).length > 0 ? { setForThisCampaign: input.campaignSettings[s.id] } : {}) })),
     world: {
       areas: state.area.filter((a) => onMap(a.values.map)).map((a) => ({ id: a.id, name: a.values.name, southWest: a.values.sw, northEast: a.values.ne, description: a.values.description })),
       entities: state.entity
@@ -795,6 +802,8 @@ export interface DraftOptions {
   sites?: Record<number, string>
   // Every system the app can build, whatever the author's rules allow: for the performance test only (perfMission.ts).
   everySystem?: boolean
+  // The campaign plan's settings (campaignPlan.ts), laid over the author's for each system, by instruction type.
+  campaignSettings?: Record<string, Record<string, SettingValue>>
   // The map's size in metres, so a site moved out of a base stays on it.
   worldSize?: number
   // The campaign's cast (cast.ts), so each character face stays one person.
@@ -804,6 +813,8 @@ export interface DraftOptions {
 export function draftToMission(reply: DraftReply, current: Mission, assets: CampaignAssets, state: WorldState, profileId?: ProfileId, history?: RuleHistory, options: DraftOptions = {}): { mission: Mission; dropped: string[] } {
   const random = options.random ?? Math.random
   const now = options.now ?? current.time ?? ''
+  // The settings an instruction of a system takes before the app's own: the author's, then the campaign plan's.
+  const author = (type: string): Record<string, SettingValue> => ({ ...authorSettings(type, profileId), ...(options.campaignSettings?.[type] ?? {}) })
   // Kit Carson's lines are written once every instruction is in, so his tips can find theirs.
   const informants = new Map<string, DraftedInformant>()
   const allowed = options.everySystem ? draftableFor() : draftableFor(profileId, history)
@@ -874,7 +885,7 @@ export function draftToMission(reply: DraftReply, current: Mission, assets: Camp
           grid: first.grid,
           entity: wreckage.id,
           extra: { ...made.extra, composition: JSON.stringify(marked) },
-          overrides: { ...made.overrides, ...authorSettings(type, profileId), clearRadius: first.overrides.clearRadius!, ...(cls ? { targetClass: cls } : {}) },
+          overrides: { ...made.overrides, ...author(type), clearRadius: first.overrides.clearRadius!, ...(cls ? { targetClass: cls } : {}) },
           note
         })
       }
@@ -915,7 +926,7 @@ export function draftToMission(reply: DraftReply, current: Mission, assets: Camp
         label: name.slice(0, 120),
         grid: '',
         entity: find(state, 'entity', drafted.entityId) ? drafted.entityId : null,
-        overrides: { ...made.overrides, ...authorSettings(type, profileId) },
+        overrides: { ...made.overrides, ...author(type) },
         extra: { ...made.extra, sites },
         note: drafted.reason.trim()
       })
@@ -941,7 +952,7 @@ export function draftToMission(reply: DraftReply, current: Mission, assets: Camp
     let grid = normalizeGrid(drafted.grid) ?? drafted.grid
     // A site inside a base is moved straight out to beyond its edge, before it is kept off roads and water.
     // It keeps the distance plus how far it reaches: its cleared ground, or the patrols it puts round it.
-    const reach = Math.max(placed ? site!.radius : 0, spreadOf({ type, overrides: { ...made.overrides, ...authorSettings(type, profileId), ...(placed?.overrides ?? {}) } }))
+    const reach = Math.max(placed ? site!.radius : 0, spreadOf({ type, overrides: { ...made.overrides, ...author(type), ...(placed?.overrides ?? {}) } }))
     if (bases.length > 0 && keptFromBases({ type, scenery }) && !catalog.onRoutes.includes(type)) {
       const out = outOfBases(grid, bases, reach, options.worldSize)
       if (out === undefined) {
@@ -954,7 +965,7 @@ export function draftToMission(reply: DraftReply, current: Mission, assets: Camp
     // No composition stands on a road, a trail or a waterway; trucks are hidden under the trees beside a road. The
     // app, not the planner, works out where: the planner gives the place, the app the exact spot.
     // The mod's own site of an objective is kept off roads and water too, by the ground it clears.
-    const ownRadius = placed ? undefined : ownSiteRadius(type, { ...made.overrides, ...authorSettings(type, profileId) })
+    const ownRadius = placed ? undefined : ownSiteRadius(type, { ...made.overrides, ...author(type) })
     // Systems the mod skips on water that have no site of their own go onto dry ground too (missionCatalog dryGrid).
     const at = placed || ownRadius !== undefined || catalog.dryGrid.includes(type) ? gridToPoint(grid) : undefined
     const radius = placed ? site!.radius : ownRadius ?? 0
@@ -965,7 +976,7 @@ export function draftToMission(reply: DraftReply, current: Mission, assets: Camp
     } else if (at && options.clearSpot) {
       // Trucks with no spot that far off the road are still never left on it.
       const trucks = placed && site!.offRoad && options.offRoad ? ` (no spot ${site!.offRoad} m off a road or trail)` : ''
-      const found = options.clearSpot(at, radius, SITE_GAP, undefined, undefined, undefined, dryRingOf(type, { ...made.overrides, ...authorSettings(type, profileId) }))
+      const found = options.clearSpot(at, radius, SITE_GAP, undefined, undefined, undefined, dryRingOf(type, { ...made.overrides, ...author(type) }))
       // Never back inside a base it was just moved out of: it stays where it is instead.
       const backInBase = found && bases.length > 0 && keptFromBases({ type, scenery }) && outOfBases(found.grid, bases, reach, options.worldSize) !== found.grid
       if (backInBase) dropped.push(`${name}: the nearest spot clear of roads, trails and water (${found.grid}) is inside a base of the players, so it stays at ${grid}.`)
@@ -979,7 +990,7 @@ export function draftToMission(reply: DraftReply, current: Mission, assets: Camp
     }
     // A system RW_2 builds on the road nearest its grid (a Wiretap) goes onto one, or RW_2 skips it.
     if (options.nearRoad && catalog.onRoad.systems.includes(type)) {
-      const road = onRoad(grid, { ...Object.fromEntries((systemFor('instruction', type)?.settings ?? []).map((x) => [x.key, x.default])), ...made.overrides, ...authorSettings(type, profileId) }, options.nearRoad)
+      const road = onRoad(grid, { ...Object.fromEntries((systemFor('instruction', type)?.settings ?? []).map((x) => [x.key, x.default])), ...made.overrides, ...author(type) }, options.nearRoad)
       if ('fatal' in road) {
         dropped.push(`${name}: left out, because ${road.fatal}.`)
         continue
@@ -1007,7 +1018,7 @@ export function draftToMission(reply: DraftReply, current: Mission, assets: Camp
     // A system RW_2 builds around the homes near its grid (Civilian Activity) goes where there are some, or RW_2 skips it.
     if (options.nearHomes && catalog.onHomes.systems.includes(type)) {
       const at = gridToPoint(grid)
-      const settings = { ...Object.fromEntries((systemFor('instruction', type)?.settings ?? []).map((x) => [x.key, x.default])), ...made.overrides, ...authorSettings(type, profileId) }
+      const settings = { ...Object.fromEntries((systemFor('instruction', type)?.settings ?? []).map((x) => [x.key, x.default])), ...made.overrides, ...author(type) }
       const radius = Number(settings.radius) || 150
       const homes = at ? options.nearHomes(at, radius, catalog.onHomes.maxMove) : undefined
       if (at && !homes) {
@@ -1026,14 +1037,14 @@ export function draftToMission(reply: DraftReply, current: Mission, assets: Camp
         : undefined
     if (steered) dropped.push(`${name}: its route laid along the water, ${steered.waypoints.length} points in place of ${(drafted.waypoints ?? []).length}, so its boats keep to the channel.`)
     // A convoy's start, points and end all on one stretch of road, or RW_2 skips it.
-    const roads = options.roadChain && catalog.roadChain.systems.includes(type) ? onRoadChain(drafted, grid, { ...made.overrides, ...authorSettings(type, profileId) }, options.roadChain) : undefined
+    const roads = options.roadChain && catalog.roadChain.systems.includes(type) ? onRoadChain(drafted, grid, { ...made.overrides, ...author(type) }, options.roadChain) : undefined
     if (roads && 'fatal' in roads) {
       dropped.push(`${name}: left out, because ${roads.fatal}.`)
       continue
     }
     if (roads) dropped.push(...roads.notes.map((n) => `${name}: ${n}.`))
     // A supply line's stashes beside a boat leg within reach of the water, or RW_2 skips the whole line.
-    const lineSettings = { ...made.overrides, ...authorSettings(type, profileId) }
+    const lineSettings = { ...made.overrides, ...author(type) }
     const wet = options.nearWater && catalog.roadChain.stages.includes(type) && (drafted.stages ?? []).length > 0 ? stashesOnWater(drafted.stages ?? [], lineSettings, options.nearWater) : undefined
     if (wet && 'fatal' in wet) {
       dropped.push(`${name}: left out, because ${wet.fatal}.`)
@@ -1078,7 +1089,7 @@ export function draftToMission(reply: DraftReply, current: Mission, assets: Camp
       grid,
       entity: find(state, 'entity', drafted.entityId) ? drafted.entityId : null,
       // The author's chosen settings for this system (guidance/systems.json), never the model's.
-      overrides: { ...(scenery ? {} : made.overrides), ...authorSettings(type, profileId), ...(placed?.overrides ?? {}), ...(scenery ? GENERIC_COMPOSITION.settings : {}), ...answered.overrides, ...(target && system.settings.some((s) => s.key === 'targetGrid') ? { targetGrid: target } : {}) },
+      overrides: { ...(scenery ? {} : made.overrides), ...author(type), ...(placed?.overrides ?? {}), ...(scenery ? GENERIC_COMPOSITION.settings : {}), ...answered.overrides, ...(target && system.settings.some((s) => s.key === 'targetGrid') ? { targetGrid: target } : {}) },
       note: drafted.reason.trim()
     })
   }

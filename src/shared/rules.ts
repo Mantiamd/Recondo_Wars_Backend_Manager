@@ -128,6 +128,8 @@ export interface RuleHistory {
   patrol?: boolean
   // The mission's date and map, for the rules that hold at a date or in a country.
   when?: RuleContext
+  // The campaign plan's own directions (campaignPlan.ts, planRules), held beside the author's for this campaign only.
+  campaignRules?: Rule[]
 }
 
 // How close a grid is to where another team is working, when that is closer than the author's rules allow.
@@ -166,7 +168,7 @@ export const ruleTexts = (profileId: ProfileId, role: RuleRole, when?: RuleConte
 // waits on a detection is held back too, since it cannot be shown to be allowed. A rule that holds only at a date
 // or in a country counts only when the history carries the mission's date and map.
 export function forbiddenSystems(profileId: ProfileId, history?: RuleHistory, rules: readonly Rule[] = RULES): string[] {
-  const inForce = rulesFor(profileId, undefined, history?.when, rules)
+  const inForce = rulesFor(profileId, undefined, history?.when, [...rules, ...(history?.campaignRules ?? [])])
   const waiting = history?.playersDetected ? [] : inForce.flatMap((r) => r.enforce?.onlyAfterDetected ?? [])
   return [...new Set([...inForce.flatMap((r) => r.enforce?.forbidSystems ?? []), ...waiting])]
 }
@@ -217,7 +219,7 @@ export function ruleIssues(instructions: RuledInstruction[], profileId: ProfileI
   const issues: Issue[] = []
   const name = (i: { id: string; label: string }) => i.label || i.id
   const objectives = instructions.filter((i) => isObjective(taskType(i)))
-  for (const rule of rulesFor(profileId, undefined, history?.when, rules)) {
+  for (const rule of rulesFor(profileId, undefined, history?.when, [...rules, ...(history?.campaignRules ?? [])])) {
     if (history && !history.playersDetected) {
       for (const waiting of rule.enforce?.onlyAfterDetected ?? []) {
         for (const i of instructions.filter((x) => x.type === waiting)) {

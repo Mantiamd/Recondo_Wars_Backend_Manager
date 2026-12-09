@@ -279,6 +279,8 @@ export function installBrowserPreview(): void {
       }),
     setWorkingTeam: async (id) => missionStep(id, () => {}),
     setCampaignEnd: async (id) => missionStep(id, () => {}),
+    campaignPlan: async () => undefined,
+    setCampaignPlan: async () => ({ ok: false, message: 'Not available in a browser preview: start the app with npm run dev.' }),
     setMissionParty: async (id, team, people, support = []) =>
       missionStep(id, (m) => {
         const { support: _old, ...rest } = m.mission

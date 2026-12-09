@@ -10,12 +10,13 @@ import { portraitOf } from './portraits'
 import { afterActionReport, mergeReports, prisonersTaken, SNATCH, taskingOutcome, type AfterActionReport } from '../shared/afterAction'
 import { getProfile } from '../shared/profiles'
 import { callOutOf, forTeam, isLiveItem, isOrdinary, onMap, openCallOut, type MissionItem } from '../shared/briefing'
-import { getGuidance, isPatrol } from '../shared/guidance'
+import { getGuidance, isPatrol, missionTypesFor } from '../shared/guidance'
 import { isObjective, taskType } from '../shared/rules'
 import { BriefingStore } from './storage/briefingStore'
 import { createHash } from 'node:crypto'
 import type { DatabaseSync } from 'node:sqlite'
-import type { MissionResult, MissionView } from '../shared/api'
+import type { MissionResult, MissionView, PlanResult, PlanView } from '../shared/api'
+import { cleanPlan, EMPTY_PLAN, isEmptyPlan, planProgress, planRules, readPlan, type CampaignPlan, type PlanContext, type PlanProgress } from '../shared/campaignPlan'
 import { cleanEndDate, tourIsOver, type CampaignSummary } from '../shared/campaign'
 import {
   advanceGameTime,
@@ -79,6 +80,8 @@ export interface MissionIo {
 const folderKey = (map: string, team?: number) => `missionFolder:${map.toLowerCase()}${team === undefined ? '' : `:team${team}`}`
 // The campaign's end date ("YYYY-MM-DD"), set by the game master. Absent: the campaign has no end.
 const END_KEY = 'campaign.endDate'
+// The campaign plan (shared/campaignPlan.ts), JSON. Absent: the campaign has none and runs as it always has.
+const PLAN_KEY = 'campaign.plan'
 const WORKING_TEAM = 'workingTeam'
 const sha = (text: string) => createHash('sha256').update(text).digest('hex')
 const fail = (message: string): MissionResult => ({ ok: false, message })
@@ -201,10 +204,58 @@ export class MissionService {
     return this.setting(db, folderKey(map, team)) ?? this.setting(db, folderKey(map))
   }
 
-  // The campaign's end date, if one is set, and whether the campaign's clock is past it.
-  private endOf(db: DatabaseSync, campaign: CampaignSummary): Pick<MissionView, 'endDate' | 'tourOver'> {
+  // The campaign's end date, if one is set, and whether no new mission is got: the campaign's clock is past that date,
+  // or the campaign plan's sessions have all been played.
+  private endOf(db: DatabaseSync, campaign: CampaignSummary): Pick<MissionView, 'endDate' | 'tourOver' | 'tourOverText'> {
     const endDate = this.setting(db, END_KEY)
-    return endDate ? { endDate, tourOver: tourIsOver(campaign.gameTime, endDate) } : {}
+    const plan = this.planOf(db, campaign)
+    if (endDate && tourIsOver(campaign.gameTime, endDate)) return { endDate, tourOver: true, tourOverText: `The campaign ended on ${endDate}. No new missions are given.` }
+    if (plan?.sessions && this.progressOf(db, campaign, plan).over) return { ...(endDate ? { endDate } : {}), tourOver: true, tourOverText: 'The campaign’s planned sessions have all been played. No new missions are given.' }
+    return endDate ? { endDate, tourOver: false } : {}
+  }
+
+  private planContext(campaign: CampaignSummary): PlanContext {
+    return { profileId: campaign.profileId, maps: campaign.maps, assets: this.campaigns.assets(campaign.id), ...(campaign.kind ? { kind: campaign.kind } : {}) }
+  }
+
+  private planOf(db: DatabaseSync, campaign: CampaignSummary): CampaignPlan | undefined {
+    return campaign.kind === 'single' ? undefined : readPlan(this.setting(db, PLAN_KEY), this.planContext(campaign))
+  }
+
+  // Where the plan stands, worked out from the leads and taskings and the missions; nothing of it is stored. A session
+  // is one mission day that went out, whichever team played it.
+  private progressOf(db: DatabaseSync, campaign: CampaignSummary, plan: CampaignPlan): PlanProgress {
+    const missions = this.all(db)
+    const gone = missions.filter((m) => m.status === 'issued' || m.status === 'results' || m.status === 'closed').length
+    const tried = missions.flatMap((m) => m.planSteps ?? [])
+    const items = new BriefingStore(this.campaigns).get(campaign.id).missions
+    const offered = missionTypesFor(getGuidance(campaign.profileId), this.campaigns.assets(campaign.id)).map((t) => t.id)
+    return planProgress(plan, items, tried, gone, firstCycleOf(this.load(db, campaign)), offered)
+  }
+
+  // The campaign plan and where it stands, for the Game Master's screen and the AI jobs. Undefined for no campaign.
+  plan(campaignId: string): PlanView | undefined {
+    const campaign = this.campaigns.get(campaignId)
+    if (!campaign) return undefined
+    return this.campaigns.withDb(campaignId, (db) => {
+      const plan = this.planOf(db, campaign)
+      return { plan: plan ?? EMPTY_PLAN, ...(plan ? { progress: this.progressOf(db, campaign, plan) } : {}), single: campaign.kind === 'single' }
+    })
+  }
+
+  // Sets the campaign plan, or takes it away when it holds nothing. The game master's choice; none by default.
+  setPlan(campaignId: string, value: unknown): PlanResult {
+    const campaign = this.campaigns.get(campaignId)
+    if (!campaign) return { ok: false, message: 'That campaign was not found.' }
+    // A new step never takes an id a lead or tasking still points at.
+    const usedStepIds = Math.max(0, ...new BriefingStore(this.campaigns).get(campaignId).missions.map((m) => m.planStep ?? 0))
+    const cleaned = cleanPlan(value, { ...this.planContext(campaign), usedStepIds })
+    if ('problem' in cleaned) return { ok: false, message: cleaned.problem }
+    this.campaigns.withDb(campaignId, (db) => {
+      if (isEmptyPlan(cleaned.value)) db.prepare('DELETE FROM setting WHERE key = ?').run(PLAN_KEY)
+      else db.prepare('INSERT INTO setting (key, value) VALUES (?, ?) ON CONFLICT (key) DO UPDATE SET value = excluded.value').run(PLAN_KEY, JSON.stringify(cleaned.value))
+    })
+    return { ok: true, ...this.plan(campaignId)! }
   }
 
   // Sets the campaign's end date, or clears it with "". The game master's choice; none by default.
@@ -291,7 +342,9 @@ export class MissionService {
     const others = this.all(db)
       .filter((m) => m.status !== 'closed' && m.status !== 'void' && m.team !== undefined && m.team !== mine)
       .flatMap((m) => m.instructions.filter((i) => isObjective(taskType(i)) && i.grid).map((i) => i.grid))
-    return { playersDetected: exports.some((e) => { const doc = readExport(e.text).doc; return doc !== undefined && playersDetectedIn(doc) }), otherTeams: others, bases, ...(mission && this.isSnatch(campaignId, mission) ? { snatch: true } : {}), ...(mission && isPatrol(mission) ? { patrol: true } : {}), when: ruleContext(mission?.time ?? this.campaigns.get(campaignId)?.gameTime, [map]) }
+    const campaign = this.campaigns.get(campaignId)
+    const campaignRules = campaign ? planRules(this.planOf(db, campaign)) : []
+    return { playersDetected: exports.some((e) => { const doc = readExport(e.text).doc; return doc !== undefined && playersDetectedIn(doc) }), otherTeams: others, bases, ...(mission && this.isSnatch(campaignId, mission) ? { snatch: true } : {}), ...(mission && isPatrol(mission) ? { patrol: true } : {}), when: ruleContext(mission?.time ?? campaign?.gameTime, [map]), ...(campaignRules.length > 0 ? { campaignRules } : {}) }
   }
 
   // The history for the mission in hand, for the AI's draft.
@@ -890,8 +943,10 @@ export class MissionService {
 
     // The mission ends on its own clock; the campaign's clock is the furthest any team has reached.
     const gameTime = laterOf(campaign.gameTime, advanceGameTime(this.timeOf(campaign, mission), debrief.hours))
+    // The plan's steps this mission went out to are settled now, finished or not (campaignPlan.ts).
+    const planSteps = [...new Set(accepted.flatMap((m) => (m.planStep !== undefined ? [m.planStep] : [])))]
     const result = this.step(campaignId, (db, _campaign, current) => {
-      this.store(db, { ...current, status: 'closed', notes: debrief.notes, closedAt: now.toISOString(), ...(answered.length > 0 ? { debriefAnswers: answered } : {}), ...(landingsFrom(answers).length > 0 ? { landings: landingsFrom(answers) } : {}), ...(outcome.complete ? {} : { unfinished: outcome.unfinished }) }, now)
+      this.store(db, { ...current, status: 'closed', notes: debrief.notes, closedAt: now.toISOString(), ...(planSteps.length > 0 ? { planSteps } : {}), ...(answered.length > 0 ? { debriefAnswers: answered } : {}), ...(landingsFrom(answers).length > 0 ? { landings: landingsFrom(answers) } : {}), ...(outcome.complete ? {} : { unfinished: outcome.unfinished }) }, now)
       db.prepare('UPDATE campaign SET game_time = ?').run(gameTime)
     })
     if (result.ok) {

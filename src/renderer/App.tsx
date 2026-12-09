@@ -21,6 +21,7 @@ import { AfterAction, CampaignSetup, MissionRoom } from './screens/Play'
 import { Registry } from './screens/Registry'
 import { Compositions } from './screens/Compositions'
 import { Rules } from './screens/Rules'
+import { CampaignPlanScreen } from './screens/CampaignPlan'
 import { PlayerAccess } from './screens/PlayerAccess'
 import { AggressorScreen, DutyLog, KnowledgeScreen, TaskOrganizationScreen, TheatersScreen } from './screens/World'
 import { AiSettings } from './screens/Settings'
@@ -325,6 +326,8 @@ export function App() {
           <Compositions campaign={campaign} />
         ) : screen.id === 'rules' ? (
           <Rules campaign={campaign} />
+        ) : screen.id === 'plan' ? (
+          <CampaignPlanScreen campaign={campaign} />
         ) : (
           <PlayerAccess campaign={campaign} />
         )}

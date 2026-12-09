@@ -75,13 +75,15 @@ export interface MissionItem {
   // chosen among leads. `handledElsewhere` once the team said "not tonight": 'pending' until the game master has
   // left its mark on the world off screen, then 'done'.
   callOut?: { handledElsewhere?: 'pending' | 'done' }
+  // The campaign plan's step it was issued for (campaignPlan.ts, schema step 15), so the plan knows where it stands.
+  planStep?: number
   status: MissionStatus
   // The team's reason for passing or pushing back, or a closing note.
   response?: string
   createdAt: string
   updatedAt: string
 }
-export type NewMissionItem = Pick<MissionItem, 'missionType' | 'target' | 'map' | 'grid' | 'summary' | 'expiresCycle' | 'team' | 'basis' | 'callOut'>
+export type NewMissionItem = Pick<MissionItem, 'missionType' | 'target' | 'map' | 'grid' | 'summary' | 'expiresCycle' | 'team' | 'basis' | 'callOut' | 'planStep'>
 
 // An ordinary lead or tasking: anything but a call-out, which is never chosen among leads or counted against room.
 export const isOrdinary = (item: Pick<MissionItem, 'callOut'>): boolean => !item.callOut
@@ -335,6 +337,7 @@ export function prepareMission(
       ...where.value,
       summary: summary.value!,
       ...(cleanBasis(input.basis) ? { basis: cleanBasis(input.basis) } : {}),
+      ...(typeof input.planStep === 'number' && Number.isInteger(input.planStep) && input.planStep > 0 ? { planStep: input.planStep } : {}),
       expiresCycle,
       status: 'open',
       createdAt: stamp,

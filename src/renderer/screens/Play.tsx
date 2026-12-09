@@ -296,7 +296,7 @@ function CampaignEnd({ campaign, mission, reload }: { campaign: CampaignSummary;
           </button>
         )}
       </div>
-      {mission.tourOver && <p className="warning-text">The campaign&apos;s clock is past the end date: no new missions are given.</p>}
+      {mission.tourOver && <p className="warning-text">{mission.tourOverText ?? 'The campaign’s clock is past the end date: no new missions are given.'}</p>}
       <Message note={note} />
     </section>
   )
@@ -670,7 +670,7 @@ export function MissionRoom({ campaign, profile, onCampaign, onGo }: Props) {
                 .
               </p>
             )}
-            {mission.tourOver && dayOf(m) === 1 && m.instructions.length === 0 && <p className="warning-text">The campaign ended on {mission.endDate}. No new missions are given.</p>}
+            {mission.tourOver && dayOf(m) === 1 && m.instructions.length === 0 && <p className="warning-text">{mission.tourOverText ?? `The campaign ended on ${mission.endDate}. No new missions are given.`}</p>}
             {mission.teams.length > 1 && mission.workingTeam === undefined && (
               <p className="warning-text">You have more than one team. Choose which one you are working as with “Working as” at the top of the window.</p>
             )}

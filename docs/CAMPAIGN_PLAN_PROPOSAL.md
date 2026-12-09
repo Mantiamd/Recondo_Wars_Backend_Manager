@@ -1,6 +1,6 @@
 # Campaign plans, and campaigns driven by an agent
 
-A proposal, 8 December 2026. Nothing here is built yet.
+A proposal, 8 December 2026. Build step 1 (the campaign plan, by hand) is built; see *As built* at the end.
 
 ## Why
 
@@ -206,3 +206,21 @@ can be sent back. To make it a mission:
 2. For SEAL Teams a planned lead is offered among others.
 3. Eldest Son for both profiles, more likely for MACV-SOG.
 4. The agent is game master only: it never chooses missions, who goes, or anything else that is the team's to do.
+
+## As built (step 1, 8 December 2026)
+
+Where the build differs from the design above:
+
+- **Order and sessions only.** Steps are taken in list order, and a step may name the earliest session it can come
+  in; there is no "after step N". The RON follow-on is still later work.
+- **A step is settled when its mission closes, finished or not.** The game cannot confirm a road watch yet, so
+  waiting for "complete" would stall a plan at its first road watch. One that went out and was not finished is handed
+  to the staff as `lastStepNotFinished`, and the game master decides on a follow-up (decision 1). A SEAL lead for a step
+  that is passed over, or goes stale, comes due again.
+- **The editor is a Game Master screen, Campaign Plan**, not on Campaign Setup: the plan says what is coming and what
+  the enemy will do. The wizard step waits for `draftPlan`.
+- **Directions are game master rules only.** A TOC rule would reach the players' order, and an enemy commander's
+  would tell the enemy what is coming. Their app checks are limited to those that judge a mission on its own
+  (`forbidSystems`, `alone`, `cover`, `near`, `maxCount`).
+- **The enemy commander is given nothing of the plan.** The game master keeps the world ready for it.
+

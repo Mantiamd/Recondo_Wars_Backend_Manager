@@ -1,6 +1,7 @@
 import type { PlaceForAi } from './terrainNames'
 import { MAP_TOOLS } from './aiDraft'
 import type { AiRequest, ProposalChange } from './aiJobs'
+import type { gmPlanView } from './campaignPlan'
 import { assetsFor } from './assets'
 import type { CampaignAssets } from './assets/campaign'
 import type { ProfileId } from './profiles'
@@ -14,6 +15,7 @@ import { isGoal, NOT_PROPOSED_KINDS, applyChange, ChangeRefused, STRENGTHS, WORL
 // Setting up a campaign's world. A new campaign knows its maps and its enemy's factions and nothing else. This job
 // has the game master read the map and propose a starting picture: named areas, and the enemy's forces, camps,
 // caches and routes within them. Everything is a proposal; the user approves what they want in their campaign.
+
 
 export interface SetupInput {
   campaign: { name: string; gameTime: string; blufor: string; enemy: string }
@@ -31,6 +33,8 @@ export interface SetupInput {
   guidance?: string
   // The campaign's maps, so a map of a set of joined maps is laid out knowing its neighbours.
   campaignMaps?: string[]
+  // The campaign plan (campaignPlan.ts gmPlanView), when the campaign has one.
+  plan?: ReturnType<typeof gmPlanView>
 }
 
 export interface SetupReply {
@@ -115,6 +119,7 @@ export function setupCampaignRequest(input: SetupInput): AiRequest {
     // them. Everything proposed here is on this map.
     ...(joinedMapsView(input.campaignMaps ?? []) ? { joinedMaps: joinedMapsView(input.campaignMaps!), alreadyAcrossThisMapsEdges: acrossTheEdges(state, input.map.worldName, 2000, input.map.metresAcross) } : {}),
     whatTheUserAsksFor: input.guidance?.trim() || 'Nothing further. Use your judgement.',
+    ...(input.plan ? { theCampaignPlan: { ...input.plan, howToUseIt: prompts.setupCampaign.campaignPlan } } : {}),
     enemy: input.assets.map((f) => {
       const source = assetsFor(f.faction)
       return { faction: f.faction, name: source?.label ?? f.faction, tiers: f.tiers.map((t) => ({ tier: t.id, use: source?.tiers.find((s) => s.id === t.id)?.use ?? '' })), doesNotUse: f.unusedSystems }

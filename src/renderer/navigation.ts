@@ -41,6 +41,7 @@ export const SCREENS: ScreenDef[] = [
   { id: 'assets', group: 'Game Master', label: 'Enemy Assets', purpose: 'The classnames, variants and RW_2 systems this campaign\'s enemy uses.', devOnly: true },
   { id: 'compositions', group: 'Game Master', label: 'Composition Library', purpose: 'The sites the Game Master may put on the map: what each is, what it may be used for and how it is laid out.', devOnly: true },
   { id: 'theaters', group: 'Game Master', label: 'Theaters & Areas', purpose: 'Theaters (groups of maps) and the named areas inside them.', devOnly: true },
+  { id: 'plan', group: 'Game Master', label: 'Campaign Plan', purpose: 'Optional: the taskings the campaign should give in order, with directions and settings for this campaign alone.', devOnly: true },
   { id: 'record', group: 'Game Master', label: 'Campaign Record', purpose: 'The game master’s own account of the campaign: its background, the story so far and each mission as it really went.', devOnly: true },
   { id: 'timeline', group: 'Game Master', label: 'Duty Log', purpose: 'Every change to the campaign world, with who made it and why; corrections.', devOnly: true },
   { id: 'ailog', group: 'Game Master', label: 'AI Decision History', purpose: 'Every call to the model in full, what it cost, and the spending limit per cycle.', devOnly: true },

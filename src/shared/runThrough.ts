@@ -66,8 +66,9 @@ export async function prepareMission(api: Api, id: string, words: Words, say: (l
   if (!ai || !view) return { ok: false, message: 'That campaign was not found.', cost: 0 }
   if (!ai.ready) return { ok: false, message: ai.notReady ?? 'The AI is not connected.', cost: 0 }
   if (view.mission.status !== 'draft') return { ok: false, message: 'The mission is already in play.', cost: 0 }
-  // Past the campaign's end date no new mission is got; a day of a mission already under way still goes out.
-  if (view.tourOver && (view.mission.day ?? 1) <= 1 && view.mission.instructions.length === 0) return { ok: false, message: `The campaign ended on ${view.endDate}. No new missions are given.`, cost: 0 }
+  // Past the campaign's end date, or once the campaign plan's sessions are played, no new mission is got; a day of a
+  // mission already under way still goes out.
+  if (view.tourOver && (view.mission.day ?? 1) <= 1 && view.mission.instructions.length === 0) return { ok: false, message: view.tourOverText ?? `The campaign ended on ${view.endDate}. No new missions are given.`, cost: 0 }
   const before = lastRunOf(ai.runs)
   const done = async (ok: boolean, message: string): Promise<RunResult> => ({ ok, message, cost: await spentSince(api, id, before) })
 

@@ -28,7 +28,7 @@ import {
   type ProposalJob,
   type RunStatus
 } from '../shared/aiJobs'
-import { advanceWorldRequest, askAgainForChoice, askAgainForWork, findOpportunitiesRequest, matchNewBasis, newBasisOf, replacedItem, opforTurnRequest, readOpforTurn, readOpportunities, toItem, toReport, type OpportunitiesReply, type WorldInput } from '../shared/aiWorld'
+import { advanceWorldRequest, askAgainForChoice, askAgainForWork, findOpportunitiesRequest, matchNewBasis, newBasisOf, planStepOf, replacedItem, opforTurnRequest, readOpforTurn, readOpportunities, toItem, toReport, type OpportunitiesReply, type WorldInput } from '../shared/aiWorld'
 import { callOutOf, isLiveItem, isOrdinary, prepareCallOut, prepareMission, prepareReport, forTeam, onMap } from '../shared/briefing'
 import { choiceLabel, getGuidance, isPatrol } from '../shared/guidance'
 import { dayOf, hoursBetween, RON_HOURS, type Mission } from '../shared/mission'
@@ -40,7 +40,8 @@ import { nameOf, scopeToTheater, theaterOfMap, type Change, type WorldState } fr
 import { cleanAutonomy, isHeld, type Autonomy } from '../shared/autonomy'
 import { ideaTexts } from '../shared/ideas'
 import { placesForAi } from '../shared/terrainNames'
-import { ruleContext, ruleTexts, type RuleContext } from '../shared/rules'
+import { RULES, ruleContext, ruleTexts, type RuleContext } from '../shared/rules'
+import { gmPlanView, planRules, planStepsOf, staffPlanView, type CampaignPlan } from '../shared/campaignPlan'
 import { getAggressor } from '../shared/aggressors'
 import type { AiResult } from '../shared/api'
 import type { CampaignSummary } from '../shared/campaign'
@@ -319,6 +320,24 @@ export class AiService {
     return record ? nameOf('team', record.values) : undefined
   }
 
+  // The game master's rule texts: the author's, and the campaign plan's own directions for this campaign.
+  private gmRules(campaign: CampaignSummary, when: RuleContext | undefined): string[] {
+    return ruleTexts(campaign.profileId, 'gameMaster', when, [...RULES, ...planRules(this.plan(campaign.id))])
+  }
+
+  // The campaign's plan, when it has one.
+  private plan(campaignId: string): CampaignPlan | undefined {
+    const view = this.missions.plan(campaignId)
+    return view?.progress ? view.plan : undefined
+  }
+
+  // The campaign plan as the game master's jobs see it: the whole of it and where it stands. Undefined without one.
+  private gmPlan(campaign: CampaignSummary): ReturnType<typeof gmPlanView> {
+    const view = this.missions.plan(campaign.id)
+    const guidance = getGuidance(campaign.profileId)
+    return view?.progress ? gmPlanView(view.plan, view.progress, (t) => choiceLabel(guidance.missionTypes, t)) : undefined
+  }
+
   private clock(campaignId: string, campaign: CampaignSummary): string {
     return this.missions.view(campaignId)?.time ?? campaign.gameTime
   }
@@ -342,7 +361,7 @@ export class AiService {
       ...(joinedMapsView(campaign.maps) ? { joinedMaps: joinedMapsView(campaign.maps) } : {}),
       story: gmStoryOf(this.story.all(campaign.id)),
       ...(this.setting(campaign.id, ENEMY_ORDERS_KEY) ? { enemyOrders: this.setting(campaign.id, ENEMY_ORDERS_KEY) } : {}),
-      rules: { gameMaster: ruleTexts(campaign.profileId, 'gameMaster', when), bluforToc: ruleTexts(campaign.profileId, 'bluforToc', when), opforCommander: ruleTexts(campaign.profileId, 'opforCommander', when) },
+      rules: { gameMaster: this.gmRules(campaign, when), bluforToc: ruleTexts(campaign.profileId, 'bluforToc', when), opforCommander: ruleTexts(campaign.profileId, 'opforCommander', when) },
       // Each role's ideas go to one job here: the game master's to advanceWorld, the TOC's to findOpportunities.
       teamHabits: habits,
       ideas: { gameMaster: ideaTexts(campaign.profileId, 'gameMaster', { job: 'advanceWorld', when }), bluforToc: ideaTexts(campaign.profileId, 'bluforToc', { job: 'findOpportunities', when }), opforCommander: ideaTexts(campaign.profileId, 'opforCommander', { job: 'opforTurn', when }) }
@@ -381,7 +400,8 @@ export class AiService {
       const elsewhere = night ? [] : this.briefing.get(campaignId).missions.filter((m) => m.callOut?.handledElsewhere === 'pending' && (!m.map || turnMaps.some((x) => x.toLowerCase() === m.map!.toLowerCase())))
       const guidance = getGuidance(campaign.profileId)
       const handled = elsewhere.map((m) => ({ kind: choiceLabel(guidance.missionTypes, m.missionType), ...(m.map ? { map: m.map } : {}), ...(m.grid ? { grid: m.grid } : {}), target: m.target, whatTheTocKnew: m.summary, cameIn: m.createdAt }))
-      const forGameMaster = night ? { ...input, night: { day: dayOf(night) - 1, around: night.instructions.filter((i) => isObjective(taskType(i)) && i.grid).map((i) => i.grid) } } : { ...input, ...(handled.length > 0 ? { callOutsHandledElsewhere: handled } : {}) }
+      const gmPlan = this.gmPlan(campaign)
+      const forGameMaster = { ...(night ? { ...input, night: { day: dayOf(night) - 1, around: night.instructions.filter((i) => isObjective(taskType(i)) && i.grid).map((i) => i.grid) } } : { ...input, ...(handled.length > 0 ? { callOutsHandledElsewhere: handled } : {}) }), ...(gmPlan ? { gmPlan } : {}) }
       const turn = await this.ask(campaign, opforTurnRequest({ ...input, opforStory: opforStoryOf(this.story.all(campaignId)) }), readOpforTurn, (v) => v.assessment, now)
       if (!turn.ok) return fail(turn.message)
       // The commander's own account of this turn is kept as its memory. It was written from what the enemy knows.
@@ -456,7 +476,10 @@ export class AiService {
       const here = mine.filter((m) => onMap(m, mapName))
       const short = briefer.flow === 'leads' && !here.some((m) => m.status === 'accepted') ? (guidance.rules.minOnOffer ?? 0) - here.filter((m) => m.status === 'open').length : 0
       const wantChoice = short > 0 && room > 0 ? { live: here.filter((m) => m.status === 'open').length, wanted: Math.min(short, room) } : undefined
-      const request = findOpportunitiesRequest({ ...this.worldInput(campaign, 0, now), guidance, briefer, reports: have.reports, items: have.missions.filter((m) => forTeam(m, team)), room, nothingToWorkTo, wantChoice, leadCycle, unfinished, team: team === undefined ? undefined : nameOfTeam(team), otherTeams, recent: this.missions.recentFor(campaignId), ...(campaign.maps.length > 1 ? { maps: campaign.maps, nextMissionMap: mapName } : {}) })
+      // The campaign plan's step due now, or the last left unfinished: never the steps to come.
+      const planView = this.missions.plan(campaignId)
+      const staffPlan = staffPlanView(planView?.progress, (t) => choiceLabel(guidance.missionTypes, t))
+      const request = findOpportunitiesRequest({ ...this.worldInput(campaign, 0, now), ...(staffPlan ? { staffPlan } : {}), guidance, briefer, reports: have.reports, items: have.missions.filter((m) => forTeam(m, team)), room, nothingToWorkTo, wantChoice, leadCycle, unfinished, team: team === undefined ? undefined : nameOfTeam(team), otherTeams, recent: this.missions.recentFor(campaignId), ...(campaign.maps.length > 1 ? { maps: campaign.maps, nextMissionMap: mapName } : {}) })
       const summaryOf = (v: OpportunitiesReply) => `${v.reports.length} reports and ${v.items.length} ${briefer.itemPlural} proposed.`
       let asked = await this.ask(campaign, request, readOpportunities, summaryOf, now)
       if (!asked.ok) return fail(asked.message)
@@ -491,7 +514,9 @@ export class AiService {
             return { i, index, replaces }
           })
         })().map(({ i, index, replaces }) => {
-          const item = { ...toItem(i, mapName, campaign.maps, have.reports), ...(team !== undefined ? { team } : {}) }
+          // A step's lead keeps its step when a sharper one replaces it.
+          const planStep = planStepOf(i, staffPlan) ?? (replaces !== undefined ? theirs.find((m) => m.id === replaces)?.planStep : undefined)
+          const item = { ...toItem(i, mapName, campaign.maps, have.reports), ...(team !== undefined ? { team } : {}), ...(planStep !== undefined ? { planStep } : {}) }
           const newBasis = newBasisOf(i, asked.value.reports)
           const checked = prepareMission(item, campaign, have.missions.filter((m) => m.id !== replaces), leadCycle, now)
           const close = tooCloseToOtherTeams(item.grid, otherGrids, campaign.profileId, 'bluforToc', this.worldWhen(campaignId, campaign, this.clock(campaignId, campaign), item.map))
@@ -563,7 +588,7 @@ export class AiService {
         missionsSinceLastCallOut: due.since,
         justFinished: { map: due.mission.map, title: due.mission.title },
         state,
-        rules: ruleTexts(campaign.profileId, 'gameMaster', ruleContext(time, maps)),
+        rules: this.gmRules(campaign, ruleContext(time, maps)),
         story: gmStoryOf(this.story.all(campaignId)),
         ...(this.setting(campaignId, CALL_OUT_TEST_KEY) === 'always' ? { forTesting: true } : {})
       })
@@ -703,7 +728,7 @@ export class AiService {
       enablerReports: this.enablerReports(campaignId, campaign, latest.mission.cycle),
       // The request holds the mission's own theater; the proposals are still checked against the whole world.
       state: theaterView.state,
-      rules: ruleTexts(campaign.profileId, 'gameMaster', ruleContext(latest.mission.time ?? campaign.gameTime, [latest.mission.map])),
+      rules: this.gmRules(campaign, ruleContext(latest.mission.time ?? campaign.gameTime, [latest.mission.map])),
       ideas: ideaTexts(campaign.profileId, 'gameMaster', { job: 'evaluateResults', when: ruleContext(latest.mission.time ?? campaign.gameTime, [latest.mission.map]) }),
       teamHabits: this.missions.habitsFor(campaignId, this.worldWhen(campaignId, campaign, latest.mission.time ?? campaign.gameTime, latest.mission.map).maps),
       story: gmStoryOf(this.story.all(campaignId))
@@ -789,9 +814,11 @@ export class AiService {
       state,
       worldSize: map.worldSize,
       profileId: campaign.profileId,
-      rules: ruleTexts(campaign.profileId, 'gameMaster', ruleContext(this.clock(campaignId, campaign), [mission.map])),
+      rules: this.gmRules(campaign, ruleContext(this.clock(campaignId, campaign), [mission.map])),
       ideas: ideaTexts(campaign.profileId, 'gameMaster', { job: 'draftMission', standAlone: campaign.kind === 'single', when: ruleContext(this.clock(campaignId, campaign), [mission.map]) }),
       items: openItems,
+      ...planStepsOf(openItems, this.plan(campaignId)),
+      ...(this.plan(campaignId) && Object.keys(this.plan(campaignId)!.settings).length > 0 ? { campaignSettings: this.plan(campaignId)!.settings } : {}),
       reports: briefing.reports,
       history,
       recent: this.missions.recentFor(campaignId),
@@ -836,6 +863,7 @@ export class AiService {
       if (!draft) return fail(`${error} It cost about ${formatCost(cost)}. The full exchange is in the AI Decision History.`)
 
       const { mission: drafted, dropped } = draftToMission(draft, mission, assets, state, campaign.profileId, history, {
+        ...(this.plan(campaignId) ? { campaignSettings: this.plan(campaignId)!.settings } : {}),
         fields: lookups.fields,
         offRoad: lookups.offRoad,
         clearSpot: lookups.clearSpot,
@@ -902,11 +930,12 @@ export class AiService {
         map: { worldName: name, label: mapLabel(name), metresAcross: map.worldSize },
         assets: this.campaigns.assets(campaignId)!,
         state: data.state,
-        rules: ruleTexts(campaign.profileId, 'gameMaster', ruleContext(campaign.gameTime, [name])),
+        rules: this.gmRules(campaign, ruleContext(campaign.gameTime, [name])),
         ideas: ideaTexts(campaign.profileId, 'gameMaster', { job: 'setupCampaign', when: ruleContext(campaign.gameTime, [name]) }),
         profileId: campaign.profileId,
         places: placesForAi(name, map.places),
         campaignMaps: campaign.maps,
+        ...(this.gmPlan(campaign) ? { plan: this.gmPlan(campaign) } : {}),
         guidance: typeof guidance === 'string' ? guidance.slice(0, 2000) : undefined
       })
       const asked = await this.ask(campaign, request, readSetup, (v) => v.summary, now, this.mapLookups(name))
@@ -1012,7 +1041,7 @@ export class AiService {
         profile: getProfile(campaign.profileId),
         assets: this.campaigns.assets(campaignId)!,
         state: data.state,
-        rules: ruleTexts(campaign.profileId, 'gameMaster', ruleContext(campaign.gameTime, campaign.maps)),
+        rules: this.gmRules(campaign, ruleContext(campaign.gameTime, campaign.maps)),
         ideas: ideaTexts(campaign.profileId, 'gameMaster', { job: 'writeBackstory', when: ruleContext(campaign.gameTime, campaign.maps) }),
         guidance: typeof guidance === 'string' ? guidance.slice(0, 2000) : undefined
       })
@@ -1068,7 +1097,7 @@ export class AiService {
           evaluations: before.runs.filter((r) => r.job === 'evaluateResults' && r.status === 'ok' && cycles.has(r.cycle)).map((r) => r.summary).reverse(),
           changes: before.proposals.filter((p) => p.status === 'approved' && p.job === 'evaluateResults' && cycles.has(p.cycle)).map((p) => ({ summary: p.summary, reason: p.reason })),
           story: gmStoryOf(entries),
-          rules: ruleTexts(campaign.profileId, 'gameMaster', ruleContext(gameTime, campaign.maps))
+          rules: this.gmRules(campaign, ruleContext(gameTime, campaign.maps))
         })
         const asked = await this.ask(campaign, request, readDigest, (v) => v.missionDigest, now)
         if (!asked.ok) return fail(asked.message)

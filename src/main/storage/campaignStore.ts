@@ -216,7 +216,9 @@ const MIGRATIONS: string[] = [
   `ALTER TABLE mission_item ADD COLUMN basis TEXT;
    ALTER TABLE intel_report ADD COLUMN game_time TEXT`,
   // 14: call-outs (emergency taskings that replace a planned mission), marked on the lead or tasking as JSON.
-  `ALTER TABLE mission_item ADD COLUMN call_out TEXT`
+  `ALTER TABLE mission_item ADD COLUMN call_out TEXT`,
+  // 15: the campaign plan's step a lead or tasking was issued for (shared/campaignPlan.ts).
+  `ALTER TABLE mission_item ADD COLUMN plan_step INTEGER`
 ]
 
 function writeAssets(db: DatabaseSync, assets: CampaignAssets, stamp: string): void {

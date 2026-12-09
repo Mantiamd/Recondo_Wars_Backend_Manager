@@ -30,6 +30,8 @@ describe('every AI request stays inside the API’s limits on structured outputs
       advanceWorldRequest(world, { assessment: '', intents: [] }),
       opforTurnRequest(world),
       findOpportunitiesRequest({ ...world, guidance, briefer: profile.briefer, reports: [], items: [], room: 1 }),
+      // With a campaign plan step due, the staff's answer gains planStep.
+      findOpportunitiesRequest({ ...world, guidance, briefer: profile.briefer, reports: [], items: [], room: 1, staffPlan: { stepDueNow: { step: 1, type: 'Wiretap', about: 'x' } } }),
       setupCampaignRequest({ campaign, map: { worldName: 'rtbf_tien_giang', label: 'Tien Giang', metresAcross: 10240 }, assets, state, places: [], profileId }),
       writeBackstoryRequest({ campaign: { ...campaign, maps: ['rtbf_tien_giang'] }, profile, assets, state }),
       writeOpordRequest({ campaign, profile, guidance, mission, state, reports: [], items: [], places: [] }),
