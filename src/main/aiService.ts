@@ -999,6 +999,7 @@ export class AiService {
         offRoad: lookups.offRoad,
         clearSpot: lookups.clearSpot,
         waterPath: (from, to) => lookups.route(from, to, 'boat')?.points,
+        footPath: (from, to) => { const r = lookups.route(from, to, 'foot'); return r ? r.distance + r.start.offset + r.end.offset : undefined },
         roadChain: (from, anchor, stops, to, options) => this.mapTools.roadChain(mission.map, from, anchor, stops, to, options),
         nearRoad: (pos, kinds, within) => this.mapTools.nearRoad(mission.map, pos, kinds, within),
         nearChannel: (pos, least, most, within) => this.mapTools.nearChannel(mission.map, pos, least, most, within),

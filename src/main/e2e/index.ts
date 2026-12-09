@@ -992,6 +992,7 @@ async function main(): Promise<number> {
         offRoad: (p, m, r, g) => mapTools.offRoad(opt.map, p, m, r, g),
         clearSpot: (p, r, g, avoid, awayBy, flatOnly, ring) => mapTools.clearSpot(opt.map, p, r, g, avoid, awayBy, flatOnly, ring),
         waterPath: (from, to) => mapTools.route(opt.map, from, to, 'boat')?.points,
+        footPath: (from, to) => { const r = mapTools.route(opt.map, from, to, 'foot'); return r ? r.distance + r.start.offset + r.end.offset : undefined },
         roadChain: (from, anchor, stops, to, options) => mapTools.roadChain(opt.map, from, anchor, stops, to, options),
         nearRoad: (pos, kinds, within) => mapTools.nearRoad(opt.map, pos, kinds, within),
         nearChannel: (pos, least, most, within) => mapTools.nearChannel(opt.map, pos, least, most, within),

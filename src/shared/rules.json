@@ -406,6 +406,12 @@
       "text": "The RW_2 systems and the compositions are tools, not fixed mission templates. Build the mission the situation calls for by combining them: put a composition under any system it fits, or place it as a Generic Composition and give it meaning with the systems you set around it (patrols, sentries, a camp, trackers, booby traps, a reinforcements zone, a convoy that arrives at it). A composition placed as a Generic Composition is scenery and never the task: if the team is to do something there, give that task its own objective system. Keep to every other rule while you do this."
     },
     {
+      "id": "carry-legs-short",
+      "scope": "overall",
+      "role": "gameMaster",
+      "text": "Porters on foot cover little ground in a night. Keep every carry leg of a Logistics Route within 5 kilometres along the trails, measured with route on foot from the stop before it, through its waypoints, to the stop after it; let boats and trucks cover the long distances. The app leaves out a supply line with a longer carry leg."
+    },
+    {
       "id": "trucks-off-road",
       "scope": "overall",
       "role": "gameMaster",

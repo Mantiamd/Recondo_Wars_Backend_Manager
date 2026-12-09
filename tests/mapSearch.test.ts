@@ -6,7 +6,7 @@ import { seedBundledMaps } from '../src/main/mapLibrary'
 import { MapTools } from '../src/main/mapTools'
 import { MapStore } from '../src/main/storage/mapStore'
 import { cleanPlace } from '../src/shared/mapLibrary'
-import { gridToPoint, onRoad, stagesOnRoads, stashesOnWater, type NearWaterLookup, type RoadChainLookup } from '../src/shared/aiDraft'
+import { carryLegsTooLong, gridToPoint, onRoad, stagesOnRoads, stashesOnWater, type NearWaterLookup, type RoadChainLookup } from '../src/shared/aiDraft'
 import type { DraftedStage } from '../src/shared/answers'
 import { bearing, distance, distanceTo, findRoute, flatSitesNear, gridOf, nearest, nearestClearSpot, nearestFlatClearSpot, offRoadSpot, onFlatSite, positionOf, roadChain, siteClearOf, summarizeArea, summarizeSquares, type Point, type Terrain } from '../src/shared/mapSearch'
 import type { MapFeature } from '../src/shared/rw2/mapIndex'
@@ -233,6 +233,29 @@ describe('supply lines on the roads', () => {
   })
 })
 
+describe('a Logistics Route carry leg', () => {
+  const s = (type: string, grid: string | null, waypoints: string[] | null = null, from: string | null = null): DraftedStage => ({ type, from, to: null, grid, waypoints, composition: null, waitSeconds: null })
+  const straight = () => undefined
+  const line = (carry: DraftedStage) => [s('boat', null, ['00000500']), s('stash', '01000500'), carry, s('drop', '01000900'), s('truck', null, ['01000990'])]
+
+  it('passes one within 5 km and refuses a longer one, stop to stop through its waypoints', () => {
+    expect(carryLegsTooLong(line(s('carry', null)), straight)).toBeUndefined() // 4 km
+    // The same ends by way of a waypoint 2 km aside: 2 × 2.83 km.
+    expect(carryLegsTooLong(line(s('carry', null, ['03000700'])), straight)).toMatch(/stage 3 is 5.7 km along the trails, longer than the 5 km/)
+  })
+
+  it('measures along the trails where they join the points, as RW_2 walks it', () => {
+    expect(carryLegsTooLong(line(s('carry', null)), () => 6200)).toMatch(/stage 3 is 6.2 km/)
+    expect(carryLegsTooLong(line(s('carry', null)), () => 4800)).toBeUndefined()
+  })
+
+  it('takes a handoff from another leg as its end, and never measures a boat or truck leg', () => {
+    const stages = [s('truck', null, ['00000100']), s('carry', null, null, '00000100'), s('stash', '00000700'), s('boat', null, ['09000700'])]
+    expect(carryLegsTooLong(stages, straight)).toMatch(/stage 2 is 6.0 km/)
+    expect(carryLegsTooLong([s('boat', null, ['00000100', '20000100']), s('stash', '20000100'), s('boat', null, ['20000900'])], straight)).toBeUndefined()
+  })
+})
+
 describe('a Logistics Route stash beside a boat leg', () => {
   const leg = (type: string, waypoints: string[] | null = null): DraftedStage => ({ type, from: null, to: null, grid: null, waypoints, composition: null, waitSeconds: null })
   const stop = (type: string, grid: string): DraftedStage => ({ type, from: null, to: null, grid, waypoints: null, composition: null, waitSeconds: null })
@@ -442,6 +465,32 @@ describe('the official maps', () => {
     }
     expect(moved.stages[2]!.waypoints![0]).toBe(moved.stages[1]!.grid)
     expect(moved.stages[4]!.waypoints!.at(-1)).toBe(moved.stages[5]!.grid)
+  })
+
+  it('Oscar Eight: the carry legs of the SOG run of 9 December 2026 were far too long, those of 8 December short enough', () => {
+    const s = (type: string, grid: string | null, waypoints: string[] | null = null): DraftedStage => ({ type, from: null, to: null, grid, waypoints, composition: null, waitSeconds: null })
+    const walk = (a: Point, b: Point) => { const r = tools.route('rtbf_oscar_eight', a, b, 'foot'); return r ? r.distance + r.start.offset + r.end.offset : undefined }
+    // RW_2: "carry 27269 m ... carry 46433 m", and the route never spawned within the session.
+    const long = [
+      s('boat', null, ['11050051', '11160149', '11250220']),
+      s('stash', '11210222'),
+      s('carry', null, ['11050227', '11410503', '09410798', '09851027', '09361099', '09481241', '09441368', '09571531', '09131702', '06851760', '05071775', '05251583', '04371537']),
+      s('drop', '04701504'),
+      s('carry', null, ['04531364', '05721262', '07231214', '08451223', '08211135', '09441047', '09561069', '08850866', '11300512', '14720550']),
+      s('stash', '14800540'),
+      s('boat', null, ['14790532', '16100640', '16840609', '17600570', '18940539', '20340514'])
+    ]
+    expect(carryLegsTooLong(long, walk)).toMatch(/^its carry leg at stage 3 is 27.2 km/)
+    const short = [
+      s('boat', null, ['11070058', '13310464']),
+      s('stash', '13290469'),
+      s('carry', null, ['13290469', '14220522']),
+      s('drop', '14220522'),
+      s('carry', null, ['14220522', '15120568']),
+      s('stash', '15120568'),
+      s('boat', null, ['15000549', '19970521'])
+    ]
+    expect(carryLegsTooLong(short, walk)).toBeUndefined()
   })
 
   it('trucks can be set 40 m off a road or trail, clear of water and buildings, near most stretches of both maps', () => {

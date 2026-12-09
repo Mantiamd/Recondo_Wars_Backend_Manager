@@ -321,6 +321,35 @@ export type NearWaterLookup = (pos: Point, within: number) => { pos: Point; dist
 // spare; one that is not is moved to the bank on the side it was drafted, `bank` metres past the waterway's average
 // half width (never further out than the narrowest still allows). A neighbouring leg's waypoint at the old grid moves
 // with it. `fatal` when a stash has no water within maxMove.
+// Metres a porter walks from one point to another the way RW_2 plans a carry leg (fn_lrPlan): along trails, tracks
+// and hidden paths when they join the two, else straight. Undefined when the map is not known.
+export type FootPathLookup = (from: Point, to: Point) => number | undefined
+
+// For a Logistics Route: every carry leg (porters on foot) measured from the stop or handoff before it, through its
+// waypoints, to the one after it, and the line refused when one is longer than missionCatalog carryLegs.maxMetres.
+// Mules walk at muleSpeed, so a longer leg is not done within a night and its load never arrives.
+export function carryLegsTooLong(stages: DraftedStage[], walk: FootPathLookup): string | undefined {
+  const max = catalog.carryLegs.maxMetres
+  const isLeg = (s: DraftedStage | undefined) => s !== undefined && LEG_TYPES.includes(String(s.type))
+  const endOf = (i: number, which: 'from' | 'to'): Point | undefined => {
+    const neighbour = stages[which === 'from' ? i - 1 : i + 1]
+    if (neighbour && !isLeg(neighbour)) return gridToPoint(neighbour.grid ?? '')
+    const text = (stages[i]![which] ?? '').trim() || ((neighbour?.[which === 'from' ? 'to' : 'from'] ?? '').trim())
+    return gridToPoint(text)
+  }
+  for (let i = 0; i < stages.length; i++) {
+    if (stages[i]!.type !== 'carry') continue
+    const from = endOf(i, 'from')
+    const to = endOf(i, 'to')
+    if (!from || !to) continue
+    const points = [from, ...(stages[i]!.waypoints ?? []).map((w) => gridToPoint(w)).filter((p): p is Point => p !== undefined), to]
+    let metres = 0
+    for (let k = 1; k < points.length; k++) metres += walk(points[k - 1]!, points[k]!) ?? Math.hypot(points[k]![0] - points[k - 1]![0], points[k]![1] - points[k - 1]![1])
+    if (metres > max) return `its carry leg at stage ${i + 1} is ${(metres / 1000).toFixed(1)} km along the trails, longer than the ${max / 1000} km porters can carry a load in a night`
+  }
+  return undefined
+}
+
 export function stashesOnWater(stages: DraftedStage[], settings: Record<string, unknown>, near: NearWaterLookup): { stages: DraftedStage[]; notes: string[] } | { fatal: string } | undefined {
   const { margin, bank, maxMove } = catalog.stashOnWater
   const fallback = Number(systemFor('instruction', 'logisticsRoute')?.settings.find((s) => s.key === 'waterSnapRadius')?.default ?? 50)
@@ -797,6 +826,8 @@ export interface DraftOptions {
   clearSpot?: MapLookups['clearSpot']
   // The water path between two points (MapTools route in boat mode), for systems RW_2 steers straight (steersStraight).
   waterPath?: (from: Point, to: Point) => Point[] | undefined
+  // Metres along trails between two points (MapTools.route on foot), for a Logistics Route's carry legs.
+  footPath?: FootPathLookup
   // Checks a convoy's start, points and end against the road network (MapTools.roadChain; missionCatalog roadChain).
   roadChain?: RoadChainLookup
   // The nearest road of these kinds within so many metres (MapTools.nearRoad; missionCatalog onRoad).
@@ -1075,6 +1106,12 @@ export function draftToMission(reply: DraftReply, current: Mission, assets: Camp
       continue
     }
     if (trucks) dropped.push(...trucks.notes.map((n) => `${name}: ${n}.`))
+    // Its carry legs short enough for porters to finish in a night.
+    const longCarry = catalog.roadChain.stages.includes(type) && lineStages.length > 0 ? carryLegsTooLong(trucks ? trucks.stages : lineStages, options.footPath ?? (() => undefined)) : undefined
+    if (longCarry) {
+      dropped.push(`${name}: left out, because ${longCarry}.`)
+      continue
+    }
     const answers = steered ? { ...drafted, waypoints: steered.waypoints, haltAt: steered.haltAt } : roads ? { ...drafted, ...roads.answers } : trucks ? { ...drafted, stages: trucks.stages } : wet ? { ...drafted, stages: wet.stages } : drafted
     const answered = applyAnswers(type, answers, { profileId, grid, overrides: made.overrides, random, composition: compositionById, fields: options.fields, cast, taken })
     if (answered.fatal) {
