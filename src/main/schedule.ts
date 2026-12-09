@@ -7,6 +7,8 @@ import { execFile } from 'node:child_process'
 
 export const TASK_NAME = 'Recondo Wars Backend Manager\\Team boards'
 export const SCHEDULED_FLAG = '--scheduled'
+// The agent entry (src/main/agent) takes the app's lock for each tool call; the app ignores that, as it does the hourly task.
+export const AGENT_FLAG = '--agent'
 // The longest command Task Scheduler takes in /TR.
 const TR_LIMIT = 261
 

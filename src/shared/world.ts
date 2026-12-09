@@ -194,7 +194,8 @@ export type Change =
   | { op: 'remove'; table: WorldTable; id: number }
 
 // player: a report a player sent from their team board (Player Access), taken in by the app.
-export const ACTORS = ['human', 'app', 'llm', 'player'] as const
+// agent: a Claude agent acting as game master through the app's agent entry (src/main/agent).
+export const ACTORS = ['human', 'app', 'llm', 'player', 'agent'] as const
 export type Actor = (typeof ACTORS)[number]
 
 // Who may see an event. "all" is common ground (theaters, areas); the rest belong to one side's picture.

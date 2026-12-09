@@ -1,6 +1,6 @@
 # Campaign plans, and campaigns driven by an agent
 
-A proposal, 8 December 2026. Build steps 1 (the campaign plan, by hand), 2 (road watch from the debrief, Eldest Son) and 3 (`draftPlan`, words to a plan) are built; see *As built* at the end.
+A proposal, 8 December 2026. Build steps 1 (the campaign plan, by hand), 2 (road watch from the debrief, Eldest Son), 3 (`draftPlan`, words to a plan) and 4 (the agent interface) are built; see *As built* at the end.
 
 ## Why
 
@@ -255,3 +255,19 @@ Where the build differs from the design above:
   in hand) are kept exactly as stored, so no lead or tasking loses its step.
 - **Static Defense's detected mode** changed in RW_2 since this proposal was written (3751a2e): only a crew-side unit
   within 2 km of a gun trips it, so "AA when the team is detected" holds near the guns, not anywhere on the map.
+
+## As built (step 4, 8 December 2026)
+
+- **The agent opens the app itself** (the user's choice), as the campaign tests do: a third Electron entry with no
+  window, started by Claude Code from the project's `.mcp.json`. It takes the app's single-instance lock for each tool
+  call, so it never works beside the window on the same campaigns, yet never keeps the app or the hourly scheduled run
+  out between calls (Claude Code keeps it started all session).
+- **No network listener and no MCP library.** A small launcher (`scripts/agent.cjs`) speaks the protocol on stdin and
+  stdout and relays it to the app over a named pipe, since Electron's main process on Windows cannot read stdin.
+- **28 tools**, each a call of the app's own API: campaigns, the world (edits recorded as the agent's), the briefing,
+  the enemy's assets, the plan and its drafts, building the world, getting a mission ready (it stops where the team
+  must act), the game master's AI jobs one by one, Approvals, autonomy and the spending limit, the end date, the enemy's
+  orders, the Campaign Record and the journal. The team's calls are not there at all.
+- **Not offered either**: closing a mission (it carries the team's debrief) and the night out (the team's report), so
+  the after-mission chain stays the team's, on After Action; publishing boards; and approving everything at once
+  (decide one by one, or settle as running straight through does).

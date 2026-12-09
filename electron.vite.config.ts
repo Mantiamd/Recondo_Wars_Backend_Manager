@@ -6,7 +6,8 @@ export default defineConfig({
     build: {
       rollupOptions: {
         // e2e: the end-to-end campaign test driver (npm run e2e), never started by the app.
-        input: { index: 'src/main/index.ts', e2e: 'src/main/e2e/index.ts' }
+        // agent: the game master tools for a Claude agent (npm run agent, .mcp.json), never started by the app.
+        input: { index: 'src/main/index.ts', e2e: 'src/main/e2e/index.ts', agent: 'src/main/agent/index.ts' }
       }
     }
   },

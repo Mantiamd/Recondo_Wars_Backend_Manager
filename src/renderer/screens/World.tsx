@@ -265,7 +265,7 @@ export function KnowledgeScreen({ campaign, profile, mode }: Props & { profile: 
   )
 }
 
-const ACTOR_LABELS = { human: 'You', app: 'App', llm: 'AI', player: 'Player' } as const
+const ACTOR_LABELS = { human: 'You', app: 'App', llm: 'AI', player: 'Player', agent: 'Agent' } as const
 
 function valueText(value: FieldValue | undefined): string {
   if (value === undefined || value === null || value === '' || (Array.isArray(value) && value.length === 0)) return '—'

@@ -1,0 +1,8 @@
+{
+  "mcpServers": {
+    "recondo-wars": {
+      "command": "node",
+      "args": ["scripts/agent.cjs"]
+    }
+  }
+}

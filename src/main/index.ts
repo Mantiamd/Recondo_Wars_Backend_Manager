@@ -15,7 +15,7 @@ import { CampaignStore } from './storage/campaignStore'
 import { MapStore } from './storage/mapStore'
 import { RosterStore } from './storage/rosterStore'
 import { registerRosterIpc, RosterService } from './roster'
-import { SCHEDULED_FLAG, TaskScheduler } from './schedule'
+import { AGENT_FLAG, SCHEDULED_FLAG, TaskScheduler } from './schedule'
 
 function createWindow(): void {
   const win = new BrowserWindow({
@@ -50,8 +50,9 @@ let windowed = false
 if (!app.requestSingleInstanceLock()) app.quit()
 else {
   app.on('second-instance', (_event, argv) => {
-    // The hourly task starting while the app is already open, or already running: it has nothing to do.
-    if (argv.includes(SCHEDULED_FLAG)) return
+    // The hourly task starting while the app is already open, or already running: it has nothing to do. Nor has a Claude
+    // agent's tool call (src/main/agent), which is refused while the app runs.
+    if (argv.includes(SCHEDULED_FLAG) || argv.includes(AGENT_FLAG)) return
     if (headless) {
       headless = false
       startWindowed?.()

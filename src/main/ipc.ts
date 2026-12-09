@@ -37,7 +37,8 @@ export interface RosterHooks {
   reconcile(campaignId: string): number
 }
 
-export function registerIpc(campaigns: CampaignStore, workingTeam: (campaignId: string) => number | undefined, leadCycle: (campaignId: string) => number, roster?: RosterHooks): AccessService {
+// `actor` is who the world's hand edits are recorded as: the person at the window, or the agent entry's Claude agent.
+export function registerIpc(campaigns: CampaignStore, workingTeam: (campaignId: string) => number | undefined, leadCycle: (campaignId: string) => number, roster?: RosterHooks, actor: 'human' | 'agent' = 'human'): AccessService {
   ipcMain.handle('app:version', () => app.getVersion())
 
   ipcMain.handle('campaigns:list', () => campaigns.list())
@@ -79,7 +80,7 @@ export function registerIpc(campaigns: CampaignStore, workingTeam: (campaignId: 
 
   ipcMain.handle('world:apply', (_event, id: unknown, change: unknown, reason: unknown): WorldResult => {
     if (!isCampaignId(id) || typeof change !== 'object' || change === null) return { ok: false, message: 'That change could not be read.' }
-    const meta: ChangeMeta = { actor: 'human', reason: asReason(reason) }
+    const meta: ChangeMeta = { actor, reason: asReason(reason) }
     const result = roster?.applyFromCampaign(id, change as Change, meta) ?? world.apply(id, change as Change, meta)
     // An enemy moved by hand past one of the players' sensors is picked up too.
     if (result.ok) sensorWatch.sweep(id)
@@ -88,7 +89,7 @@ export function registerIpc(campaigns: CampaignStore, workingTeam: (campaignId: 
 
   ipcMain.handle('world:correct', (_event, id: unknown, eventId: unknown, reason: unknown): WorldResult => {
     if (!isCampaignId(id) || typeof eventId !== 'number') return { ok: false, message: 'That event could not be found.' }
-    const result = world.correct(id, eventId, { actor: 'human', reason: asReason(reason) })
+    const result = world.correct(id, eventId, { actor, reason: asReason(reason) })
     return result.ok ? { ok: true, state: result.state, events: world.events(id) } : result
   })
 
