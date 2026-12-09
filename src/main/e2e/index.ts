@@ -111,6 +111,9 @@ interface Options {
   // (directive `sensor`); the app must keep the two, file a reading when an enemy moves past one, and send them back
   // in the next import on the map (the next day, or the next mission).
   sensor: boolean
+  // --detect: on every day with a Static Defense in spawn mode `detected`, the test player is revealed at its first
+  // site after the tour (directive `contact`), and its result must show it detected and its guns spawned.
+  detect: boolean
   // --set-ron: the test player sets a RON at the end of each day a night out follows (the runner's `ron` directive)
   // and answers "Move Team to RON?" on the next day (`ronmove`), so the RON saves are tested across the night.
   setRon: boolean
@@ -194,6 +197,7 @@ function options(argv: string[]): Options {
     at: arg('at')?.split(',').map((x) => x.trim()).filter(Boolean),
     emplace: flag('emplace'),
     sensor: flag('sensor'),
+    detect: flag('detect'),
     setRon: flag('set-ron'),
     record: flag('record') ? resolve(arg('record') && !arg('record')!.startsWith('--') ? arg('record')! : (process.env.DREWSKI_REPLAY_PATH ?? '')) : undefined,
     callOut: flag('call-out') ? (arg('call-out') === 'leave' ? 'leave' : 'answer') : undefined,
@@ -1159,6 +1163,14 @@ async function main(): Promise<number> {
       const at = mission.instructions.find((i) => /^\d{8}$/.test(i.grid))?.grid
       if (at) s.directives.push(['sensor', at])
     }
+    // Static Defense, detected mode: the guns spawn only once a crew-side group knows of a player, which a quiet visit
+    // never gives them. A contact at the first site reveals the test player to every OPFOR group within 800 m.
+    if (opt.detect && !directives) {
+      for (const i of detectedDefenses(mission)) {
+        const at = detectSite(i)
+        if (at && !s.directives.some(([v, t]) => v === 'contact' && t === at)) s.directives.push(['contact', at])
+      }
+    }
     // RON System: on a day that ends in a night out, the player sets a RON last (it leaves them there); on the day
     // after, they answer "Move Team to RON?" when the import carried a save.
     if (opt.setRon && !directives) {
@@ -1356,6 +1368,16 @@ async function main(): Promise<number> {
       }
     }
     if (s.directives.some(([v]) => v === 'sensor')) await checkSensors(check, exp.doc.results.get('sensors'))
+    // --detect: each detected Static Defense with a contact at its site must have been detected and spawned.
+    for (const i of detectedDefenses(mission)) {
+      const at = detectSite(i)
+      if (!at || !s.directives.some(([v, t]) => v === 'contact' && t === at)) continue
+      const r = exp.doc.results.get(i.id)
+      const contact = rpt.directives.find((d) => d.verb === 'contact' && d.target === at)
+      const detected = r?.get('detected') === true
+      const spawned = r?.get('spawned') === true
+      check(detected && spawned ? 'pass' : 'fail', `Static Defense ${i.id} (detected mode): after a contact at ${at}, its result shows detected ${String(r?.get('detected') ?? 'none')} and spawned ${String(r?.get('spawned') ?? 'none')} (want both true).`, contact ? `contact: ${contact.ok ? 'OK' : 'FAIL'} ${contact.detail}` : 'no contact line from the runner')
+    }
     const notMatched = pasted.results.filter((r) => !r.known && !fixed.has(r.id))
     if (notMatched.length) check('warn', `${notMatched.length} result row(s) matched no instruction: ${notMatched.map((r) => r.id).join(", ")}.`)
     s.played = true
@@ -1653,6 +1675,15 @@ async function main(): Promise<number> {
     if (keep) writeFileSync(join(keep, 'run_folder.txt'), runFolder)
     return { results, rpt, export: file('rw_export.txt') }
   }
+}
+
+// Static Defenses sent in spawn mode `detected`, and the grid a contact is put on for one: its first gun site.
+function detectedDefenses(mission: Mission): Mission['instructions'] {
+  return mission.instructions.filter((i) => i.type === 'staticDefense' && i.overrides.spawnMode === 'detected')
+}
+function detectSite(i: Mission['instructions'][number]): string | undefined {
+  const sites = (i.extra?.sites ?? '').match(/\d{8,10}/g) ?? []
+  return sites[0] ?? (/^\d{8,10}$/.test(i.grid) ? i.grid : undefined)
 }
 
 function armaRunning(): boolean {
