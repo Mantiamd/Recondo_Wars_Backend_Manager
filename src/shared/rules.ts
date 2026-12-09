@@ -126,6 +126,9 @@ export interface RuleHistory {
   snatch?: boolean
   // The mission is a patrol with no lead behind it: observing and reporting is the team's task (the user, 2026-12-04).
   patrol?: boolean
+  // The mission is built to a road watch: reporting the traffic is the team's task, judged from its debrief (the user,
+  // 2026-12-08).
+  roadWatch?: boolean
   // The mission's date and map, for the rules that hold at a date or in a country.
   when?: RuleContext
   // The campaign plan's own directions (campaignPlan.ts, planRules), held beside the author's for this campaign only.
@@ -265,7 +268,7 @@ export function ruleIssues(instructions: RuledInstruction[], profileId: ProfileI
       const held = instructions.filter((i) => count.systems.includes(i.type)).reduce((n, i) => n + (i.extra?.sites?.trim() ? placesOf(i).length : 1), 0)
       if (held > count.max) issues.push(warning(`The mission has ${held} of ${count.systems.map((s) => systemFor('instruction', s)?.label ?? s).join(' or ')}, more than ${count.max}. Rule: "${rule.text}"`))
     }
-    if (rule.enforce?.needsTask && !history?.snatch && !history?.patrol && instructions.length > 0 && !instructions.some(isPlayerTask)) {
+    if (rule.enforce?.needsTask && !history?.snatch && !history?.patrol && !history?.roadWatch && instructions.length > 0 && !instructions.some(isPlayerTask)) {
       issues.push(warning(`The mission gives the team no task of its own${objectives.length ? ` (${objectives.map(name).join(', ')} ${objectives.length === 1 ? 'is' : 'are'} not something the team is sent to do)` : ''}. Rule: "${rule.text}"`))
     }
     for (const lone of rule.enforce?.alone ?? []) {

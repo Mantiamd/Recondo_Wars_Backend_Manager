@@ -13,6 +13,9 @@ export interface DebriefQuestion {
   placeholder?: string
   // Told to the game master's evaluation only, not written into the unit journal.
   gameMasterOnly?: boolean
+  // Asked only after a mission built to one of these mission types (missionBuiltTo in briefing.ts). Any mission when
+  // not given.
+  missionTypes?: string[]
   // What the app fills in from the game's results: broughtBack, enemyKilled, destroyedTasks.
   prefill?: 'broughtBack' | 'prisoners' | 'enemyKilled' | 'destroyedTasks'
 }

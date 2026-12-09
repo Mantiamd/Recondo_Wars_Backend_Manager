@@ -47,7 +47,13 @@
     },
     {
       "id": "road-watch",
-      "label": "Road watch"
+      "label": "Road watch",
+      "needsSystems": ["convoy", "logisticsRoute"]
+    },
+    {
+      "id": "eldest-son",
+      "label": "Eldest Son (rigged ammunition)",
+      "needsSystems": ["generic"]
     },
     {
       "id": "wiretap",

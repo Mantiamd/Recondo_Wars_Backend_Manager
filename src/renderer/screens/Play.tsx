@@ -911,6 +911,14 @@ function ReportPanel({
           ))}
         </>
       )}
+      {(report.planted ?? []).length > 0 && (
+        <>
+          <h3>Rigged rounds</h3>
+          {report.planted!.map((line, i) => (
+            <div key={i}>{line}</div>
+          ))}
+        </>
+      )}
       {(report.air ?? []).length > 0 && (
         <>
           <h3>Air support</h3>

@@ -12,8 +12,8 @@ import { StoryStore } from '../src/main/storage/storyStore'
 import { TocMapStore } from '../src/main/storage/tocMapStore'
 import { WorldStore } from '../src/main/storage/worldStore'
 import { BOARD_FORMAT, teamBoard, teamBoards, type BoardSources, type TeamBoard } from '../src/shared/board'
-import { prepareMission, prepareReport } from '../src/shared/briefing'
-import { questionsFor } from '../src/shared/debrief'
+import { prepareMission, prepareReport, type MissionItem } from '../src/shared/briefing'
+import { questionsFor, ROAD_WATCH_QUESTION } from '../src/shared/debrief'
 import { missionSheet, STANDING_SHEET } from '../src/shared/tocMap'
 import { newInstruction } from '../src/shared/mission'
 import { careerOf, serviceOf, type Personnel } from '../src/shared/personnel'
@@ -209,6 +209,15 @@ describe('a team board', () => {
     expect(bravo.debrief!.questions.length).toBeGreaterThan(0)
     expect(bravo.debrief!.questions.some((q) => q.gameMasterOnly)).toBe(false)
     expect(bravo.afterAction).toBeUndefined()
+  })
+
+  it('asks the road watch question only of a team out on a road watch', () => {
+    fill()
+    const s = sources()
+    const ids = (sources: BoardSources) => teamBoard(sources, 2, STAMP)!.debrief!.questions.map((q) => q.id)
+    expect(ids(s)).not.toContain(ROAD_WATCH_QUESTION)
+    const watch: MissionItem = { id: 99, kind: 'tasking', cycle: bravoCycle, missionType: 'road-watch', target: 'Canal', summary: 's', status: 'accepted', team: 2, createdAt: '', updatedAt: '' }
+    expect(ids({ ...s, items: [watch, ...s.items] })).toContain(ROAD_WATCH_QUESTION)
   })
 
   it('is the team back at base: its after action report and no order', () => {

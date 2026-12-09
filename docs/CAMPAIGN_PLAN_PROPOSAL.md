@@ -1,6 +1,6 @@
 # Campaign plans, and campaigns driven by an agent
 
-A proposal, 8 December 2026. Build step 1 (the campaign plan, by hand) is built; see *As built* at the end.
+A proposal, 8 December 2026. Build steps 1 (the campaign plan, by hand) and 2 (road watch from the debrief, Eldest Son) are built; see *As built* at the end.
 
 ## Why
 
@@ -224,3 +224,20 @@ Where the build differs from the design above:
   (`forbidSystems`, `alone`, `cover`, `near`, `maxCount`).
 - **The enemy commander is given nothing of the plan.** The game master keeps the world ready for it.
 
+## As built (step 2, 8 December 2026)
+
+- **The road watch question is common, not per profile**: `trafficWatched` in `guidance/debrief.json`, SALUTE rows,
+  asked only after a mission built to a road watch (`missionTypes`). SOG's existing free-text `roadWatch` question
+  stays as it was, asked on every SOG mission. Traffic reported completes the tasking; with none, the mission is
+  judged as before, so a road watch that also had a task the game confirmed is not made worse. The type now needs a
+  Convoy or a Logistics Route among the enemy's systems (SOG never fields a Boat Route), and the planner is told to give the watched
+  route traffic (`road-watch-traffic`).
+- **Eldest Son is judged on rounds planted** (`itemsPlanted`, added up over the mission's days), not the result's
+  status. RW_2 does not report where a round went, so one left on enemy dead completes it as well as one in the
+  cache. The cache is a Generic objective, which has nothing to complete, so the after action report shows it
+  "Not done" beside the line on rounds planted.
+- **The supply chance is carried, not shown**: kept from each export and sent back with the side and ceiling. It is
+  not yet given to the game master or the enemy commander, and the detonations are not read at all; both wait for a
+  need.
+- **The module warning** looks at the exports only: an Eldest Son mission is warned about until one export has carried
+  the result.

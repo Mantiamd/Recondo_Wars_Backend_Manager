@@ -1,5 +1,5 @@
 {
-  "about": "The team's debrief on return (docs/AFTERMATH_AND_DEBRIEF.md section 6): the questions every team is asked, in order. Each profile adds its own under `debrief` in guidance/<profile>.json. Every question is optional. kind: text (free words), choice (one of `choices`, with a note), counts (numbers, one per `counts`), sightings (SALUTE rows, each with a grid), places (what, grid and a note, a row each), destroyed (what, how many, grid, how), points (how, grid and time of each insertion or extraction point: the app keeps them on the mission and counts the unit's habits from them, habits.ts). sightings and places rows become spot reports on the S-2 Shop; destroyed rows become wreck sites and a spot report. gameMasterOnly answers go to the game master's evaluation only, not the unit journal. prefill names what the app fills in from the game's results (only what the team itself would know): broughtBack, prisoners, enemyKilled, destroyedTasks.",
+  "about": "The team's debrief on return (docs/AFTERMATH_AND_DEBRIEF.md section 6): the questions every team is asked, in order. Each profile adds its own under `debrief` in guidance/<profile>.json. Every question is optional. kind: text (free words), choice (one of `choices`, with a note), counts (numbers, one per `counts`), sightings (SALUTE rows, each with a grid), places (what, grid and a note, a row each), destroyed (what, how many, grid, how), points (how, grid and time of each insertion or extraction point: the app keeps them on the mission and counts the unit's habits from them, habits.ts). sightings and places rows become spot reports on the S-2 Shop; destroyed rows become wreck sites and a spot report. gameMasterOnly answers go to the game master's evaluation only, not the unit journal. prefill names what the app fills in from the game's results (only what the team itself would know): broughtBack, prisoners, enemyKilled, destroyedTasks. missionTypes: asked only after a mission built to one of those types (a road watch's trafficWatched question, whose rows complete the road watch).",
   "common": [
     {
       "id": "insertion",
@@ -27,6 +27,13 @@
       "section": "The enemy",
       "question": "Enemy seen (SALUTE): size, activity, location, unit or uniform, time, equipment.",
       "kind": "sightings"
+    },
+    {
+      "id": "trafficWatched",
+      "section": "The enemy",
+      "question": "Road watch: what passed on the road, trail or waterway you watched (SALUTE): how many vehicles, boats or porters, what kind, which way, when. One row for each sighting: these rows are the watch's report, and the road watch is complete when there is at least one.",
+      "kind": "sightings",
+      "missionTypes": ["road-watch"]
     },
     {
       "id": "trails",

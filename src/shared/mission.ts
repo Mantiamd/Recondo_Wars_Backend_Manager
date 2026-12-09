@@ -341,7 +341,9 @@ export function cleanBrief(value: unknown): MissionBrief | undefined {
   return { title: v.title, sections: v.sections.map((s) => ({ heading: s.heading, body: s.body })), directorNotes: v.directorNotes, writtenAt: v.writtenAt }
 }
 
-export const WRITABLE_SECTIONS = ['weather'] as const
+// weather: the day's weather (withWeather). eldestSon: the supply chance RW_2's Eldest Son carries from one session to the
+// next, sent back as the last export left it (MissionService.withEldestSon).
+export const WRITABLE_SECTIONS = ['weather', 'eldestSon'] as const
 
 export const MAX_INSTRUCTIONS = 200
 export const MAX_GUIDANCE = 4000

@@ -42,6 +42,10 @@ export interface AfterActionReport {
   // What aircraft killed and destroyed among what RW_2 placed (fixed result air, 0.9.19), as counts and kinds of
   // thing only: never the enemy system a thing belonged to.
   air?: string[]
+  // Rigged rounds the team planted in the enemy's supplies (RW_2's Eldest Son, fixed result eldestSon), a line a day,
+  // and how many. The supply chance and the detonations are the enemy's side and never in it.
+  planted?: string[]
+  riggedRounds?: number
 }
 
 
@@ -110,6 +114,25 @@ function detailsOf(type: string, fields: Map<string, SqfValue>, done: boolean): 
 // RW_2's fixed results, read by their IDs.
 export const PRISONERS_RESULT = 'prisoners'
 export const AIR_RESULT = 'air'
+export const ELDEST_SON_RESULT = 'eldestSon'
+
+// RW_2's Eldest Son result for one session (fixed result eldestSon): whether a round was planted, the rounds planted
+// that session (it starts at none each session), and the supply chance it ended on, which the next import sends back.
+export interface EldestSonResult {
+  status: string
+  side: string
+  chance: number
+  maxChance: number
+  itemsPlanted: number
+  detonations: number
+}
+
+export function eldestSonFrom(doc: ExportDocument | undefined): EldestSonResult | undefined {
+  const fields = doc?.results.get(ELDEST_SON_RESULT)
+  if (!fields) return undefined
+  const num = (v: SqfValue | undefined) => (typeof v === 'number' && Number.isFinite(v) ? v : 0)
+  return { status: text(fields.get('status')), side: text(fields.get('side')), chance: num(fields.get('chance')), maxChance: num(fields.get('maxChance')), itemsPlanted: count(fields.get('itemsPlanted')), detonations: count(fields.get('detonations')) }
+}
 
 export interface PrisonerRow {
   grid: string
@@ -184,6 +207,11 @@ export function afterActionReport(mission: Mission, doc: ExportDocument): AfterA
   }
   const air = airLines(mission, airKillsFrom(doc))
   if (air.length > 0) report.air = air
+  const planted = eldestSonFrom(doc)?.itemsPlanted ?? 0
+  if (planted > 0) {
+    report.riggedRounds = planted
+    report.planted = [`The team planted ${plural(planted, 'rigged round')} in the enemy's supplies.`]
+  }
 
   for (const [id, fields] of doc.results) {
     const instruction = mission.instructions.find((i) => i.id === id)
@@ -253,6 +281,8 @@ export function mergeReports(days: AfterActionReport[]): AfterActionReport {
     if (day.prisoners?.length) merged.prisoners = [...(merged.prisoners ?? []), ...day.prisoners]
     if (day.prisonersBrought) merged.prisonersBrought = (merged.prisonersBrought ?? 0) + day.prisonersBrought
     if (day.air?.length) merged.air = [...(merged.air ?? []), ...day.air]
+    if (day.planted?.length) merged.planted = [...(merged.planted ?? []), ...day.planted]
+    if (day.riggedRounds) merged.riggedRounds = (merged.riggedRounds ?? 0) + day.riggedRounds
   }
   // A task finished on a later day no longer needs the reminder that its film or samples had yet to be turned in.
   for (const task of merged.tasks) if (task.outcome === 'done') task.details = task.details.map((d) => d.replace(/ (The film counts|They count|It counts) once .*$/, ''))
@@ -271,17 +301,33 @@ export interface TaskingOutcome {
 // mission gave it: by the game's count (RW_2's prisoners result) or the team's own debrief, whichever is more.
 export const SNATCH = 'pow-snatch'
 
-export function taskingOutcome(mission: Mission, report: AfterActionReport | undefined, snatch?: { prisoners: number }): TaskingOutcome {
+// A road watch (the user, 2026-12-08) is complete when the team's debrief reports traffic on the route it watched; with
+// none it is judged as any other mission, so one that also had a game-confirmed task is still judged on that.
+// An Eldest Son mission is complete when the game counted rigged rounds planted on any of its days. The words go to
+// the players and the staff, so they stay in the world: a missing module is the Mission Builder's warning.
+export const ROAD_WATCH = 'road-watch'
+export const ELDEST_SON = 'eldest-son'
+export interface JudgedBy {
+  roadWatch?: { sightings: number }
+  eldestSon?: true
+}
+
+export function taskingOutcome(mission: Mission, report: AfterActionReport | undefined, snatch?: { prisoners: number }, judged: JudgedBy = {}): TaskingOutcome {
   if (snatch) return snatch.prisoners > 0 ? { complete: true, unfinished: [] } : { complete: false, unfinished: ['Prisoner snatch: the team brought no prisoner back.'] }
+  if (judged.eldestSon) {
+    if ((report?.riggedRounds ?? 0) > 0) return { complete: true, unfinished: [] }
+    return { complete: false, unfinished: ['Eldest Son: no rigged rounds were counted in the enemy’s supplies.'] }
+  }
+  if (judged.roadWatch && judged.roadWatch.sightings > 0) return { complete: true, unfinished: [] }
   const given = mission.instructions.filter(isPlayerTask)
   const unfinished = given.flatMap((i) => {
     const task = report?.tasks.find((t) => t.name === i.label && t.grid === (i.hunted ? '' : gridOf(i.grid)))
     if (task?.outcome === 'done') return []
     return [`${playerTask(i)}${i.grid && !i.hunted ? ` at ${gridOf(i.grid)}` : ''}: ${task ? task.outcomeText.toLowerCase() : 'no result from the game'}.`]
   })
-  if (given.length === 0) return { complete: false, unfinished: ['The game confirmed no task done.'] }
+  if (given.length === 0) return { complete: false, unfinished: [judged.roadWatch ? 'Road watch: the team’s debrief reported no traffic on the route it watched.' : 'The game confirmed no task done.'] }
   return { complete: unfinished.length === 0, unfinished }
 }
 
 export const isEmptyReport = (report: AfterActionReport): boolean =>
-  report.tasks.length === 0 && report.broughtBack.length === 0 && report.told.length === 0 && report.enemyKilled === 0 && report.civiliansKilled === 0 && !report.prisoners?.length && !report.air?.length
+  report.tasks.length === 0 && report.broughtBack.length === 0 && report.told.length === 0 && report.enemyKilled === 0 && report.civiliansKilled === 0 && !report.prisoners?.length && !report.air?.length && !report.planted?.length

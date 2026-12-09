@@ -99,6 +99,15 @@ export const callOutOf = (items: MissionItem[], mission: { callOut?: number }): 
 export const openCallOut = (items: MissionItem[], team: number | undefined): MissionItem | undefined =>
   items.find((m) => m.callOut && m.status === 'open' && forTeam(m, team))
 
+// The mission type a mission is built to: its own (a single mission, or a patrol the team chose), the call-out it
+// answers, or else the team's accepted lead or tasking. Undefined when none is known. Every rule that depends on what
+// the team was sent to do asks this, so the debrief, the close and the boards agree.
+export function missionBuiltTo(mission: { missionType?: string; callOut?: number; team?: number }, items: MissionItem[]): string | undefined {
+  if (mission.missionType) return mission.missionType
+  if (mission.callOut !== undefined) return callOutOf(items, mission)?.missionType
+  return items.find((m) => isOrdinary(m) && m.status === 'accepted' && (mission.team === undefined || m.team === undefined || m.team === mission.team))?.missionType
+}
+
 // Whether an item is this team's: its own, or one for no team in particular.
 export const forTeam = (item: Pick<MissionItem, 'team'>, team: number | undefined): boolean => team === undefined || item.team === undefined || item.team === team
 

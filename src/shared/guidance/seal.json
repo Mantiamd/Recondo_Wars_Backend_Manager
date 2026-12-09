@@ -92,6 +92,11 @@
       "label": "Cache search"
     },
     {
+      "id": "eldest-son",
+      "label": "Eldest Son (rigged ammunition)",
+      "needsSystems": ["generic"]
+    },
+    {
       "id": "river-interdiction",
       "label": "River interdiction"
     },

@@ -39,15 +39,23 @@ export const HOW_WORDS: Record<string, string> = { demolition: 'demolition charg
 
 // The questions a team of this profile is asked, in order: the common ones with the profile's own after the last
 // common question of the same section.
-export function questionsFor(profileId?: ProfileId): DebriefQuestion[] {
+// `missionType` is the type the mission was built to (missionBuiltTo): a question for other types is left out. Without
+// it every question is listed, so answers to any of them are kept.
+export function questionsFor(profileId?: ProfileId, missionType?: string): DebriefQuestion[] {
   const all = [...(common.common as DebriefQuestion[])]
   const extra = profileId ? ((getGuidance(profileId) as { debrief?: DebriefQuestion[] }).debrief ?? []) : []
   for (const q of extra) {
     const last = all.map((x) => x.section).lastIndexOf(q.section)
     all.splice(last >= 0 ? last + 1 : all.length, 0, q)
   }
-  return all
+  // A question for some mission types only is asked only after a mission built to one of them.
+  return all.filter((q) => !q.missionTypes || (missionType !== undefined && q.missionTypes.includes(missionType)))
 }
+
+// The road watch's own question (guidance/debrief.json): what passed on the route the team watched. A road watch is
+// complete when the team reports traffic there (the user, 2026-12-08), since the game confirms no task for watching.
+export const ROAD_WATCH_QUESTION = 'trafficWatched'
+export const roadWatchSightings = (answers: DebriefAnswers): number => answers[ROAD_WATCH_QUESTION]?.rows?.length ?? 0
 
 // --- Cleaning -----------------------------------------------------------------------------------------------------
 
@@ -183,7 +191,7 @@ export function debriefBeliefs(questions: DebriefQuestion[], answers: DebriefAns
     if (q.kind !== 'sightings' && q.kind !== 'places' && q.kind !== 'destroyed') continue
     for (const row of answers[q.id]?.rows ?? []) {
       const grid = normalizeGrid(String(row.grid ?? ''))
-      const head = q.kind === 'destroyed' ? 'The team destroyed' : q.kind === 'sightings' ? (q.id === 'supportSeen' ? 'Seen by support' : 'Enemy seen') : q.section === 'Insertion' ? 'Landing zone' : q.question.split(/[:.]/)[0]!
+      const head = q.kind === 'destroyed' ? 'The team destroyed' : q.kind === 'sightings' ? (q.id === 'supportSeen' ? 'Seen by support' : q.id === ROAD_WATCH_QUESTION ? 'Road watch' : 'Enemy seen') : q.section === 'Insertion' ? 'Landing zone' : q.question.split(/[:.]/)[0]!
       out.push({
         side: 'blufor',
         belief: `${head}: ${rowText(q.kind, row)}`.slice(0, 4000),

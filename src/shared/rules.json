@@ -328,7 +328,7 @@
       "id": "every-mission-has-a-task",
       "scope": "overall",
       "role": "gameMaster",
-      "text": "Every mission gives the team at least one task of its own: a Destroy, Destroy Comms, Photograph, Wiretap, Soil Sample, Generic objective, HVT, POW, Bright Light or SR-71 crash site. A Mobile Mortar crew, a POO site, a camp, a convoy or a boat route is never the team's task by itself, because the after action report has no task to judge it by, so the tasking could never be closed as complete. When a lead or tasking is about one of them, give the team a task there as well, such as a Destroy at the mortar's firing site or a Photograph of the camp. A prisoner snatch and a patrol are the exceptions: bringing back a prisoner is a snatch's task, and observing and reporting is a patrol's, so neither needs another.",
+      "text": "Every mission gives the team at least one task of its own: a Destroy, Destroy Comms, Photograph, Wiretap, Soil Sample, Generic objective, HVT, POW, Bright Light or SR-71 crash site. A Mobile Mortar crew, a POO site, a camp, a convoy or a boat route is never the team's task by itself, because the after action report has no task to judge it by, so the tasking could never be closed as complete. When a lead or tasking is about one of them, give the team a task there as well, such as a Destroy at the mortar's firing site or a Photograph of the camp. A prisoner snatch, a patrol and a road watch are the exceptions: bringing back a prisoner is a snatch's task, and observing and reporting is a patrol's and a road watch's, so none needs another.",
       "enforce": {
         "needsTask": true
       }
@@ -546,6 +546,42 @@
       "scope": "seal",
       "role": "gameMaster",
       "text": "When the platoon passes over a lead, move the world on as if nobody came: the meeting is held, the cache is moved, the courier gets through. Let what came of it leave traces that later reports can pick up."
+    },
+    {
+      "id": "road-watch-traffic",
+      "scope": "sog",
+      "role": "gameMaster",
+      "text": "A road watch mission gives the team traffic to watch: put a Convoy or a Logistics Route along the road or trail the lead or tasking names, passing the place the team will watch from during the mission. The team's task is to watch and report what passes without being seen, so give it nothing it is sent to destroy there."
+    },
+    {
+      "id": "road-watch-toc",
+      "scope": "sog",
+      "role": "bluforToc",
+      "text": "A road watch sends the team to watch a road or trail unseen and report what passes: how many vehicles or porters, what kind, which way and when. Its order says what is to be watched, for how long, and that the count is reported in the debrief; the team does not fight unless it must."
+    },
+    {
+      "id": "eldest-son-planner",
+      "scope": "overall",
+      "role": "gameMaster",
+      "text": "An Eldest Son mission sends the team to slip rigged ammunition into an enemy cache, not to destroy it. Put the cache where the lead or tasking says as a Generic objective (system generic) built from a cache composition in the library that holds ammunition boxes, with its defenders. Never make it a Destroy objective, and give the mission no objective the team is sent to destroy."
+    },
+    {
+      "id": "eldest-son-toc",
+      "scope": "overall",
+      "role": "bluforToc",
+      "text": "An Eldest Son lead or tasking sends the team to find an enemy cache and plant rigged rounds in its ammunition without being seen, so the enemy goes on using it. The team must not destroy the cache or leave sign it was there. Its order says so, and that rounds can also be left on enemy dead."
+    },
+    {
+      "id": "sog-eldest-son",
+      "scope": "sog",
+      "role": "bluforToc",
+      "text": "Eldest Son is a regular MACV-SOG mission: offer it now and then when a cache is known and the team could reach it unseen."
+    },
+    {
+      "id": "seal-eldest-son",
+      "scope": "seal",
+      "role": "bluforToc",
+      "text": "Eldest Son is seldom a SEAL mission: offer it only rarely, when a cache is known and the platoon could reach it unseen."
     }
   ]
 }

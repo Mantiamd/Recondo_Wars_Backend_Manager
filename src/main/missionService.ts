@@ -7,9 +7,9 @@ import { entitySites, recentMissions, type PastMission } from '../shared/variety
 import { castOf, type CastEntry } from '../shared/cast'
 import { orderPhotos, photoViews } from '../shared/photos'
 import { portraitOf } from './portraits'
-import { afterActionReport, mergeReports, prisonersTaken, SNATCH, taskingOutcome, type AfterActionReport } from '../shared/afterAction'
+import { afterActionReport, ELDEST_SON, eldestSonFrom, mergeReports, prisonersTaken, ROAD_WATCH, SNATCH, taskingOutcome, type AfterActionReport } from '../shared/afterAction'
 import { getProfile } from '../shared/profiles'
-import { callOutOf, forTeam, isLiveItem, isOrdinary, onMap, openCallOut, type MissionItem } from '../shared/briefing'
+import { callOutOf, forTeam, isLiveItem, isOrdinary, missionBuiltTo, onMap, openCallOut, type MissionItem } from '../shared/briefing'
 import { getGuidance, isPatrol, missionTypesFor } from '../shared/guidance'
 import { isObjective, taskType } from '../shared/rules'
 import { BriefingStore } from './storage/briefingStore'
@@ -48,7 +48,8 @@ import { hasErrors, type Issue } from '../shared/rw2/issues'
 import { isWreckScenery, wreckScenery, wreckSitesFrom } from '../shared/wreckSites'
 import { mergeSensors, readSensorStore, SENSOR_SETTING, sensorEntityChanges, sensorRowsFor, sensorsFrom, takesSensors, type SensorStore } from '../shared/sensors'
 import { writeSqf } from '../shared/sqf/codec'
-import { answeredQuestions, cleanAnswers, debriefBeliefs, debriefPrefill, debriefWrecks, DESTROYED_THINGS, HOW_WORDS, questionsFor, type DebriefAnswers } from '../shared/debrief'
+import { answeredQuestions, cleanAnswers, debriefBeliefs, debriefPrefill, debriefWrecks, DESTROYED_THINGS, HOW_WORDS, questionsFor, roadWatchSightings, type DebriefAnswers } from '../shared/debrief'
+import { systemFor } from '../shared/rw2/registry'
 import { MapTools } from './mapTools'
 import type { CampaignStore } from './storage/campaignStore'
 import type { MapStore } from './storage/mapStore'
@@ -82,6 +83,10 @@ const folderKey = (map: string, team?: number) => `missionFolder:${map.toLowerCa
 const END_KEY = 'campaign.endDate'
 // The campaign plan (shared/campaignPlan.ts), JSON. Absent: the campaign has none and runs as it always has.
 const PLAN_KEY = 'campaign.plan'
+// RW_2's Eldest Son state as the newest export left it (side, supply chance, its ceiling), JSON: sent back in the
+// eldestSon section so the chance carries on. Absent until an export carries the result.
+const ELDEST_SON_KEY = 'eldestSon:state'
+const ELDEST_SON_SECTION = 'eldestSon'
 const WORKING_TEAM = 'workingTeam'
 const sha = (text: string) => createHash('sha256').update(text).digest('hex')
 const fail = (message: string): MissionResult => ({ ok: false, message })
@@ -325,12 +330,21 @@ export class MissionService {
   }
 
   // What earlier missions showed: whether any of their results reported a player team spotted.
+  // The mission type a mission is built to (missionBuiltTo): its own, its call-out's, or the team's accepted lead's.
+  private builtTo(campaignId: string, mission: Mission): string | undefined {
+    return missionBuiltTo(mission, new BriefingStore(this.campaigns).get(campaignId).missions)
+  }
+
   // Whether the mission is built to a prisoner snatch: its own type (a single mission), or the team's accepted lead
   // or tasking.
   private isSnatch(campaignId: string, mission: Mission): boolean {
-    if (mission.missionType === SNATCH) return true
-    if (isPatrol(mission) || mission.callOut !== undefined) return false
-    return new BriefingStore(this.campaigns).get(campaignId).missions.some((m) => m.status === 'accepted' && m.missionType === SNATCH && (mission.team === undefined || m.team === undefined || m.team === mission.team))
+    return this.builtTo(campaignId, mission) === SNATCH
+  }
+
+  // RW_2's Eldest Son state as the newest export left it, when one has carried the result.
+  private eldestSonState(db: DatabaseSync): { side: string; chance: number; maxChance: number } | undefined {
+    const text = this.setting(db, ELDEST_SON_KEY)
+    return text ? (JSON.parse(text) as { side: string; chance: number; maxChance: number }) : undefined
   }
 
   private history(db: DatabaseSync, cycle: number, map: string, mission?: Mission): RuleHistory {
@@ -344,7 +358,7 @@ export class MissionService {
       .flatMap((m) => m.instructions.filter((i) => isObjective(taskType(i)) && i.grid).map((i) => i.grid))
     const campaign = this.campaigns.get(campaignId)
     const campaignRules = campaign ? planRules(this.planOf(db, campaign)) : []
-    return { playersDetected: exports.some((e) => { const doc = readExport(e.text).doc; return doc !== undefined && playersDetectedIn(doc) }), otherTeams: others, bases, ...(mission && this.isSnatch(campaignId, mission) ? { snatch: true } : {}), ...(mission && isPatrol(mission) ? { patrol: true } : {}), when: ruleContext(mission?.time ?? campaign?.gameTime, [map]), ...(campaignRules.length > 0 ? { campaignRules } : {}) }
+    return { playersDetected: exports.some((e) => { const doc = readExport(e.text).doc; return doc !== undefined && playersDetectedIn(doc) }), otherTeams: others, bases, ...(mission && this.isSnatch(campaignId, mission) ? { snatch: true } : {}), ...(mission && isPatrol(mission) ? { patrol: true } : {}), ...(mission && this.builtTo(campaignId, mission) === ROAD_WATCH ? { roadWatch: true } : {}), when: ruleContext(mission?.time ?? campaign?.gameTime, [map]), ...(campaignRules.length > 0 ? { campaignRules } : {}) }
   }
 
   // The history for the mission in hand, for the AI's draft.
@@ -521,9 +535,38 @@ export class MissionService {
   }
 
   // One report over every day of a mission, up to and including the day given: each day's own results, merged.
+  // The days of a mission up to this one, in order. Another team's days may lie between them, so they are picked out
+  // by the mission they belong to.
+  private daysOf(db: DatabaseSync, last: Mission): Mission[] {
+    return this.all(db).filter((m) => m.status !== 'void' && firstCycleOf(m) === firstCycleOf(last) && m.cycle <= last.cycle)
+  }
+
+  // The Eldest Son section a mission goes out with: the supply chance the newest export left, its side and ceiling,
+  // when the chance is above none or the mission is an Eldest Son mission. RW_2 replaces all its settings with the
+  // section, so the rest fall to its defaults unless set on the draft. Nothing before an export has carried it.
+  private withEldestSon(db: DatabaseSync, campaign: CampaignSummary, mission: Mission): Mission {
+    const state = this.eldestSonState(db)
+    if (!state || !systemFor('section', ELDEST_SON_SECTION)) return mission
+    const own = mission.sections[ELDEST_SON_SECTION]
+    // A section already on the mission (an earlier day's) always goes with the newest chance, never its old one.
+    if (!own && state.chance <= 0 && this.builtTo(campaign.id, mission) !== ELDEST_SON) return mission
+    // Only what the registry allows goes out: a side it does not know falls back to RW_2's default, the chance within
+    // its ceiling as RW_2 itself clamps it.
+    const sides = systemFor('section', ELDEST_SON_SECTION)?.settings.find((x) => x.key === 'side')?.allowed as string[] | undefined
+    const side = sides && !sides.includes(state.side) ? 'east' : state.side || 'east'
+    const maxChance = state.maxChance > 0 ? state.maxChance : 5
+    return { ...mission, sections: { ...mission.sections, [ELDEST_SON_SECTION]: { ...(own ?? {}), side, maxChance, chance: Math.min(Math.max(state.chance, 0), maxChance) } } }
+  }
+
+  // An Eldest Son mission before any export has come from RW_2's Eldest Son module: it is placed in the Arma mission in
+  // Eden, and without it the team's rounds are never counted.
+  private eldestSonIssues(db: DatabaseSync, campaign: CampaignSummary, mission: Mission): Issue[] {
+    if (this.builtTo(campaign.id, mission) !== ELDEST_SON || this.eldestSonState(db)) return []
+    return [{ level: 'warning', message: 'An Eldest Son mission: no results so far have come from RW_2’s Eldest Son module. Place it in the Arma mission in Eden, or the rigged rounds the team plants will not be counted.' }]
+  }
+
   private operationReport(db: DatabaseSync, last: Mission): AfterActionReport | undefined {
-    // Another team's days may lie between this mission's own, so they are picked out by the mission they belong to.
-    const own = this.all(db).filter((m) => m.status !== 'void' && firstCycleOf(m) === firstCycleOf(last) && m.cycle <= last.cycle)
+    const own = this.daysOf(db, last)
     const days = own.flatMap((m) => {
       const doc = this.exportOf(db, m.cycle)
       return doc ? [afterActionReport(m.cycle === last.cycle ? last : m, doc)] : []
@@ -558,7 +601,7 @@ export class MissionService {
   }
 
   private viewOf(db: DatabaseSync, campaign: CampaignSummary, mission: Mission): MissionView {
-    const issues = mission.status === 'draft' ? checkImport(mission, this.context(campaign, this.history(db, mission.cycle, mission.map, mission))) : []
+    const issues = mission.status === 'draft' ? [...checkImport(mission, this.context(campaign, this.history(db, mission.cycle, mission.map, mission))), ...this.eldestSonIssues(db, campaign, mission)] : []
     const folder = this.folderOf(db, mission.map, mission.team)
     const { rows, pastedAt, pastes } = this.results(db, campaign, mission)
     const state = this.world.state(campaign.id)
@@ -598,7 +641,7 @@ export class MissionService {
   // The debrief's questions for this campaign's profile, and what the form starts from: only the team's own tasks
   // and the after action report's counts, so it is safe in Player mode.
   private debriefForm(db: DatabaseSync, campaign: CampaignSummary, mission: Mission): NonNullable<MissionView['debrief']> {
-    const questions = questionsFor(campaign.profileId)
+    const questions = questionsFor(campaign.profileId, this.builtTo(campaign.id, mission))
     return {
       questions,
       prefill: debriefPrefill(questions, mission, this.exportOf(db, mission.cycle), this.operationReport(db, mission)),
@@ -611,7 +654,7 @@ export class MissionService {
   // wreck sites for what it destroyed. The user records it, so the actor is the human. A change that cannot be made
   // is left out; it never stops the mission closing.
   private keepDebrief(campaignId: string, mission: Mission, answers: DebriefAnswers, profileId: CampaignSummary['profileId'], time: string, now: Date): void {
-    const questions = questionsFor(profileId)
+    const questions = questionsFor(profileId, this.builtTo(campaignId, mission))
     const reason = `The team's debrief, cycle ${mission.cycle}.`
     for (const values of debriefBeliefs(questions, answers, mission, { cycle: mission.cycle })) this.world.apply(campaignId, { op: 'create', table: 'knowledge', values }, { actor: 'human', reason }, now)
     const state = this.world.state(campaignId, now)
@@ -748,6 +791,7 @@ export class MissionService {
       const { sensors: _old, ...unstamped } = mission
       const rows = takesSensors() ? sensorRowsFor(this.sensorStore(db), mission.map) : []
       mission = rows.length > 0 ? { ...unstamped, sensors: writeSqf(rows) } : unstamped
+      mission = this.withEldestSon(db, campaign, mission)
       const text = writeImport(buildImport(campaign.id, mission))
       // The text must read back as what was meant, or it is not written.
       const back = readImport(text)
@@ -874,6 +918,10 @@ export class MissionService {
         all.map((i) => i.message).join(' ')
       )
       this.store(db, { ...mission, status: 'results', resultsAt: now.toISOString(), ...(spawns ? { spawns } : {}) }, now)
+      // The Eldest Son supply chance carries on: the newest export's is sent back with the next mission. An export
+      // without the result (the module not in that session) changes nothing.
+      const eldestSon = eldestSonFrom(doc)
+      if (eldestSon) db.prepare('INSERT INTO setting (key, value) VALUES (?, ?) ON CONFLICT (key) DO UPDATE SET value = excluded.value').run(ELDEST_SON_KEY, JSON.stringify({ side: eldestSon.side, chance: eldestSon.chance, maxChance: eldestSon.maxChance }))
       const sensors = sensorsFrom(doc)
       if (sensors) {
         const latest = Number((db.prepare('SELECT MAX(id) AS id FROM event').get() as { id: number | null }).id ?? 0)
@@ -911,9 +959,11 @@ export class MissionService {
       if (!applied.ok) return fail(`The debrief stopped at a world entity: ${applied.message}`)
     }
     this.keepWrecks(campaignId, mission, this.timeOf(campaign, mission), now)
-    const answers = cleanAnswers(debrief.answers, questionsFor(campaign.profileId))
+    const builtTo = this.builtTo(campaignId, mission)
+    const questions = questionsFor(campaign.profileId, builtTo)
+    const answers = cleanAnswers(debrief.answers, questions)
     this.keepDebrief(campaignId, mission, answers, campaign.profileId, this.timeOf(campaign, mission), now)
-    const answered = answeredQuestions(questionsFor(campaign.profileId), answers)
+    const answered = answeredQuestions(questions, answers)
 
     // The tasking the mission was built to is complete only when the game confirmed every task done. Otherwise it is
     // closed as unfinished, so the briefing officer has room to issue a follow-up for what is left.
@@ -925,7 +975,12 @@ export class MissionService {
     // A patrol had no lead or tasking behind it: what it saw is its report, kept from the debrief. Nothing is followed
     // up and no lead or tasking is closed by it.
     const patrol = isPatrol(mission)
-    const outcome = patrol ? { complete: true, unfinished: [] } : taskingOutcome(mission, report, snatch)
+    // A road watch is judged from the traffic the team reported; an Eldest Son mission from the rounds the game counted.
+    const judged = {
+      ...(builtTo === ROAD_WATCH ? { roadWatch: { sightings: roadWatchSightings(answers) } } : {}),
+      ...(builtTo === ELDEST_SON ? { eldestSon: true as const } : {})
+    }
+    const outcome = patrol ? { complete: true, unfinished: [] } : taskingOutcome(mission, report, snatch, judged)
     const { briefer } = getProfile(campaign.profileId)
     const briefing = new BriefingStore(this.campaigns)
     // A call-out mission is judged on its call-out alone; any other on the team's accepted leads and taskings, never a
