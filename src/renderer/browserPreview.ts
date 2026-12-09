@@ -289,6 +289,7 @@ export function installBrowserPreview(): void {
       }),
     ronMission: async () => ({ ok: false, message: 'Remaining overnight is not available in a browser preview: start the app with npm run dev.' }),
     takeCallOut: async () => ({ ok: false, message: 'Call-outs are not available in a browser preview: start the app with npm run dev.' }),
+    giveFollowOn: async () => ({ ok: false, message: 'Follow-ons are not available in a browser preview: start the app with npm run dev.' }),
     notTonight: async () => ({ ok: false, message: 'Call-outs are not available in a browser preview: start the app with npm run dev.' }),
     voidMission: async (id) =>
       missionStep(id, (m, campaign) => {
@@ -336,6 +337,8 @@ export function installBrowserPreview(): void {
     aiWriteBackstory: async () => ({ ok: false, message: 'Writing the background needs the model, so it is not available in a browser preview: start the app with npm run dev.' }),
     aiWriteStory: async () => ({ ok: false, message: 'Writing up a mission needs the model, so it is not available in a browser preview: start the app with npm run dev.' }),
     aiCallOut: async () => ({ ok: false, message: 'Call-outs need the model, so they are not available in a browser preview: start the app with npm run dev.' }),
+    aiFollowOn: async () => ({ ok: false, message: 'Follow-ons need the model, so they are not available in a browser preview: start the app with npm run dev.' }),
+    aiWriteFrago: async () => ({ ok: false, message: 'The FRAGO needs the model, so it is not available in a browser preview: start the app with npm run dev.' }),
     journal: async (id) => (campaigns.some((c) => c.id === id) ? { entries: [] } : undefined),
     campaignRecord: async (id) => (campaigns.some((c) => c.id === id) ? { missions: [], enemyTurns: [] } : undefined),
     editStoryEntry: async () => ({ ok: false, message: 'Not available in a browser preview: start the app with npm run dev.' }),

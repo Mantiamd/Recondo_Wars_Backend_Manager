@@ -640,6 +640,9 @@ export interface DraftInput {
   // The campaign plan's settings, by instruction type, so the planner places each system as it will be set
   // (Static Defense that appears on detection stands further from the objectives).
   campaignSettings?: Record<string, Record<string, SettingValue>>
+  // A follow-on given to the team in the field for this day (briefing.ts), while no task has been placed for it: the
+  // planner adds its one objective beside the enemy's reaction. `about` is its campaign plan step's words, if any.
+  followOnToday?: { item: MissionItem; about?: string }
 }
 
 // The planner's reports: the eight newest, and any report an open lead or tasking rests on, newest first.
@@ -699,6 +702,17 @@ export function draftMissionRequest(input: DraftInput): AiRequest {
       ? {
           continuingTheMission: {
             day: dayOf(mission),
+            ...(input.followOnToday
+              ? {
+                  followOnToday: {
+                    type: input.profileId ? choiceLabel(getGuidance(input.profileId).missionTypes, input.followOnToday.item.missionType) : input.followOnToday.item.missionType,
+                    target: input.followOnToday.item.target,
+                    grid: input.followOnToday.item.grid ?? '',
+                    summary: input.followOnToday.item.summary,
+                    ...(input.followOnToday.about ? { campaignPlanStep: input.followOnToday.about } : {})
+                  }
+                }
+              : {}),
             carriedOver: mission.instructions.map((i) => ({ system: i.type, name: i.label, grid: i.grid, ...answersView(i), troops: [i.faction, i.tier].filter(Boolean).join(' '), standsForEntityId: i.entity, ...(i.people ? { people: i.people } : {}), ...(typeof i.overrides.status === 'string' ? { stateFromYesterday: i.overrides.status } : {}) })),
             forecast: mission.forecast ?? []
           }

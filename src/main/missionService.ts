@@ -9,15 +9,16 @@ import { orderPhotos, photoViews } from '../shared/photos'
 import { portraitOf } from './portraits'
 import { afterActionReport, ELDEST_SON, eldestSonFrom, mergeReports, prisonersTaken, ROAD_WATCH, SNATCH, taskingOutcome, type AfterActionReport } from '../shared/afterAction'
 import { getProfile } from '../shared/profiles'
-import { callOutOf, forTeam, isLiveItem, isOrdinary, missionBuiltTo, onMap, openCallOut, type MissionItem } from '../shared/briefing'
+import { callOutOf, followOnFor, followOnsOf, forTeam, isLiveItem, isOrdinary, missionBuiltTo, missionTypesBuiltTo, onMap, openCallOut, prepareFollowOn, type MissionItem } from '../shared/briefing'
 import { getGuidance, isPatrol, missionTypesFor } from '../shared/guidance'
 import { isObjective, taskType } from '../shared/rules'
+import { isPlayerTask } from '../shared/tasks'
 import { BriefingStore } from './storage/briefingStore'
 import { createHash } from 'node:crypto'
 import type { DatabaseSync } from 'node:sqlite'
 import type { MissionResult, MissionView, PlanResult, PlanView } from '../shared/api'
 import type { PlanDraft } from '../shared/aiPlan'
-import { cleanPlan, EMPTY_PLAN, isEmptyPlan, planProgress, planRules, readPlan, type CampaignPlan, type PlanContext, type PlanProgress } from '../shared/campaignPlan'
+import { cleanPlan, EMPTY_PLAN, isEmptyPlan, planProgress, planRules, readPlan, ronStepDue, type CampaignPlan, type PlanContext, type PlanProgress, type PlanStep } from '../shared/campaignPlan'
 import { cleanEndDate, tourIsOver, type CampaignSummary } from '../shared/campaign'
 import {
   advanceGameTime,
@@ -105,6 +106,10 @@ interface Row {
 const LEADS_ASKED = 'leads:asked'
 const CALL_OUT_ASKED = 'callOut:asked'
 const leadsAskedFor = (mission: Mission, team: number | undefined): string => `${team ?? ''}:${firstCycleOf(mission)}:${mission.map}`
+
+// The mission types a tasking is judged by without a task the game confirms (afterAction.ts taskingOutcome): a follow-on of
+// one of these is played even with nothing placed for it.
+const JUDGED_WITHOUT_TASKS = [SNATCH, ROAD_WATCH, ELDEST_SON]
 
 export class MissionService {
   constructor(
@@ -375,6 +380,11 @@ export class MissionService {
     return missionBuiltTo(mission, new BriefingStore(this.campaigns).get(campaignId).missions)
   }
 
+  // Every type it is built to, its follow-ons' too (missionTypesBuiltTo): what the debrief asks about.
+  private typesBuiltTo(campaignId: string, mission: Mission): string[] {
+    return missionTypesBuiltTo(mission, new BriefingStore(this.campaigns).get(campaignId).missions)
+  }
+
   // Whether the mission is built to a prisoner snatch: its own type (a single mission), or the team's accepted lead
   // or tasking.
   private isSnatch(campaignId: string, mission: Mission): boolean {
@@ -504,6 +514,71 @@ export class MissionService {
     })
   }
 
+  // Follow-ons (the user's choice of 8 December 2026). Whether the staff are to be asked tonight whether to give the team
+  // in the field a follow-on for its next day: the next day is a draft not yet planned to one and they have not been
+  // asked for it. A call-out mission is left to its call-out. `step` is the campaign plan's step due during this night
+  // out, which must be given; `nights` and `given` count the unit's nights out and follow-ons so far, for the rate.
+  followOnDue(campaignId: string): { mission: Mission; step?: PlanStep; nights: number; given: number; soFar?: AfterActionReport } | undefined {
+    const campaign = this.campaigns.get(campaignId)
+    if (!campaign || campaign.kind === 'single') return undefined
+    return this.campaigns.withDb(campaignId, (db) => {
+      const mission = this.load(db, campaign)
+      if (mission.status !== 'draft' || dayOf(mission) < 2 || mission.followOnAsked === dayOf(mission) || mission.callOut !== undefined) return undefined
+      const items = new BriefingStore(this.campaigns).get(campaignId).missions
+      if (followOnFor(items, mission)) return undefined
+      const plan = this.planOf(db, campaign)
+      // The steps the team is out on: its accepted tasking (or, not yet accepted, the live ones on its map the mission
+      // was planned to) and the follow-ons it was given on earlier nights.
+      const accepted = items.filter((m) => isOrdinary(m) && m.status === 'accepted' && forTeam(m, mission.team))
+      const own = accepted.length > 0 ? accepted : items.filter((m) => isLiveItem(m, firstCycleOf(mission)) && forTeam(m, mission.team) && onMap(m, mission.map))
+      const inTheField = [...own, ...followOnsOf(items, mission).filter((m) => m.status !== 'cancelled')].flatMap((m) => (m.planStep !== undefined ? [m.planStep] : []))
+      const step = plan ? ronStepDue(this.progressOf(db, campaign, plan), inTheField, mission.map) : undefined
+      const nights = this.all(db).filter((m) => m.ron).length
+      // What the team has done so far on this mission (its own after action fields, over the days already played):
+      // the staff hear it by radio, though the after action report itself is shown only once the team is home.
+      const soFar = this.operationReport(db, mission)
+      return { mission, ...(step ? { step } : {}), nights, given: items.filter((m) => m.followOn).length, ...(soFar ? { soFar } : {}) }
+    })
+  }
+
+  // The staff were asked tonight (see followOnDue): not asked again for this day.
+  markFollowOnAsked(campaignId: string, now = new Date()): MissionResult {
+    return this.step(campaignId, (db, _campaign, mission) => {
+      if (mission.status !== 'draft' || dayOf(mission) < 2) return 'There is no night out to give a follow-on in.'
+      this.store(db, { ...mission, followOnAsked: dayOf(mission) }, now)
+    })
+  }
+
+  // The mission types a follow-on may be: those the enemy can be given (missionTypesFor).
+  followOnTypes(campaign: CampaignSummary): string[] {
+    return missionTypesFor(getGuidance(campaign.profileId), this.campaigns.assets(campaign.id)).map((t) => t.id)
+  }
+
+  // Gives the team in the field a follow-on for its next day: the one path for the plan's step, the game master's own
+  // and one the staff proposed (prepareFollowOn checks it). `check` only says whether it could be given.
+  giveFollowOn(campaignId: string, input: unknown, now = new Date(), check = false): MissionResult {
+    const campaign = this.campaigns.get(campaignId)
+    if (!campaign) return fail('That campaign was not found.')
+    if (campaign.kind === 'single') return fail('A single mission has no follow-ons.')
+    const briefing = new BriefingStore(this.campaigns)
+    const mission = this.campaigns.withDb(campaignId, (db) => this.load(db, campaign))
+    const checked = prepareFollowOn(input, campaign, briefing.get(campaignId).missions, mission, this.followOnTypes(campaign), now)
+    if ('problem' in checked) return fail(checked.problem)
+    if (check) return { ok: true, ...this.view(campaignId)! }
+    briefing.addMission(campaignId, checked.value)
+    this.world.note(campaignId, `Follow-on for day ${dayOf(mission)} given to the team in the field: ${checked.value.target}.`, { actor: 'app' }, now)
+    return { ok: true, ...this.view(campaignId)! }
+  }
+
+  // Keeps the FRAGO written for a follow-on on the mission, beside the order.
+  keepFrago(campaignId: string, item: number, brief: Mission['brief'], now = new Date()): MissionResult {
+    return this.step(campaignId, (db, _campaign, mission) => {
+      if (!brief || mission.status !== 'draft') return 'The FRAGO could not be kept.'
+      const fragos = (mission.fragos ?? []).filter((f) => f.item !== item)
+      this.store(db, { ...mission, fragos: [...fragos, { item, day: dayOf(mission), brief }] }, now)
+    })
+  }
+
   // The game master was asked about a call-out after this mission (see callOutDue): not asked again for it.
   markCallOutAsked(campaignId: string, key: string): void {
     this.campaigns.withDb(campaignId, (db) => db.prepare('INSERT INTO setting (key, value) VALUES (?, ?) ON CONFLICT (key) DO UPDATE SET value = excluded.value').run(CALL_OUT_ASKED, key))
@@ -589,7 +664,7 @@ export class MissionService {
     if (!state || !systemFor('section', ELDEST_SON_SECTION)) return mission
     const own = mission.sections[ELDEST_SON_SECTION]
     // A section already on the mission (an earlier day's) always goes with the newest chance, never its old one.
-    if (!own && state.chance <= 0 && this.builtTo(campaign.id, mission) !== ELDEST_SON) return mission
+    if (!own && state.chance <= 0 && !this.typesBuiltTo(campaign.id, mission).includes(ELDEST_SON)) return mission
     // Only what the registry allows goes out: a side it does not know falls back to RW_2's default, the chance within
     // its ceiling as RW_2 itself clamps it.
     const sides = systemFor('section', ELDEST_SON_SECTION)?.settings.find((x) => x.key === 'side')?.allowed as string[] | undefined
@@ -601,7 +676,7 @@ export class MissionService {
   // An Eldest Son mission before any export has come from RW_2's Eldest Son module: it is placed in the Arma mission in
   // Eden, and without it the team's rounds are never counted.
   private eldestSonIssues(db: DatabaseSync, campaign: CampaignSummary, mission: Mission): Issue[] {
-    if (this.builtTo(campaign.id, mission) !== ELDEST_SON || this.eldestSonState(db)) return []
+    if (!this.typesBuiltTo(campaign.id, mission).includes(ELDEST_SON) || this.eldestSonState(db)) return []
     return [{ level: 'warning', message: 'An Eldest Son mission: no results so far have come from RW_2’s Eldest Son module. Place it in the Arma mission in Eden, or the rigged rounds the team plants will not be counted.' }]
   }
 
@@ -649,9 +724,12 @@ export class MissionService {
     const workingTeam = this.workingTeam(db, campaign.id)
     const briefing = new BriefingStore(this.campaigns).get(campaign.id)
     const photos = photoViews(orderPhotos(mission), portraitOf)
+    // The FRAGO of a follow-on since withdrawn is not shown (an edit to the draft keeps the stored ones, saveDraft).
+    const withdrawn = new Set(briefing.missions.filter((m) => m.followOn && m.status === 'cancelled').map((m) => m.id))
+    const shown = mission.fragos?.some((f) => withdrawn.has(f.item)) && mission.status !== 'closed' ? { ...mission, fragos: mission.fragos.filter((f) => !withdrawn.has(f.item)) } : mission
     return {
       campaign,
-      mission,
+      mission: shown,
       ...(photos.length > 0 ? { photos } : {}),
       time: this.timeOf(campaign, mission),
       workingTeam,
@@ -681,7 +759,7 @@ export class MissionService {
   // The debrief's questions for this campaign's profile, and what the form starts from: only the team's own tasks
   // and the after action report's counts, so it is safe in Player mode.
   private debriefForm(db: DatabaseSync, campaign: CampaignSummary, mission: Mission): NonNullable<MissionView['debrief']> {
-    const questions = questionsFor(campaign.profileId, this.builtTo(campaign.id, mission))
+    const questions = questionsFor(campaign.profileId, this.typesBuiltTo(campaign.id, mission))
     return {
       questions,
       prefill: debriefPrefill(questions, mission, this.exportOf(db, mission.cycle), this.operationReport(db, mission)),
@@ -694,7 +772,7 @@ export class MissionService {
   // wreck sites for what it destroyed. The user records it, so the actor is the human. A change that cannot be made
   // is left out; it never stops the mission closing.
   private keepDebrief(campaignId: string, mission: Mission, answers: DebriefAnswers, profileId: CampaignSummary['profileId'], time: string, now: Date): void {
-    const questions = questionsFor(profileId, this.builtTo(campaignId, mission))
+    const questions = questionsFor(profileId, this.typesBuiltTo(campaignId, mission))
     const reason = `The team's debrief, cycle ${mission.cycle}.`
     for (const values of debriefBeliefs(questions, answers, mission, { cycle: mission.cycle })) this.world.apply(campaignId, { op: 'create', table: 'knowledge', values }, { actor: 'human', reason }, now)
     const state = this.world.state(campaignId, now)
@@ -786,12 +864,25 @@ export class MissionService {
   saveDraft(campaignId: string, input: unknown, now = new Date()): MissionResult {
     return this.step(campaignId, (db, _campaign, current) => {
       if (current.status !== 'draft') return 'This mission has been issued. Take it back to a draft before changing it.'
-      const mission = cleanMission(input, current.cycle)
-      if (!mission) return 'The mission could not be read.'
+      const cleaned = cleanMission(input, current.cycle)
+      if (!cleaned) return 'The mission could not be read.'
+      const mission = this.withFollowOnTasks(db, cleaned)
       // The munitions left in place and the RON saves come only from the last day's export; an edit to the draft never
-      // changes them.
-      this.store(db, { ...mission, ...(current.emplaced ? { emplaced: current.emplaced } : {}), ...(current.ronSaves ? { ronSaves: current.ronSaves } : {}) }, now)
+      // changes them. Nor the FRAGOs sent to the team in the field, or whether the staff were asked for one tonight.
+      this.store(db, { ...mission, ...(current.emplaced ? { emplaced: current.emplaced } : {}), ...(current.ronSaves ? { ronSaves: current.ronSaves } : {}), ...(current.fragos ? { fragos: current.fragos } : {}), ...(current.followOnAsked ? { followOnAsked: current.followOnAsked } : {}) }, now)
     })
+  }
+
+  // On a day the team was given a follow-on in the field, every player task new that day (not carried from the day
+  // before) is the follow-on's, whoever placed it: the planner or the game master by hand. Its id marks it, so it is
+  // judged with the follow-on and the FRAGO names it.
+  private withFollowOnTasks(db: DatabaseSync, mission: Mission): Mission {
+    if (dayOf(mission) < 2) return mission
+    const followOn = followOnFor(new BriefingStore(this.campaigns).get(this.campaignOf(db)).missions, mission)
+    if (!followOn) return mission
+    const yesterday = this.all(db).find((m) => firstCycleOf(m) === firstCycleOf(mission) && dayOf(m) === dayOf(mission) - 1)
+    const carried = new Set((yesterday?.instructions ?? []).map((i) => i.id))
+    return { ...mission, instructions: mission.instructions.map((i) => (i.followOn === undefined && !carried.has(i.id) && isPlayerTask(i) ? { ...i, followOn: followOn.id } : i)) }
   }
 
   setFolder(campaignId: string, map: string, folder: string): MissionResult {
@@ -843,6 +934,15 @@ export class MissionService {
       issued = { ...mission, status: 'issued', issuedAt: now.toISOString() }
       this.store(db, issued, now)
       if (issued.team !== undefined) this.adoptItems(db, issued.team)
+      // A follow-on for this day that nothing was placed for goes no further: the team is not left with a task the game
+      // knows nothing of (save one judged without a task, such as a road watch).
+      if (dayOf(issued) > 1) {
+        const rows = db.prepare("SELECT id, mission_type, follow_on, team FROM mission_item WHERE follow_on IS NOT NULL AND status = 'accepted'").all() as { id: number; mission_type: string; follow_on: string; team: number | null }[]
+        const mine = followOnsOf(rows.map((r) => ({ id: r.id, missionType: r.mission_type, followOn: JSON.parse(r.follow_on) as { mission: number; day: number }, ...(r.team !== null ? { team: r.team } : {}) }) as MissionItem), issued)
+        for (const item of mine.filter((m) => m.followOn!.day === dayOf(issued!) && !JUDGED_WITHOUT_TASKS.includes(m.missionType) && !issued!.instructions.some((i) => i.followOn === m.id))) {
+          db.prepare("UPDATE mission_item SET status = 'cancelled', response = 'Withdrawn: no task was placed for it before the day went to the game.', updated_at = ? WHERE id = ?").run(now.toISOString(), item.id)
+        }
+      }
       db.prepare('UPDATE campaign SET cycle = MAX(cycle, ?)').run(mission.cycle)
       db.prepare("INSERT INTO exchange_log (cycle, direction, at, sha256, text, note) VALUES (?, 'import', ?, ?, ?, ?)").run(mission.cycle, now.toISOString(), sha(text), text, target ?? folder!)
     })
@@ -1000,7 +1100,7 @@ export class MissionService {
     }
     this.keepWrecks(campaignId, mission, this.timeOf(campaign, mission), now)
     const builtTo = this.builtTo(campaignId, mission)
-    const questions = questionsFor(campaign.profileId, builtTo)
+    const questions = questionsFor(campaign.profileId, this.typesBuiltTo(campaignId, mission))
     const answers = cleanAnswers(debrief.answers, questions)
     this.keepDebrief(campaignId, mission, answers, campaign.profileId, this.timeOf(campaign, mission), now)
     const answered = answeredQuestions(questions, answers)
@@ -1011,20 +1111,23 @@ export class MissionService {
     // A prisoner snatch is judged by the prisoners brought back: the game's count over all the mission's days, or what
     // the team says in its debrief, whichever is more.
     const report = this.campaigns.withDb(campaignId, (db) => this.operationReport(db, mission))
-    const snatch = this.isSnatch(campaignId, mission) ? { prisoners: Math.max(0, answers.prisoners?.counts?.brought ?? 0, prisonersTaken(report)) } : undefined
+    const prisoners = Math.max(0, answers.prisoners?.counts?.brought ?? 0, prisonersTaken(report))
     // A patrol had no lead or tasking behind it: what it saw is its report, kept from the debrief. Nothing is followed
     // up and no lead or tasking is closed by it.
     const patrol = isPatrol(mission)
-    // A road watch is judged from the traffic the team reported; an Eldest Son mission from the rounds the game counted.
-    const judged = {
-      ...(builtTo === ROAD_WATCH ? { roadWatch: { sightings: roadWatchSightings(answers) } } : {}),
-      ...(builtTo === ELDEST_SON ? { eldestSon: true as const } : {})
-    }
-    const outcome = patrol ? { complete: true, unfinished: [] } : taskingOutcome(mission, report, snatch, judged)
+    // Each tasking is judged on its own tasks, by its own type: a road watch from the traffic the team reported, an
+    // Eldest Son mission from the rounds the game counted, a snatch from the prisoners.
+    const judge = (type: string | undefined, tasks: Mission['instructions']) =>
+      taskingOutcome({ ...mission, instructions: tasks }, report, type === SNATCH ? { prisoners } : undefined, {
+        ...(type === ROAD_WATCH ? { roadWatch: { sightings: roadWatchSightings(answers) } } : {}),
+        ...(type === ELDEST_SON ? { eldestSon: true as const } : {})
+      })
+    // The mission's own tasking: every task but those drafted for a follow-on given in the field.
+    const outcome = patrol ? { complete: true, unfinished: [] } : judge(builtTo, mission.instructions.filter((i) => i.followOn === undefined))
     const { briefer } = getProfile(campaign.profileId)
     const briefing = new BriefingStore(this.campaigns)
     // A call-out mission is judged on its call-out alone; any other on the team's accepted leads and taskings, never a
-    // call-out (one left accepted by a voided mission waits for the team to answer it again).
+    // call-out (one left accepted by a voided mission waits for the team to answer it again) or a follow-on.
     const items = briefing.get(campaignId).missions
     const itsCallOut = callOutOf(items, mission)
     const accepted = patrol ? [] : mission.callOut !== undefined ? (itsCallOut && itsCallOut.status === 'accepted' ? [itsCallOut] : []) : items.filter((m) => isOrdinary(m) && m.status === 'accepted' && (mission.team === undefined || m.team === undefined || m.team === mission.team))
@@ -1035,24 +1138,47 @@ export class MissionService {
         updatedAt: now.toISOString()
       })
     }
+    // Each follow-on on the tasks drafted for it. One that got no task was never played: it is withdrawn, not judged
+    // (unless its type is judged without a task), and its plan step is not settled by it.
+    const followOns = followOnsOf(items, mission).filter((m) => m.status === 'accepted')
+    const played: MissionItem[] = []
+    const followUnfinished: string[] = []
+    for (const item of followOns) {
+      const tasks = mission.instructions.filter((i) => i.followOn === item.id)
+      if (tasks.length === 0 && !JUDGED_WITHOUT_TASKS.includes(item.missionType)) {
+        briefing.updateMission(campaignId, item.id, { status: 'cancelled', response: 'Not played: no task was placed for this follow-on.', updatedAt: now.toISOString() })
+        continue
+      }
+      played.push(item)
+      const result = judge(item.missionType, tasks)
+      if (!result.complete) followUnfinished.push(...result.unfinished.map((u) => `Follow-on (${item.target}): ${u}`))
+      briefing.updateMission(campaignId, item.id, {
+        status: result.complete ? 'complete' : 'cancelled',
+        response: result.complete ? `Completed in cycle ${mission.cycle}.` : `Not finished in cycle ${mission.cycle}: ${result.unfinished.join(' ')} The ${briefer.title} will follow up.`.slice(0, 1000),
+        updatedAt: now.toISOString()
+      })
+    }
+    const unfinished = [...(outcome.complete ? [] : outcome.unfinished), ...followUnfinished]
 
     // The mission ends on its own clock; the campaign's clock is the furthest any team has reached.
     const gameTime = laterOf(campaign.gameTime, advanceGameTime(this.timeOf(campaign, mission), debrief.hours))
     // The plan's steps this mission went out to are settled now, finished or not (campaignPlan.ts).
-    const planSteps = [...new Set(accepted.flatMap((m) => (m.planStep !== undefined ? [m.planStep] : [])))]
+    const planSteps = [...new Set([...accepted, ...played].flatMap((m) => (m.planStep !== undefined ? [m.planStep] : [])))]
     const result = this.step(campaignId, (db, _campaign, current) => {
-      this.store(db, { ...current, status: 'closed', notes: debrief.notes, closedAt: now.toISOString(), ...(planSteps.length > 0 ? { planSteps } : {}), ...(answered.length > 0 ? { debriefAnswers: answered } : {}), ...(landingsFrom(answers).length > 0 ? { landings: landingsFrom(answers) } : {}), ...(outcome.complete ? {} : { unfinished: outcome.unfinished }) }, now)
+      this.store(db, { ...current, status: 'closed', notes: debrief.notes, closedAt: now.toISOString(), ...(planSteps.length > 0 ? { planSteps } : {}), ...(answered.length > 0 ? { debriefAnswers: answered } : {}), ...(landingsFrom(answers).length > 0 ? { landings: landingsFrom(answers) } : {}), ...(unfinished.length > 0 ? { unfinished } : {}) }, now)
       db.prepare('UPDATE campaign SET game_time = ?').run(gameTime)
     })
     if (result.ok) {
       this.world.note(campaignId, `Cycle ${mission.cycle} closed. ${debrief.hours} hours pass; it is now ${formatGameTime(gameTime)}.`, { actor: 'human', reason: debrief.notes }, now)
       const item = briefer.item
-      const message =
+      const own =
         accepted.length === 0
           ? undefined
           : outcome.complete
             ? `The ${item} is complete.`
             : `The ${item} was not finished, so the ${briefer.title} will follow up with the next mission.`
+      const follow = played.length === 0 ? undefined : followUnfinished.length === 0 ? (played.length === 1 ? 'The follow-on is complete.' : 'The follow-ons are complete.') : `The follow-on was not finished, so the ${briefer.title} will follow up.`
+      const message = [own, follow].filter(Boolean).join(' ') || undefined
       return { ok: true, ...this.view(campaignId)!, ...(message ? { message } : {}) }
     }
     return result
@@ -1114,6 +1240,9 @@ export class MissionService {
       this.store(db, { ...mission, status: 'void', notes: why, closedAt: now.toISOString() }, now)
       // A call-out it answered waits for the team again, to answer or leave to another unit.
       if (mission.callOut !== undefined) db.prepare("UPDATE mission_item SET status = 'open', response = NULL, updated_at = ? WHERE id = ? AND status = 'accepted'").run(now.toISOString(), mission.callOut)
+      // A follow-on given to it in the field goes with it.
+      const given = followOnsOf((db.prepare("SELECT id, follow_on, team FROM mission_item WHERE follow_on IS NOT NULL AND status = 'accepted'").all() as { id: number; follow_on: string; team: number | null }[]).map((r) => ({ id: r.id, followOn: JSON.parse(r.follow_on) as { mission: number; day: number }, ...(r.team !== null ? { team: r.team } : {}) }) as MissionItem), mission)
+      for (const item of given) db.prepare("UPDATE mission_item SET status = 'cancelled', response = 'Withdrawn: the mission was abandoned.', updated_at = ? WHERE id = ?").run(now.toISOString(), item.id)
     })
     if (result.ok) {
       this.world.note(campaignId, `Mission for cycle ${cycle} abandoned. The world is left as it was.`, { actor: 'human', reason: why }, now)

@@ -20,7 +20,7 @@ import type { RosterView } from '../../shared/roster'
 import { TeamDebriefs } from '../TeamDebriefs'
 import type { DebriefAnswers } from '../../shared/debrief'
 import { useWorld, WorldRecords } from '../WorldRecords'
-import { BriefBody, CopyButton } from './Brief'
+import { BriefBody, CopyButton, FragoList } from './Brief'
 import { IntelBehind } from './Briefing'
 import { MissingMapData } from './MapLibrary'
 import { AiSettings, CampaignPasswords } from './Settings'
@@ -778,6 +778,7 @@ export function MissionRoom({ campaign, profile, onCampaign, onGo }: Props) {
             {weatherOn(m.forecast, dayOf(m))!.note ? `. ${weatherOn(m.forecast, dayOf(m))!.note}` : ''}
           </p>
         )}
+        {brief && <FragoList fragos={m.fragos} />}
         {brief && <BriefBody brief={brief} photos={mission.photos} />}
       </section>
 

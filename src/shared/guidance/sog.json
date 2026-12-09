@@ -87,6 +87,11 @@
     "nearBase": false,
     "situation": "An American aircraft is down in the area of operations, across the border where the US has no bases: it was supporting another MACV-SOG recon team or Hatchet Force on the ground, or flying aerial reconnaissance over the area. One of its crew was seen alive at the wreck. The team is the Bright Light team on standby and is launched to find and recover him before the enemy does."
   },
+  "followOn": {
+    "about": "A follow-on (the user's choice of 8 December 2026): while a team remains overnight in the field, the FOB may give it a new task for the next day of the same mission, with a FRAGO. It comes from a step of the campaign plan marked for the night out, from the game master by hand, or now and then from the S-3 when the intel since the order justifies it: about oneIn nights out in all, within withinKm of the team's tasks.",
+    "oneIn": 4,
+    "withinKm": 3
+  },
   "rules": {
     "maxActive": 1,
     "leadLifetimeCycles": null
@@ -129,7 +134,45 @@
       "Use the unit's own terms: One-Zero for the team leader, One-One for his assistant, One-Two for the radio operator; Covey for the forward air controller overhead; launch site; LZ; RON for a night position; exfil for extraction.",
       "Times in 24-hour form, dates as day month year, grids as given.",
       "Helicopters, Covey coverage, air support and any emergency code word are named only if they were given. Otherwise the order says they are to be issued."
-    ]
+    ],
+    "frago": {
+      "document": "Fragmentary Order (FRAGO)",
+      "issuedBy": "the FOB Operations Officer (S-3), passed by radio through the airborne relay, to the One-Zero of the team in the field",
+      "heading": "Head it as a FRAGO to the operation order the team went out with: FRAGO number one (or the next), the operation or target name, the team, and the date-time of issue.",
+      "paragraphs": [
+        {
+          "key": "situation",
+          "heading": "1. SITUATION",
+          "covers": "Only what has changed since the order: what the S-2 now holds that gave rise to the new task, each item with its source and grade. 'No change' otherwise."
+        },
+        {
+          "key": "mission",
+          "heading": "2. MISSION",
+          "covers": "One sentence: the team, the new task, where, and the purpose. Say plainly that it is in addition to the mission already given, or in place of what is left of it."
+        },
+        {
+          "key": "execution",
+          "heading": "3. EXECUTION",
+          "covers": "a. Concept: how the team moves from where it lay up to the new task and on to extraction, in a few sentences. b. Tasks: the new task and its grid. c. Coordinating instructions: timings for tomorrow, what of the order still stands, any change to the extraction."
+        },
+        {
+          "key": "administration",
+          "heading": "4. ADMINISTRATION AND LOGISTICS",
+          "covers": "Only changes: a resupply, special equipment the new task needs and how the team is to manage without it. 'No change' otherwise."
+        },
+        {
+          "key": "command",
+          "heading": "5. COMMAND AND SIGNAL",
+          "covers": "Only changes to command or signal. 'No change' otherwise."
+        }
+      ],
+      "style": [
+        "A FRAGO gives only what has changed. Everything in the order the team went out with still stands unless the FRAGO says otherwise; a paragraph with nothing new says 'No change.'",
+        "It is sent by radio to a team in the field and read in a hide by red light: short, plain sentences, no more than the team needs to act tomorrow.",
+        "Give the new task's grid exactly as whatTheTeamIsSentToDo gives it, and the operating area in 1 km squares. Never invent an enemy, a grid, a call sign or a frequency the request does not give; write 'to be passed on the next contact' where something is not known.",
+        "Use the unit's own terms: One-Zero, One-One, Covey, the FOB, the team's call sign if the order gave one."
+      ]
+    }
   },
   "enablers": [
     "covey-relay",

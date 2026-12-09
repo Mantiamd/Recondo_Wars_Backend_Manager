@@ -64,7 +64,7 @@ describe('the agent’s tools', () => {
   it('are the game master’s calls and none of the team’s', () => {
     const names = agentTools({} as RwbmApi).map((t) => t.name)
     expect(names).toEqual([
-      'list_campaigns', 'create_campaign', 'campaign_status', 'get_mission', 'save_mission_draft', 'set_working_team', 'get_world', 'change_world', 'correct_world', 'get_briefing',
+      'list_campaigns', 'create_campaign', 'campaign_status', 'get_mission', 'save_mission_draft', 'give_follow_on', 'set_working_team', 'get_world', 'change_world', 'correct_world', 'get_briefing',
       'get_assets', 'set_assets', 'get_plan', 'draft_plan', 'set_plan', 'discard_plan_draft', 'build_world', 'prepare_mission', 'run_ai_job', 'get_proposals', 'decide_proposal',
       'settle_proposals', 'set_autonomy', 'set_cycle_limit', 'set_campaign_end', 'set_enemy_orders', 'get_campaign_record', 'get_journal'
     ])
@@ -88,7 +88,7 @@ describe('the agent’s tools', () => {
     })
     const args = { campaignId: 'C1', job: 'advanceWorld', map: 'rtbf_oscar_eight', words: 'x', plan: {}, change: {}, reason: 'r', eventId: 1, proposalId: 1, approve: true, teamId: 1, mission, assets: [], autonomy: {}, limit: 5, date: '', orders: '', name: 'N', profileId: 'sog', aggressorId: 'nva', maps: ['rtbf_oscar_eight'] }
     for (const tool of agentTools(api)) await tool.run(args).catch(() => undefined)
-    for (const job of ['findOpportunities', 'draftMission', 'writeOpord', 'evaluateResults', 'callOut', 'writeStory', 'writeBackstory', 'setupCampaign']) await agentTools(api).find((t) => t.name === 'run_ai_job')!.run({ ...args, job })
+    for (const job of ['findOpportunities', 'draftMission', 'writeOpord', 'evaluateResults', 'callOut', 'followOn', 'writeFrago', 'writeStory', 'writeBackstory', 'setupCampaign']) await agentTools(api).find((t) => t.name === 'run_ai_job')!.run({ ...args, job })
     expect([...called].filter((n) => NEVER.includes(n as keyof RwbmApi))).toEqual([])
     // A job the agent may not start is refused.
     expect(await agentTools(api).find((t) => t.name === 'run_ai_job')!.run({ ...args, job: 'opforTurn' })).toEqual({ error: 'Not a job the agent may start: opforTurn.' })

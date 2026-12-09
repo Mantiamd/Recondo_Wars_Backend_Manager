@@ -29,6 +29,9 @@ export interface PlanStep {
   session?: number
   // Taken out of the plan by hand: passed over as if settled.
   dropped?: boolean
+  // Given to the team in the field as a follow-on during the night out of the step before it (a FRAGO for the next
+  // day), when that step's mission remains overnight; otherwise it comes due as the next session's, as any step.
+  duringRon?: boolean
 }
 
 // A direction for this campaign alone, to the game master. It may carry an app check, as an author's rule may.
@@ -221,7 +224,7 @@ export function cleanPlan(value: unknown, ctx: PlanContext, lenient = false, lef
     }
     const session = s.session === undefined || s.session === null || s.session === '' ? undefined : wholeNumber(s.session, 1, PLAN_LIMITS.sessions)
     if (s.session !== undefined && s.session !== null && s.session !== '' && session === undefined) return { problem: `${where}: the session must be a whole number from 1 to ${PLAN_LIMITS.sessions}.` }
-    return { value: { missionType: type.id, about, ...(map ? { map } : {}), ...(grid ? { grid } : {}), ...(session !== undefined ? { session } : {}), ...(s.dropped === true ? { dropped: true } : {}) } }
+    return { value: { missionType: type.id, about, ...(map ? { map } : {}), ...(grid ? { grid } : {}), ...(session !== undefined ? { session } : {}), ...(s.dropped === true ? { dropped: true } : {}), ...(s.duringRon === true ? { duringRon: true } : {}) } }
   }
 
   let rawRules = Array.isArray(v.rules) ? v.rules : []
@@ -352,6 +355,20 @@ export function planProgress(plan: CampaignPlan, items: MissionItem[], triedStep
   }
 }
 
+// The step to give a team in the field as a follow-on tonight: the step after the latest one its mission went out to
+// (by its own tasking or an earlier follow-on), when that one is marked for the night out and still waiting. Steps
+// dropped or the enemy cannot be given now are passed over, as in planProgress. Not before its session, and only on the
+// map the team is on when it names one: otherwise it comes as a session's mission, as any step.
+export function ronStepDue(progress: PlanProgress, stepsInTheField: readonly number[], map: string): PlanStep | undefined {
+  const at = progress.steps.reduce((last, s, i) => (stepsInTheField.includes(s.step.id) ? i : last), -1)
+  if (at < 0) return undefined
+  const next = progress.steps.slice(at + 1).find((s) => s.status !== 'dropped' && s.status !== 'unavailable')
+  if (!next || next.status !== 'waiting' || !next.step.duringRon) return undefined
+  if (next.step.session !== undefined && next.step.session > progress.nextSession) return undefined
+  if (next.step.map && next.step.map.toLowerCase() !== map.toLowerCase()) return undefined
+  return next.step
+}
+
 // For the planner: what the step behind each lead or tasking is about, by the item's id. Nothing without a plan.
 export function planStepsOf(items: readonly Pick<MissionItem, 'id' | 'planStep'>[], plan: CampaignPlan | undefined): { planSteps?: Record<number, string> } {
   const found = items.flatMap((m) => {
@@ -381,6 +398,6 @@ export function gmPlanView(plan: CampaignPlan | undefined, progress: PlanProgres
   return {
     ...(plan.sessions ? { sessions: `${plan.sessions.min === plan.sessions.max ? plan.sessions.max : `${plan.sessions.min} to ${plan.sessions.max}`}`, sessionsPlayed: progress?.sessionsGoneOut ?? 0 } : {}),
     ...(plan.world.trim() ? { theWorldMustHold: plan.world } : {}),
-    steps: (progress?.steps ?? plan.steps.map((step) => ({ step, status: 'waiting' as StepStatus }))).map(({ step, status }) => ({ ...stepView(step, label), status, ...(step.session ? { notBeforeSession: step.session } : {}) }))
+    steps: (progress?.steps ?? plan.steps.map((step) => ({ step, status: 'waiting' as StepStatus }))).map(({ step, status }) => ({ ...stepView(step, label), status, ...(step.session ? { notBeforeSession: step.session } : {}), ...(step.duringRon ? { givenInTheFieldDuringTheNightOutOfTheStepBefore: true } : {}) }))
   }
 }

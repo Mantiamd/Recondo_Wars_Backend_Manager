@@ -41,7 +41,8 @@ export const HOW_WORDS: Record<string, string> = { demolition: 'demolition charg
 // common question of the same section.
 // `missionType` is the type the mission was built to (missionBuiltTo): a question for other types is left out. Without
 // it every question is listed, so answers to any of them are kept.
-export function questionsFor(profileId?: ProfileId, missionType?: string): DebriefQuestion[] {
+export function questionsFor(profileId?: ProfileId, missionType?: string | readonly string[]): DebriefQuestion[] {
+  const types: readonly string[] = missionType === undefined ? [] : typeof missionType === 'string' ? [missionType] : missionType
   const all = [...(common.common as DebriefQuestion[])]
   const extra = profileId ? ((getGuidance(profileId) as { debrief?: DebriefQuestion[] }).debrief ?? []) : []
   for (const q of extra) {
@@ -49,7 +50,8 @@ export function questionsFor(profileId?: ProfileId, missionType?: string): Debri
     all.splice(last >= 0 ? last + 1 : all.length, 0, q)
   }
   // A question for some mission types only is asked only after a mission built to one of them.
-  return all.filter((q) => !q.missionTypes || (missionType !== undefined && q.missionTypes.includes(missionType)))
+  // A mission may be built to several (a follow-on given in the field: missionTypesBuiltTo).
+  return all.filter((q) => !q.missionTypes || types.some((t) => q.missionTypes!.includes(t)))
 }
 
 // The road watch's own question (guidance/debrief.json): what passed on the route the team watched. A road watch is

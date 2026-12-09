@@ -33,7 +33,7 @@ export interface DraftPlanReply {
   summary: string
   sessionsMin: number
   sessionsMax: number
-  steps: { id: number; missionType: string; about: string; map: string; grid: string; session: number }[]
+  steps: { id: number; missionType: string; about: string; map: string; grid: string; session: number; duringRon: boolean }[]
   directions: { text: string; forbidSystems: string[] }[]
   settings: { system: string; setting: string; value: string }[]
   world: string
@@ -69,7 +69,7 @@ export function draftPlanSchema(): Record<string, unknown> {
     summary: str,
     sessionsMin: int,
     sessionsMax: int,
-    steps: { type: 'array', items: obj({ id: int, missionType: str, about: str, map: str, grid: str, session: int }) },
+    steps: { type: 'array', items: obj({ id: int, missionType: str, about: str, map: str, grid: str, session: int, duringRon: { type: 'boolean' } }) },
     directions: { type: 'array', items: obj({ text: str, forbidSystems: { type: 'array', items: str } }) },
     settings: { type: 'array', items: obj({ system: str, setting: str, value: str }) },
     world: str,
@@ -121,7 +121,7 @@ export function readPlanDraft(text: string): DraftPlanReply | undefined {
     const isInt = (x: unknown): x is number => typeof x === 'number' && Number.isInteger(x)
     if (!v || !isStr(v.summary) || !isInt(v.sessionsMin) || !isInt(v.sessionsMax) || !isStr(v.world)) return undefined
     if (!Array.isArray(v.steps) || !Array.isArray(v.directions) || !Array.isArray(v.settings) || !Array.isArray(v.notPossible)) return undefined
-    if (!v.steps.every((s) => s && isInt(s.id) && isStr(s.missionType) && isStr(s.about) && isStr(s.map) && isStr(s.grid) && isInt(s.session))) return undefined
+    if (!v.steps.every((s) => s && isInt(s.id) && isStr(s.missionType) && isStr(s.about) && isStr(s.map) && isStr(s.grid) && isInt(s.session) && typeof s.duringRon === 'boolean')) return undefined
     if (!v.directions.every((d) => d && isStr(d.text) && Array.isArray(d.forbidSystems) && d.forbidSystems.every(isStr))) return undefined
     if (!v.settings.every((s) => s && isStr(s.system) && isStr(s.setting) && isStr(s.value))) return undefined
     if (!v.notPossible.every(isStr)) return undefined
@@ -189,12 +189,15 @@ export function planFromDraft(reply: DraftPlanReply, ctx: PlanContext, current?:
     const session = s.session > 0 && s.session <= PLAN_LIMITS.sessions ? s.session : undefined
     if (s.session > PLAN_LIMITS.sessions) notPossible.push(`${named}: session ${s.session} is past the most a plan may have (${PLAN_LIMITS.sessions}), so it may come at any session.`)
     if (about.length > PLAN_LIMITS.about) notPossible.push(`${named}: what it is about was cut to ${PLAN_LIMITS.about} characters.`)
+    // Given during the night out of the step before it: the first step has none before it.
+    const duringRon = s.duringRon && steps.length > 0
+    if (s.duringRon && !duringRon) notPossible.push(`${named}: the first step has no step before it to be given during the night out of, so it comes as a session's mission.`)
     const id = known.has(s.id) && !used.has(s.id) ? s.id : undefined
     if (id !== undefined) used.add(id)
     const kept = id !== undefined ? settled.find((x) => x.id === id) : undefined
     // A settled step stays as it was, whatever the answer says of it; a dropped one stays dropped.
     const wasDropped = id !== undefined && known.get(id)?.dropped === true
-    steps.push(kept ?? { ...(id !== undefined ? { id } : {}), missionType: type.id, about: about.slice(0, PLAN_LIMITS.about) || type.label, ...(map ? { map } : {}), ...(grid ? { grid } : {}), ...(session !== undefined ? { session } : {}), ...(wasDropped ? { dropped: true } : {}) })
+    steps.push(kept ?? { ...(id !== undefined ? { id } : {}), missionType: type.id, about: about.slice(0, PLAN_LIMITS.about) || type.label, ...(map ? { map } : {}), ...(grid ? { grid } : {}), ...(session !== undefined ? { session } : {}), ...(wasDropped ? { dropped: true } : {}), ...(duringRon ? { duringRon: true } : {}) })
   }
   // A settled step the answer left out is kept, in its old place among the settled ones: before the rest.
   const missing = settled.filter((x) => !used.has(x.id))

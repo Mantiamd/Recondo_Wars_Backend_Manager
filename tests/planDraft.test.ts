@@ -26,14 +26,14 @@ const WORDS =
   'They RON and then are given a follow on mission to conduct a Wiretap. Another play session they are given a mission to conduct an eldest son placement into a NVA cache. ' +
   'If at anytime they are detected by opfor forces reinforcements should spawn. Additional AA assets should also spawn IF a ground team is detected by OPFOR since it is assumed air support will respond and assist the detected recon team.'
 
-const step = (missionType: string, about: string, more: Partial<DraftPlanReply['steps'][number]> = {}) => ({ id: 0, missionType, about, map: '', grid: '', session: 0, ...more })
+const step = (missionType: string, about: string, more: Partial<DraftPlanReply['steps'][number]> = {}) => ({ id: 0, missionType, about, map: '', grid: '', session: 0, duringRon: false, ...more })
 const REPLY: DraftPlanReply = {
   summary: 'A road watch on the MSR, a wiretap after it, and an Eldest Son placement in an NVA cache.',
   sessionsMin: 4,
   sessionsMax: 6,
   steps: [
     step('road-watch', 'Observe and report vehicle traffic on the main supply route.', { map: 'Oscar Eight' }),
-    step('wiretap', 'Tap the telephone line along the same route.'),
+    step('wiretap', 'Tap the telephone line along the same route.', { duringRon: true }),
     step('eldest-son', 'Plant rigged rounds in an NVA cache.', { session: 4 }),
     step('river-raid', 'A boat raid.'),
     step('patrol', 'A patrol.')
@@ -46,7 +46,7 @@ const REPLY: DraftPlanReply = {
     { system: 'reinforcements', setting: 'nonsense', value: '1' }
   ],
   world: 'A main supply route with truck traffic, a telephone line beside it, and an NVA cache near it.',
-  notPossible: ['The wiretap cannot be given during the night out: it is the next step instead.']
+  notPossible: ['A patrol is the team’s own choice, not a step.']
 }
 
 const ctx = (usedStepIds = 0): PlanContext => ({ profileId: 'sog', maps: [MAP], assets: startingCampaignAssets('nva'), usedStepIds })
@@ -67,6 +67,8 @@ describe('the user’s words to a plan', () => {
   it('keeps what holds and lists everything else, never leaving a part out quietly', () => {
     const { plan, notPossible } = planFromDraft(readPlanDraft(JSON.stringify(REPLY))!, ctx())
     expect(plan.steps.map((s) => [s.missionType, s.map, s.session])).toEqual([['road-watch', MAP, undefined], ['wiretap', undefined, undefined], ['eldest-son', undefined, 4]])
+    // The user's own example: the wiretap is given during the road watch's night out.
+    expect(plan.steps.map((s) => s.duringRon === true)).toEqual([false, true, false])
     expect(plan.sessions).toEqual({ min: 4, max: 6 })
     expect(plan.rules.map((r) => r.text)).toEqual(['Whenever the team is detected, send reinforcements towards it.'])
     expect(plan.settings).toEqual({ staticDefense: { spawnMode: 'detected' } })
@@ -135,7 +137,7 @@ describe('the user’s words to a plan', () => {
       ...REPLY,
       settings: [],
       notPossible: [],
-      steps: [step('wiretap', 'Tap the line by the ford.', { grid: '12 34', session: 400 }), step('road-watch', 'w'.repeat(700))],
+      steps: [step('wiretap', 'Tap the line by the ford.', { grid: '12 34', session: 400, duringRon: true }), step('road-watch', 'w'.repeat(700))],
       directions: [{ text: 'd'.repeat(700), forbidSystems: ['notASystem', 'convoy'] }]
     }
     const { plan, notPossible } = planFromDraft(reply, ctx())
@@ -143,6 +145,7 @@ describe('the user’s words to a plan', () => {
     expect(plan.steps[0]).toMatchObject({ missionType: 'wiretap', about: 'Tap the line by the ford.' })
     expect(plan.steps[0]).not.toHaveProperty('grid')
     expect(plan.steps[0]).not.toHaveProperty('session')
+    expect(plan.steps[0]).not.toHaveProperty('duringRon')
     expect(plan.steps[1]!.about).toHaveLength(600)
     expect(plan.rules[0]).toMatchObject({ enforce: { forbidSystems: ['convoy'] } })
     expect(plan.rules[0]!.text).toHaveLength(600)
@@ -151,6 +154,7 @@ describe('the user’s words to a plan', () => {
     expect(text).toMatch(/session 400 is past the most/)
     expect(text).toMatch(/notASystem is not a system the app knows/)
     expect(text).toMatch(/cut to 600 characters/)
+    expect(text).toMatch(/the first step has no step before it/)
   })
 
   it('counts a system the author allows only after detection, and keeps a dropped step dropped', () => {

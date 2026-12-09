@@ -1,6 +1,6 @@
 # Campaign plans, and campaigns driven by an agent
 
-A proposal, 8 December 2026. Build steps 1 (the campaign plan, by hand), 2 (road watch from the debrief, Eldest Son), 3 (`draftPlan`, words to a plan) and 4 (the agent interface) are built; see *As built* at the end.
+A proposal, 8 December 2026. All five build steps are built: 1 (the campaign plan, by hand), 2 (road watch from the debrief, Eldest Son), 3 (`draftPlan`, words to a plan), 4 (the agent interface) and 5 (the follow-on during a RON); see *As built* at the end.
 
 ## Why
 
@@ -264,10 +264,39 @@ Where the build differs from the design above:
   out between calls (Claude Code keeps it started all session).
 - **No network listener and no MCP library.** A small launcher (`scripts/agent.cjs`) speaks the protocol on stdin and
   stdout and relays it to the app over a named pipe, since Electron's main process on Windows cannot read stdin.
-- **28 tools**, each a call of the app's own API: campaigns, the world (edits recorded as the agent's), the briefing,
+- **28 tools** (29 with step 5's `give_follow_on`), each a call of the app's own API: campaigns, the world (edits recorded as the agent's), the briefing,
   the enemy's assets, the plan and its drafts, building the world, getting a mission ready (it stops where the team
   must act), the game master's AI jobs one by one, Approvals, autonomy and the spending limit, the end date, the enemy's
   orders, the Campaign Record and the journal. The team's calls are not there at all.
 - **Not offered either**: closing a mission (it carries the team's debrief) and the night out (the team's report), so
   the after-mission chain stays the team's, on After Action; publishing boards; and approving everything at once
   (decide one by one, or settle as running straight through does).
+
+## As built (step 5, 8 December 2026)
+
+- **Three sources, one check** (the user's choice: the plan, the game master by hand, and the staff now and then). A
+  plan step marked *during the night out of the step before* is given when the team's mission went out to that step
+  and remains overnight, once the step's own session and map allow; otherwise it comes as the next session's, as in
+  step 1. A step due must be given: if the staff give nothing, or their version of it cannot be held, the step goes as
+  the plan has it. The staff (`followOn`, the BLUFOR
+  TOC) give one about one night out in four, within 3 km of the team's tasks (`followOn` in each profile's guidance;
+  both numbers are a starting point to change; the distance is measured from the team's tasks, or its own tasking's
+  grid when it has none, and never from a plan step's own grid). They hear what the team has done on the days so far.
+  Whichever gives it, `prepareFollowOn` checks it.
+- **An order, not a lead.** It is issued accepted and is never chosen, counted against room or taken for the
+  mission's own tasking (it is not "ordinary", like a call-out). The team does not answer it; a task it does not do is
+  judged unfinished.
+- **Judged on its own tasks.** The app marks every player task new on the follow-on's day as the follow-on's,
+  whoever placed it, so the game master can place it by hand. At the close the mission's own tasking is judged on the
+  rest and each follow-on on its own, each by its own type (a road watch from the debrief, Eldest Son from the
+  rounds, a snatch from the prisoners). A follow-on with no task placed when its day goes to the game is withdrawn
+  then, and one with no task at the close is withdrawn unplayed; neither settles its plan step. One held for the game
+  master and approved after the night's draft says a task is still wanted.
+- **Heard of with its FRAGO.** The team's lists, the Operations Map, its board and Discord show a follow-on only once
+  its FRAGO is written (`followOnHeard`); before that, and when it is withdrawn unplayed, it is the game master's.
+- **The FRAGO** is a form of its own per profile (`order.frago`), written from the order and the follow-on's task
+  only, kept beside the order (`Mission.fragos`), shown to the team in the S-3 Shop and on its board.
+- **The night's chain** is: the day accounted for, the night's world turn, the staff asked (once a night), the next
+  day drafted with the follow-on's objective, then the FRAGO. A follow-on the planner placed nothing for gets no
+  FRAGO; the Mission Builder says so.
+- **Not done yet**: Discord does not announce a FRAGO, and the unit's journal is not given it.

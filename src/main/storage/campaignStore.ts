@@ -218,7 +218,10 @@ const MIGRATIONS: string[] = [
   // 14: call-outs (emergency taskings that replace a planned mission), marked on the lead or tasking as JSON.
   `ALTER TABLE mission_item ADD COLUMN call_out TEXT`,
   // 15: the campaign plan's step a lead or tasking was issued for (shared/campaignPlan.ts).
-  `ALTER TABLE mission_item ADD COLUMN plan_step INTEGER`
+  `ALTER TABLE mission_item ADD COLUMN plan_step INTEGER`,
+  // 16: a follow-on given to a team in the field during a night out (shared/briefing.ts), as JSON: its mission's first
+  // cycle and the day it was given for.
+  `ALTER TABLE mission_item ADD COLUMN follow_on TEXT`
 ]
 
 function writeAssets(db: DatabaseSync, assets: CampaignAssets, stamp: string): void {

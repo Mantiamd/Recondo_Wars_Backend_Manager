@@ -183,6 +183,9 @@ export interface RwbmApi {
   // A call-out waiting for the team (MissionView.callOut): answer it, which replaces the mission in hand, or leave it
   // to another unit ("not tonight").
   takeCallOut: (id: string) => Promise<MissionResult>
+  // The game master gives the team in the field a follow-on for its next day by hand (type, target, grid, summary),
+  // checked as one from the plan or the staff is (prepareFollowOn).
+  giveFollowOn: (id: string, followOn: unknown) => Promise<MissionResult>
   notTonight: (id: string) => Promise<MissionResult>
   // AI jobs. Every run is kept in full with its estimated cost, and every change the model proposes waits for
   // the user's decision. An approved change goes through the change service, recorded as made by the AI.
@@ -212,6 +215,9 @@ export interface RwbmApi {
   // After a finished mission: the game master judges whether a call-out comes in for the team. Billed, once per
   // finished mission; does nothing where none could come.
   aiCallOut: (id: string) => Promise<AiResult>
+  // During a night out: whether the team in the field is given a follow-on, and the FRAGO that goes with it.
+  aiFollowOn: (id: string) => Promise<AiResult>
+  aiWriteFrago: (id: string) => Promise<AiResult>
   journal: (id: string) => Promise<Journal | undefined>
   campaignRecord: (id: string) => Promise<CampaignRecord | undefined>
   // Changes the heading or the words of one entry of the journal or the record by hand.

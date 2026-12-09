@@ -1,10 +1,11 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { briefText, orderLines } from '../../shared/aiBrief'
 import type { CampaignSummary } from '../../shared/campaign'
 import { titleCase } from '../../shared/titleCase'
 import { getGuidance } from '../../shared/guidance'
-import { MAX_BRIEF_TITLE, type Mission, type MissionBrief } from '../../shared/mission'
-import type { CampaignProfile } from '../../shared/profiles'
+import { dayOf, MAX_BRIEF_TITLE, type Frago, type Mission, type MissionBrief } from '../../shared/mission'
+import { followOnFor, type MissionItem } from '../../shared/briefing'
+import { getProfile, type CampaignProfile } from '../../shared/profiles'
 import { Busy } from '../Hourglass'
 import { OrderPhotos } from '../BoardView'
 import type { PhotoView } from '../../shared/photos'
@@ -160,6 +161,133 @@ export function BriefPanel({
       ) : (
         <p className="muted">{mission.instructions.length === 0 ? 'Build or draft the mission first; then it can be briefed.' : 'Not written yet.'}</p>
       )}
+    </section>
+  )
+}
+
+// The FRAGOs the team was sent in the field, newest first, as the team reads them (the S-3 Shop and the Mission Builder).
+export function FragoList({ fragos }: { fragos?: Frago[] }) {
+  if (!fragos?.length) return null
+  return (
+    <>
+      {[...fragos].reverse().map((f) => (
+        <div key={f.item} className="brief-card">
+          <p className="muted">Sent to the team in the field for day {f.day}. The order below still stands where the FRAGO does not change it.</p>
+          <BriefBody brief={f.brief} />
+        </div>
+      ))}
+    </>
+  )
+}
+
+// Follow-ons in the Mission Builder (step 5 of docs/CAMPAIGN_PLAN_PROPOSAL.md): on a later day of a mission, the
+// follow-on given to the team in the field for it (from the plan, the staff or the game master's own hand), giving one
+// by hand when there is none, and its FRAGO. The task for it is placed like any other instruction: every player task new
+// on that day is the follow-on's.
+export function FollowOnPanel({ campaign, mission, beforeWriting, reload }: { campaign: CampaignSummary; mission: Mission; beforeWriting: () => Promise<boolean>; reload: () => Promise<void> }) {
+  const [items, setItems] = useState<MissionItem[]>([])
+  const [busy, setBusy] = useState(false)
+  const [message, setMessage] = useState<{ ok: boolean; text: string }>()
+  const guidance = getGuidance(campaign.profileId)
+  const types = guidance.missionTypes.filter((t) => !t.noLead && !t.callOutOnly)
+  const [form, setForm] = useState({ missionType: types[0]?.id ?? '', target: '', grid: '', summary: '' })
+  const load = async () => {
+    const result = await window.rwbm.getBriefing(campaign.id)
+    if (result.ok) setItems(result.briefing.missions)
+  }
+  useEffect(() => {
+    void load()
+  }, [campaign.id, mission.cycle])
+  if (dayOf(mission) < 2 && !mission.fragos?.length) return null
+  const followOn = dayOf(mission) > 1 ? followOnFor(items, mission) : undefined
+  const tasks = followOn ? mission.instructions.filter((i) => i.followOn === followOn.id) : []
+  const draft = mission.status === 'draft'
+  const typeLabel = (id: string) => guidance.missionTypes.find((t) => t.id === id)?.label ?? id
+  const after = async (result: { ok: boolean; message?: string }, done: string) => {
+    if (!result.ok) return setMessage({ ok: false, text: result.message ?? 'It could not be done.' })
+    await reload()
+    await load()
+    setMessage({ ok: true, text: result.message ?? done })
+  }
+
+  return (
+    <section className="panel">
+      <h1>Follow-on and FRAGO</h1>
+      <p className="muted">
+        A new task for the team in the field, given during the night out for day {dayOf(mission)}, with a FRAGO. It comes from a campaign plan step marked for the night out, from the
+        staff now and then, or from you here. Place its task like any other instruction: every task new on this day is the follow-on&apos;s, and is judged with it, not with the
+        mission&apos;s own {getProfile(campaign.profileId).briefer.item}.
+      </p>
+      {message && <p className={message.ok ? 'ok' : 'issues error'}>{message.ok ? '✓' : '✗'} {message.text}</p>}
+      {followOn ? (
+        <div className="brief-card">
+          <strong>
+            {typeLabel(followOn.missionType)}: {followOn.target}
+            {followOn.grid ? ` at ${followOn.grid}` : ''}
+          </strong>
+          <p>{followOn.summary}</p>
+          <p className="muted">{tasks.length === 0 ? 'No task placed for it yet: place one, or it is not played.' : `Its task: ${tasks.map((t) => t.label || t.type).join(', ')}.`}</p>
+          {draft && tasks.length > 0 && (
+            <div className="button-row">
+              <button
+                disabled={busy}
+                onClick={async () => {
+                  if (!(await beforeWriting())) return
+                  setBusy(true)
+                  const result = await window.rwbm.aiWriteFrago(campaign.id)
+                  setBusy(false)
+                  await after(result, 'The FRAGO is written.')
+                }}
+              >
+                {busy ? <Busy>Writing the FRAGO…</Busy> : mission.fragos?.some((f) => f.item === followOn.id) ? 'Write the FRAGO Again' : 'Ask the AI to Write the FRAGO'}
+              </button>
+            </div>
+          )}
+        </div>
+      ) : draft && dayOf(mission) > 1 ? (
+        <>
+          <div className="field-row">
+            <label className="field">
+              <span>Type</span>
+              <select value={form.missionType} onChange={(e) => setForm({ ...form, missionType: e.target.value })}>
+                {types.map((t) => (
+                  <option key={t.id} value={t.id}>
+                    {t.label}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label className="field">
+              <span>Target</span>
+              <input value={form.target} maxLength={200} onChange={(e) => setForm({ ...form, target: e.target.value })} />
+            </label>
+            <label className="field">
+              <span>Grid (optional)</span>
+              <input value={form.grid} placeholder="0345 1290" onChange={(e) => setForm({ ...form, grid: e.target.value })} />
+            </label>
+          </div>
+          <label className="field">
+            <span>What the team is to do</span>
+            <textarea rows={2} value={form.summary} maxLength={2000} onChange={(e) => setForm({ ...form, summary: e.target.value })} />
+          </label>
+          <div className="button-row">
+            <button disabled={!form.target.trim() || !form.summary.trim()} onClick={async () => (await beforeWriting()) && after(await window.rwbm.giveFollowOn(campaign.id, form), 'The follow-on is given.')}>
+              Give the Team This Follow-on
+            </button>
+          </div>
+        </>
+      ) : (
+        <p className="muted">No follow-on for this day.</p>
+      )}
+      {mission.fragos?.map((f) =>
+        f.brief.directorNotes ? (
+          <div key={`notes-${f.item}`} className="brief-card">
+            <strong>For you only, not shown to the team (FRAGO for day {f.day})</strong>
+            <p>{f.brief.directorNotes}</p>
+          </div>
+        ) : null
+      )}
+      <FragoList fragos={mission.fragos} />
     </section>
   )
 }

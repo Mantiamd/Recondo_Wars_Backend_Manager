@@ -8,7 +8,7 @@ import { teamBoard, teamBoards, type TeamBoard } from '../shared/board'
 import type { Personnel } from '../shared/personnel'
 import { cleanNewNote, cleanStrokes, cleanString, LIMITS } from '../shared/tocMap'
 import { cleanAnswers, questionsFor } from '../shared/debrief'
-import { missionBuiltTo } from '../shared/briefing'
+import { missionTypesBuiltTo } from '../shared/briefing'
 import { firstCycleOf } from '../shared/mission'
 import { mergeDebriefs, type PlayerDebrief } from '../shared/debriefMerge'
 import { DEFAULT_ITERATIONS, deriveKeys, newCode, newSalt, sealSite, toBase64, verifySubmission, type PlayerKeys, type SitePlayer } from '../shared/boardCrypto'
@@ -725,7 +725,7 @@ export class PlayerAccessService {
     const players = this.campaigns.withDb(campaignId, (db) => (JSON.parse(get(db, DEBRIEFS) ?? '{}') as Record<string, PlayerDebrief[]>)[String(mission)] ?? [])
     const sources = this.sources(campaignId)
     const built = sources?.operations.map((o) => o.mission).find((m) => firstCycleOf(m) === mission)
-    const questions = questionsFor(campaign.profileId, built && sources ? missionBuiltTo(built, sources.items) : undefined).filter((q) => !q.gameMasterOnly)
+    const questions = questionsFor(campaign.profileId, built && sources ? missionTypesBuiltTo(built, sources.items) : undefined).filter((q) => !q.gameMasterOnly)
     return { players, merge: mergeDebriefs(questions, players) }
   }
 

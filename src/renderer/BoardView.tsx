@@ -753,6 +753,19 @@ export function BoardView({ board, onMark }: { board: TeamBoard; onMark?: SendMa
         </ul>
       </section>
 
+      {board.order?.fragos?.map((f) => (
+        <section key={f.day} className="panel">
+          <p className="muted">Sent to the team in the field for day {f.day}. The order still stands where this does not change it.</p>
+          <h2>{f.title}</h2>
+          {f.sections.map((s, i) => (
+            <div key={i}>
+              <h3>{s.heading}</h3>
+              <p style={{ whiteSpace: 'pre-wrap' }}>{s.body}</p>
+            </div>
+          ))}
+        </section>
+      ))}
+
       {board.order && (
         <section className="panel">
           <h2>{board.order.title}</h2>

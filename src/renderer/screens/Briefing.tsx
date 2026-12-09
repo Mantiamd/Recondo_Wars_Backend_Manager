@@ -15,9 +15,11 @@ import {
   type MissionItem,
   type MissionStatus,
   type Reliability,
-  forTeam
+  forTeam,
+  followOnHeard
 } from '../../shared/briefing'
 import type { CampaignSummary } from '../../shared/campaign'
+import type { Mission } from '../../shared/mission'
 import { titleCase } from '../../shared/titleCase'
 import { choiceLabel, getGuidance, type BriefingGuidance } from '../../shared/guidance'
 import { mapLabel } from '../../shared/maps'
@@ -348,17 +350,21 @@ export function BriefingMissions({ campaign, profile, mode, title, onShowOnMap }
   // The working team's mission: its clock (how old each report is) and whether a lead may still be selected for it.
   const [now, setNow] = useState<string>()
   const [choosing, setChoosing] = useState(false)
+  // The working team's mission, to leave out a follow-on the team has not heard of yet (no FRAGO).
+  const [inHand, setInHand] = useState<Mission>()
   useEffect(() => {
     void window.rwbm.mission(campaign.id).then((view) => {
       setTeams(view?.teams ?? [])
       setWorking(view?.workingTeam)
       setNow(view?.time)
+      setInHand(view?.mission)
       // One lead per mission. The player's flow has it selected before planning; one planned without (by the game
       // master, or with none on offer then) can still be marked as the one run.
       setChoosing(view?.choice !== undefined && !view.choice.selected)
     })
   }, [campaign.id, briefing])
   const blocked = issueBlocked(campaign, briefing.missions, working, briefing.leadCycle)
+  const heard = briefing.missions.filter((item) => followOnHeard(item, inHand ? [inHand] : []))
 
   const issue = async () => {
     const expiresCycle = briefer.flow === 'leads' && expires !== '' ? Number(expires) : undefined
@@ -383,8 +389,8 @@ export function BriefingMissions({ campaign, profile, mode, title, onShowOnMap }
             : `The ${briefer.title} assigns the target area and mission type in a ${briefer.packet}. Accept it, or push back with a reason.`}
         </p>
         {message && <p className="error-text">✗ {message}</p>}
-        {briefing.missions.length === 0 && <p className="muted">No {briefer.itemPlural} yet.</p>}
-        {briefing.missions.map((item) => (
+        {heard.length === 0 && <p className="muted">No {briefer.itemPlural} yet.</p>}
+        {heard.map((item) => (
           <MissionCard
             onShowOnMap={onShowOnMap}
             key={item.id}

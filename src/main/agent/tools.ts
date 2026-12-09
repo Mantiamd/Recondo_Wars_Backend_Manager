@@ -53,7 +53,7 @@ export const GM_MISSION_FIELDS = ['title', 'guidance', 'concept', 'instructions'
 const ROSTER_KEYS: Record<string, string[]> = { team: ['name'], person: ['name', 'team'] }
 
 // The AI jobs the agent may start one by one. Each is the game master's in the window too.
-export const AGENT_AI_JOBS = ['advanceWorld', 'findOpportunities', 'draftMission', 'writeOpord', 'evaluateResults', 'callOut', 'writeStory', 'writeBackstory', 'setupCampaign'] as const
+export const AGENT_AI_JOBS = ['advanceWorld', 'findOpportunities', 'draftMission', 'writeOpord', 'evaluateResults', 'callOut', 'followOn', 'writeFrago', 'writeStory', 'writeBackstory', 'setupCampaign'] as const
 
 export function agentTools(api: RwbmApi): AgentTool[] {
   const campaignOf = async (id: unknown) => (await api.listCampaigns()).find((c) => c.id === id)
@@ -136,6 +136,15 @@ export function agentTools(api: RwbmApi): AgentTool[] {
           if (key in given) mission[key] = given[key]
         }
         return result(await api.saveMission(id, mission as unknown as Mission), undefined)
+      }
+    },
+    {
+      name: 'give_follow_on',
+      description: 'Gives the team in the field a follow-on for the next day of its mission, as the game master may by hand: a new task sent with a FRAGO during a night out. Only while that day is a draft, one a day, on the map the team is on. Then place its task in the draft (save_mission_draft: every task new that day is the follow-on’s) and run writeFrago. followOn: { missionType, target, grid, summary }.',
+      inputSchema: schema({ followOn: { type: 'object' } }, ['followOn']),
+      run: async (a) => {
+        const r = await api.giveFollowOn(str(a.campaignId), a.followOn)
+        return r.ok ? 'The follow-on is given.' : { error: r.message }
       }
     },
     {
@@ -268,6 +277,8 @@ export function agentTools(api: RwbmApi): AgentTool[] {
           writeOpord: () => api.aiWriteOpord(id),
           evaluateResults: () => api.aiEvaluateResults(id),
           callOut: () => api.aiCallOut(id),
+          followOn: () => api.aiFollowOn(id),
+          writeFrago: () => api.aiWriteFrago(id),
           writeStory: () => api.aiWriteStory(id, again),
           writeBackstory: () => api.aiWriteBackstory(id, str(a.guidance) || undefined, again),
           setupCampaign: () => api.aiSetupCampaign(id, str(a.map), str(a.guidance) || undefined)

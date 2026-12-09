@@ -237,6 +237,30 @@ describe('a team board', () => {
     for (const board of boards) expect(JSON.stringify(board)).not.toContain('BRAVO ORDER')
   })
 
+  it('carries the FRAGOs sent to the team in the field with its order, without their notes for the director, to that team only', () => {
+    fill()
+    const s = sources()
+    const frago = { item: 99, day: 2, brief: { title: 'BRAVO FRAGO 1', sections: [{ heading: '2. MISSION', body: 'Tap the line.' }], directorNotes: 'SECRET FRAGO NOTES', writtenAt: '' } }
+    const operations = s.operations.map((o) => (o.mission.cycle === bravoCycle ? { ...o, mission: { ...o.mission, fragos: [frago] } } : o))
+    const bravo = teamBoard({ ...s, operations }, 2, STAMP)!
+    expect(bravo.order!.fragos).toEqual([{ day: 2, title: 'BRAVO FRAGO 1', sections: [{ heading: '2. MISSION', body: 'Tap the line.' }] }])
+    expect(JSON.stringify(bravo)).not.toContain('SECRET FRAGO NOTES')
+    expect(JSON.stringify(teamBoard({ ...s, operations }, 1, STAMP))).not.toContain('BRAVO FRAGO')
+  })
+
+  it('shows a follow-on on its team’s board, map and announcements only once its FRAGO is written', () => {
+    fill()
+    const s = sources()
+    const bravo = s.operations.find((o) => o.mission.cycle === bravoCycle)!.mission
+    const follow = { id: 99, kind: 'tasking' as const, cycle: bravoCycle, missionType: 'wiretap', target: 'FOLLOW-ON LINE', grid: '0612 0911', summary: 's', status: 'accepted' as const, team: 2, followOn: { mission: bravo.firstCycle ?? bravo.cycle, day: 2 }, createdAt: '', updatedAt: '' }
+    const unheard = teamBoard({ ...s, items: [...s.items, follow] }, 2, STAMP)!
+    expect(JSON.stringify(unheard)).not.toContain('FOLLOW-ON LINE')
+    const frago = { item: 99, day: 2, brief: { title: 'F', sections: [], directorNotes: '', writtenAt: '' } }
+    const operations = s.operations.map((o) => (o.mission.cycle === bravoCycle ? { ...o, mission: { ...o.mission, fragos: [frago] } } : o))
+    const heard = teamBoard({ ...s, items: [...s.items, follow], operations }, 2, STAMP)!
+    expect(heard.items.map((i) => i.target)).toContain('FOLLOW-ON LINE')
+  })
+
   it('carries the photo of the man the team is sent for with its order, and never his face or another team’s', () => {
     fill()
     const s = sources()

@@ -126,6 +126,11 @@
     "nearBase": true,
     "situation": "The base has been mortared. The tube is out there within range, at a firing point or with a crew that moves between firing points, and the platoon is sent out tonight to find it and destroy it before it fires again."
   },
+  "followOn": {
+    "about": "A follow-on (the user's choice of 8 December 2026): while a squad remains overnight in the field, the TOC may give it a new task for the next day of the same patrol, with a FRAGO. It comes from a step of the campaign plan marked for the night out, from the game master by hand, or now and then from the NILO's intelligence when it justifies it: about oneIn nights out in all, within withinKm of the squad's tasks.",
+    "oneIn": 4,
+    "withinKm": 3
+  },
   "rules": {
     "maxActive": 5,
     "leadLifetimeCycles": 2,
@@ -182,7 +187,45 @@
       "Use the unit's own terms: patrol leader, assistant patrol leader, point man, rear security; insertion and extraction points; sampan, hooch, canal; Hoi Chanh for a rallier, PRU for the Provincial Reconnaissance Units, VCI for the Viet Cong infrastructure.",
       "Times in 24-hour form, dates as day month year, grids as given.",
       "Boats, helicopter gunships and other support are named only if they were given. Otherwise the order says they are to be issued."
-    ]
+    ],
+    "frago": {
+      "document": "Fragmentary Order (FRAGO)",
+      "issuedBy": "the platoon commander at the TOC, on the NILO's intelligence, by radio to the patrol leader of the squad in the field",
+      "heading": "Head it as a FRAGO to the patrol leader's order the squad went out with: FRAGO number one (or the next), the operation or target name, the squad, and the date-time of issue.",
+      "paragraphs": [
+        {
+          "key": "situation",
+          "heading": "1. SITUATION",
+          "covers": "Only what has changed since the order: what the NILO now holds that gave rise to the new task, each item with its source and grade. 'No change' otherwise."
+        },
+        {
+          "key": "mission",
+          "heading": "2. MISSION",
+          "covers": "One sentence: the patrol, the new task, the place and the purpose. Say plainly that it is in addition to the mission already given, or in place of what is left of it."
+        },
+        {
+          "key": "execution",
+          "heading": "3. EXECUTION",
+          "covers": "a. Concept: how the patrol moves from where it lay up to the new task and on to extraction, in a few sentences. b. Tasks: the new task and its grid. c. Coordinating instructions: timings for tomorrow, what of the order still stands, any change to the extraction by boat or helicopter."
+        },
+        {
+          "key": "administration",
+          "heading": "4. ADMINISTRATION AND LOGISTICS",
+          "covers": "Only changes: a resupply, special equipment the new task needs, handling of prisoners. 'No change' otherwise."
+        },
+        {
+          "key": "command",
+          "heading": "5. COMMAND AND SIGNAL",
+          "covers": "Only changes to command or signal. 'No change' otherwise."
+        }
+      ],
+      "style": [
+        "A FRAGO gives only what has changed. Everything in the order the team went out with still stands unless the FRAGO says otherwise; a paragraph with nothing new says 'No change.'",
+        "It is sent by radio to a team in the field and read in a hide by red light: short, plain sentences, no more than the team needs to act tomorrow.",
+        "Give the new task's grid exactly as whatTheTeamIsSentToDo gives it, and the operating area in 1 km squares. Never invent an enemy, a grid, a call sign or a frequency the request does not give; write 'to be passed on the next contact' where something is not known.",
+        "Use the unit's own terms: patrol leader, assistant patrol leader, point man, the TOC, the boat crew."
+      ]
+    }
   },
   "enablers": [
     "boat-support",

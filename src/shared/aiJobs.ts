@@ -15,7 +15,7 @@ import { APP_ENTITY_KINDS, applyChange, isGoal, NOT_PROPOSED_KINDS, ChangeRefuse
 // app checks every proposed change against the same rules a person's edit goes through, and holds it for
 // approval. Everything here is free of storage and of the network, so tests run it against recorded replies.
 
-export const AI_JOBS = ['evaluateResults', 'draftMission', 'opforTurn', 'advanceWorld', 'findOpportunities', 'writeOpord', 'setupCampaign', 'writeBackstory', 'writeDigest', 'writeJournal', 'callOut', 'draftPlan'] as const
+export const AI_JOBS = ['evaluateResults', 'draftMission', 'opforTurn', 'advanceWorld', 'findOpportunities', 'writeOpord', 'setupCampaign', 'writeBackstory', 'writeDigest', 'writeJournal', 'callOut', 'draftPlan', 'followOn', 'writeFrago'] as const
 export type AiJob = (typeof AI_JOBS)[number]
 // A proposal comes from an AI job, or from a player's report sent from their team board (Player Access), which the
 // app turns into a proposal like any other.
@@ -34,7 +34,9 @@ export const JOB_LABELS: Record<AiJob, string> = {
   writeDigest: 'Mission digest',
   writeJournal: 'Unit journal',
   callOut: 'Call-out',
-  draftPlan: 'Campaign plan'
+  draftPlan: 'Campaign plan',
+  followOn: 'Follow-on',
+  writeFrago: 'FRAGO'
 }
 
 // --- Cost --------------------------------------------------------------------------------------------------------
@@ -551,6 +553,10 @@ export interface AiView {
   ready: boolean
   // Game time has passed since the world was last moved on, so the enemy's turn is due before the next mission.
   worldDue: boolean
+  // A team in the field whose next day the staff have not yet been asked to give a follow-on for, and a follow-on
+  // whose FRAGO is still to be written (runThrough.ts remainOvernight).
+  followOnDue?: boolean
+  fragoDue?: boolean
   notReady?: string
   model: string
   runs: AiRun[]

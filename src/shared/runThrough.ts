@@ -12,7 +12,7 @@ import { isPatrol } from './guidance'
 
 export type Api = Pick<
   RwbmApi,
-  'aiView' | 'mission' | 'aiAdvanceWorld' | 'aiFindOpportunities' | 'aiDraftMission' | 'aiWriteOpord' | 'aiSetupCampaign' | 'aiEvaluateResults' | 'aiWriteBackstory' | 'aiWriteStory' | 'aiCallOut' | 'aiSettle' | 'closeMission' | 'ronMission'
+  'aiView' | 'mission' | 'aiAdvanceWorld' | 'aiFindOpportunities' | 'aiDraftMission' | 'aiWriteOpord' | 'aiSetupCampaign' | 'aiEvaluateResults' | 'aiWriteBackstory' | 'aiWriteStory' | 'aiCallOut' | 'aiFollowOn' | 'aiWriteFrago' | 'aiSettle' | 'closeMission' | 'ronMission'
 >
 
 export interface RunResult {
@@ -269,11 +269,25 @@ export async function remainOvernight(api: Api, id: string, report: RonReport, s
     await stage(api, id, say, 'The day is being accounted for… this can take a minute', () => api.aiEvaluateResults(id))
     const now = await api.aiView(id)
     if (now?.worldDue) await stage(api, id, say, 'The night passes… this can take a few minutes', () => api.aiAdvanceWorld(id))
+    // A follow-on: the staff are asked once a night whether the team is given a new task for tomorrow (step 5 of
+    // docs/CAMPAIGN_PLAN_PROPOSAL.md). Asked only while it is due, so a night picked up again is not paid for twice.
+    // A failure here never stops the day being planned: the team simply gets no follow-on tonight.
+    if ((await api.aiView(id))?.followOnDue) {
+      try {
+        await stage(api, id, say, 'The radio watch…', () => api.aiFollowOn(id))
+      } catch (e) {
+        if (!(e instanceof Stopped)) throw e
+      }
+    }
     await stage(api, id, say, 'First light… this can take a few minutes', () => api.aiDraftMission(id))
+    // The FRAGO goes with a follow-on once a task has been placed for it.
+    const frago = (await api.aiView(id))?.fragoDue === true
+    if (frago) await stage(api, id, say, 'A message comes in over the radio…', () => api.aiWriteFrago(id))
     const mission = await api.mission(id)
     const problems = mission?.issues.filter((i) => i.level === 'error').length ?? 0
     if (problems > 0) return { ok: false, message: `Day ${day} was made ready, but ${problems === 1 ? 'one thing in it has' : `${problems} things in it have`} to be fixed before it can be sent to the game. ${NEEDS_GM}`, cost: await spentSince(api, id, before), campaign }
-    return { ok: true, message: `${head}. ${send}`, cost: await spentSince(api, id, before), campaign }
+    const fragoText = frago ? ' The TOC has sent the team a FRAGO: read it in the S-3 Shop.' : ''
+    return { ok: true, message: `${head}.${fragoText} ${send}`, cost: await spentSince(api, id, before), campaign }
   } catch (e) {
     if (!(e instanceof Stopped)) throw e
     return { ok: true, message: `${head}, but the night could not be fully worked through: ${e.message} It can still be played as it stands. ${send}`, cost: await spentSince(api, id, before), campaign }

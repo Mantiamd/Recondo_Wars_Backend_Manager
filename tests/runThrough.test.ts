@@ -5,7 +5,7 @@ import { buildWorld, closeCycle, prepareMission, remainOvernight, type Api } fro
 
 // A stand-in for the app: it records which jobs were asked for and behaves as the real one does in outline.
 // No model is called.
-function fake(start: { activeItems?: number; cycle?: number; ready?: boolean; worldDue?: boolean; instructions?: number; errors?: number; brief?: boolean; status?: string; results?: number; ran?: AiJob[]; fail?: AiJob; emptyPlans?: number; choice?: { live: number; selected: boolean; wanted: number }; leadsAdded?: number; missionType?: string; callOut?: boolean; answered?: number } = {}) {
+function fake(start: { activeItems?: number; cycle?: number; ready?: boolean; worldDue?: boolean; instructions?: number; errors?: number; brief?: boolean; status?: string; results?: number; ran?: AiJob[]; fail?: AiJob; emptyPlans?: number; choice?: { live: number; selected: boolean; wanted: number }; leadsAdded?: number; missionType?: string; callOut?: boolean; answered?: number; followOn?: 'none' | 'given' } = {}) {
   const calls: string[] = []
   let emptyPlans = start.emptyPlans ?? 0
   const cycle = start.cycle ?? 0
@@ -18,9 +18,14 @@ function fake(start: { activeItems?: number; cycle?: number; ready?: boolean; wo
     status: start.status ?? 'draft',
     results: start.results ?? 0,
     // Leads (SEAL Teams): what the team has to choose from, as MissionView.choice.
-    choice: start.choice ? { ...start.choice } : undefined
+    choice: start.choice ? { ...start.choice } : undefined,
+    // A night out: whether the staff are still to be asked for a follow-on, whether they gave one, and whether its FRAGO
+    // is still to be written.
+    followOnDue: false,
+    followOnGiven: false,
+    fragoDue: false
   }
-  const ai = (): AiView => ({ ready: start.ready ?? true, notReady: start.ready === false ? 'No API key is saved. Add one under Settings.' : undefined, worldDue: state.worldDue, model: 'test', runs, proposals: [], cycle, cycleCost: 0, cycleLimit: null })
+  const ai = (): AiView => ({ ready: start.ready ?? true, notReady: start.ready === false ? 'No API key is saved. Add one under Settings.' : undefined, worldDue: state.worldDue, followOnDue: state.followOnDue, fragoDue: state.fragoDue, model: 'test', runs, proposals: [], cycle, cycleCost: 0, cycleLimit: null })
   const mission = (): MissionView =>
     ({
       campaign: { id: 'RW_TEST', cycle },
@@ -50,7 +55,15 @@ function fake(start: { activeItems?: number; cycle?: number; ready?: boolean; wo
       // The staff were asked once for this mission's choice, so no more are wanted whatever came in.
       if (state.choice) state.choice = { ...state.choice, live: state.choice.live + (start.leadsAdded ?? 2), wanted: 0 }
     }),
-    aiDraftMission: job('draftMission', 0.16, () => (state.instructions = emptyPlans-- > 0 ? 0 : 9)),
+    aiDraftMission: job('draftMission', 0.16, () => {
+      state.instructions = emptyPlans-- > 0 ? 0 : 9
+      if (state.followOnGiven) state.fragoDue = true
+    }),
+    aiFollowOn: job('followOn', 0.02, () => {
+      state.followOnDue = false
+      state.followOnGiven = start.followOn === 'given'
+    }),
+    aiWriteFrago: job('writeFrago', 0.03, () => (state.fragoDue = false)),
     aiWriteOpord: job('writeOpord', 0.08, () => (state.brief = true)),
     aiSetupCampaign: job('setupCampaign', 0.33, () => {}),
     aiEvaluateResults: job('evaluateResults', 0.04, () => {}),
@@ -62,6 +75,7 @@ function fake(start: { activeItems?: number; cycle?: number; ready?: boolean; wo
       if (state.status !== 'results') return { ok: false, message: 'Paste the day’s results first. The next day is built from them.' }
       state.status = 'draft'
       state.worldDue = true
+      state.followOnDue = start.followOn !== undefined
       return { ok: true, ...mission(), mission: { ...mission().mission, day: 2 } } as MissionResult
     },
     closeMission: async (): Promise<MissionResult> => {
@@ -287,6 +301,21 @@ describe('remaining overnight', () => {
     expect(calls).toEqual(['ron', 'settle', 'evaluateResults', 'settle', 'advanceWorld', 'settle', 'draftMission', 'settle'])
     expect(lines).toEqual(['Settling in for the night…', 'The day is being accounted for… this can take a minute', 'The night passes… this can take a few minutes', 'First light… this can take a few minutes'])
     expect([...lines, result.message].join(' ')).not.toMatch(/enemy|aggressor|opfor|tracker|patrol/i)
+  })
+
+  it('asks the staff once for a follow-on, and writes the FRAGO after the day is planned when one was given', async () => {
+    const none = fake({ cycle: 1, status: 'results', results: 9, instructions: 9, brief: true, followOn: 'none' })
+    const quiet = await remainOvernight(none.api, 'RW_TEST', RON, () => {})
+    expect(none.calls).toEqual(['ron', 'settle', 'evaluateResults', 'settle', 'advanceWorld', 'settle', 'followOn', 'settle', 'draftMission', 'settle'])
+    expect(quiet.message).toBe('The team remains overnight. Day 2 is ready. Send it to the game from the S-3 Shop.')
+
+    const given = fake({ cycle: 1, status: 'results', results: 9, instructions: 9, brief: true, followOn: 'given' })
+    const lines: string[] = []
+    const result = await remainOvernight(given.api, 'RW_TEST', RON, (line) => lines.push(line))
+    expect(given.calls).toEqual(['ron', 'settle', 'evaluateResults', 'settle', 'advanceWorld', 'settle', 'followOn', 'settle', 'draftMission', 'settle', 'writeFrago', 'settle'])
+    expect(result.message).toBe('The team remains overnight. Day 2 is ready. The TOC has sent the team a FRAGO: read it in the S-3 Shop. Send it to the game from the S-3 Shop.')
+    // Nothing of the enemy, and nothing of the follow-on's task, in what the player reads.
+    expect([...lines, result.message].join(' ')).not.toMatch(/enemy|aggressor|opfor|tracker|patrol|wiretap/i)
   })
 
   it('needs the day’s results first', async () => {

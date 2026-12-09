@@ -1,5 +1,5 @@
 import type { AfterActionReport } from './afterAction'
-import { grade, isActive, isStale, statusLabel, type IntelReport, type MissionItem } from './briefing'
+import { followOnHeard, grade, isActive, isStale, statusLabel, type IntelReport, type MissionItem } from './briefing'
 import type { CampaignSummary } from './campaign'
 import { choiceLabel, type BriefingGuidance } from './guidance'
 import { bearing, distance, gridOf, type Point } from './mapSearch'
@@ -299,7 +299,7 @@ export function tocNotes(input: TocSources): { notes: TocNote[]; unplaced: numbe
 
   // Leads or taskings from the briefing officer, judged at the lead cycle (see isStale in briefing.ts).
   const leadCycle = input.leadCycle ?? campaign.cycle
-  for (const item of input.items) {
+  for (const item of input.items.filter((i) => followOnHeard(i, input.operations.map((o) => o.mission)))) {
     const at = place(item.map, item.grid)
     if (!at) continue
     const type = choiceLabel(guidance.missionTypes, item.missionType)

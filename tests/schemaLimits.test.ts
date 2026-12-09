@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { writeOpordRequest } from '../src/shared/aiBrief'
+import { writeFragoRequest, writeOpordRequest } from '../src/shared/aiBrief'
+import { followOnRequest } from '../src/shared/aiFollowOn'
 import { callOutRequest } from '../src/shared/aiCallOut'
 import { draftMissionRequest } from '../src/shared/aiDraft'
 import { draftPlanRequest } from '../src/shared/aiPlan'
@@ -37,7 +38,9 @@ describe('every AI request stays inside the API’s limits on structured outputs
       writeBackstoryRequest({ campaign: { ...campaign, maps: ['rtbf_tien_giang'] }, profile, assets, state }),
       writeOpordRequest({ campaign, profile, guidance, mission, state, reports: [], items: [], places: [] }),
       callOutRequest({ campaign, guidance, maps: ['rtbf_tien_giang'], bases: [], missionsSinceLastCallOut: 3, justFinished: { map: 'rtbf_tien_giang', title: 'x' }, state, rules: [] }),
-      draftPlanRequest({ campaign, profileId, maps: ['rtbf_tien_giang'], assets, words: 'x', rules: [] })
+      draftPlanRequest({ campaign, profileId, maps: ['rtbf_tien_giang'], assets, words: 'x', rules: [] }),
+      followOnRequest({ campaign, profile, guidance, mission: { ...mission, day: 2, firstCycle: 1 }, state, reports: [], items: [], offered: guidance.missionTypes, nights: 1, given: 0, rules: [] }),
+      writeFragoRequest({ campaign, profile, guidance, mission: { ...mission, day: 2, firstCycle: 1 }, state, reports: [], items: [], places: [], followOn: { id: 1, kind: 'tasking', cycle: 2, missionType: 'wiretap', target: 'x', summary: 'x', status: 'accepted', createdAt: '', updatedAt: '', followOn: { mission: 1, day: 2 } } })
     ]
   }
 

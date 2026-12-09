@@ -77,16 +77,39 @@ export interface MissionItem {
   callOut?: { handledElsewhere?: 'pending' | 'done' }
   // The campaign plan's step it was issued for (campaignPlan.ts, schema step 15), so the plan knows where it stands.
   planStep?: number
+  // A follow-on (schema step 16): a task the TOC gave the team in the field during a night out, with a FRAGO, for the
+  // next day of the same mission. `mission` is that mission's first cycle and `day` the day it was given for. It is an
+  // order, issued accepted; it is never chosen among leads, counted against room, or judged with the mission's own
+  // tasking: it is judged on the tasks drafted for it (MissionInstruction.followOn).
+  followOn?: { mission: number; day: number }
   status: MissionStatus
   // The team's reason for passing or pushing back, or a closing note.
   response?: string
   createdAt: string
   updatedAt: string
 }
-export type NewMissionItem = Pick<MissionItem, 'missionType' | 'target' | 'map' | 'grid' | 'summary' | 'expiresCycle' | 'team' | 'basis' | 'callOut' | 'planStep'>
+export type NewMissionItem = Pick<MissionItem, 'missionType' | 'target' | 'map' | 'grid' | 'summary' | 'expiresCycle' | 'team' | 'basis' | 'callOut' | 'planStep' | 'followOn'>
 
-// An ordinary lead or tasking: anything but a call-out, which is never chosen among leads or counted against room.
-export const isOrdinary = (item: Pick<MissionItem, 'callOut'>): boolean => !item.callOut
+// An ordinary lead or tasking: anything but a call-out or a follow-on, which are never chosen among leads or counted
+// against room.
+export const isOrdinary = (item: Pick<MissionItem, 'callOut' | 'followOn'>): boolean => !item.callOut && !item.followOn
+
+// The follow-ons given to a mission in the field (any status), oldest first.
+export const followOnsOf = (items: readonly MissionItem[], mission: { firstCycle?: number; cycle: number; team?: number }): MissionItem[] =>
+  items.filter((m) => m.followOn?.mission === (mission.firstCycle ?? mission.cycle) && forTeam(m, mission.team)).sort((a, b) => a.id - b.id)
+
+// The follow-on given for one day of a mission, still standing (not withdrawn).
+export const followOnFor = (items: readonly MissionItem[], mission: { firstCycle?: number; cycle: number; team?: number; day?: number }): MissionItem | undefined =>
+  followOnsOf(items, mission).find((m) => m.followOn!.day === (mission.day ?? 1) && m.status !== 'cancelled')
+
+// Whether the team has heard of a follow-on: once its FRAGO is on its mission. Until then (no task placed yet, or one
+// withdrawn when its day went out) it is the game master's alone, so the players' lists, the Operations Map, the
+// boards and Discord leave it out. A follow-on of a mission not among those given (another team's) is shown.
+export function followOnHeard(item: MissionItem, missions: readonly { firstCycle?: number; cycle: number; fragos?: readonly { item: number }[] }[]): boolean {
+  if (!item.followOn) return true
+  const days = missions.filter((m) => (m.firstCycle ?? m.cycle) === item.followOn!.mission)
+  return days.length === 0 || days.some((m) => (m.fragos ?? []).some((f) => f.item === item.id))
+}
 
 // A lead or tasking that counts against the room and can be planned to: active and not a call-out.
 export const isLiveItem = (item: MissionItem, cycle: number): boolean => isOrdinary(item) && isActive(item, cycle)
@@ -106,6 +129,14 @@ export function missionBuiltTo(mission: { missionType?: string; callOut?: number
   if (mission.missionType) return mission.missionType
   if (mission.callOut !== undefined) return callOutOf(items, mission)?.missionType
   return items.find((m) => isOrdinary(m) && m.status === 'accepted' && (mission.team === undefined || m.team === undefined || m.team === mission.team))?.missionType
+}
+
+// Every mission type a mission is built to: its own (missionBuiltTo) and those of the follow-ons it was given in the
+// field and has not had withdrawn. The debrief asks the questions of each.
+export function missionTypesBuiltTo(mission: { missionType?: string; callOut?: number; team?: number; firstCycle?: number; cycle: number }, items: MissionItem[]): string[] {
+  const own = missionBuiltTo(mission, items)
+  const follow = followOnsOf(items, mission).filter((m) => m.status !== 'cancelled').map((m) => m.missionType)
+  return [...new Set([...(own ? [own] : []), ...follow])]
 }
 
 // Whether an item is this team's: its own, or one for no team in particular.
@@ -300,6 +331,58 @@ export function prepareCallOut(value: unknown, campaign: CampaignSummary, existi
   }
 }
 
+// The mission a follow-on is given to: in the field, the next day still a draft.
+export interface FollowOnMission {
+  cycle: number
+  firstCycle?: number
+  day?: number
+  status: string
+  map: string
+  team?: number
+}
+
+// A follow-on (the user's choice of 8 December 2026: from a plan step marked for the night out, by the game master's
+// hand, or now and then by the staff): checked the same way whoever gives it. Only to a team in the field, for the next
+// day while it is still a draft, one per day, on the mission's own map, and of a type the enemy can be given.
+export function prepareFollowOn(value: unknown, campaign: CampaignSummary, existing: MissionItem[], mission: FollowOnMission, offered: readonly string[], now = new Date()): Checked<Omit<MissionItem, 'id'>> {
+  const input = record(value)
+  if (!input) return { problem: 'Nothing was given to issue.' }
+  const day = mission.day ?? 1
+  if (mission.status !== 'draft' || day < 2) return { problem: 'A follow-on is given only to a team in the field, before its next day goes to the game.' }
+  const asked = record(input.followOn)
+  if (asked && (asked.mission !== (mission.firstCycle ?? mission.cycle) || asked.day !== day)) return { problem: 'That day of the mission has already gone to the game.' }
+  if (followOnFor(existing, mission)) return { problem: 'The team already has a follow-on for this day.' }
+  const { briefer } = getProfile(campaign.profileId)
+  if (typeof input.missionType !== 'string' || !offered.includes(input.missionType)) return { problem: 'Choose a type of mission the enemy can be given.' }
+  const target = text(input.target, 'Target', LIMITS.target, true)
+  if ('problem' in target) return target
+  const summary = text(input.summary, 'Summary', LIMITS.summary, true)
+  if ('problem' in summary) return summary
+  if (input.map !== undefined && input.map !== '' && (typeof input.map !== 'string' || input.map.toLowerCase() !== mission.map.toLowerCase())) return { problem: 'A follow-on is on the map the team is on.' }
+  const where = place(campaign, mission.map, input.grid)
+  if ('problem' in where) return where
+  const planStep = Number.isInteger(input.planStep) && (input.planStep as number) > 0 ? (input.planStep as number) : undefined
+  const basis = cleanBasis(input.basis)
+  const stamp = now.toISOString()
+  return {
+    value: {
+      kind: briefer.flow,
+      cycle: mission.cycle,
+      ...(mission.team !== undefined ? { team: mission.team } : {}),
+      missionType: input.missionType,
+      target: target.value!,
+      ...where.value,
+      summary: summary.value!,
+      ...(basis && basis.length > 0 ? { basis } : {}),
+      ...(planStep !== undefined ? { planStep } : {}),
+      followOn: { mission: mission.firstCycle ?? mission.cycle, day },
+      status: 'accepted',
+      createdAt: stamp,
+      updatedAt: stamp
+    }
+  }
+}
+
 export function prepareMission(
   value: unknown,
   campaign: CampaignSummary,
@@ -360,8 +443,9 @@ export function prepareMission(
 // S-3 Shop offers that only then. A stale lead can only be withdrawn.
 export function allowedResponses(item: MissionItem, cycle: number): MissionStatus[] {
   if (isStale(item, cycle)) return ['cancelled']
-  // A call-out is answered or left in the S-3 Shop (MissionService.takeCallOut / notTonight), and judged at the close.
-  if (item.callOut) return item.status === 'open' || item.status === 'accepted' ? ['cancelled'] : []
+  // A call-out is answered or left in the S-3 Shop (MissionService.takeCallOut / notTonight), and judged at the close;
+  // a follow-on is an order, judged at the close too. Either may be withdrawn.
+  if (item.callOut || item.followOn) return item.status === 'open' || item.status === 'accepted' ? ['cancelled'] : []
   switch (item.status) {
     case 'open':
       return ['accepted', 'declined', 'cancelled']

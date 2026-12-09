@@ -1,6 +1,6 @@
 import type { AfterActionReport } from './afterAction'
 import { journalOf, type StoryEntry } from './aiStory'
-import { forTeam, grade, intelLines, isActive, missionBuiltTo, statusLabel, type IntelReport, type MissionItem } from './briefing'
+import { followOnHeard, forTeam, grade, intelLines, isActive, missionTypesBuiltTo, statusLabel, type IntelReport, type MissionItem } from './briefing'
 import type { CampaignSummary } from './campaign'
 import { DESTROYED_THINGS, HOW_WORDS, questionsFor, type DebriefQuestion } from './debrief'
 import { choiceLabel, type BriefingGuidance } from './guidance'
@@ -115,6 +115,8 @@ export interface BoardOrder {
   writtenAt: string
   // The file photo of each man the team is sent for (photos.ts): name, role, caption and the image, never the face.
   photos?: { name: string; role: string; caption: string; image: string }[]
+  // The FRAGOs sent to the team in the field since, newest first: each its day, title and paragraphs only.
+  fragos?: { day: number; title: string; sections: { heading: string; body: string }[] }[]
 }
 
 export interface BoardAfterAction {
@@ -266,7 +268,7 @@ export function teamBoard(sources: BoardSources, team: number, stamp: BoardStamp
   const inHand = current && missionIsKnown(current) ? current : undefined
   // Leads are judged at the first cycle of the mission in hand (MissionService.leadCycle), else the campaign's.
   const leadCycle = current ? firstCycleOf(current) : campaign.cycle
-  const items = sources.items.filter((item) => forTeam(item, team))
+  const items = sources.items.filter((item) => forTeam(item, team) && followOnHeard(item, operations.map((o) => o.mission)))
 
   const person = (id: number) => state.person.find((p) => p.id === id)
   const personName = (values: Record<string, FieldValue>) => [text(values.rank), nameOf('person', values)].filter(Boolean).join(' ')
@@ -343,7 +345,7 @@ export function teamBoard(sources: BoardSources, team: number, stamp: BoardStamp
         }
       }),
     // The order: its title and paragraphs only. The director's notes are the game master's.
-    ...(inHand?.brief ? { order: { mission: firstCycleOf(inHand), title: inHand.brief.title, sections: inHand.brief.sections.map((s) => ({ heading: s.heading, body: s.body })), writtenAt: inHand.brief.writtenAt, ...photosOf(inHand, sources.portraits) } } : {}),
+    ...(inHand?.brief ? { order: { mission: firstCycleOf(inHand), title: inHand.brief.title, sections: inHand.brief.sections.map((s) => ({ heading: s.heading, body: s.body })), writtenAt: inHand.brief.writtenAt, ...photosOf(inHand, sources.portraits), ...(inHand.fragos?.some((f) => sources.items.find((m) => m.id === f.item)?.status !== 'cancelled') ? { fragos: [...inHand.fragos].filter((f) => sources.items.find((m) => m.id === f.item)?.status !== 'cancelled').reverse().map((f) => ({ day: f.day, title: f.brief.title, sections: f.brief.sections.map((s) => ({ heading: s.heading, body: s.body })) })) } : {}) } } : {}),
     map: {
       maps: sources.maps.map((m) => ({ worldName: m.worldName, label: m.label, worldSize: m.worldSize })),
       notes,
@@ -375,7 +377,7 @@ export function teamBoard(sources: BoardSources, team: number, stamp: BoardStamp
     },
     ...(stamp.inbox ? { inbox: stamp.inbox } : {}),
     ...personnelFor(sources, team),
-    ...(toDebrief ? { debrief: { mission: firstCycleOf(toDebrief), title: missionTitle(toDebrief), questions: questionsFor(campaign.profileId, missionBuiltTo(toDebrief, sources.items)).filter((q) => !q.gameMasterOnly), things: DESTROYED_THINGS, hows: Object.entries(HOW_WORDS).map(([id, label]) => ({ id, label })) } } : {})
+    ...(toDebrief ? { debrief: { mission: firstCycleOf(toDebrief), title: missionTitle(toDebrief), questions: questionsFor(campaign.profileId, missionTypesBuiltTo(toDebrief, sources.items)).filter((q) => !q.gameMasterOnly), things: DESTROYED_THINGS, hows: Object.entries(HOW_WORDS).map(([id, label]) => ({ id, label })) } } : {})
   }
 }
 

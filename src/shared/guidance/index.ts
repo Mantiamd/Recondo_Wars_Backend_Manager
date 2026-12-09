@@ -40,6 +40,16 @@ export interface CallOutGuidance {
   situation: string
 }
 
+// Follow-ons (the user's choice of 8 December 2026): a new task given to a team in the field during a night out, for
+// the next day of the same mission, with a FRAGO. Besides a plan step or the game master's hand, the staff give one now
+// and then, about one night out in `oneIn` (a tendency the AI judges), within `withinKm` of the team's tasks (checked
+// by the app).
+export interface FollowOnGuidance {
+  about: string
+  oneIn: number
+  withinKm: number
+}
+
 // A patrol with no lead or tasking behind it (the user, 2026-12-04): the team goes out to look at an area, and the
 // game master places what the team may come upon, to be observed and reported in the debrief.
 export const PATROL = 'patrol'
@@ -69,8 +79,10 @@ export interface BriefingGuidance {
   rules: { maxActive: number; leadLifetimeCycles: number | null; minOnOffer?: number }
   guidance: string[]
   // The form of the order the team is given before a mission, as that unit wrote it in the period.
-  order: OrderFormat
+  // The order, and the FRAGO sent with a follow-on, which gives only what changed.
+  order: OrderFormat & { frago?: OrderFormat }
   callOut?: CallOutGuidance
+  followOn?: FollowOnGuidance
 }
 
 export interface OrderFormat {

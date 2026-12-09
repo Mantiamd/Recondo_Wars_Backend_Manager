@@ -58,6 +58,19 @@ export interface MissionInstruction {
   // a Kit Carson informant. Their name, face and voice are in the instruction's own settings; this remembers who
   // each one is in the campaign. Never sent to the game.
   people?: CastPerson[]
+  // A task drafted for a follow-on given in the field (briefing.ts `MissionItem.followOn`), by the follow-on's id: it
+  // is judged with that follow-on, not with the mission's own tasking. Set by the app, never by the planner. Never
+  // sent to the game.
+  followOn?: number
+}
+
+// A fragmentary order: what the TOC sent the team in the field with a follow-on, for the next day. The order itself
+// (Mission.brief) stands; this adds to it.
+export interface Frago {
+  // The follow-on it gives (MissionItem id) and the day it is for.
+  item: number
+  day: number
+  brief: MissionBrief
 }
 
 export interface Mission {
@@ -77,6 +90,11 @@ export interface Mission {
   concept?: string
   // The mission brief written for the players. It is not part of what is sent to the game.
   brief?: MissionBrief
+  // The FRAGOs the team was sent in the field, oldest first, kept across the days. Shown to the players beside the order.
+  fragos?: Frago[]
+  // The day the staff were last asked whether to give the team a follow-on during the night before it, so a resumed
+  // night out does not ask (or pay) again.
+  followOnAsked?: number
   instructions: MissionInstruction[]
   // Settings sections written with the mission. Only the ones in WRITABLE_SECTIONS are ever written.
   sections: Record<string, Record<string, SettingValue>>
@@ -296,7 +314,7 @@ export function nextDay(mission: Mission, doc: ExportDocument | undefined, cycle
   const emplaced = emplacedFrom(doc)
   // Likewise the RON saves: only the ones made that day are in its export, and RW_2 never exports a save again.
   const ronSaves = ronSavesFrom(doc)
-  const { issuedAt: _i, resultsAt: _r, closedAt: _c, ron: _ron, unfinished: _u, nightWorked: _n, emplaced: _e, ronSaves: _s, sensors: _sn, spawns: _sp, ...rest } = mission
+  const { issuedAt: _i, resultsAt: _r, closedAt: _c, ron: _ron, unfinished: _u, nightWorked: _n, emplaced: _e, ronSaves: _s, sensors: _sn, spawns: _sp, followOnAsked: _f, ...rest } = mission
   return withWeather({ ...rest, cycle, status: 'draft', day: dayOf(mission) + 1, firstCycle: firstCycleOf(mission), notes: '', instructions, ...(emplaced ? { emplaced } : {}), ...(ronSaves ? { ronSaves } : {}), ...(night ? { time: night.time, nightHours: night.hours } : {}) }, night?.time)
 }
 
@@ -627,7 +645,7 @@ export function cleanMission(value: unknown, cycle: number): Mission | undefined
       const [face, name, role] = [text(q.face, 80), text(q.name, 120), text(q.role ?? '', 120)]
       return face && name && role !== undefined && CAST_AS.includes(q.as as CastPerson['as']) ? [{ face, name, role, as: q.as as CastPerson['as'] }] : []
     })
-    instructions.push({ type, id: id.trim(), label: label.trim(), entity: (raw.entity as number | null | undefined) ?? null, faction, tier, grid: grid.trim(), overrides, extra: extra as Record<string, string>, ...(note ? { note } : {}), ...(composition ? { composition } : {}), ...(raw.scenery === true ? { scenery: true } : {}), ...(raw.hunted === true ? { hunted: true } : {}), ...(people.length > 0 ? { people } : {}) })
+    instructions.push({ type, id: id.trim(), label: label.trim(), entity: (raw.entity as number | null | undefined) ?? null, faction, tier, grid: grid.trim(), overrides, extra: extra as Record<string, string>, ...(note ? { note } : {}), ...(composition ? { composition } : {}), ...(raw.scenery === true ? { scenery: true } : {}), ...(raw.hunted === true ? { hunted: true } : {}), ...(people.length > 0 ? { people } : {}), ...(Number.isInteger(raw.followOn) && (raw.followOn as number) > 0 ? { followOn: raw.followOn as number } : {}) })
   }
   const sections: Record<string, Record<string, SettingValue>> = {}
   for (const [name, raw] of Object.entries((v.sections ?? {}) as Record<string, unknown>)) {

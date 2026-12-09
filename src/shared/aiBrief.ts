@@ -132,6 +132,46 @@ export function writeOpordRequest(input: BriefInput): AiRequest {
   return { job: 'writeOpord', system: prompts.writeOpord.system.join('\n'), user: `Write the ${guidance.order.document} for cycle ${mission.cycle}.\n\n${JSON.stringify(view, null, 1)}`, schema: orderSchema(guidance.order) }
 }
 
+// The FRAGO sent with a follow-on (step 5 of docs/CAMPAIGN_PLAN_PROPOSAL.md): what has changed since the order the
+// team went out with. The same players' picture as the order and nothing more: the order itself, the follow-on, and
+// only the tasks drafted for it (MissionInstruction.followOn). Never the enemy, the guidance, the concept or the
+// director's notes of the order (tests/followOns.test.ts).
+export function writeFragoRequest(input: BriefInput & { followOn: MissionItem }): AiRequest {
+  const { mission, state, profile, guidance, followOn } = input
+  const form = guidance.order.frago ?? guidance.order
+  const onMap = (map: unknown) => typeof map === 'string' && (map === '' || map.toLowerCase() === mission.map.toLowerCase())
+  const behind = new Set(followOn.basis ?? [])
+  const reports = [...input.reports].sort((a, b) => b.id - a.id).filter((r, i) => i < 10 || behind.has(r.id))
+  const view = {
+    unit: { name: profile.terms.force, team: profile.terms.team, base: profile.terms.base, briefingOfficer: profile.briefer.fullTitle },
+    theOrder: { document: form.document, issuedBy: form.issuedBy, heading: form.heading, paragraphs: form.paragraphs.map((p) => ({ heading: p.heading, covers: p.covers })), styleAndTerms: form.style },
+    campaign: input.campaign.name,
+    dateAndTime: formatGameTime(input.campaign.gameTime),
+    map: mapLabel(mission.map),
+    missionTitle: mission.title,
+    tomorrowIsDay: mission.day ?? 2,
+    operatingArea: operatingArea(mission) ?? 'not set',
+    theOrderItWentOutWith: mission.brief ? { title: mission.brief.title, sections: mission.brief.sections } : 'not written',
+    ...(mission.fragos?.some((f) => f.item !== followOn.id) ? { fragosSentBefore: mission.fragos.filter((f) => f.item !== followOn.id).map((f) => ({ title: f.brief.title, sections: f.brief.sections })) } : {}),
+    theFollowOn: { type: choiceLabel(guidance.missionTypes, followOn.missionType), target: followOn.target, grid: followOn.grid, summary: followOn.summary },
+    whatTheTeamIsSentToDo: mission.instructions
+      .filter((i) => i.followOn === followOn.id && isPlayerTask(i))
+      .map((i) => ({ task: playerTask(i)!, what: systemFor('instruction', i.type)?.label ?? i.type, name: i.label, grid: i.hunted ? '' : (normalizeGrid(i.grid) ?? ''), ...whoOf(i) })),
+    friendly: {
+      ...(mission.team !== undefined && find(state, 'team', mission.team) ? { theTeamInTheField: nameOf('team', find(state, 'team', mission.team)!.values) } : {}),
+      people: state.person.filter((p) => mission.party?.includes(p.id)).map((p) => ({ name: p.values.name, rank: p.values.rank, role: p.values.role })),
+      basesAndAssets: state.entity.filter((e) => e.values.side === 'blufor' && onMap(e.values.map)).map((e) => ({ name: e.values.name, kind: e.values.kind, grid: e.values.grid, status: e.values.status }))
+    },
+    whatWeBelieve: state.knowledge
+      .filter((k) => k.values.side === 'blufor' && k.values.status !== 'superseded')
+      .map((k) => ({ belief: k.values.belief, status: k.values.status, source: k.values.source })),
+    intelReports: reports.map((r) => ({ ...(behind.has(r.id) ? { behindTheFollowOn: true } : {}), ...(r.gameTime ? { filed: formatGameTime(r.gameTime) } : {}), source: choiceLabel(guidance.intelSources, r.source), grade: `${r.reliability}-${r.credibility}`, grid: r.grid, subject: r.subject, body: r.body })),
+    rulesFromTheCampaignAuthor: [...guidance.guidance, ...(input.rules ?? [])],
+    ...ideasView(input.ideas)
+  }
+  return { job: 'writeFrago', system: [...prompts.writeOpord.system.slice(0, -1), ...prompts.writeFrago.system].join('\n'), user: `Write the ${form.document} for day ${mission.day ?? 2} of the mission.\n\n${JSON.stringify(view, null, 1)}`, schema: orderSchema(form) }
+}
+
 export function readBrief(text: string, now: Date, order: OrderFormat): MissionBrief | undefined {
   try {
     const v = JSON.parse(text) as Record<string, unknown>

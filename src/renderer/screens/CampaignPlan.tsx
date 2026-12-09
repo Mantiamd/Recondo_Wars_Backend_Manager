@@ -166,6 +166,7 @@ export function CampaignPlanScreen({ campaign }: { campaign: CampaignSummary }) 
                   {typeLabel(s.missionType)}: {s.about}
                   {s.map ? ` (${mapLabel(s.map)}${s.grid ? ` ${s.grid}` : ''})` : ''}
                   {s.session ? `, not before session ${s.session}` : ''}
+                  {s.duringRon ? ', given in the field during the night out of the step before' : ''}
                 </li>
               ))}
             </ol>
@@ -278,6 +279,11 @@ export function CampaignPlanScreen({ campaign }: { campaign: CampaignSummary }) 
                 <input type="number" min={1} max={PLAN_LIMITS.sessions} value={step.session ?? ''} onChange={(e) => setStep(i, { session: e.target.value ? Number(e.target.value) : undefined })} />
               </label>
             </div>
+            {i > 0 && (
+              <label title="When the step before goes out and the team remains overnight, this is sent to them in the field as a FRAGO for the next day. If they come home instead, it comes as the next session's mission.">
+                <input type="checkbox" checked={step.duringRon === true} onChange={(e) => setStep(i, { duringRon: e.target.checked || undefined })} /> Give it during the night out of the step before (a FRAGO)
+              </label>
+            )}
             <label className="field">
               <span>What it is about</span>
               <textarea rows={2} maxLength={PLAN_LIMITS.about} value={step.about} placeholder="For example: watch and report vehicle traffic on the main supply route through the valley." onChange={(e) => setStep(i, { about: e.target.value })} />

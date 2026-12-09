@@ -1,6 +1,7 @@
 import type { DatabaseSync } from 'node:sqlite'
 import type { AiSettings } from '../shared/ai'
-import { readBrief, writeOpordRequest } from '../shared/aiBrief'
+import { readBrief, writeFragoRequest, writeOpordRequest } from '../shared/aiBrief'
+import { followOnRequest, metresFromTheTeam, readFollowOn, shownReports, stepAsFollowOn, toFollowOn } from '../shared/aiFollowOn'
 import { draftPlanRequest, MAX_PLAN_WORDS, planFromDraft, readPlanDraft } from '../shared/aiPlan'
 import { checkCharacters, cleanEnemyOrders, cleanStoryEdit, opforStoryOf, type StoryEditResult, gmStoryOf, journalOf, playerStoryOf, readBackstory, readDigest, readJournal, recordOf, writeBackstoryRequest, writeDigestRequest, writeJournalRequest, type CampaignRecord, type Journal, type NewStoryEntry } from '../shared/aiStory'
 import { firstCycleOf } from '../shared/mission'
@@ -30,8 +31,8 @@ import {
   type RunStatus
 } from '../shared/aiJobs'
 import { advanceWorldRequest, askAgainForChoice, askAgainForWork, findOpportunitiesRequest, matchNewBasis, newBasisOf, planStepOf, replacedItem, opforTurnRequest, readOpforTurn, readOpportunities, toItem, toReport, type OpportunitiesReply, type WorldInput } from '../shared/aiWorld'
-import { callOutOf, isLiveItem, isOrdinary, prepareCallOut, prepareMission, prepareReport, forTeam, onMap } from '../shared/briefing'
-import { choiceLabel, getGuidance, isPatrol } from '../shared/guidance'
+import { callOutOf, followOnFor, isLiveItem, isOrdinary, prepareCallOut, prepareMission, prepareReport, forTeam, onMap, type MissionItem } from '../shared/briefing'
+import { choiceLabel, getGuidance, isPatrol, missionTypesFor } from '../shared/guidance'
 import { dayOf, hoursBetween, RON_HOURS, type Mission } from '../shared/mission'
 import { forbiddenSystems, isObjective, taskType, tooCloseToOtherTeams } from '../shared/rules'
 import { CALL_OUT_TEST_KEY, callOutRequest, readCallOut, toCallOut } from '../shared/aiCallOut'
@@ -606,6 +607,128 @@ export class AiService {
     }
   }
 
+  // During a night out (remainOvernight): the briefing officer's staff judge whether the team in the field is given a
+  // follow-on for its next day (the user's choices of 8 December 2026). The campaign plan's step due tonight must be
+  // given; otherwise one now and then. Asked once a night: a "no" is remembered, so it is not paid for again.
+  async followOn(campaignId: string, now = new Date()): Promise<AiResult> {
+    const campaign = this.campaigns.get(campaignId)
+    if (!campaign) return fail('That campaign was not found.')
+    const guidance = getGuidance(campaign.profileId)
+    const due = this.missions.followOnDue(campaignId)
+    if (!guidance.followOn || !due) return this.done(campaignId)
+    const offered = missionTypesFor(guidance, this.campaigns.assets(campaignId))
+    if (offered.length === 0) {
+      this.missions.markFollowOnAsked(campaignId, now)
+      return this.done(campaignId)
+    }
+    const blocked = this.blocked(campaignId)
+    if (blocked) return fail(blocked)
+    const { mission, step } = due
+    const have = this.briefing.get(campaignId)
+    const shown = shownReports(have.reports, mission.map)
+    const time = this.clock(campaignId, campaign)
+    this.running.add(campaignId)
+    try {
+      const request = followOnRequest({
+        campaign: { name: campaign.name, gameTime: time },
+        profile: getProfile(campaign.profileId),
+        guidance,
+        mission,
+        state: this.scoped(campaignId, mission.map, now).state,
+        reports: shown,
+        items: have.missions.filter((m) => forTeam(m, mission.team)),
+        offered,
+        ...(due.soFar ? { yesterday: due.soFar } : {}),
+        nights: due.nights,
+        given: due.given,
+        ...(step ? { step } : {}),
+        rules: ruleTexts(campaign.profileId, 'bluforToc', ruleContext(time, [mission.map])),
+        ideas: ideaTexts(campaign.profileId, 'bluforToc', { job: 'followOn', when: ruleContext(time, [mission.map]) })
+      })
+      const asked = await this.ask(campaign, request, readFollowOn, (v) => (v.give ? `A follow-on: ${v.target}.` : 'No follow-on.'), now)
+      if (!asked.ok) return fail(asked.message)
+      this.missions.markFollowOnAsked(campaignId, now)
+      // The plan's step is given as it stands when the staff would not give it.
+      const answer = asked.value.give ? asked.value : step ? stepAsFollowOn(step) : undefined
+      if (!answer) return this.done(campaignId, `No follow-on tonight (about ${formatCost(asked.cost)}).`)
+      // A plan step keeps its own type, and its own grid when it has one: the game master chose it, so it is not
+      // measured. Any other grid is measured from the team's tasks (or its own tasking's grid).
+      const anchors = have.missions.filter((m) => isOrdinary(m) && forTeam(m, mission.team) && (m.status === 'accepted' || isLiveItem(m, firstCycleOf(mission))) && m.grid).map((m) => m.grid!)
+      const problemOf = (candidate: typeof item): string | undefined => {
+        const far = candidate.grid && !step?.grid ? metresFromTheTeam(candidate.grid, mission, anchors) : undefined
+        const checked = this.missions.giveFollowOn(campaignId, candidate, now, true)
+        if (!checked.ok) return checked.message
+        return far !== undefined && far > guidance.followOn!.withinKm * 1000 ? `It is ${(far / 1000).toFixed(1)} km from the team's nearest task, more than the ${guidance.followOn!.withinKm} km a team in the field can be sent.` : undefined
+      }
+      let item = toFollowOn(step && !asked.value.give ? answer : { ...answer, missionType: step?.missionType ?? answer.missionType, grid: step?.grid ?? answer.grid }, mission, shown, step)
+      let problem = problemOf(item)
+      let reason = asked.value.reason
+      // A plan step due tonight must be given: when the staff's own version of it cannot be, the step goes as it stands.
+      if (problem && step && asked.value.give) {
+        const asPlanned = toFollowOn(stepAsFollowOn(step), mission, shown, step)
+        const plannedProblem = problemOf(asPlanned)
+        if (!plannedProblem) {
+          reason = `The campaign plan's step, as it stands (the staff's version could not be given: ${problem})`.slice(0, 500)
+          item = asPlanned
+          problem = undefined
+        }
+      }
+      this.propose(campaign, asked.runId, 'followOn', [{ change: { op: 'lead', item }, summary: `Follow-on: ${item.target}`, reason, problem }], now)
+      return this.done(campaignId, `The team in the field was given a follow-on (about ${formatCost(asked.cost)}).`)
+    } finally {
+      this.running.delete(campaignId)
+    }
+  }
+
+  // The follow-on for the day in hand still waiting for its FRAGO: given, a task placed for it, and none written.
+  private fragoDue(campaignId: string): { mission: Mission; item: MissionItem } | undefined {
+    const mission = this.missions.view(campaignId)?.mission
+    if (!mission || mission.status !== 'draft' || dayOf(mission) < 2) return undefined
+    const item = followOnFor(this.briefing.get(campaignId).missions, mission)
+    if (!item || !mission.instructions.some((i) => i.followOn === item.id) || mission.fragos?.some((f) => f.item === item.id)) return undefined
+    return { mission, item }
+  }
+
+  // The FRAGO sent with a follow-on, in the briefing officer's voice, from the players' picture only.
+  async writeFrago(campaignId: string, now = new Date()): Promise<AiResult> {
+    const campaign = this.campaigns.get(campaignId)
+    if (!campaign) return fail('That campaign was not found.')
+    const blocked = this.blocked(campaignId)
+    if (blocked) return fail(blocked)
+    const mission = this.missions.view(campaignId)?.mission
+    if (!mission) return fail('That campaign was not found.')
+    const item = dayOf(mission) > 1 ? followOnFor(this.briefing.get(campaignId).missions, mission) : undefined
+    if (!item) return fail('The team has no follow-on for this day.')
+    if (!mission.instructions.some((i) => i.followOn === item.id)) return fail('No task has been placed for the follow-on yet, so there is nothing for the FRAGO to give.')
+    const have = this.briefing.get(campaignId)
+    const time = this.clock(campaignId, campaign)
+    this.running.add(campaignId)
+    try {
+      const guidance = getGuidance(campaign.profileId)
+      const request = writeFragoRequest({
+        campaign: { name: campaign.name, cycle: mission.cycle, gameTime: time },
+        profile: getProfile(campaign.profileId),
+        guidance,
+        mission,
+        state: this.scoped(campaignId, mission.map, now).state,
+        reports: have.reports,
+        items: have.missions.filter((m) => forTeam(m, mission.team)),
+        places: placesForAi(mission.map, this.maps.get(mission.map)?.places ?? [], { forPlayers: true }),
+        rules: ruleTexts(campaign.profileId, 'bluforToc', ruleContext(time, [mission.map])),
+        ideas: ideaTexts(campaign.profileId, 'bluforToc', { job: 'writeOpord', when: ruleContext(time, [mission.map]) }),
+        followOn: item
+      })
+      const form = guidance.order.frago ?? guidance.order
+      const asked = await this.ask(campaign, request, (text) => readBrief(text, now, form), (brief) => brief.sections.find((s) => s.heading.startsWith('2.'))?.body ?? brief.title, now)
+      if (!asked.ok) return fail(asked.message)
+      const kept = this.missions.keepFrago(campaignId, item.id, asked.value, now)
+      if (!kept.ok) return fail(`The FRAGO was written but could not be kept: ${kept.message}`)
+      return this.done(campaignId, `The FRAGO is written (about ${formatCost(asked.cost)}).`)
+    } finally {
+      this.running.delete(campaignId)
+    }
+  }
+
   // What the people supporting the team from outside it reported during one cycle.
   private enablerReports(campaignId: string, campaign: CampaignSummary, cycle: number): { source: string; grade: string; grid?: string; subject: string; body: string }[] {
     const guidance = getGuidance(campaign.profileId)
@@ -643,6 +766,8 @@ export class AiService {
         notReady,
         // Nothing is due before the first mission: the world has only just been laid out.
         worldDue: (campaign.cycle > 0 && (advancedTo === undefined || hoursBetween(advancedTo, campaign.gameTime) > 0)) || this.nightDue(campaignId) !== undefined,
+        followOnDue: getGuidance(campaign.profileId).followOn !== undefined && this.missions.followOnDue(campaignId) !== undefined,
+        fragoDue: this.fragoDue(campaignId) !== undefined,
         model: this.access.settings().model,
         runs,
         proposals,
@@ -795,6 +920,10 @@ export class AiService {
     // A call-out replaces the planned mission: the planner is given it alone. A patrol has no lead or tasking behind it.
     const callOut = callOutOf(briefing.missions, mission)
     const openItems = callOut ? [callOut] : isPatrol(mission) ? [] : selected.length > 0 ? selected : live
+    // A follow-on given in the field for this day, while no task has been placed for it (a rerun never adds it twice).
+    const followOn = dayOf(mission) > 1 ? followOnFor(briefing.missions, mission) : undefined
+    const followOnAbout = followOn?.planStep !== undefined ? this.plan(campaignId)?.steps.find((s) => s.id === followOn.planStep)?.about : undefined
+    const followOnToday = followOn && !mission.instructions.some((i) => i.followOn === followOn.id) ? { item: followOn, ...(followOnAbout ? { about: followOnAbout } : {}) } : undefined
     const map = this.maps.get(mission.map)
     if (!map) return fail(`The AI places things from map data, and ${mission.map} is not in the Map Library yet. Import its Map Index first.`)
     const before = this.view(campaignId)!
@@ -819,6 +948,7 @@ export class AiService {
       ideas: ideaTexts(campaign.profileId, 'gameMaster', { job: 'draftMission', standAlone: campaign.kind === 'single', when: ruleContext(this.clock(campaignId, campaign), [mission.map]) }),
       items: openItems,
       ...planStepsOf(openItems, this.plan(campaignId)),
+      ...(followOnToday ? { followOnToday } : {}),
       ...(this.plan(campaignId) && Object.keys(this.plan(campaignId)!.settings).length > 0 ? { campaignSettings: this.plan(campaignId)!.settings } : {}),
       reports: briefing.reports,
       history,
@@ -890,6 +1020,7 @@ export class AiService {
       if (!saved.ok) return fail(`The AI's draft could not be saved: ${saved.message}`)
       this.world.note(campaignId, `The AI drafted the mission for cycle ${mission.cycle}: ${drafted.instructions.length} instructions (about ${formatCost(cost)}).`, { actor: 'llm' }, now)
       const added = drafted.instructions.length - (dayOf(mission) > 1 ? mission.instructions.length : 0)
+      const unplaced = followOnToday && !saved.mission.instructions.some((i) => i.followOn === followOnToday.item.id) ? ['No task was placed for the follow-on; place one by hand, or it is not played.'] : []
       const problems = saved.issues.filter((i) => i.level === 'error').length
       const broken = saved.issues.filter((i) => i.level === 'warning' && i.message.includes('ule')).length
       return this.done(
@@ -898,6 +1029,7 @@ export class AiService {
           dayOf(mission) > 1 ? `The AI added ${added} instructions for day ${dayOf(mission)} for about ${formatCost(cost)}.` : `The AI drafted ${drafted.instructions.length} instructions for about ${formatCost(cost)}.`,
           problems > 0 ? `${problems} need fixing before the mission can be sent; they are listed under Check and send.` : 'Review them, change what you like, then write the file.',
           ...(broken > 0 ? [`${broken} of your rules are not met; see Check and send.`] : []),
+          ...unplaced,
           ...dropped
         ].join(' ')
       )
@@ -1183,6 +1315,7 @@ export class AiService {
     if (proposal.status !== 'pending') return fail('That proposal has already been decided.')
     const why = typeof note === 'string' ? note.trim().slice(0, 500) : ''
     let eventId: number | null = null
+    let afterNote: string | undefined
     if (approve === true) {
       if (proposal.problem) return fail(`This proposal cannot be applied: ${proposal.problem}`)
       const change = proposal.change
@@ -1200,6 +1333,16 @@ export class AiService {
           const checked = prepareReport(change.report, campaign, now, this.clock(campaignId, campaign))
           if ('problem' in checked) return fail(checked.problem)
           this.briefing.addReport(campaignId, checked.value)
+        } else if (change.item.followOn) {
+          // A follow-on goes to the team in the field, through the same check as the game master's own; one for a day
+          // that has since gone to the game is refused.
+          const given = this.missions.giveFollowOn(campaignId, change.item, now)
+          if (!given.ok) return fail(given.message)
+          // Approved by hand after the night's draft, it has no task yet: say so, or it is withdrawn when the day goes out.
+          const mission = this.missions.view(campaignId)?.mission
+          if (mission && !mission.instructions.some((i) => i.followOn !== undefined && followOnFor(this.briefing.get(campaignId).missions, mission)?.id === i.followOn)) {
+            afterNote = 'The follow-on is given, but no task is placed for it yet: run the mission draft again or place one in the Mission Builder, then write the FRAGO. Without a task it is withdrawn when the day goes out.'
+          }
         } else if (change.item.callOut) {
           // A call-out needs no room and replaces nothing: it waits for the team in the S-3 Shop.
           const checked = prepareCallOut(change.item, campaign, this.briefing.get(campaignId).missions, now)
@@ -1227,7 +1370,7 @@ export class AiService {
     )
     // An enemy that moved past one of the players' sensors is picked up at once.
     if (eventId !== null) this.sensors.sweep(campaignId, now)
-    return this.done(campaignId)
+    return this.done(campaignId, afterNote)
   }
 
   // Running straight through (decision B19): the user plays in the missions and must not read the game master's

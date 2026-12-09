@@ -289,6 +289,18 @@
       "text": "An order for a call-out is written in a hurry for an emergency: short, to the point, with what the TOC knows of the situation now and nothing it does not. For a mortar hunt give the suspected area, never a firing point, and say the team must find the tube."
     },
     {
+      "id": "follow-on-toc",
+      "scope": "overall",
+      "role": "bluforToc",
+      "text": "A follow-on given to a team in the field is a FRAGO for its next day: a task a team already out can do in a day from where it lay up, on what it carries, near its own tasks. Give one seldom, and never pile one on a team whose own tasks are not done; its FRAGO says only what has changed."
+    },
+    {
+      "id": "follow-on-planner",
+      "scope": "overall",
+      "role": "gameMaster",
+      "text": "When a day of a mission comes with a follow-on (followOnToday), place its one objective within reach of where the team lay up, near the grid the follow-on gives, with what the enemy really has around it; the follow-on is the team's only new task that day."
+    },
+    {
       "id": "sog-bright-light-crew-toc",
       "scope": "sog",
       "role": "bluforToc",

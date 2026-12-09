@@ -25,7 +25,7 @@ import { campaignChanged } from '../Guide'
 import { BUTTONS } from '../../shared/guide'
 import { EvaluateResults } from './AiScreens'
 import { despawnWords } from '../../shared/rw2/spawnLines'
-import { BriefPanel } from './Brief'
+import { BriefPanel, FollowOnPanel } from './Brief'
 import { Busy } from '../Hourglass'
 
 // Operations: one cycle of the campaign, start to finish. Build the mission and write rw_import.txt, play it in
@@ -620,6 +620,20 @@ export function Operations({ campaign, profile, onCampaign }: { campaign: Campai
         profile={profile}
         mission={view.mission}
         photos={view.photos}
+        beforeWriting={async () => !dirty || take(await window.rwbm.saveMission(campaign.id, draft))}
+        reload={async () => {
+          const loaded = await window.rwbm.mission(campaign.id)
+          if (!loaded) return
+          setView(loaded)
+          setDraft(loaded.mission)
+          setDirty(false)
+          campaignChanged()
+        }}
+      />
+
+      <FollowOnPanel
+        campaign={campaign}
+        mission={view.mission}
         beforeWriting={async () => !dirty || take(await window.rwbm.saveMission(campaign.id, draft))}
         reload={async () => {
           const loaded = await window.rwbm.mission(campaign.id)
