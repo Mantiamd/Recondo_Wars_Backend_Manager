@@ -214,10 +214,12 @@
     "staticDefense": {
       "standsFor": "Anti-aircraft guns. That is the point of the system: crewed light AA guns that defend the area against American aircraft.",
       "use": "In nearly every mission: one or two guns in every 1 km square within 2 km of the objectives, and no more than 12 guns in a mission.",
-      "notes": "Place them in pairs within 200 m of each other, 100 m to 2 km from the objectives. Use them often. All the guns of a mission go in one Static Defense instruction, one site per gun. The two guns of a pair are always the same calibre; the app chooses them.",
+      "notes": "Place them in pairs within 200 m of each other, 100 m to 2 km from the objectives. Use them often. The guns of a mission go in one Static Defense instruction, one site per gun (in a MACV-SOG campaign, a second one may add the guns that come up once the team is detected). The two guns of a pair are always the same calibre; the app chooses them.",
       "enemyKnows": "Your anti-aircraft guns deter American air power.",
-      "seal": "The guns appear only once the team is detected, so place each at least 300 m from every objective; none may appear out of thin air in front of the players.",
-      "settings": { "sog": { "spawnMode": "timer", "spawnDelay": 0 }, "seal": { "spawnMode": "detected", "safetyRadius": 200 } }
+      "seal": "The guns appear only once the team is detected, so place each at least 300 m from every objective; none may appear out of thin air in front of the players. Place each within 2 km of enemy troops (a patrol, camp or other site with men), since only an enemy within 2 km of a gun brings it up.",
+      "sog": "The first Static Defense instruction is the AA already manned when the team goes in. A second Static Defense instruction may supplement it: guns that come up only once the team is detected, as the enemy reinforces the area. Place those each at least 300 m from every objective and within 2 km of enemy troops (a patrol, camp or other site with men), since only an enemy within 2 km of a gun brings it up. The 12-gun limit counts both instructions.",
+      "settings": { "sog": { "spawnMode": "timer", "spawnDelay": 0 }, "seal": { "spawnMode": "detected", "safetyRadius": 200 } },
+      "supplement": { "sog": { "spawnMode": "detected", "safetyRadius": 200 } }
     },
     "covertDisguise": { "manualOnly": true },
     "aiCrew": { "manualOnly": true },

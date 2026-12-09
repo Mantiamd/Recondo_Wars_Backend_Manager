@@ -19,7 +19,7 @@ import { acrossTheEdges, joinedMapsView } from './mapLayout'
 import prompts from './prompts.json'
 import { normalizeGrid } from './rw2/contract'
 import { systemFor, type SettingValue } from './rw2/registry'
-import { authorSettings, guidanceFor } from './systemGuidance'
+import { authorSettings, guidanceFor, supplementSettings } from './systemGuidance'
 import { aaGunsOf, gunSites, STATIC_DEFENSE } from './staticDefense'
 import { castView, withDraft, type CastEntry } from './cast'
 import { answerSchema, answersOf, answersView, applyAnswers, conversationOf, type DraftedAnswers, type DraftedInformant, type DraftedStage } from './answers'
@@ -846,6 +846,8 @@ export function draftToMission(reply: DraftReply, current: Mission, assets: Camp
   const cast = continuing ? options.cast : withDraft(options.cast ?? new Map(), current.instructions, current.cycle)
   // The players' bases on this map: nothing of the enemy is placed within the rule's distance (homeBases.ts).
   const bases = history?.bases ?? []
+  // Static Defense instructions built from this answer: a later one takes the author's supplement settings.
+  let gunGroups = 0
   for (const drafted of reply.instructions) {
     const name = drafted.name?.trim() || drafted.system
     if (!allowed.some((s) => s.id === drafted.system)) {
@@ -940,7 +942,7 @@ export function draftToMission(reply: DraftReply, current: Mission, assets: Camp
         label: name.slice(0, 120),
         grid: '',
         entity: find(state, 'entity', drafted.entityId) ? drafted.entityId : null,
-        overrides: { ...made.overrides, ...author(type) },
+        overrides: { ...made.overrides, ...author(type), ...(gunGroups++ > 0 ? (supplementSettings(type, profileId) ?? {}) : {}) },
         extra: { ...made.extra, sites },
         note: drafted.reason.trim()
       })

@@ -25,6 +25,9 @@ export interface SystemGuidance {
   sog?: string
   seal?: string
   settings?: Scoped<Record<string, SettingValue>>
+  // Settings over those for every instruction of the system after the mission's first (Static Defense in MACV-SOG:
+  // the guns that come up once the team is detected, supplementing the AA already manned).
+  supplement?: Scoped<Record<string, SettingValue>>
   // Placed by the user by hand; the AI never uses it.
   manualOnly?: boolean
 }
@@ -53,6 +56,14 @@ export function guidanceFor(id: string, profileId?: ProfileId): Record<string, s
 export function authorSettings(id: string, profileId?: ProfileId): Record<string, SettingValue> {
   const s = SYSTEM_GUIDANCE[id]?.settings
   return { ...(s?.overall ?? {}), ...((profileId && s?.[profileId]) || {}) }
+}
+
+// The settings the author wants on a later instruction of this system in one mission, over authorSettings; undefined
+// when the system has none for this profile, so a later one is built like the first.
+export function supplementSettings(id: string, profileId?: ProfileId): Record<string, SettingValue> | undefined {
+  const s = SYSTEM_GUIDANCE[id]?.supplement
+  if (!s?.overall && !(profileId && s?.[profileId])) return undefined
+  return { ...(s.overall ?? {}), ...((profileId && s[profileId]) || {}) }
 }
 
 // Systems no campaign of this profile ever uses: those the user places by hand, those the app leaves out, and

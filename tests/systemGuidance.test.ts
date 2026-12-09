@@ -23,7 +23,7 @@ describe('the author’s guidance on the RW_2 systems', () => {
   it('sets only settings the system has, to values the mod allows', () => {
     for (const [id, g] of Object.entries(SYSTEM_GUIDANCE)) {
       const system = REGISTRY.systems.find((s) => s.id === id)!
-      for (const values of Object.values(g.settings ?? {})) {
+      for (const values of [...Object.values(g.settings ?? {}), ...Object.values(g.supplement ?? {})]) {
         for (const [key, value] of Object.entries(values ?? {})) {
           const setting = system.settings.find((s) => s.key === key)
           expect(setting, `${id}.${key}`).toBeDefined()
@@ -50,6 +50,19 @@ describe('the author’s guidance on the RW_2 systems', () => {
     expect(authorSettings('staticDefense', 'seal')).toEqual({ spawnMode: 'detected', safetyRadius: 200 })
     expect(authorSettings('convoy', 'seal')).toEqual({ spawnMode: 'timer', spawnDelay: 0 })
     expect(authorSettings('tracker', 'sog')).toEqual({})
+  })
+
+  it('in MACV-SOG a second Static Defense supplements the manned AA with guns that come up once the team is detected', () => {
+    const gun = (sites: string[]) => ({ system: 'staticDefense', name: 'AA', grid: sites[0]!, targetGrid: null, sites, faction: 'nva', tier: null, entityId: null, reason: 'r' })
+    const reply: DraftReply = { title: 'x', concept: 'y', instructions: [gun(['10000800', '10100800']), gun(['14000800', '14100800'])] }
+    const built = (profile: 'sog' | 'seal') => draftToMission(reply, emptyMission(2, 'rtbf_oscar_eight'), assets, emptyWorld(), profile).mission.instructions.filter((i) => i.type === 'staticDefense')
+    const [manned, supplement] = built('sog')
+    expect(manned!.overrides).toMatchObject({ spawnMode: 'timer', spawnDelay: 0 })
+    expect(supplement!.overrides).toMatchObject({ spawnMode: 'detected', safetyRadius: 200 })
+    // SEAL Teams has no supplement: every gun already waits on a detection.
+    expect(built('seal').map((i) => i.overrides.spawnMode)).toEqual(['detected', 'detected'])
+    // The planner is told.
+    expect(SYSTEM_GUIDANCE.staticDefense!.sog).toMatch(/second Static Defense/)
   })
 })
 

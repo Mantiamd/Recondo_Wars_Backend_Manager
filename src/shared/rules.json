@@ -169,7 +169,7 @@
       "id": "static-defense-detected-apart",
       "scope": "overall",
       "role": "gameMaster",
-      "text": "Static defense guns that appear only once the team is detected (as they do in a SEAL Teams campaign) must each be at least 300 metres from every objective, so that none appears out of thin air in front of the players.",
+      "text": "Static defense guns that appear only once the team is detected (all of them in a SEAL Teams campaign, the second Static Defense instruction in a MACV-SOG campaign) must each be at least 300 metres from every objective, so that none appears out of thin air in front of the players.",
       "enforce": {
         "near": {
           "systems": [

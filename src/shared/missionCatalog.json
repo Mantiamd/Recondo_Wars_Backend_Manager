@@ -60,7 +60,7 @@
     },
     {
       "id": "staticDefense",
-      "placement": "Anti-aircraft guns. Give no grid of its own: list every gun's grid in sites, one grid per gun, in pairs within 200 m of each other, each 100 m to 2 km from the objectives and in the open enough to fire at aircraft. Put all the mission's guns in one Static Defense instruction.",
+      "placement": "Anti-aircraft guns. Give no grid of its own: list every gun's grid in sites, one grid per gun, in pairs within 200 m of each other, each 100 m to 2 km from the objectives and in the open enough to fire at aircraft. Put all the mission's guns in one Static Defense instruction; in a MACV-SOG campaign a second one may hold the guns that come up once the team is detected (see its guidance).",
       "answers": [
         "sites"
       ]
