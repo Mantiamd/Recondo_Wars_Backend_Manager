@@ -1,6 +1,7 @@
 import type { DatabaseSync } from 'node:sqlite'
 import type { AiSettings } from '../shared/ai'
 import { readBrief, writeOpordRequest } from '../shared/aiBrief'
+import { draftPlanRequest, MAX_PLAN_WORDS, planFromDraft, readPlanDraft } from '../shared/aiPlan'
 import { checkCharacters, cleanEnemyOrders, cleanStoryEdit, opforStoryOf, type StoryEditResult, gmStoryOf, journalOf, playerStoryOf, readBackstory, readDigest, readJournal, recordOf, writeBackstoryRequest, writeDigestRequest, writeJournalRequest, type CampaignRecord, type Journal, type NewStoryEntry } from '../shared/aiStory'
 import { firstCycleOf } from '../shared/mission'
 import { StoryStore } from './storage/storyStore'
@@ -944,6 +945,44 @@ export class AiService {
       this.propose(campaign, asked.runId, 'setupCampaign', proposals, now)
       this.world.note(campaignId, `The AI proposed a starting picture for ${mapLabel(name)}: ${asked.value.areas.length} areas and ${asked.value.entities.length} enemy entities (about ${formatCost(asked.cost)}).`, { actor: 'llm' }, now)
       return this.done(campaignId, `The AI proposed ${asked.value.areas.length} areas and ${asked.value.entities.length} enemy entities for ${mapLabel(name)} (about ${formatCost(asked.cost)}). Approve the areas first, so the entities can be put in them.`)
+    } finally {
+      this.running.delete(campaignId)
+    }
+  }
+
+  // Drafts a campaign plan from the user's own words (docs/CAMPAIGN_PLAN_PROPOSAL.md, step 3). The draft is kept for the
+  // Campaign Plan screen, with everything it could not hold, and is never in force until the user saves it.
+  async draftPlan(campaignId: string, words: unknown, now = new Date()): Promise<AiResult> {
+    const campaign = this.campaigns.get(campaignId)
+    if (!campaign) return fail('That campaign was not found.')
+    if (campaign.kind === 'single') return fail('A single mission has no campaign plan.')
+    const text = typeof words === 'string' ? words.trim() : ''
+    if (!text) return fail('Describe the campaign you want first.')
+    if (text.length > MAX_PLAN_WORDS) return fail(`The description is too long (${MAX_PLAN_WORDS} characters at most).`)
+    const blocked = this.blocked(campaignId)
+    if (blocked) return fail(blocked)
+    const ctx = this.missions.planCheckContext(campaignId)!
+    const view = this.missions.plan(campaignId)
+    const current = view?.progress ? { plan: view.plan, progress: view.progress } : undefined
+
+    this.running.add(campaignId)
+    try {
+      const request = draftPlanRequest({
+        campaign: { name: campaign.name, gameTime: campaign.gameTime, blufor: getProfile(campaign.profileId).label, enemy: getAggressor(campaign.aggressorId).label, ...(this.missions.view(campaignId)?.endDate ? { endsOn: this.missions.view(campaignId)!.endDate } : {}) },
+        profileId: campaign.profileId,
+        maps: campaign.maps,
+        assets: this.campaigns.assets(campaignId)!,
+        words: text,
+        // The author's rules only: the plan's own directions are in the plan so far.
+        rules: ruleTexts(campaign.profileId, 'gameMaster', ruleContext(campaign.gameTime, campaign.maps)),
+        ...(current ? { current } : {})
+      })
+      const asked = await this.ask(campaign, request, readPlanDraft, (v) => v.summary, now)
+      if (!asked.ok) return fail(asked.message)
+      const { plan, notPossible } = planFromDraft(asked.value, ctx, current)
+      this.missions.keepPlanDraft(campaignId, { plan, notPossible, summary: asked.value.summary.trim(), words: text, at: now.toISOString() })
+      const left = notPossible.length > 0 ? ` ${notPossible.length === 1 ? 'One thing' : `${notPossible.length} things`} could not go in: see the list.` : ''
+      return this.done(campaignId, `The AI drafted a plan of ${plan.steps.length} step${plan.steps.length === 1 ? '' : 's'} (about ${formatCost(asked.cost)}). Look it over: nothing of it is used until you save it.${left}`)
     } finally {
       this.running.delete(campaignId)
     }

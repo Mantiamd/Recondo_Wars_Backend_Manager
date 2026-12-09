@@ -281,6 +281,7 @@ export function installBrowserPreview(): void {
     setCampaignEnd: async (id) => missionStep(id, () => {}),
     campaignPlan: async () => undefined,
     setCampaignPlan: async () => ({ ok: false, message: 'Not available in a browser preview: start the app with npm run dev.' }),
+    discardPlanDraft: async () => ({ ok: false, message: 'Not available in a browser preview: start the app with npm run dev.' }),
     setMissionParty: async (id, team, people, support = []) =>
       missionStep(id, (m) => {
         const { support: _old, ...rest } = m.mission
@@ -329,6 +330,7 @@ export function installBrowserPreview(): void {
     aiDraftMission: async () => ({ ok: false, message: 'Drafting needs map data and the model, so it is not available in a browser preview: start the app with npm run dev.' }),
     aiAdvanceWorld: async () => ({ ok: false, message: 'Advancing the world needs map data and the model, so it is not available in a browser preview: start the app with npm run dev.' }),
     aiFindOpportunities: async () => ({ ok: false, message: 'Not available in a browser preview: start the app with npm run dev.' }),
+    aiDraftPlan: async () => ({ ok: false, message: 'Drafting a plan needs the model, so it is not available in a browser preview: start the app with npm run dev.' }),
     aiWriteOpord: async () => ({ ok: false, message: 'Writing the brief needs the model, so it is not available in a browser preview: start the app with npm run dev.' }),
     aiSetupCampaign: async () => ({ ok: false, message: 'Setting up the world needs map data and the model, so it is not available in a browser preview: start the app with npm run dev.' }),
     aiWriteBackstory: async () => ({ ok: false, message: 'Writing the background needs the model, so it is not available in a browser preview: start the app with npm run dev.' }),

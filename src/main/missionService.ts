@@ -16,6 +16,7 @@ import { BriefingStore } from './storage/briefingStore'
 import { createHash } from 'node:crypto'
 import type { DatabaseSync } from 'node:sqlite'
 import type { MissionResult, MissionView, PlanResult, PlanView } from '../shared/api'
+import type { PlanDraft } from '../shared/aiPlan'
 import { cleanPlan, EMPTY_PLAN, isEmptyPlan, planProgress, planRules, readPlan, type CampaignPlan, type PlanContext, type PlanProgress } from '../shared/campaignPlan'
 import { cleanEndDate, tourIsOver, type CampaignSummary } from '../shared/campaign'
 import {
@@ -83,6 +84,8 @@ const folderKey = (map: string, team?: number) => `missionFolder:${map.toLowerCa
 const END_KEY = 'campaign.endDate'
 // The campaign plan (shared/campaignPlan.ts), JSON. Absent: the campaign has none and runs as it always has.
 const PLAN_KEY = 'campaign.plan'
+// A plan the AI drafted from the user's words, kept until it is saved or thrown away. Never read as the plan.
+const PLAN_DRAFT_KEY = 'campaign.planDraft'
 // RW_2's Eldest Son state as the newest export left it (side, supply chance, its ceiling), JSON: sent back in the
 // eldestSon section so the chance carries on. Absent until an export carries the result.
 const ELDEST_SON_KEY = 'eldestSon:state'
@@ -244,8 +247,44 @@ export class MissionService {
     if (!campaign) return undefined
     return this.campaigns.withDb(campaignId, (db) => {
       const plan = this.planOf(db, campaign)
-      return { plan: plan ?? EMPTY_PLAN, ...(plan ? { progress: this.progressOf(db, campaign, plan) } : {}), single: campaign.kind === 'single' }
+      const draft = this.planDraftOf(db, campaign)
+      return { plan: plan ?? EMPTY_PLAN, ...(plan ? { progress: this.progressOf(db, campaign, plan) } : {}), single: campaign.kind === 'single', ...(draft ? { draft } : {}) }
     })
+  }
+
+  // The context a plan is checked in, as setPlan checks it: a new step never takes an id a lead or tasking points at.
+  planCheckContext(campaignId: string): PlanContext | undefined {
+    const campaign = this.campaigns.get(campaignId)
+    if (!campaign) return undefined
+    const usedStepIds = Math.max(0, ...new BriefingStore(this.campaigns).get(campaignId).missions.map((m) => m.planStep ?? 0))
+    return { ...this.planContext(campaign), usedStepIds }
+  }
+
+  // The AI's draft, read back checked as a stored plan is; one that no longer reads is no draft.
+  private planDraftOf(db: DatabaseSync, campaign: CampaignSummary): PlanDraft | undefined {
+    const text = this.setting(db, PLAN_DRAFT_KEY)
+    if (!text || campaign.kind === 'single') return undefined
+    try {
+      const v = JSON.parse(text) as PlanDraft
+      const left: string[] = []
+      const plan = cleanPlan(v.plan, this.planContext(campaign), true, left)
+      if (!('value' in plan) || !Array.isArray(v.notPossible)) return undefined
+      return { plan: plan.value, notPossible: [...v.notPossible, ...left], summary: String(v.summary ?? ''), words: String(v.words ?? ''), at: String(v.at ?? '') }
+    } catch {
+      return undefined
+    }
+  }
+
+  // Keeps the AI's draft for the Campaign Plan screen, in place of any earlier one.
+  keepPlanDraft(campaignId: string, draft: PlanDraft): void {
+    this.campaigns.withDb(campaignId, (db) => db.prepare('INSERT INTO setting (key, value) VALUES (?, ?) ON CONFLICT (key) DO UPDATE SET value = excluded.value').run(PLAN_DRAFT_KEY, JSON.stringify(draft)))
+  }
+
+  // Throws the AI's draft away. Saving a plan does the same.
+  discardPlanDraft(campaignId: string): PlanResult {
+    if (!this.campaigns.get(campaignId)) return { ok: false, message: 'That campaign was not found.' }
+    this.campaigns.withDb(campaignId, (db) => db.prepare('DELETE FROM setting WHERE key = ?').run(PLAN_DRAFT_KEY))
+    return { ok: true, ...this.plan(campaignId)! }
   }
 
   // Sets the campaign plan, or takes it away when it holds nothing. The game master's choice; none by default.
@@ -253,12 +292,13 @@ export class MissionService {
     const campaign = this.campaigns.get(campaignId)
     if (!campaign) return { ok: false, message: 'That campaign was not found.' }
     // A new step never takes an id a lead or tasking still points at.
-    const usedStepIds = Math.max(0, ...new BriefingStore(this.campaigns).get(campaignId).missions.map((m) => m.planStep ?? 0))
-    const cleaned = cleanPlan(value, { ...this.planContext(campaign), usedStepIds })
+    const cleaned = cleanPlan(value, this.planCheckContext(campaignId)!)
     if ('problem' in cleaned) return { ok: false, message: cleaned.problem }
     this.campaigns.withDb(campaignId, (db) => {
       if (isEmptyPlan(cleaned.value)) db.prepare('DELETE FROM setting WHERE key = ?').run(PLAN_KEY)
       else db.prepare('INSERT INTO setting (key, value) VALUES (?, ?) ON CONFLICT (key) DO UPDATE SET value = excluded.value').run(PLAN_KEY, JSON.stringify(cleaned.value))
+      // Whatever was drafted has been looked over now: the saved plan is the answer to it.
+      db.prepare('DELETE FROM setting WHERE key = ?').run(PLAN_DRAFT_KEY)
     })
     return { ok: true, ...this.plan(campaignId)! }
   }

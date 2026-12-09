@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { writeOpordRequest } from '../src/shared/aiBrief'
 import { callOutRequest } from '../src/shared/aiCallOut'
 import { draftMissionRequest } from '../src/shared/aiDraft'
+import { draftPlanRequest } from '../src/shared/aiPlan'
 import { evaluateResultsRequest, SCHEMA_LIMITS, schemaComplexity, type AiRequest } from '../src/shared/aiJobs'
 import { setupCampaignRequest } from '../src/shared/aiSetup'
 import { writeBackstoryRequest } from '../src/shared/aiStory'
@@ -35,7 +36,8 @@ describe('every AI request stays inside the API’s limits on structured outputs
       setupCampaignRequest({ campaign, map: { worldName: 'rtbf_tien_giang', label: 'Tien Giang', metresAcross: 10240 }, assets, state, places: [], profileId }),
       writeBackstoryRequest({ campaign: { ...campaign, maps: ['rtbf_tien_giang'] }, profile, assets, state }),
       writeOpordRequest({ campaign, profile, guidance, mission, state, reports: [], items: [], places: [] }),
-      callOutRequest({ campaign, guidance, maps: ['rtbf_tien_giang'], bases: [], missionsSinceLastCallOut: 3, justFinished: { map: 'rtbf_tien_giang', title: 'x' }, state, rules: [] })
+      callOutRequest({ campaign, guidance, maps: ['rtbf_tien_giang'], bases: [], missionsSinceLastCallOut: 3, justFinished: { map: 'rtbf_tien_giang', title: 'x' }, state, rules: [] }),
+      draftPlanRequest({ campaign, profileId, maps: ['rtbf_tien_giang'], assets, words: 'x', rules: [] })
     ]
   }
 

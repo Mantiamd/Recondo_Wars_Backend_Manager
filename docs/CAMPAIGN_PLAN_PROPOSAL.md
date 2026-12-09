@@ -1,6 +1,6 @@
 # Campaign plans, and campaigns driven by an agent
 
-A proposal, 8 December 2026. Build steps 1 (the campaign plan, by hand) and 2 (road watch from the debrief, Eldest Son) are built; see *As built* at the end.
+A proposal, 8 December 2026. Build steps 1 (the campaign plan, by hand), 2 (road watch from the debrief, Eldest Son) and 3 (`draftPlan`, words to a plan) are built; see *As built* at the end.
 
 ## Why
 
@@ -241,3 +241,17 @@ Where the build differs from the design above:
   need.
 - **The module warning** looks at the exports only: an Eldest Son mission is warned about until one export has carried
   the result.
+
+## As built (step 3, 8 December 2026)
+
+- **On the Campaign Plan screen, not yet in the wizard.** The user writes their description under *Draft From Your
+  Words*; the draft is shown with its summary, steps and a *Not possible yet* list, and *Use This Draft* puts it in the
+  editor below, unsaved. A new campaign gets its plan there once it is made; a wizard step is still to come.
+- **The draft is kept until it is looked over** (`setting` `campaign.planDraft`), since the call is paid for and takes a
+  while. Nothing but the screen reads it; saving a plan or *Discard Draft* clears it.
+- **Directions carry only `forbidSystems`** as an app check from the model; the other checks are set by hand.
+- **Grids are left empty** unless the words give one: the job has no map tools.
+- **A redraft** is given the plan so far with ids and statuses, and the steps whose story has begun (done, gone out to,
+  in hand) are kept exactly as stored, so no lead or tasking loses its step.
+- **Static Defense's detected mode** changed in RW_2 since this proposal was written (3751a2e): only a crew-side unit
+  within 2 km of a gun trips it, so "AA when the team is detected" holds near the guns, not anywhere on the map.

@@ -14,6 +14,7 @@ import type { CampaignAssets } from './assets/campaign'
 import type { AiActionResult, AiSettings, AiStatus, AiTestResult } from './ai'
 import type { BriefingResult, MissionStatus, NewIntelReport, NewMissionItem } from './briefing'
 import type { CampaignSummary, NewCampaign } from './campaign'
+import type { PlanDraft } from './aiPlan'
 import type { CampaignPlan, PlanProgress } from './campaignPlan'
 import type { MapImportResult, MapLayers, MapProbe, MapResult, MapSummary, NewMapPlace, RouteMode, RouteResult } from './mapLibrary'
 import type { Point } from './mapSearch'
@@ -123,6 +124,8 @@ export interface PlanView {
   progress?: PlanProgress
   // A single mission has no plan.
   single: boolean
+  // A plan the AI drafted from the user's words (draftPlan), waiting to be looked over: never in force until saved.
+  draft?: PlanDraft
 }
 export type PlanResult = ({ ok: true } & PlanView) | { ok: false; message: string }
 
@@ -172,6 +175,7 @@ export interface RwbmApi {
   // The campaign plan (Game Master only): read it, or set it (an empty plan takes it away).
   campaignPlan: (id: string) => Promise<PlanView | undefined>
   setCampaignPlan: (id: string, plan: CampaignPlan) => Promise<PlanResult>
+  discardPlanDraft: (id: string) => Promise<PlanResult>
   // The team remains overnight: the day ends, the clock moves, and the same mission is made ready for the next
   // day with what was done kept done. No debrief; the tasking stays open.
   ronMission: (id: string, report: RonReport) => Promise<MissionResult>
@@ -195,6 +199,8 @@ export interface RwbmApi {
   aiFindOpportunities: (id: string) => Promise<AiResult>
   // Writes the mission brief for the players from the players' own picture, and keeps it with the mission. Billed.
   aiWriteOpord: (id: string) => Promise<AiResult>
+  // Words to a campaign plan: a draft kept for the Campaign Plan screen, never in force until saved.
+  aiDraftPlan: (id: string, words: string) => Promise<AiResult>
   // Proposes a starting picture for one of the campaign's maps: named areas and the enemy's forces and sites. Billed.
   aiSetupCampaign: (id: string, map: string, guidance?: string) => Promise<AiResult>
   // The campaign's story (shared/aiStory.ts). aiWriteBackstory writes the background once the world is laid out,

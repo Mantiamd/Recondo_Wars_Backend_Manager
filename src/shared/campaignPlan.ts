@@ -157,33 +157,43 @@ export interface PlanContext {
 // does not field now is kept, and marked unavailable in the progress until it does.
 const planTypes = (profileId: ProfileId) => getGuidance(profileId).missionTypes.filter((t) => !t.noLead && !t.callOutOnly)
 
-// Checks a plan from the window (or, later, from an AI job) and returns it cleaned, with ids given to new steps and
-// rules, or the first problem. A plan that holds nothing is returned empty. `lenient` is for reading a stored plan:
-// a part that no longer reads (a setting the mod renamed, a map taken out of the campaign) is left out on its own,
-// never the whole plan.
-export function cleanPlan(value: unknown, ctx: PlanContext, lenient = false): Checked<CampaignPlan> {
+// Checks a plan from the window or an AI job and returns it cleaned, with ids given to new steps and rules, or the
+// first problem. A plan that holds nothing is returned empty. `lenient` is for a stored plan and an AI's draft: a
+// part that does not read (a setting the mod renamed, a map taken out of the campaign) is left out on its own, never
+// the whole plan, and what was left out is said in `left`, when given, so nothing goes quietly.
+export function cleanPlan(value: unknown, ctx: PlanContext, lenient = false, left?: string[]): Checked<CampaignPlan> {
   if (ctx.kind === 'single') return { problem: 'A single mission has no campaign plan.' }
   const v = record(value)
   if (!v) return { problem: 'No plan was given.' }
+  // In lenient mode a problem leaves the part out and is noted; otherwise it is the answer.
+  const skip = (problem: string): boolean => {
+    if (lenient) left?.push(problem)
+    return lenient
+  }
 
   let sessions: CampaignPlan['sessions']
   if (v.sessions !== undefined && v.sessions !== null) {
     const s = record(v.sessions)
     const min = wholeNumber(s?.min, 1, PLAN_LIMITS.sessions)
     const max = wholeNumber(s?.max, 1, PLAN_LIMITS.sessions)
-    if (min === undefined || max === undefined || min > max) return { problem: `Give the length as sessions from 1 to ${PLAN_LIMITS.sessions}, the fewest no more than the most.` }
-    sessions = { min, max }
+    const problem = `Give the length as sessions from 1 to ${PLAN_LIMITS.sessions}, the fewest no more than the most.`
+    if (min === undefined || max === undefined || min > max) {
+      if (!skip(`The length: ${problem}`)) return { problem }
+    } else sessions = { min, max }
   }
 
   const types = planTypes(ctx.profileId)
-  const rawSteps = Array.isArray(v.steps) ? v.steps : []
-  if (rawSteps.length > PLAN_LIMITS.steps) return { problem: `A plan holds at most ${PLAN_LIMITS.steps} steps.` }
+  let rawSteps = Array.isArray(v.steps) ? v.steps : []
+  if (rawSteps.length > PLAN_LIMITS.steps) {
+    if (!skip(`A plan holds at most ${PLAN_LIMITS.steps} steps: the ${rawSteps.length - PLAN_LIMITS.steps} after them were left out.`)) return { problem: `A plan holds at most ${PLAN_LIMITS.steps} steps.` }
+    rawSteps = rawSteps.slice(0, PLAN_LIMITS.steps)
+  }
   const steps: PlanStep[] = []
   let nextStep = Math.max(0, wholeNumber(v.stepsMade, 0, 1e6) ?? 0, ctx.usedStepIds ?? 0, ...rawSteps.map((s) => wholeNumber(record(s)?.id, 1, 1e6) ?? 0)) + 1
   for (const [n, raw] of rawSteps.entries()) {
     const step = cleanStep(raw, n)
     if ('problem' in step) {
-      if (lenient) continue
+      if (skip(step.problem)) continue
       return step
     }
     const given = wholeNumber(record(raw)?.id, 1, 1e6)
@@ -214,8 +224,11 @@ export function cleanPlan(value: unknown, ctx: PlanContext, lenient = false): Ch
     return { value: { missionType: type.id, about, ...(map ? { map } : {}), ...(grid ? { grid } : {}), ...(session !== undefined ? { session } : {}), ...(s.dropped === true ? { dropped: true } : {}) } }
   }
 
-  const rawRules = Array.isArray(v.rules) ? v.rules : []
-  if (rawRules.length > PLAN_LIMITS.rules) return { problem: `A plan holds at most ${PLAN_LIMITS.rules} directions.` }
+  let rawRules = Array.isArray(v.rules) ? v.rules : []
+  if (rawRules.length > PLAN_LIMITS.rules) {
+    if (!skip(`A plan holds at most ${PLAN_LIMITS.rules} directions: the ${rawRules.length - PLAN_LIMITS.rules} after them were left out.`)) return { problem: `A plan holds at most ${PLAN_LIMITS.rules} directions.` }
+    rawRules = rawRules.slice(0, PLAN_LIMITS.rules)
+  }
   const rules: PlanRule[] = []
   let nextRule = Math.max(0, ...rawRules.map((r) => wholeNumber(record(r)?.id, 1, 1e6) ?? 0)) + 1
   for (const [n, raw] of rawRules.entries()) {
@@ -223,11 +236,12 @@ export function cleanPlan(value: unknown, ctx: PlanContext, lenient = false): Ch
     const where = `Direction ${n + 1}`
     const ruleText = text(r?.text)
     if (!ruleText || ruleText.length > PLAN_LIMITS.rule) {
-      if (lenient) continue
-      return { problem: !ruleText ? `${where}: write it as an instruction to the game master.` : `${where} is too long (${PLAN_LIMITS.rule} characters at most).` }
+      const problem = !ruleText ? `${where}: write it as an instruction to the game master.` : `${where} is too long (${PLAN_LIMITS.rule} characters at most).`
+      if (skip(problem)) continue
+      return { problem }
     }
     const checked = cleanEnforce(r?.enforce)
-    if ('problem' in checked && !lenient) return { problem: `${where}: ${checked.problem}` }
+    if ('problem' in checked && !skip(`${where}: its app check was left out: ${checked.problem}`)) return { problem: `${where}: ${checked.problem}` }
     const enforce = 'problem' in checked ? { value: undefined } : checked
     const given = wholeNumber(r?.id, 1, 1e6)
     const id = given !== undefined && !rules.some((x) => x.id === given) ? given : nextRule++
@@ -236,25 +250,30 @@ export function cleanPlan(value: unknown, ctx: PlanContext, lenient = false): Ch
 
   const settings: CampaignPlan['settings'] = {}
   const rawSettings = v.settings === undefined || v.settings === null ? {} : record(v.settings)
-  if (!rawSettings) return { problem: 'System settings could not be read.' }
-  for (const [type, values] of Object.entries(rawSettings)) {
+  if (!rawSettings && !skip('System settings could not be read.')) return { problem: 'System settings could not be read.' }
+  for (const [type, values] of Object.entries(rawSettings ?? {})) {
     const each = record(values)
     if (!isInstruction(type) || !each) {
-      if (lenient) continue
-      return { problem: !isInstruction(type) ? `'${type}' is not an RW_2 instruction type.` : `The settings for ${type} could not be read.` }
+      const problem = !isInstruction(type) ? `'${type}' is not an RW_2 instruction type.` : `The settings for ${type} could not be read.`
+      if (skip(problem)) continue
+      return { problem }
     }
     for (const [key, value] of Object.entries(each)) {
       const cleaned = cleanSetting(type, key, value)
       if ('problem' in cleaned) {
-        if (lenient) continue
+        if (skip(cleaned.problem)) continue
         return cleaned
       }
       ;(settings[type] ??= {})[key] = cleaned.value
     }
   }
 
-  const world = text(v.world)
-  if (world.length > PLAN_LIMITS.world) return { problem: `What the world must hold is too long (${PLAN_LIMITS.world} characters at most).` }
+  let world = text(v.world)
+  if (world.length > PLAN_LIMITS.world) {
+    const problem = `What the world must hold is too long (${PLAN_LIMITS.world} characters at most).`
+    if (!skip(`${problem} It was cut short.`)) return { problem }
+    world = world.slice(0, PLAN_LIMITS.world)
+  }
 
   const stepsMade = Math.max(nextStep - 1, ...steps.map((s) => s.id), 0)
   return { value: { ...(stepsMade > 0 ? { stepsMade } : {}), ...(sessions ? { sessions } : {}), steps, rules, settings, world } }

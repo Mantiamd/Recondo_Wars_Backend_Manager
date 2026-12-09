@@ -9,6 +9,8 @@ import catalog from '../../shared/missionCatalog.json'
 import { getProfile } from '../../shared/profiles'
 import { systemFor, type SettingValue } from '../../shared/rw2/registry'
 import { campaignChanged } from '../Guide'
+import { Busy } from '../Hourglass'
+import { MAX_PLAN_WORDS } from '../../shared/aiPlan'
 
 // The Campaign Plan (Game Master, docs/CAMPAIGN_PLAN_PROPOSAL.md): an optional list of the taskings the campaign should
 // give in order, with directions and system settings for this campaign alone. It says what is coming, so it is the
@@ -52,6 +54,9 @@ export function CampaignPlanScreen({ campaign }: { campaign: CampaignSummary }) 
   const [draft, setDraft] = useState<Draft>(toDraft(EMPTY_PLAN))
   const [note, setNote] = useState<{ ok: boolean; text: string }>()
   const [loaded, setLoaded] = useState(false)
+  const [words, setWords] = useState('')
+  const [drafting, setDrafting] = useState(false)
+  const [wordsNote, setWordsNote] = useState<{ ok: boolean; text: string }>()
 
   const load = async () => {
     const [v, a] = await Promise.all([window.rwbm.campaignPlan(campaign.id), window.rwbm.campaignAssets(campaign.id)])
@@ -59,6 +64,7 @@ export function CampaignPlanScreen({ campaign }: { campaign: CampaignSummary }) 
     setView(v)
     setAssets(a)
     if (v) setDraft(toDraft(v.plan))
+    if (v?.draft) setWords((w) => w || v.draft!.words)
   }
   useEffect(() => void load(), [campaign.id])
 
@@ -79,6 +85,27 @@ export function CampaignPlanScreen({ campaign }: { campaign: CampaignSummary }) 
     setDraft(toDraft(result.plan))
     setNote({ ok: true, text: result.progress ? 'The plan is saved.' : 'The campaign has no plan: it runs from the intel.' })
     campaignChanged()
+  }
+
+  const draftFromWords = async () => {
+    setDrafting(true)
+    setWordsNote(undefined)
+    const result = await window.rwbm.aiDraftPlan(campaign.id, words)
+    setDrafting(false)
+    setWordsNote({ ok: result.ok, text: result.message ?? '' })
+    if (result.ok) setView(await window.rwbm.campaignPlan(campaign.id))
+  }
+  const useDraft = () => {
+    if (!view.draft) return
+    setDraft(toDraft(view.draft.plan))
+    setNote({ ok: true, text: 'The draft is in the plan below. Change what you want, then Save Plan to put it in force.' })
+  }
+  const discardDraft = async () => {
+    const result = await window.rwbm.discardPlanDraft(campaign.id)
+    if (!result.ok) return setWordsNote({ ok: false, text: result.message })
+    setView(result)
+    setDraft(toDraft(result.plan))
+    setWordsNote({ ok: true, text: 'The draft is thrown away.' })
   }
 
   const setStep = (index: number, change: Partial<PlanStep>) => setDraft({ ...draft, steps: draft.steps.map((s, i) => (i === index ? { ...s, ...change } : s)) })
@@ -112,6 +139,79 @@ export function CampaignPlanScreen({ campaign }: { campaign: CampaignSummary }) 
             Sessions played: {progress.sessionsGoneOut}
             {draft.sessions ? ` of ${draft.sessions.min === draft.sessions.max ? draft.sessions.max : `${draft.sessions.min} to ${draft.sessions.max}`}` : ''}. {progress.due ? `Due now: step ${draft.steps.findIndex((s) => s.id === progress.due!.id) + 1}, ${typeLabel(progress.due.missionType)}.` : progress.over ? 'The planned sessions are played.' : 'No step is due now.'}
           </p>
+        )}
+      </section>
+
+      <section className="panel">
+        <h1>Draft From Your Words</h1>
+        <p className="muted">
+          Describe the campaign you want in your own words: how long, what the team is sent to do and in what order, how the enemy reacts. The AI drafts a plan from
+          it, the app checks every part, and anything it could not fit is listed. Nothing is used until you save the plan.
+          {progress ? ' With a plan already here, say what to change: steps already given to the team are kept as they are.' : ''}
+        </p>
+        <textarea rows={6} maxLength={MAX_PLAN_WORDS} value={words} onChange={(e) => setWords(e.target.value)} placeholder="A 4 to 6 session campaign: the team is inserted to watch vehicle traffic on the main supply route, then taps a telephone line…" />
+        <div className="button-row">
+          <button onClick={() => void draftFromWords()} disabled={drafting || words.trim() === ''}>
+            {drafting ? <Busy>The game master is drafting the plan…</Busy> : view.draft ? 'Draft It Again' : 'Draft the Plan'}
+          </button>
+        </div>
+        {wordsNote && wordsNote.text && <p className={wordsNote.ok ? 'muted' : 'issues error'}>{wordsNote.ok ? wordsNote.text : `✗ ${wordsNote.text}`}</p>}
+        {view.draft && (
+          <div>
+            <h2>The draft</h2>
+            {view.draft.summary && <p>{view.draft.summary}</p>}
+            <ol>
+              {view.draft.plan.steps.map((s) => (
+                <li key={s.id}>
+                  {typeLabel(s.missionType)}: {s.about}
+                  {s.map ? ` (${mapLabel(s.map)}${s.grid ? ` ${s.grid}` : ''})` : ''}
+                  {s.session ? `, not before session ${s.session}` : ''}
+                </li>
+              ))}
+            </ol>
+            {view.draft.plan.sessions && <p>Length: {view.draft.plan.sessions.min === view.draft.plan.sessions.max ? view.draft.plan.sessions.max : `${view.draft.plan.sessions.min} to ${view.draft.plan.sessions.max}`} sessions.</p>}
+            {view.draft.plan.rules.length > 0 && (
+              <>
+                <h3>Directions</h3>
+                <ul>
+                  {view.draft.plan.rules.map((r) => (
+                    <li key={r.id}>
+                      {r.text}
+                      {r.enforce?.forbidSystems ? ` (the app refuses ${r.enforce.forbidSystems.map((x) => systemFor('instruction', x)?.label ?? x).join(', ')} in every mission)` : ''}
+                    </li>
+                  ))}
+                </ul>
+              </>
+            )}
+            {Object.keys(view.draft.plan.settings).length > 0 && (
+              <>
+                <h3>System settings</h3>
+                <ul>
+                  {Object.entries(view.draft.plan.settings).flatMap(([type, values]) =>
+                    Object.entries(values).map(([key, value]) => {
+                      const setting = systemFor('instruction', type)?.settings.find((x) => x.key === key)
+                      return <li key={`${type}.${key}`}>{systemFor('instruction', type)?.label ?? type}: {setting?.label || key} = {String(value)}</li>
+                    })
+                  )}
+                </ul>
+              </>
+            )}
+            {view.draft.plan.world.trim() && <p>The world must hold: {view.draft.plan.world}</p>}
+            {view.draft.notPossible.length > 0 && (
+              <>
+                <h3>Not possible yet</h3>
+                <ul>
+                  {view.draft.notPossible.map((t, i) => (
+                    <li key={i}>{t}</li>
+                  ))}
+                </ul>
+              </>
+            )}
+            <div className="button-row">
+              <button onClick={useDraft}>Use This Draft</button>
+              <button className="secondary" onClick={() => void discardDraft()}>Discard Draft</button>
+            </div>
+          </div>
         )}
       </section>
 
