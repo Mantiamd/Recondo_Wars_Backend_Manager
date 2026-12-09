@@ -41,6 +41,7 @@ import { systemFor } from '../../shared/rw2/registry'
 import { directivesFor, EXIT_CODES, expectedAfter, NO_RESULT, parseRpt, resultsFromRpt, runFolderOf, simulateGame, writeDirectives, type Directive, type HarnessResults, type RptRun } from '../../shared/e2e/harness'
 import { recordHookScript, rptChecks } from '../../shared/e2e/rptChecks'
 import { analysePerf, judgeRow, parsePerf, perfMarkdown, perfRowName, type PerfAnalysis } from '../../shared/e2e/perf'
+import { gridOf } from '../../shared/mapSearch'
 import { perfCoverage, perfDraft, perfMapOf, type PerfCoverage } from '../../shared/e2e/perfMission'
 import { compositionsIn } from '../../shared/compositions'
 import { countSent, nextInRotation, rotationGuidance, rotationLibrary, type CompositionCounts } from '../../shared/e2e/compositionRotation'
@@ -1166,8 +1167,9 @@ async function main(): Promise<number> {
     // Static Defense, detected mode: the guns spawn only once a crew-side group knows of a player, which a quiet visit
     // never gives them. A contact at the first site reveals the test player to every OPFOR group within 800 m.
     if (opt.detect && !directives) {
+      const killed = s.directives.filter(([v]) => v === 'kill').map(([, t]) => t)
       for (const i of detectedDefenses(mission)) {
-        const at = detectSite(i)
+        const at = detectSite(i, mission, killed)
         if (at && !s.directives.some(([v, t]) => v === 'contact' && t === at)) s.directives.push(['contact', at])
       }
     }
@@ -1369,14 +1371,18 @@ async function main(): Promise<number> {
     }
     if (s.directives.some(([v]) => v === 'sensor')) await checkSensors(check, exp.doc.results.get('sensors'))
     // --detect: each detected Static Defense with a contact at its site must have been detected and spawned.
+    const killedToday = s.directives.filter(([v]) => v === 'kill').map(([, t]) => t)
     for (const i of detectedDefenses(mission)) {
-      const at = detectSite(i)
+      const at = detectSite(i, mission, killedToday)
       if (!at || !s.directives.some(([v, t]) => v === 'contact' && t === at)) continue
       const r = exp.doc.results.get(i.id)
       const contact = rpt.directives.find((d) => d.verb === 'contact' && d.target === at)
-      const detected = r?.get('detected') === true
+      // `spawned` is what the detected mode sets off. `detected` is whether the crews later saw a player themselves
+      // (RW_fnc_trackContacts), which a contact made before they existed need not give, so it is only reported.
       const spawned = r?.get('spawned') === true
-      check(detected && spawned ? 'pass' : 'fail', `Static Defense ${i.id} (detected mode): after a contact at ${at}, its result shows detected ${String(r?.get('detected') ?? 'none')} and spawned ${String(r?.get('spawned') ?? 'none')} (want both true).`, contact ? `contact: ${contact.ok ? 'OK' : 'FAIL'} ${contact.detail}` : 'no contact line from the runner')
+      const guns = r?.get('guns')
+      const pending = Array.isArray(guns) ? guns.filter((g) => Array.isArray(g) && g.some((f) => Array.isArray(f) && f[0] === 'state' && f[1] === 'pending')).length : 0
+      check(spawned && pending === 0 ? 'pass' : 'fail', `Static Defense ${i.id} (detected mode): after a contact at ${at}, its result shows spawned ${String(r?.get('spawned') ?? 'none')} with ${pending} gun(s) still pending (want spawned true, none pending); its crews detected a player themselves: ${String(r?.get('detected') ?? 'none')}.`, contact ? `contact: ${contact.ok ? 'OK' : 'FAIL'} ${contact.detail}` : 'no contact line from the runner')
     }
     const notMatched = pasted.results.filter((r) => !r.known && !fixed.has(r.id))
     if (notMatched.length) check('warn', `${notMatched.length} result row(s) matched no instruction: ${notMatched.map((r) => r.id).join(", ")}.`)
@@ -1681,9 +1687,24 @@ async function main(): Promise<number> {
 function detectedDefenses(mission: Mission): Mission['instructions'] {
   return mission.instructions.filter((i) => i.type === 'staticDefense' && i.overrides.spawnMode === 'detected')
 }
-function detectSite(i: Mission['instructions'][number]): string | undefined {
-  const sites = (i.extra?.sites ?? '').match(/\d{8,10}/g) ?? []
-  return sites[0] ?? (/^\d{8,10}$/.test(i.grid) ? i.grid : undefined)
+// The contact for one stands the player clear of every gun's safety radius (a gun with a trigger-side unit that
+// close is skipped for the rest of the mission) and about that far again beyond it, on the side of the mission's
+// nearest other enemy instruction (none killed that day), so the contact has an enemy group within 800 m to find
+// the player and the guns spawn.
+function detectSite(i: Mission['instructions'][number], mission?: Mission, killed: string[] = []): string | undefined {
+  const pos = (g: string): [number, number] => [Number(g.slice(0, 4)) * 10 + 5, Number(g.slice(4, 8)) * 10 + 5]
+  const grids = (i.extra?.sites ?? '').match(/\d{8}/g) ?? (/^\d{8}$/.test(i.grid) ? [i.grid] : [])
+  const sites = grids.map(pos)
+  if (!sites.length) return undefined
+  const safety = typeof i.overrides.safetyRadius === 'number' ? i.overrides.safetyRadius : 200
+  const away = safety + 200
+  const centre: [number, number] = [sites.reduce((a, p) => a + p[0], 0) / sites.length, sites.reduce((a, p) => a + p[1], 0) / sites.length]
+  const others = (mission?.instructions ?? []).filter((o) => o.id !== i.id && !o.scenery && !killed.includes(o.id) && /^\d{8}$/.test(o.grid)).map((o) => pos(o.grid))
+  const near = others.sort((a, b) => Math.hypot(a[0] - centre[0], a[1] - centre[1]) - Math.hypot(b[0] - centre[0], b[1] - centre[1]))[0]
+  const candidates = Array.from({ length: 16 }, (_, k): [number, number] => [centre[0] + Math.sin((k * Math.PI) / 8) * away, centre[1] + Math.cos((k * Math.PI) / 8) * away])
+    .filter((p) => p[0] > 0 && p[1] > 0 && sites.every((q) => Math.hypot(p[0] - q[0], p[1] - q[1]) >= away - 10))
+  if (near) candidates.sort((a, b) => Math.hypot(a[0] - near[0], a[1] - near[1]) - Math.hypot(b[0] - near[0], b[1] - near[1]))
+  return candidates[0] ? gridOf(candidates[0]) : undefined
 }
 
 function armaRunning(): boolean {
