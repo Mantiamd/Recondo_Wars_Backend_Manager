@@ -129,6 +129,12 @@ export interface PlanView {
 }
 export type PlanResult = ({ ok: true } & PlanView) | { ok: false; message: string }
 
+// A single mission's Discord webhook as the window sees it: the end of its id, or nothing when none is kept.
+export interface SingleDiscordView {
+  hint?: string
+}
+export type SingleDiscordResult = ({ ok: true; message?: string } & SingleDiscordView) | { ok: false; message: string }
+
 export type MissionResult = ({ ok: true; message?: string } & MissionView) | { ok: false; message: string; canceled?: true }
 
 export type AiResult = ({ ok: true; message?: string } & AiView) | { ok: false; message: string }
@@ -160,6 +166,11 @@ export interface RwbmApi {
   // Saves another copy of the issued mission's rw_import.txt to a file the user picks. Changes nothing.
   saveImportCopy: (id: string) => Promise<MissionResult>
   reopenMission: (id: string) => Promise<MissionResult>
+  // A single mission's order posted to a Discord channel as an attached text file, with the order's file photos.
+  // The webhook is kept in the mission's own file; the window only ever sees its last digits.
+  singleDiscord: (id: string) => Promise<SingleDiscordView>
+  setSingleDiscord: (id: string, url: string) => Promise<SingleDiscordResult>
+  postSingleOrder: (id: string) => Promise<SingleDiscordResult>
   // Saves the mission brief after the user has edited it, or clears it with null.
   setMissionBrief: (id: string, brief: MissionBrief | null) => Promise<MissionResult>
   pasteExport: (id: string, text: string) => Promise<MissionResult>

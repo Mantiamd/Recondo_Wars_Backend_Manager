@@ -7,6 +7,9 @@ import { entitySites, recentMissions, type PastMission } from '../shared/variety
 import { castOf, type CastEntry } from '../shared/cast'
 import { orderPhotos, photoViews } from '../shared/photos'
 import { portraitOf } from './portraits'
+import { cleanWebhook, webhookHint, type WebhookFile } from './discord'
+import { MAX_FILES, orderFileName, orderFileText, orderPostText, photoFileName } from '../shared/singleDiscord'
+import { mapLabel } from '../shared/maps'
 import { afterActionReport, ELDEST_SON, eldestSonFrom, mergeReports, prisonersTaken, ROAD_WATCH, SNATCH, taskingOutcome, type AfterActionReport } from '../shared/afterAction'
 import { getProfile } from '../shared/profiles'
 import { callOutOf, followOnFor, followOnsOf, forTeam, isLiveItem, isOrdinary, missionBuiltTo, missionTypesBuiltTo, onMap, openCallOut, prepareFollowOn, type MissionItem } from '../shared/briefing'
@@ -16,7 +19,7 @@ import { isPlayerTask } from '../shared/tasks'
 import { BriefingStore } from './storage/briefingStore'
 import { createHash } from 'node:crypto'
 import type { DatabaseSync } from 'node:sqlite'
-import type { MissionResult, MissionView, PlanResult, PlanView } from '../shared/api'
+import type { MissionResult, MissionView, PlanResult, PlanView, SingleDiscordResult, SingleDiscordView } from '../shared/api'
 import type { PlanDraft } from '../shared/aiPlan'
 import { cleanPlan, EMPTY_PLAN, isEmptyPlan, planProgress, planRules, readPlan, ronStepDue, type CampaignPlan, type PlanContext, type PlanProgress, type PlanStep } from '../shared/campaignPlan'
 import { cleanEndDate, tourIsOver, type CampaignSummary } from '../shared/campaign'
@@ -92,6 +95,9 @@ const PLAN_DRAFT_KEY = 'campaign.planDraft'
 const ELDEST_SON_KEY = 'eldestSon:state'
 const ELDEST_SON_SECTION = 'eldestSon'
 const WORKING_TEAM = 'workingTeam'
+// A single mission's Discord webhook (its order is posted there as a file). Kept in the mission's own file like the
+// campaigns' team webhooks; the window sees only its last digits.
+const SINGLE_DISCORD = 'single.discord'
 const sha = (text: string) => createHash('sha256').update(text).digest('hex')
 const fail = (message: string): MissionResult => ({ ok: false, message })
 
@@ -316,6 +322,50 @@ export class MissionService {
       if (cleaned === '') db.prepare('DELETE FROM setting WHERE key = ?').run(END_KEY)
       else db.prepare('INSERT INTO setting (key, value) VALUES (?, ?) ON CONFLICT (key) DO UPDATE SET value = excluded.value').run(END_KEY, cleaned)
     })
+  }
+
+  // The single mission's Discord webhook, as the window may see it: its last digits only.
+  singleDiscord(campaignId: string): SingleDiscordView {
+    const url = this.campaigns.withDb(campaignId, (db) => this.setting(db, SINGLE_DISCORD))
+    return url ? { hint: webhookHint(url) } : {}
+  }
+
+  // Keeps the webhook the single mission's order is posted to, or forgets it with "". Single missions only: a
+  // campaign posts through Player Access, and never an order's words.
+  setSingleDiscord(campaignId: string, url: unknown): SingleDiscordResult {
+    const campaign = this.campaigns.get(campaignId)
+    if (!campaign) return { ok: false, message: 'That mission was not found.' }
+    if (campaign.kind !== 'single') return { ok: false, message: 'Only a single mission posts its order to Discord. A campaign posts through Player Access.' }
+    const empty = typeof url === 'string' && url.trim() === ''
+    const clean = empty ? '' : cleanWebhook(url)
+    if (clean === undefined) return { ok: false, message: 'That is not a Discord webhook address. In Discord: the channel’s settings, Integrations, Webhooks, Copy Webhook URL.' }
+    this.campaigns.withDb(campaignId, (db) => {
+      if (clean === '') db.prepare('DELETE FROM setting WHERE key = ?').run(SINGLE_DISCORD)
+      else db.prepare('INSERT INTO setting (key, value) VALUES (?, ?) ON CONFLICT (key) DO UPDATE SET value = excluded.value').run(SINGLE_DISCORD, clean)
+    })
+    return { ok: true, ...this.singleDiscord(campaignId) }
+  }
+
+  // What to post for a single mission: its webhook, the line and the files (the order with its FRAGOs, and the file
+  // photos the order shows). Built from the players' view of the mission only.
+  singleDiscordPost(campaignId: string): { ok: true; webhook: string; content: string; files: WebhookFile[] } | { ok: false; message: string } {
+    const view = this.view(campaignId)
+    if (!view) return { ok: false, message: 'That mission was not found.' }
+    if (view.campaign.kind !== 'single') return { ok: false, message: 'Only a single mission posts its order to Discord.' }
+    const webhook = this.campaigns.withDb(campaignId, (db) => this.setting(db, SINGLE_DISCORD))
+    if (!webhook) return { ok: false, message: 'Paste the channel’s webhook first.' }
+    const { mission } = view
+    if (!mission.brief) return { ok: false, message: 'There is no order to post yet.' }
+    const document = getGuidance(view.campaign.profileId).order.document
+    const fragos = (mission.fragos ?? []).map((f) => ({ day: f.day, brief: f.brief }))
+    const photos: WebhookFile[] = (view.photos ?? []).flatMap((p, i) => {
+      const m = /^data:image\/(jpeg|png);base64,(.+)$/.exec(p.image)
+      return m ? [{ name: photoFileName(p.name, i, m[1] === 'png' ? 'png' : 'jpg'), type: `image/${m[1]}`, data: Buffer.from(m[2]!, 'base64') }] : []
+    })
+    const files: WebhookFile[] = [{ name: orderFileName(mission.title || mission.brief.title.split('\n')[0]!, document), type: 'text/plain; charset=utf-8', data: Buffer.from(orderFileText(mission.brief, fragos), 'utf8') }, ...photos].slice(0, MAX_FILES)
+    const team = mission.team !== undefined ? view.teams.find((t) => t.id === mission.team)?.name : undefined
+    const content = orderPostText({ document, title: mission.title || mission.brief.title.split('\n')[0]!, map: mapLabel(mission.map), when: formatGameTime(view.time), ...(team ? { team } : {}), fragos: fragos.length, photos: files.length - 1 })
+    return { ok: true, webhook, content, files }
   }
 
   // Chooses the team the user is working as. A mission begun before any team was chosen stays with the team that

@@ -8,6 +8,7 @@ import { isWorldName } from '../shared/maps'
 import { pickRptExport, RptExportReader } from '../shared/rw2/rptExport'
 import { SpawnLineReader, summarizeSpawns } from '../shared/rw2/spawnLines'
 import { MissionService, type MissionIo } from './missionService'
+import { postWebhookFiles } from './discord'
 import type { CampaignStore } from './storage/campaignStore'
 import type { MapStore } from './storage/mapStore'
 import { WorldStore } from './storage/worldStore'
@@ -85,6 +86,16 @@ export function registerMissionIpc(campaigns: CampaignStore, maps: MapStore, sna
   })
   ipcMain.handle('missions:brief', (_event, id: unknown, brief: unknown) => (isCampaignId(id) ? service.setBrief(id, brief) : bad))
   ipcMain.handle('missions:reopen', (_event, id: unknown) => (isCampaignId(id) ? service.reopen(id) : bad))
+  // A single mission's order to its Discord channel, as a text file with the order's file photos.
+  ipcMain.handle('single:discord', (_event, id: unknown) => (isCampaignId(id) ? service.singleDiscord(id) : {}))
+  ipcMain.handle('single:setDiscord', (_event, id: unknown, url: unknown) => (isCampaignId(id) ? service.setSingleDiscord(id, url) : bad))
+  ipcMain.handle('single:postOrder', async (_event, id: unknown) => {
+    if (!isCampaignId(id)) return bad
+    const post = service.singleDiscordPost(id)
+    if (!post.ok) return post
+    const sent = await postWebhookFiles(post.webhook, post.content, post.files)
+    return sent.ok ? { ok: true, message: `Posted to Discord: the order${post.files.length > 1 ? ` and ${post.files.length - 1} file photo${post.files.length > 2 ? 's' : ''}` : ''}.`, ...service.singleDiscord(id) } : sent
+  })
   ipcMain.handle('missions:export', (_event, id: unknown, text: unknown) => (isCampaignId(id) ? service.acceptExport(id, text) : bad))
   // The results from the server's RPT log instead of pasted text (RW_2 0.9.20 writes them there): the newest complete
   // copy for this campaign and the mission in play. The log is only read, line by line, so a large one is fine.

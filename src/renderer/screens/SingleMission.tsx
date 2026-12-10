@@ -26,7 +26,11 @@ import { TocMap } from './TocMap'
 export const SINGLE_BUTTONS = {
   generate: 'Generate the Mission',
   again: 'Generate a New One…',
-  reveal: 'Show Enemy Placements'
+  reveal: 'Show Enemy Placements',
+  postOrder: 'Post the Order to Discord',
+  keepWebhook: 'Keep This Webhook',
+  changeWebhook: 'Change Webhook',
+  forgetWebhook: 'Forget It'
 }
 
 const TABS = [
@@ -208,6 +212,8 @@ function MissionTab({ campaign, profile, onCampaign, onTab }: { campaign: Campai
         {brief && <BriefBody brief={brief} photos={mission.photos} />}
       </section>
 
+      {brief && <DiscordPost campaign={campaign} order={order} />}
+
       {ready && !inPlay && (
         <section className="panel">
           <h1>Send it to the game</h1>
@@ -240,6 +246,92 @@ function MissionTab({ campaign, profile, onCampaign, onTab }: { campaign: Campai
 
       {world && <HomeBasesPanel campaign={campaign} view={world} onView={setWorld} />}
     </>
+  )
+}
+
+// Posts the order to a Discord channel as an attached text file, with the file photos the order shows (the user's
+// choice of 9 December 2026). The players' order only: what the window shows above, never the enemy's placements.
+// The webhook is kept in this mission's file; the window is only ever told its last digits.
+function DiscordPost({ campaign, order }: { campaign: CampaignSummary; order: string }) {
+  const [hint, setHint] = useState<string | undefined>()
+  const [loaded, setLoaded] = useState(false)
+  const [editing, setEditing] = useState(false)
+  const [url, setUrl] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [note, setNote] = useState<{ ok: boolean; text: string }>()
+
+  useEffect(() => {
+    let live = true
+    void window.rwbm.singleDiscord(campaign.id).then((view) => {
+      if (!live) return
+      setHint(view.hint)
+      setLoaded(true)
+    })
+    return () => {
+      live = false
+    }
+  }, [campaign.id])
+
+  const keep = async (value: string) => {
+    setBusy(true)
+    const result = await window.rwbm.setSingleDiscord(campaign.id, value)
+    setBusy(false)
+    if (!result.ok) return setNote({ ok: false, text: result.message })
+    setHint(result.hint)
+    setEditing(false)
+    setUrl('')
+    setNote({ ok: true, text: result.hint ? `Kept. The order will be posted to webhook ${result.hint}.` : 'The webhook is forgotten.' })
+  }
+  const post = async () => {
+    setBusy(true)
+    setNote(undefined)
+    const result = await window.rwbm.postSingleOrder(campaign.id)
+    setBusy(false)
+    setNote(result.ok ? { ok: true, text: result.message ?? 'Posted.' } : { ok: false, text: result.message })
+  }
+
+  if (!loaded) return null
+  const asking = editing || !hint
+  return (
+    <section className="panel">
+      <h1>Post the {order} to Discord</h1>
+      <p className="muted">
+        Posts the {order} as it stands now to a Discord channel, as an attached text file, with the file photos shown above. Only the {order}: never where the
+        enemy is. Post it again after a change and the channel gets the new one as a new post.
+      </p>
+      {asking ? (
+        <>
+          <label className="field">
+            The channel&apos;s webhook (in Discord: the channel&apos;s settings, Integrations, Webhooks, Copy Webhook URL)
+            <input type="password" autoComplete="off" value={url} onChange={(e) => setUrl(e.target.value)} placeholder="https://discord.com/api/webhooks/…" disabled={busy} />
+          </label>
+          <div className="button-row">
+            <button onClick={() => void keep(url)} disabled={busy || url.trim() === ''}>
+              {SINGLE_BUTTONS.keepWebhook}
+            </button>
+            {hint && (
+              <button className="secondary" onClick={() => setEditing(false)} disabled={busy}>
+                Cancel
+              </button>
+            )}
+          </div>
+        </>
+      ) : (
+        <div className="button-row">
+          <button onClick={() => void post()} disabled={busy}>
+            {SINGLE_BUTTONS.postOrder}
+          </button>
+          <span className="muted">Webhook {hint}</span>
+          <button className="secondary" onClick={() => setEditing(true)} disabled={busy}>
+            {SINGLE_BUTTONS.changeWebhook}
+          </button>
+          <button className="secondary" onClick={() => void keep('')} disabled={busy}>
+            {SINGLE_BUTTONS.forgetWebhook}
+          </button>
+        </div>
+      )}
+      <Message note={note} />
+    </section>
   )
 }
 

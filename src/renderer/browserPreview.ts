@@ -239,6 +239,9 @@ export function installBrowserPreview(): void {
         note(campaign, `Mission for cycle ${m.mission.cycle} issued (browser preview: no file written).`)
       }),
     saveImportCopy: async (id) => missionStep(id, () => 'Not available in a browser preview: start the app with npm run dev.'),
+    singleDiscord: async () => ({}),
+    setSingleDiscord: async () => ({ ok: false, message: 'Not available in a browser preview: start the app with npm run dev.' }),
+    postSingleOrder: async () => ({ ok: false, message: 'Not available in a browser preview: start the app with npm run dev.' }),
     setMissionBrief: async (id, brief) =>
       missionStep(id, (m) => {
         const { brief: _old, ...rest } = m.mission

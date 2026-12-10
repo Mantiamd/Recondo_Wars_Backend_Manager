@@ -19,12 +19,37 @@ export function cleanWebhook(value: unknown): string | undefined {
 export const webhookHint = (url: string): string => `…${url.split('/')[5]?.slice(-4) ?? ''}`
 
 export async function postWebhook(url: string, content: string, fetchImpl: DiscordFetch = fetch as unknown as DiscordFetch): Promise<{ ok: true } | { ok: false; message: string }> {
+  const body = JSON.stringify({ content: content.slice(0, 2000), allowed_mentions: { parse: [] } })
+  return sendToWebhook(url, { 'Content-Type': 'application/json' }, body, fetchImpl)
+}
+
+export interface WebhookFile {
+  name: string
+  type: string
+  data: Uint8Array
+}
+
+// A post with files attached (at most ten, Discord's limit), mentions off like every other post.
+export async function postWebhookFiles(url: string, content: string, files: readonly WebhookFile[], fetchImpl: DiscordFetch = fetch as unknown as DiscordFetch): Promise<{ ok: true } | { ok: false; message: string }> {
+  if (files.length === 0 || files.length > 10) return { ok: false, message: 'A post carries one to ten files.' }
+  const boundary = `rwbm${randomBytes(12).toString('hex')}`
+  const payload = { content: content.slice(0, 2000), allowed_mentions: { parse: [] }, attachments: files.map((f, id) => ({ id, filename: f.name })) }
+  const quoted = (name: string) => name.replace(/["\r\n\\]/g, '_')
+  const body = Buffer.concat([
+    Buffer.from(`--${boundary}\r\nContent-Disposition: form-data; name="payload_json"\r\nContent-Type: application/json\r\n\r\n${JSON.stringify(payload)}\r\n`),
+    ...files.flatMap((f, i) => [Buffer.from(`--${boundary}\r\nContent-Disposition: form-data; name="files[${i}]"; filename="${quoted(f.name)}"\r\nContent-Type: ${f.type}\r\n\r\n`), Buffer.from(f.data), Buffer.from('\r\n')]),
+    Buffer.from(`--${boundary}--\r\n`)
+  ])
+  return sendToWebhook(url, { 'Content-Type': `multipart/form-data; boundary=${boundary}` }, body, fetchImpl)
+}
+
+// One post to a webhook, waiting once when Discord asks to.
+async function sendToWebhook(url: string, headers: Record<string, string>, body: string | Uint8Array, fetchImpl: DiscordFetch): Promise<{ ok: true } | { ok: false; message: string }> {
   const clean = cleanWebhook(url)
   if (!clean) return { ok: false, message: 'That is not a Discord webhook address.' }
-  const body = JSON.stringify({ content: content.slice(0, 2000), allowed_mentions: { parse: [] } })
   try {
     for (let attempt = 0; attempt < 2; attempt++) {
-      const response = await fetchImpl(`${clean}?wait=true`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body })
+      const response = await fetchImpl(`${clean}?wait=true`, { method: 'POST', headers, body })
       if (response.status >= 200 && response.status < 300) return { ok: true }
       if (response.status === 429 && attempt === 0) {
         const after = Number(((await response.json().catch(() => ({}))) as { retry_after?: unknown }).retry_after)
@@ -32,6 +57,7 @@ export async function postWebhook(url: string, content: string, fetchImpl: Disco
         continue
       }
       if (response.status === 401 || response.status === 404) return { ok: false, message: 'Discord no longer knows that webhook. It may have been deleted: make a new one and paste it in.' }
+      if (response.status === 413) return { ok: false, message: 'Discord refused the files as too large.' }
       return { ok: false, message: `Discord answered ${response.status}.` }
     }
     return { ok: false, message: 'Discord asked to wait. Try again in a minute.' }
