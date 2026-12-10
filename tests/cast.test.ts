@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { castOf, castView, FACES_OFFERED, choosePerson, withDraft, type CastEntry, type CastPerson } from '../src/shared/cast'
+import { castOf, castView, FACES_OFFERED, choosePerson, shortRole, ROLE_MAX, withDraft, type CastEntry, type CastPerson } from '../src/shared/cast'
 import { emptyMission, type Mission, type MissionInstruction } from '../src/shared/mission'
 import type { ExportDocument } from '../src/shared/rw2/exportDocument'
 import type { SqfValue } from '../src/shared/sqf/codec'
@@ -107,5 +107,25 @@ describe('the campaign’s cast', () => {
     const everyFree = (castView(cast, ['pow', 'brightlight', 'hvt']) as View).newFaces.american.map((f) => f.person)
     expect([...seen].filter((s) => !s.startsWith('first:')).sort()).toEqual(everyFree.sort())
     expect([...seen].filter((s) => s.startsWith('first:')).length).toBeGreaterThan(2)
+  })
+})
+
+describe('a person’s role', () => {
+  it('keeps a short role whole', () => {
+    expect(shortRole('  Major, USAF,  pilot of Sandy 2 ')).toBe('Major, USAF, pilot of Sandy 2')
+  })
+
+  it('cuts a long one where a clause ends, never mid-word', () => {
+    const long = 'Major, USAF, 602nd Special Operations Squadron. Pilot and only crew of the A-1 Skyraider Sandy 2, shot down while covering the extraction of another recon team in the western hills just before dark on the evening before, with his wingman watching him eject over the trees'
+    const role = shortRole(long)
+    expect(role.length).toBeLessThanOrEqual(ROLE_MAX)
+    expect(long.startsWith(role)).toBe(true)
+    expect([',', '.', ';'].includes(long[role.length]!)).toBe(true)
+  })
+
+  it('falls back to a word end when no clause ends late enough', () => {
+    const role = shortRole('word '.repeat(80))
+    expect(role.length).toBeLessThanOrEqual(ROLE_MAX)
+    expect(role.endsWith('word')).toBe(true)
   })
 })

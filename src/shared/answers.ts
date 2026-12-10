@@ -144,7 +144,7 @@ export function answerSchema(profileId?: ProfileId, stashCards: string[] = []): 
           `POW: what he is, one classname from this list exactly as written: ${prisonerClasses(profileId).map((p) => `${p.classname} ${p.who} (${p.people})`).join('; ')}. Bright Light: the aircraft that went down, one crash type from this list exactly as written: ${AIRCRAFT.map((a) => `${a.crashType} ${a.name} (${a.about})`).join('; ')}. Empty for the others.`
         ),
         person: text('Who he is: a person id from people (an American face for an American prisoner or a downed airman, a Vietnamese one for a Vietnamese prisoner, an HVT or an informant). Empty lets the app choose a new face.'),
-        role: text('What he is in this campaign: e.g. "Captain, US Army, district advisor"; for an HVT his post and standing; for a downed airman his service, rank and seat in the aircraft; for an informant what he is (a former VC who came over, a hamlet chief). Empty for a returning person keeps the role he had.')
+        role: text('What he is in this campaign: e.g. "Captain, US Army, district advisor"; for an HVT his post and standing; for a downed airman his service, rank and seat in the aircraft; for an informant what he is (a former VC who came over, a hamlet chief). A short phrase of a few words, not his story: put what happened in the concept. Empty for a returning person keeps the role he had.')
       })
     },
     informant: {

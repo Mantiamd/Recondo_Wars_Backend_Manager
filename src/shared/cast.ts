@@ -173,6 +173,19 @@ const facesFor = (slot: Slot): Face[] => {
   return use ? FACES.filter((f) => use.sets.includes(f.set) && (!slot.people || peopleOf(f) === slot.people)) : []
 }
 
+// The longest role kept. A longer one is cut where a sentence or clause ends, or failing that at a word, never in
+// the middle of one: the order is told the role, and half a word there reads as a fault.
+export const ROLE_MAX = 240
+export function shortRole(text: string): string {
+  const role = text.replace(/\s+/g, ' ').trim()
+  if (role.length <= ROLE_MAX) return role
+  const head = role.slice(0, ROLE_MAX + 1)
+  const clause = Math.max(head.lastIndexOf('. '), head.lastIndexOf('; '), head.lastIndexOf(', '))
+  if (clause >= ROLE_MAX / 2) return head.slice(0, clause).trim()
+  const word = head.lastIndexOf(' ')
+  return (word > 0 ? head.slice(0, word) : role.slice(0, ROLE_MAX)).trim()
+}
+
 // Who fills a slot: the planner's person when he may be (a free face of the right sets, or one of the cast who may
 // come back as this), otherwise a free face picked by the app, one of the preferred age when there is one. `taken`
 // holds the faces already in this mission; the chosen one is added to it.
@@ -180,7 +193,7 @@ export function choosePerson(slot: Slot, asked: { person?: string | null; role?:
   const use = USES[slot.system]
   if (!use) return { speaker: '' }
   const allowed = facesFor(slot)
-  const role = asked.role?.trim().slice(0, 120) ?? ''
+  const role = shortRole(asked.role ?? '')
   const wanted = asked.person?.trim() ?? ''
   let problem: string | undefined
   const take = (face: Face, roleOf: string): Chosen => {
