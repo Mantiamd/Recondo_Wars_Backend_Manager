@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { directivesFor, expectedAfter, parseRpt, runFolderOf, simulateGame, writeDirectives } from '../src/shared/e2e/harness'
+import { directivesFor, expectedAfter, parseRpt, rolledAbsent, runFolderOf, simulateGame, writeDirectives } from '../src/shared/e2e/harness'
 import { readExport } from '../src/shared/rw2/exportDocument'
 import { emplacedFrom } from '../src/shared/mission'
 import { parseSqf } from '../src/shared/sqf/codec'
@@ -39,6 +39,14 @@ describe('end-to-end harness', () => {
     expect(expectedAfter('kill', 'footPatrol', doc.results.get('footPatrol_3_1'))!.ok).toBe(true)
     // RW_2 reports no "wiped" status for a patrol: kia reaches its groupSize.
     expect(doc.results.get('footPatrol_3_1')!.get('status')).toBeUndefined()
+  })
+
+  it('knows a near ambush RW_2 rolled absent, as in its export, from one that spawned', () => {
+    const row = (status: string, spawnCount: number) => new Map<string, never>([['status', status as never], ['spawnCount', spawnCount as never]])
+    expect(rolledAbsent('nearAmbush', row('inactive', 0))).toBe(true)
+    expect(rolledAbsent('nearAmbush', row('active', 4))).toBe(false)
+    expect(rolledAbsent('footPatrol', row('inactive', 0))).toBe(false)
+    expect(rolledAbsent('nearAmbush', undefined)).toBe(false)
   })
 
   it('emplaces a claymore and a mine, reported under the result the next day takes back', () => {

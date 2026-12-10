@@ -289,6 +289,12 @@ export function expectedAfter(verb: Directive[0], type: string, fields: Map<stri
   return undefined
 }
 
+// RW_2 gives a near ambush a chance of being there at all (its `chance` setting, 50 by default): one that rolled
+// absent reports status inactive and spawns nobody, so a "kill" on it has nothing to kill and is no failure.
+export function rolledAbsent(type: string, fields: Map<string, SqfValue> | undefined): boolean {
+  return type === 'nearAmbush' && fields?.get('status') === 'inactive' && !fields?.get('spawnCount')
+}
+
 interface PlannedInstruction {
   id: string
   type: string

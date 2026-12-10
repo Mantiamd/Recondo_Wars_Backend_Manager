@@ -38,7 +38,7 @@ import { readImport, validateImport } from '../../shared/rw2/importDocument'
 import { checkExport, readExport } from '../../shared/rw2/exportDocument'
 import { FIXED_RESULT_IDS } from '../../shared/rw2/contract'
 import { systemFor } from '../../shared/rw2/registry'
-import { directivesFor, EXIT_CODES, expectedAfter, NO_RESULT, parseRpt, resultsFromRpt, runFolderOf, simulateGame, writeDirectives, type Directive, type HarnessResults, type RptRun } from '../../shared/e2e/harness'
+import { directivesFor, EXIT_CODES, expectedAfter, NO_RESULT, parseRpt, resultsFromRpt, rolledAbsent, runFolderOf, simulateGame, writeDirectives, type Directive, type HarnessResults, type RptRun } from '../../shared/e2e/harness'
 import { recordHookScript, rptChecks } from '../../shared/e2e/rptChecks'
 import { analysePerf, judgeRow, parsePerf, perfMarkdown, perfRowName, type PerfAnalysis } from '../../shared/e2e/perf'
 import { gridOf } from '../../shared/mapSearch'
@@ -1304,9 +1304,17 @@ async function main(): Promise<number> {
     if (globalWarnings.length) check('warn', `RW_2 raised ${globalWarnings.length} warning(s) that name no instruction.`, globalWarnings.join('\n'))
     for (const label of new Set(rpt.knownErrors)) check('info', `Known script error, ${rpt.knownErrors.filter((k) => k === label).length} time(s): ${label}.`)
     if (rpt.scriptErrors) check('fail', `${rpt.scriptErrors} script error(s) in the RPT.`, rpt.scriptErrorLines.join('\n'))
+    const typeOf = (t: string) => s.instructions.find((i) => i.id === t)?.type ?? ''
+    // A "kill" on a near ambush that failed is judged once the export is read: RW_2 may have rolled it absent.
+    const killNotDone = new Map<string, string>()
     for (const [verb, t] of s.directives) {
       const d = rpt.directives.find((x) => x.verb === verb && x.target === t)
-      check(d?.ok ? 'pass' : 'fail', `Directive ${verb} ${t}: ${d ? (d.ok ? 'applied' : `failed: ${d.detail}`) : 'never logged'}.`)
+      const line = `Directive ${verb} ${t}: ${d ? (d.ok ? 'applied' : `failed: ${d.detail}`) : 'never logged'}.`
+      if (!d?.ok && verb === 'kill' && typeOf(t) === 'nearAmbush') {
+        killNotDone.set(t, line)
+        continue
+      }
+      check(d?.ok ? 'pass' : 'fail', line)
       // RW_2's runner looks again just before the export at what an emplace placed (its `emplacecheck` line).
       const again = verb === 'emplace' ? rpt.directives.find((x) => x.verb === 'emplacecheck' && x.target === t) : undefined
       if (again) check(again.ok ? 'pass' : again.warn ? 'warn' : 'fail', `Before the export, RW_2 looked again at what "emplace ${t}" placed: ${again.detail}.`)
@@ -1336,8 +1344,15 @@ async function main(): Promise<number> {
     check(missing.length ? 'warn' : 'pass', missing.length ? `${missing.length} instruction(s) have no result in the export: ${missing.join(', ')}.` : 'Every instruction sent has a result in the export.')
     if (exportCheck.unexpected.filter((u) => !fixed.has(u)).length) check('warn', `Results the import never asked for: ${exportCheck.unexpected.join(', ')}.`)
     for (const [verb, t] of s.directives) {
-      const type = s.instructions.find((i) => i.id === t)?.type ?? ''
-      const e = expectedAfter(verb, type, exp.doc.results.get(t))
+      const type = typeOf(t)
+      const fields = exp.doc.results.get(t)
+      const notDone = verb === 'kill' ? killNotDone.get(t) : undefined
+      if (notDone !== undefined && rolledAbsent(type, fields)) {
+        check('info', `Directive kill ${t}: nothing to kill, as RW_2 rolled the near ambush absent today (status inactive, nobody spawned; its chance setting).`)
+        continue
+      }
+      if (notDone !== undefined) check('fail', notDone)
+      const e = expectedAfter(verb, type, fields)
       if (e) check(e.ok ? 'pass' : 'fail', `After "${verb}", the export reports ${t}: ${e.saw} (expected ${e.want}).`)
     }
     if (s.directives.some(([v]) => v === 'ron')) {
@@ -1438,11 +1453,13 @@ async function main(): Promise<number> {
     const { reports, missions, leadCycle } = briefing.briefing
     const leads = missions.filter((i) => i.kind === 'leads' && i.status === 'open' && isLiveItem(i, leadCycle) && (i.team === undefined || i.team === teamId) && onMap(i, view.mission.map))
     const best = (i: (typeof leads)[number]) => intelBehind(i, reports)[0]
+    // On equal intel the lead the NILO says he favours goes first (there is no field for it, only his words), then the oldest.
+    const favoured = (i: (typeof leads)[number]) => (/\bI favou?r\b|\bfavou?red lead\b/i.test(i.summary) ? 0 : 1)
     const ranked = leads.slice().sort((a, b) => {
       const x = best(a)
       const y = best(b)
       if (!x || !y) return x ? -1 : y ? 1 : 0
-      return gradeRank(x) - gradeRank(y) || y.id - x.id
+      return gradeRank(x) - gradeRank(y) || favoured(a) - favoured(b) || a.id - b.id
     })
     const chosen = ranked[0]
     if (!chosen) return undefined
