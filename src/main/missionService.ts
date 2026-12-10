@@ -408,7 +408,7 @@ export class MissionService {
       .flatMap((m) => m.instructions.filter((i) => isObjective(taskType(i)) && i.grid).map((i) => i.grid))
     const campaign = this.campaigns.get(campaignId)
     const campaignRules = campaign ? planRules(this.planOf(db, campaign)) : []
-    return { playersDetected: exports.some((e) => { const doc = readExport(e.text).doc; return doc !== undefined && playersDetectedIn(doc) }), otherTeams: others, bases, ...(mission && this.isSnatch(campaignId, mission) ? { snatch: true } : {}), ...(mission && isPatrol(mission) ? { patrol: true } : {}), ...(mission && this.builtTo(campaignId, mission) === ROAD_WATCH ? { roadWatch: true } : {}), when: ruleContext(mission?.time ?? campaign?.gameTime, [map]), ...(campaignRules.length > 0 ? { campaignRules } : {}) }
+    return { playersDetected: exports.some((e) => { const doc = readExport(e.text).doc; return doc !== undefined && playersDetectedIn(doc) }), otherTeams: others, bases, ...(mission && this.isSnatch(campaignId, mission) ? { snatch: true } : {}), ...(mission && isPatrol(mission) ? { patrol: true } : {}), ...(mission && this.builtTo(campaignId, mission) === ROAD_WATCH ? { roadWatch: true } : {}), ...(campaign?.kind === 'single' ? { single: true } : {}), ...(mission && this.builtTo(campaignId, mission) ? { builtTo: this.builtTo(campaignId, mission) } : {}), when: ruleContext(mission?.time ?? campaign?.gameTime, [map]), ...(campaignRules.length > 0 ? { campaignRules } : {}) }
   }
 
   // The history for the mission in hand, for the AI's draft.

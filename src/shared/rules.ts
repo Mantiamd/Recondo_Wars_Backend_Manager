@@ -103,6 +103,9 @@ export interface Rule extends InForce {
     cover?: { systems: string[]; withinMetres: number }
     // Instruction types allowed only once a player team has been detected in an earlier mission.
     onlyAfterDetected?: string[]
+    // Missions where onlyAfterDetected does not wait: a single mission, or one built to these mission types (the
+    // user, 2026-12-09: trackers in the Single Mission Generator and on a Bright Light).
+    detectionNotNeeded?: { singleMission?: boolean; missionTypes?: string[] }
     // The least distance between this team's objectives, or its tasking, and where another team is working.
     apart?: { minMetres: number }
     // No system within this distance of a base of the players (homeBases.ts), except these systems and categories.
@@ -129,6 +132,10 @@ export interface RuleHistory {
   // The mission is built to a road watch: reporting the traffic is the team's task, judged from its debrief (the user,
   // 2026-12-08).
   roadWatch?: boolean
+  // The mission is a single mission (the Single Mission Generator), with no campaign behind it.
+  single?: boolean
+  // The mission type the mission is built to (missionBuiltTo in briefing.ts), when it is known.
+  builtTo?: string
   // The mission's date and map, for the rules that hold at a date or in a country.
   when?: RuleContext
   // The campaign plan's own directions (campaignPlan.ts, planRules), held beside the author's for this campaign only.
@@ -157,6 +164,16 @@ export function playersDetectedIn(doc: ExportDocument): boolean {
 
 export const RULES = data.rules as Rule[]
 
+// The systems a rule holds back until a player team has been detected, for this mission: none once one has, or
+// where the rule's detectionNotNeeded covers the mission. Without a history every one waits.
+export function waitingOnDetection(rule: Rule, history?: RuleHistory): string[] {
+  const systems = rule.enforce?.onlyAfterDetected ?? []
+  if (systems.length === 0 || history?.playersDetected) return []
+  const free = rule.enforce?.detectionNotNeeded
+  if (history && free && ((free.singleMission && history.single) || (history.builtTo !== undefined && free.missionTypes?.includes(history.builtTo)))) return []
+  return systems
+}
+
 // The rules of this profile, overall ones first, that hold at the date and on the maps given (holds). `rules` is for
 // tests; it defaults to rules.json.
 export function rulesFor(profileId: ProfileId, role?: RuleRole, when?: RuleContext, rules: readonly Rule[] = RULES): Rule[] {
@@ -172,7 +189,7 @@ export const ruleTexts = (profileId: ProfileId, role: RuleRole, when?: RuleConte
 // or in a country counts only when the history carries the mission's date and map.
 export function forbiddenSystems(profileId: ProfileId, history?: RuleHistory, rules: readonly Rule[] = RULES): string[] {
   const inForce = rulesFor(profileId, undefined, history?.when, [...rules, ...(history?.campaignRules ?? [])])
-  const waiting = history?.playersDetected ? [] : inForce.flatMap((r) => r.enforce?.onlyAfterDetected ?? [])
+  const waiting = inForce.flatMap((r) => waitingOnDetection(r, history))
   return [...new Set([...inForce.flatMap((r) => r.enforce?.forbidSystems ?? []), ...waiting])]
 }
 
@@ -223,8 +240,8 @@ export function ruleIssues(instructions: RuledInstruction[], profileId: ProfileI
   const name = (i: { id: string; label: string }) => i.label || i.id
   const objectives = instructions.filter((i) => isObjective(taskType(i)))
   for (const rule of rulesFor(profileId, undefined, history?.when, [...rules, ...(history?.campaignRules ?? [])])) {
-    if (history && !history.playersDetected) {
-      for (const waiting of rule.enforce?.onlyAfterDetected ?? []) {
+    if (history) {
+      for (const waiting of waitingOnDetection(rule, history)) {
         for (const i of instructions.filter((x) => x.type === waiting)) {
           issues.push(warning(`${name(i)}: no recon team has been detected in an earlier mission yet. Rule: "${rule.text}"`))
         }

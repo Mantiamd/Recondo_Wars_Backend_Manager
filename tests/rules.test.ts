@@ -146,6 +146,17 @@ describe('SOG: trackers only after a recon team has been detected', () => {
     expect(ruleIssues(mission, 'seal', { playersDetected: false }).map((i) => i.message)).toEqual([expect.stringMatching(/^Trackers: breaks the rule "Do not use any of these in a SEAL Teams campaign/)])
   })
 
+  it('need no detection first in a single mission or on a Bright Light (the user, 2026-12-09)', () => {
+    expect(ruleIssues(mission, 'sog', { playersDetected: false, single: true })).toEqual([])
+    expect(ruleIssues(mission, 'sog', { playersDetected: false, builtTo: 'bright-light' })).toEqual([])
+    expect(ruleIssues(mission, 'sog', { playersDetected: false, builtTo: 'road-watch' })).toHaveLength(1)
+    expect(forbiddenSystems('sog', { playersDetected: false, single: true })).not.toContain('tracker')
+    expect(forbiddenSystems('sog', { playersDetected: false, builtTo: 'bright-light' })).not.toContain('tracker')
+    expect(draftableFor('sog', { playersDetected: false, builtTo: 'bright-light' }).map((s) => s.id)).toContain('tracker')
+    // SEAL campaigns never use trackers, single mission or not.
+    expect(forbiddenSystems('seal', { playersDetected: false, single: true })).toContain('tracker')
+  })
+
   it('reads a detection from any result that says the team was spotted', () => {
     const doc = (fields: string) => readExport(`[["header",[["type","export"],["campaignId","RW_X"],["map","m"],["cycle",1],["formatVersion",1]]],["results",[["x_1",[["type","areaPatrol"],${fields}]]]]]`).doc!
     expect(playersDetectedIn(doc('["detected",false],["contacts",[]]'))).toBe(false)
