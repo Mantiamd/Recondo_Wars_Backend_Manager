@@ -12612,6 +12612,31 @@
       ]
     },
     {
+      "id": "remains",
+      "kind": "section",
+      "label": "Remains",
+      "category": "Core",
+      "module": "RW_Core_Remains",
+      "description": "Place one per mission. Records each player who dies outside every Home Base's exclusion area with his unit class, loadout and face, and keeps his body from the garbage collector. An ACE body bag made from that body keeps the same record. Bodies and bags still in the field are reported under the ID remains with no player name or UID. One brought into a Home Base's exclusion area by a player or vehicle is listed as removed and recovered. Next session rw_import.txt sends them back in its remains settings section and each one is put back where it lay: a body dead in the same class, loadout and face; a bag as the same bag.",
+      "importNotes": "Server-side init for the Remains module. One per mission. Settings come from the import file's remains section when it exists, otherwise from Eden.  Deviation: this is a settings-only system, built like the Sensor System. It does not take an instruction. A player's body or an ACE body bag made from one, left outside every Home Base's exclusion cylinder, is campaign state: the import sends the last export back in the remains section, the bodies and bags are put back where they lay, and the export writes them under the fixed ID \"remains\". One brought into a Home Base's exclusion cylinder is recovered. The rows carry no player name or UID: the team says who it was in its debrief.  Each tracked body or bag is a hashmap in RW_rm_tracked: the row's keys (id, kind, class, unitClass, loadout, face, pos, dir, diedDate, diedTime) plus obj, the object in the world. pos and dir are where it was last seen.",
+      "fields": [
+        "dir",
+        "loadout",
+        "pos",
+        "remains"
+      ],
+      "settings": [
+        {
+          "key": "debug",
+          "eden": "Debug",
+          "type": "bool",
+          "default": false,
+          "label": "Debug",
+          "help": "Log each body and body bag recorded or put back or recovered to the server RPT and draw each one in the field as a debug map marker. Admins show the markers with the rwdebug chat command or the ACE menu."
+        }
+      ]
+    },
+    {
       "id": "ron",
       "kind": "section",
       "label": "RON System",
@@ -12967,6 +12992,7 @@
     "prisoners",
     "psychWarfare",
     "radio",
+    "remains",
     "ron",
     "sensors",
     "smarterAA",
