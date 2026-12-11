@@ -1,3 +1,4 @@
+import type { FallenSaid, RemainsTruth } from './remains'
 import { storyView, type AiRequest, type GmStory } from './aiJobs'
 import { areasOf, entityOf } from './aiWorld'
 import type { NewMissionItem } from './briefing'
@@ -34,6 +35,10 @@ export interface CallOutInput {
   state: WorldState
   rules: string[]
   story?: GmStory
+  // MACV-SOG: the unit's fallen left in the field (remains.ts), what the team said and where they truly lie. A Bright
+  // Light may then be sent for their remains (`recovery` in the answer). `recoveryOnly`: the enemy fields nothing a
+  // downed aircrew's Bright Light needs, so it can only be for the remains.
+  fallen?: { said: FallenSaid[]; truth: RemainsTruth[]; recoveryOnly?: boolean }
   // The end-to-end test run asks for one after every mission (`--call-out`), so the flow is tested in a short run.
   forTesting?: boolean
 }
@@ -43,6 +48,8 @@ export const CALL_OUT_TEST_KEY = 'callOut:test'
 
 export interface CallOutReply {
   comes: boolean
+  // For the remains of the unit's own fallen, not a downed aircrew (MACV-SOG, only when it was offered).
+  recovery?: boolean
   map: string
   grid: string
   target: string
@@ -50,13 +57,14 @@ export interface CallOutReply {
   reason: string
 }
 
-export function callOutSchema(maps: string[]): Record<string, unknown> {
+export function callOutSchema(maps: string[], recovery = false): Record<string, unknown> {
   return {
     type: 'object',
     additionalProperties: false,
-    required: ['comes', 'map', 'grid', 'target', 'summary', 'reason'],
+    required: ['comes', ...(recovery ? ['recovery'] : []), 'map', 'grid', 'target', 'summary', 'reason'],
     properties: {
       comes: { type: 'boolean' },
+      ...(recovery ? { recovery: { type: 'boolean', description: 'True when the call-out is for the remains of the unit’s own fallen (thePlayersFallenInTheField), not a downed aircrew.' } } : {}),
       map: { type: 'string', enum: maps },
       grid: { type: 'string' },
       target: { type: 'string' },
@@ -83,6 +91,15 @@ export function callOutRequest(input: CallOutInput): AiRequest {
     ...(input.team ? { forTheTeam: input.team } : {}),
     theMissionJustFinished: { map: mapLabel(input.justFinished.map), title: input.justFinished.title },
     maps: input.maps.map((m) => ({ worldName: m, name: mapLabel(m) })),
+    ...(offersRecovery(input)
+      ? {
+          thePlayersFallenInTheField: {
+            whatTheTeamSaid: input.fallen!.said,
+            whereTheRemainsTrulyLie: input.fallen!.truth,
+            aBrightLightForTheirRemains: { kind: choiceLabel(input.guidance.missionTypes, c.recoveryType!), situation: c.recoverySituation ?? '', ...(input.fallen!.recoveryOnly ? { onlyThisKindCanComeNow: true } : {}), howToAnswer: 'Answer recovery true for this kind; the grid is where the team said it left them (whereTheTeamLeftThem), or near it.' }
+          }
+        }
+      : {}),
     ...(input.bases.length > 0 ? { friendlyBases: input.bases.map((b) => ({ name: b.name, map: b.map, grid: b.grid })) } : {}),
     rulesFromTheCampaignAuthor: input.rules,
     ...storyView(input.story),
@@ -95,16 +112,20 @@ export function callOutRequest(input: CallOutInput): AiRequest {
     job: 'callOut',
     system: prompts.callOut.system.join('\n'),
     user: `Judge whether a call-out comes in now.\n\n${JSON.stringify(view, null, 1)}`,
-    schema: callOutSchema(input.maps)
+    schema: callOutSchema(input.maps, offersRecovery(input))
   }
 }
+
+// Whether a Bright Light for the remains of the unit's fallen is offered: MACV-SOG's, while the team says any lie in the
+// field on the call-out's maps.
+export const offersRecovery = (input: Pick<CallOutInput, 'guidance' | 'fallen'>): boolean => input.guidance.callOut?.recoveryType !== undefined && (input.fallen?.said.length ?? 0) > 0
 
 export function readCallOut(text: string): CallOutReply | undefined {
   try {
     const v = JSON.parse(text) as Partial<CallOutReply>
     if (typeof v?.comes !== 'boolean' || typeof v.reason !== 'string') return undefined
     if (v.comes && [v.map, v.grid, v.target, v.summary].some((x) => typeof x !== 'string' || x.trim() === '')) return undefined
-    return { comes: v.comes, map: v.map ?? '', grid: v.grid ?? '', target: v.target ?? '', summary: v.summary ?? '', reason: v.reason }
+    return { comes: v.comes, ...(v.recovery === true ? { recovery: true } : {}), map: v.map ?? '', grid: v.grid ?? '', target: v.target ?? '', summary: v.summary ?? '', reason: v.reason }
   } catch {
     return undefined
   }
@@ -112,7 +133,7 @@ export function readCallOut(text: string): CallOutReply | undefined {
 
 // The call-out as a briefing item, for the team just closed. Checked by `prepareCallOut` when it is applied.
 export const toCallOut = (reply: CallOutReply, guidance: BriefingGuidance, team: number | undefined): NewMissionItem => ({
-  missionType: guidance.callOut!.missionType,
+  missionType: reply.recovery && guidance.callOut!.recoveryType ? guidance.callOut!.recoveryType : guidance.callOut!.missionType,
   target: reply.target.trim(),
   map: reply.map,
   grid: normalizeGrid(reply.grid) ?? reply.grid.trim(),

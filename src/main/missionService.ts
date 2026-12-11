@@ -13,7 +13,7 @@ import { mapLabel } from '../shared/maps'
 import { afterActionReport, ELDEST_SON, eldestSonFrom, mergeReports, prisonersTaken, ROAD_WATCH, SNATCH, taskingOutcome, type AfterActionReport } from '../shared/afterAction'
 import { getProfile } from '../shared/profiles'
 import { callOutOf, followOnFor, followOnsOf, forTeam, isLiveItem, isOrdinary, missionBuiltTo, missionTypesBuiltTo, onMap, openCallOut, prepareFollowOn, type MissionItem } from '../shared/briefing'
-import { getGuidance, isPatrol, missionTypesFor } from '../shared/guidance'
+import { getGuidance, isPatrol, missionTypesFor, RECOVERY } from '../shared/guidance'
 import { isObjective, taskType } from '../shared/rules'
 import { isPlayerTask } from '../shared/tasks'
 import { BriefingStore } from './storage/briefingStore'
@@ -51,6 +51,7 @@ import { checkExport, readExport, type ExportDocument } from '../shared/rw2/expo
 import { readImport, writeImport } from '../shared/rw2/importDocument'
 import { hasErrors, type Issue } from '../shared/rw2/issues'
 import { isWreckScenery, wreckScenery, wreckSitesFrom } from '../shared/wreckSites'
+import { LEFT_REASON, bringHome, broughtHomeGuess, fallenBelief, fallenOut, fallenSaid, remainsTruth, type FallenSaid, type RemainsTruth, recoveredIn, remainsInField, leftStatus, mergeRemains, readRemainsStore, REMAINS_SETTING, remainsFrom, remainsRowsFor, takesRemains, withFallen, type LeftInField, type RemainsStore } from '../shared/remains'
 import { mergeSensors, readSensorStore, SENSOR_SETTING, sensorEntityChanges, sensorRowsFor, sensorsFrom, takesSensors, type SensorStore } from '../shared/sensors'
 import { writeSqf } from '../shared/sqf/codec'
 import { answeredQuestions, cleanAnswers, debriefBeliefs, debriefPrefill, debriefWrecks, DESTROYED_THINGS, HOW_WORDS, questionsFor, roadWatchSightings, type DebriefAnswers } from '../shared/debrief'
@@ -115,7 +116,7 @@ const leadsAskedFor = (mission: Mission, team: number | undefined): string => `$
 
 // The mission types a tasking is judged by without a task the game confirms (afterAction.ts taskingOutcome): a follow-on of
 // one of these is played even with nothing placed for it.
-const JUDGED_WITHOUT_TASKS = [SNATCH, ROAD_WATCH, ELDEST_SON]
+const JUDGED_WITHOUT_TASKS = [SNATCH, ROAD_WATCH, ELDEST_SON, RECOVERY]
 
 export class MissionService {
   constructor(
@@ -159,6 +160,58 @@ export class MissionService {
   // The players' sensors (sensors.ts): the store in the campaign file, with the rows RW_2 takes back.
   private sensorStore(db: DatabaseSync): SensorStore {
     return readSensorStore(this.setting(db, SENSOR_SETTING))
+  }
+
+  // The players' fallen left in the field (remains.ts): the game's rows and the team's word, in the campaign file.
+  private remainsStore(db: DatabaseSync): RemainsStore {
+    return readRemainsStore(this.setting(db, REMAINS_SETTING))
+  }
+
+  private keepRemains(db: DatabaseSync, store: RemainsStore): void {
+    db.prepare('INSERT INTO setting (key, value) VALUES (?, ?) ON CONFLICT (key) DO UPDATE SET value = excluded.value').run(REMAINS_SETTING, JSON.stringify(store))
+  }
+
+  // The team's word on who it left in the field (remains.ts), at a RON or at close: each such person's status becomes
+  // MIA (KIA stays KIA), a spot report is filed at the grid the team gave, and the entry is kept beside the game's rows.
+  // Returns the people with their statuses as they are to be applied.
+  private leftInField<P extends { id: number; status: string; left?: LeftInField }>(campaignId: string, mission: Mission, people: P[], source: string, now: Date): P[] {
+    const left = people.filter((p) => p.left)
+    if (left.length === 0) return people
+    const state = this.world.state(campaignId, now)
+    const record = (id: number) => state?.person.find((p) => p.id === id)
+    const out = people.map((p) => (p.left && record(p.id) ? { ...p, status: leftStatus(String(record(p.id)!.values.status ?? '')) } : p))
+    const entries: { person: number; grid: string; belief?: number }[] = []
+    const already = this.campaigns.withDb(campaignId, (db) => this.remainsStore(db).fallen.filter((f) => !f.recovered))
+    for (const p of left) {
+      const person = record(p.id)
+      if (!person) continue
+      // Said already: a spot report only when the team now gives a grid where it gave none.
+      const said = already.find((f) => f.person === p.id)
+      if (said && (said.grid !== '' || p.left!.grid === '')) continue
+      if (said?.belief !== undefined) this.world.apply(campaignId, { op: 'update', table: 'knowledge', id: said.belief, values: { status: 'superseded' } }, { actor: 'human', reason: `${source}: the grid given now.` }, now)
+      const name = [person.values.rank, nameOf('person', person.values)].filter((v) => v !== undefined && v !== '').join(' ')
+      const applied = this.world.apply(campaignId, { op: 'create', table: 'knowledge', values: fallenBelief(name, p.left!.grid, mission.map, source) }, { actor: 'human', reason: source }, now)
+      entries.push({ person: p.id, grid: p.left!.grid, ...(applied.ok ? { belief: applied.event.recordId } : {}) })
+    }
+    this.campaigns.withDb(campaignId, (db) => this.keepRemains(db, withFallen(this.remainsStore(db), mission.map, firstCycleOf(mission), entries, now.toISOString())))
+    return out
+  }
+
+  // The people the team brought home at close (remains.ts): each out on the mission's map goes from MIA to KIA, his
+  // spot report is superseded, and his entry is marked recovered.
+  private broughtHome(campaignId: string, mission: Mission, people: readonly number[], reason: string, now: Date): number {
+    if (people.length === 0) return 0
+    const { home } = this.campaigns.withDb(campaignId, (db) => {
+      const done = bringHome(this.remainsStore(db), mission.map, people, firstCycleOf(mission), now.toISOString())
+      this.keepRemains(db, done.store)
+      return done
+    })
+    const state = this.world.state(campaignId, now)
+    for (const f of home) {
+      if (state?.person.find((p) => p.id === f.person)?.values.status === 'MIA') this.world.apply(campaignId, { op: 'update', table: 'person', id: f.person, values: { status: 'KIA' } }, { actor: 'human', reason: `${reason} The remains were brought home.` }, now)
+      if (f.belief !== undefined && state?.knowledge.some((k) => k.id === f.belief)) this.world.apply(campaignId, { op: 'update', table: 'knowledge', id: f.belief, values: { status: 'superseded' } }, { actor: 'human', reason: `${reason} The remains were brought home.` }, now)
+    }
+    return home.length
   }
 
   // The sensor entities on a map brought into line with the store, through the change service. A change that cannot
@@ -458,7 +511,7 @@ export class MissionService {
       .flatMap((m) => m.instructions.filter((i) => isObjective(taskType(i)) && i.grid).map((i) => i.grid))
     const campaign = this.campaigns.get(campaignId)
     const campaignRules = campaign ? planRules(this.planOf(db, campaign)) : []
-    return { playersDetected: exports.some((e) => { const doc = readExport(e.text).doc; return doc !== undefined && playersDetectedIn(doc) }), otherTeams: others, bases, ...(mission && this.isSnatch(campaignId, mission) ? { snatch: true } : {}), ...(mission && isPatrol(mission) ? { patrol: true } : {}), ...(mission && this.builtTo(campaignId, mission) === ROAD_WATCH ? { roadWatch: true } : {}), ...(campaign?.kind === 'single' ? { single: true } : {}), ...(mission && this.builtTo(campaignId, mission) ? { builtTo: this.builtTo(campaignId, mission) } : {}), when: ruleContext(mission?.time ?? campaign?.gameTime, [map]), ...(campaignRules.length > 0 ? { campaignRules } : {}) }
+    return { playersDetected: exports.some((e) => { const doc = readExport(e.text).doc; return doc !== undefined && playersDetectedIn(doc) }), otherTeams: others, bases, ...(mission && this.isSnatch(campaignId, mission) ? { snatch: true } : {}), ...(mission && isPatrol(mission) ? { patrol: true } : {}), ...(mission && this.builtTo(campaignId, mission) === ROAD_WATCH ? { roadWatch: true } : {}), ...(mission && this.builtTo(campaignId, mission) === RECOVERY ? { recovery: true } : {}), ...(campaign?.kind === 'single' ? { single: true } : {}), ...(mission && this.builtTo(campaignId, mission) ? { builtTo: this.builtTo(campaignId, mission) } : {}), when: ruleContext(mission?.time ?? campaign?.gameTime, [map]), ...(campaignRules.length > 0 ? { campaignRules } : {}) }
   }
 
   // The history for the mission in hand, for the AI's draft.
@@ -600,8 +653,30 @@ export class MissionService {
   }
 
   // The mission types a follow-on may be: those the enemy can be given (missionTypesFor).
-  followOnTypes(campaign: CampaignSummary): string[] {
-    return missionTypesFor(getGuidance(campaign.profileId), this.campaigns.assets(campaign.id)).map((t) => t.id)
+  // and the recovery of the fallen only on a map where the unit's fallen lie (remains.ts).
+  followOnTypes(campaign: CampaignSummary, map?: string): string[] {
+    const fallenOn = map === undefined ? [] : this.fallenOn(campaign.id).filter((m) => m.toLowerCase() === map.toLowerCase())
+    return missionTypesFor(getGuidance(campaign.profileId), this.campaigns.assets(campaign.id), fallenOn).map((t) => t.id)
+  }
+
+  // The maps on which the unit's fallen lie in the field, by the team's word (remains.ts). None until RW_2 can put the
+  // remains back in the game (takesRemains): a team would be sent for a body that is not there.
+  fallenOn(campaignId: string): string[] {
+    if (!takesRemains()) return []
+    return this.campaigns.withDb(campaignId, (db) => [...new Set(fallenOut(this.remainsStore(db)).map((f) => f.map))])
+  }
+
+  // The unit's fallen in the field, for the AI jobs (remains.ts): the team's word (`said`, the players' own picture, for
+  // the staff and the order) and the truth (`truth`, for the game master only), on these maps or all.
+  // Nothing until RW_2 can put the remains back (see fallenOn).
+  fallenFor(campaignId: string, maps?: readonly string[], now = new Date()): { said: FallenSaid[]; truth: RemainsTruth[] } {
+    if (!takesRemains()) return { said: [], truth: [] }
+    const state = this.world.state(campaignId, now)
+    return this.campaigns.withDb(campaignId, (db) => {
+      const store = this.remainsStore(db)
+      const issued = this.all(db).flatMap((m) => (m.issuedAt ? [m.issuedAt] : []))
+      return { said: fallenSaid(store, state?.person ?? [], maps), truth: remainsTruth(store, issued, maps) }
+    })
   }
 
   // Gives the team in the field a follow-on for its next day: the one path for the plan's step, the game master's own
@@ -612,7 +687,7 @@ export class MissionService {
     if (campaign.kind === 'single') return fail('A single mission has no follow-ons.')
     const briefing = new BriefingStore(this.campaigns)
     const mission = this.campaigns.withDb(campaignId, (db) => this.load(db, campaign))
-    const checked = prepareFollowOn(input, campaign, briefing.get(campaignId).missions, mission, this.followOnTypes(campaign), now)
+    const checked = prepareFollowOn(input, campaign, briefing.get(campaignId).missions, mission, this.followOnTypes(campaign, mission.map), now)
     if ('problem' in checked) return fail(checked.problem)
     if (check) return { ok: true, ...this.view(campaignId)! }
     briefing.addMission(campaignId, checked.value)
@@ -802,7 +877,28 @@ export class MissionService {
       resultsPastedAt: pastedAt,
       pastes,
       afterAction: this.afterAction(db),
-      ...(mission.status === 'issued' || mission.status === 'results' ? { debrief: this.debriefForm(db, campaign, mission) } : {})
+      ...(mission.status === 'issued' || mission.status === 'results' ? { debrief: this.debriefForm(db, campaign, mission) } : {}),
+      ...(mission.status === 'issued' || mission.status === 'results' ? this.fallenView(db, campaign, mission) : {})
+    }
+  }
+
+  // The team's fallen for After Action (MissionView.fallen): nothing when none are out and the game reports none.
+  private fallenView(db: DatabaseSync, campaign: CampaignSummary, mission: Mission): Pick<MissionView, 'fallen'> {
+    if (campaign.kind === 'single') return {}
+    const store = this.remainsStore(db)
+    const cycles = this.all(db).filter((d) => d.status !== 'void' && firstCycleOf(d) === firstCycleOf(mission)).map((d) => d.cycle)
+    const left = remainsInField(store, mission.map).filter((r) => cycles.includes(r.firstCycle))
+    const recovered = recoveredIn(store, cycles).length
+    const out = fallenOut(store, mission.map)
+    if (out.length === 0 && left.length === 0 && recovered === 0) return {}
+    return {
+      fallen: {
+        out: out.map((f) => ({ person: f.person, grid: f.grid, mission: f.mission })),
+        leftBodies: left.filter((r) => r.kind === 'body').length,
+        leftBags: left.filter((r) => r.kind === 'bag').length,
+        recovered,
+        guess: broughtHomeGuess(out, recovered)
+      }
     }
   }
 
@@ -972,6 +1068,10 @@ export class MissionService {
       const { sensors: _old, ...unstamped } = mission
       const rows = takesSensors() ? sensorRowsFor(this.sensorStore(db), mission.map) : []
       mission = rows.length > 0 ? { ...unstamped, sensors: writeSqf(rows) } : unstamped
+      // So do the players' fallen still in the field on this map (a single mission keeps none).
+      const { remains: _oldRemains, ...noRemains } = mission
+      const fallen = takesRemains() && campaign.kind !== 'single' ? remainsRowsFor(this.remainsStore(db), mission.map) : []
+      mission = fallen.length > 0 ? { ...noRemains, remains: writeSqf(fallen) } : noRemains
       mission = this.withEldestSon(db, campaign, mission)
       const text = writeImport(buildImport(campaign.id, mission))
       // The text must read back as what was meant, or it is not written.
@@ -1119,6 +1219,8 @@ export class MissionService {
         db.prepare('INSERT INTO setting (key, value) VALUES (?, ?) ON CONFLICT (key) DO UPDATE SET value = excluded.value').run(SENSOR_SETTING, JSON.stringify(merged))
         sensorsOn = { map: mission.map, cycle: mission.cycle }
       }
+      const remains = campaign.kind === 'single' ? undefined : remainsFrom(doc)
+      if (remains) this.keepRemains(db, mergeRemains(this.remainsStore(db), mission.map, remains, mission.cycle, now.toISOString()))
       message = last ? 'This export replaces the one pasted earlier for this cycle.' : ''
     })
     if (result.ok && sensorsOn) this.keepSensors(campaignId, sensorsOn.map, sensorsOn.cycle, now)
@@ -1137,10 +1239,11 @@ export class MissionService {
     const file = this.campaigns.fileFor(campaignId)
     if (file) this.io.snapshot(file, `cycle-${mission.cycle}-before-debrief`)
     const reason = `Debrief, cycle ${mission.cycle}.`
-    for (const person of debrief.people) {
+    const people = this.leftInField(campaignId, mission, debrief.people, `Team debrief, cycle ${mission.cycle}`, now)
+    for (const person of people) {
       const values: Record<string, unknown> = { status: person.status }
       if (person.notes !== undefined) values.notes = person.notes
-      const applied = this.world.apply(campaignId, { op: 'update', table: 'person', id: person.id, values }, { actor: 'human', reason }, now)
+      const applied = this.world.apply(campaignId, { op: 'update', table: 'person', id: person.id, values }, { actor: 'human', reason: person.left ? `${reason} ${LEFT_REASON}` : reason }, now)
       if (!applied.ok) return fail(`The debrief stopped at a person: ${applied.message}`)
     }
     for (const entity of debrief.entities) {
@@ -1148,6 +1251,7 @@ export class MissionService {
       const applied = this.world.apply(campaignId, { op: 'update', table: 'entity', id, values }, { actor: 'human', reason }, now)
       if (!applied.ok) return fail(`The debrief stopped at a world entity: ${applied.message}`)
     }
+    const home = this.broughtHome(campaignId, mission, debrief.broughtHome ?? [], reason, now)
     this.keepWrecks(campaignId, mission, this.timeOf(campaign, mission), now)
     const builtTo = this.builtTo(campaignId, mission)
     const questions = questionsFor(campaign.profileId, this.typesBuiltTo(campaignId, mission))
@@ -1170,7 +1274,8 @@ export class MissionService {
     const judge = (type: string | undefined, tasks: Mission['instructions']) =>
       taskingOutcome({ ...mission, instructions: tasks }, report, type === SNATCH ? { prisoners } : undefined, {
         ...(type === ROAD_WATCH ? { roadWatch: { sightings: roadWatchSightings(answers) } } : {}),
-        ...(type === ELDEST_SON ? { eldestSon: true as const } : {})
+        ...(type === ELDEST_SON ? { eldestSon: true as const } : {}),
+        ...(type === RECOVERY ? { recovery: { home: Math.max(home, report?.remainsRecovered ?? 0) } } : {})
       })
     // The mission's own tasking: every task but those drafted for a follow-on given in the field.
     const outcome = patrol ? { complete: true, unfinished: [] } : judge(builtTo, mission.instructions.filter((i) => i.followOn === undefined))
@@ -1249,8 +1354,8 @@ export class MissionService {
     const file = this.campaigns.fileFor(campaignId)
     if (file) this.io.snapshot(file, `cycle-${mission.cycle}-before-ron`)
     const reason = `Day ${dayOf(mission)} of the mission, cycle ${mission.cycle}: remained overnight.`
-    for (const person of report.people) {
-      const applied = this.world.apply(campaignId, { op: 'update', table: 'person', id: person.id, values: { status: person.status } }, { actor: 'human', reason }, now)
+    for (const person of this.leftInField(campaignId, mission, report.people, `Team report, day ${dayOf(mission)}, cycle ${mission.cycle}`, now)) {
+      const applied = this.world.apply(campaignId, { op: 'update', table: 'person', id: person.id, values: { status: person.status } }, { actor: 'human', reason: person.left ? `${reason} ${LEFT_REASON}` : reason }, now)
       if (!applied.ok) return fail(`The report stopped at a person: ${applied.message}`)
     }
     this.keepWrecks(campaignId, mission, this.timeOf(campaign, mission), now)

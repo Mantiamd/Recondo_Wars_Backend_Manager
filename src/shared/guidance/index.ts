@@ -26,6 +26,10 @@ export interface GuidanceChoice {
   noLead?: boolean
   // A mission type only: one that comes only as a call-out (a mortar hunt), never offered as a lead or tasking.
   callOutOnly?: boolean
+  // A mission type only: one offered only while the unit's fallen lie in the field (remains.ts, the recovery of the
+  // fallen). missionTypesFor leaves it out unless it is told the maps they lie on, and prepareMission, prepareCallOut
+  // and the follow-on types check the map.
+  needsFallen?: boolean
 }
 
 // A call-out (the user's choice of 4 December 2026): an emergency that replaces the team's planned mission. The game
@@ -38,6 +42,10 @@ export interface CallOutGuidance {
   nearBase: boolean
   // What the call-out is, told to the game master who writes it.
   situation: string
+  // MACV-SOG: a Bright Light may instead be sent for the remains of the unit's own fallen (remains.ts). The mission type
+  // it is then, and what it is, told to the game master.
+  recoveryType?: string
+  recoverySituation?: string
 }
 
 // Follow-ons (the user's choice of 8 December 2026): a new task given to a team in the field during a night out, for
@@ -55,10 +63,14 @@ export interface FollowOnGuidance {
 export const PATROL = 'patrol'
 export const isPatrol = (mission: { missionType?: string }): boolean => mission.missionType === PATROL
 
+// The recovery of the unit's fallen (remains.ts): judged by the remains brought home, with no task of its own.
+export const RECOVERY = 'recover-remains'
+
 // The mission types a campaign's briefing officer may offer: those whose needed systems some enemy faction in the
-// campaign fields. With no assets known, every type. Never a type with no lead behind it (a patrol).
-export function missionTypesFor(guidance: BriefingGuidance, assets: readonly { unusedSystems: string[] }[] | undefined): GuidanceChoice[] {
-  const offered = guidance.missionTypes.filter((t) => !t.noLead && !t.callOutOnly)
+// campaign fields. With no assets known, every type. Never a type with no lead behind it (a patrol), and the recovery
+// of the fallen only when `fallenOn` names a map where the unit's fallen lie in the field.
+export function missionTypesFor(guidance: BriefingGuidance, assets: readonly { unusedSystems: string[] }[] | undefined, fallenOn: readonly string[] = []): GuidanceChoice[] {
+  const offered = guidance.missionTypes.filter((t) => !t.noLead && !t.callOutOnly && (!t.needsFallen || fallenOn.length > 0))
   if (!assets || assets.length === 0) return offered
   const fielded = (system: string) => assets.some((f) => !f.unusedSystems.includes(system))
   return offered.filter((t) => !t.needsSystems || t.needsSystems.length === 0 || t.needsSystems.some(fielded))

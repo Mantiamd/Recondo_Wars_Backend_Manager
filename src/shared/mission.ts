@@ -14,6 +14,7 @@ import { fieldProblems } from './answers'
 import type { ExportDocument } from './rw2/exportDocument'
 import { parseSqf, writeSqf, type SqfValue } from './sqf/codec'
 import { find, nameOf, type WorldState } from './world'
+import { cleanBroughtHome, cleanLeft, REMAINS_KEY, REMAINS_SECTION, takesRemains, type LeftInField } from './remains'
 import { SENSOR_KEY, SENSOR_SECTION, takesSensors } from './sensors'
 
 // One mission per cycle: what the user asked for, the instructions that will be written to rw_import.txt, and what
@@ -150,6 +151,10 @@ export interface Mission {
   // reported them (SQF array text, untouched; sensors.ts). Stamped by MissionService.issue from the campaign's
   // sensors and sent in the sensorSystem settings section; it also records which sensors this import carried.
   sensors?: string
+  // The players' fallen left in the field on the mission's map when it was issued (bodies and body bags), as the rows
+  // RW_2's Remains system reported them (SQF array text, untouched; remains.ts). Stamped by MissionService.issue from
+  // the campaign's remains and sent in the remains settings section. The truth: never shown to players.
+  remains?: string
   // What RW_2 actually put on the ground this day, from its spawn lines in the host's RPT (spawnLines.ts), set when
   // the results are read from the log (missions:exportFromRpt). Per instruction: men and vehicles made, how many were
   // still there when the log ends, and why the rest went. An instruction with none made nothing. The enemy's side:
@@ -314,13 +319,14 @@ export function nextDay(mission: Mission, doc: ExportDocument | undefined, cycle
   const emplaced = emplacedFrom(doc)
   // Likewise the RON saves: only the ones made that day are in its export, and RW_2 never exports a save again.
   const ronSaves = ronSavesFrom(doc)
-  const { issuedAt: _i, resultsAt: _r, closedAt: _c, ron: _ron, unfinished: _u, nightWorked: _n, emplaced: _e, ronSaves: _s, sensors: _sn, spawns: _sp, followOnAsked: _f, ...rest } = mission
+  const { issuedAt: _i, resultsAt: _r, closedAt: _c, ron: _ron, unfinished: _u, nightWorked: _n, emplaced: _e, ronSaves: _s, sensors: _sn, remains: _rm, spawns: _sp, followOnAsked: _f, ...rest } = mission
   return withWeather({ ...rest, cycle, status: 'draft', day: dayOf(mission) + 1, firstCycle: firstCycleOf(mission), notes: '', instructions, ...(emplaced ? { emplaced } : {}), ...(ronSaves ? { ronSaves } : {}), ...(night ? { time: night.time, nightHours: night.hours } : {}) }, night?.time)
 }
 
 // What the user says when the team remains overnight: who was lost that day, and how long until play resumes.
 export interface RonReport {
-  people: { id: number; status: string }[]
+  // `left`: the team left him in the field (remains.ts): he is recorded MIA until his remains are brought home.
+  people: { id: number; status: string; left?: LeftInField }[]
   hours: number
 }
 
@@ -332,7 +338,23 @@ export function cleanRon(value: unknown): RonReport | undefined {
   const v = value as Record<string, unknown>
   if (typeof v.hours !== 'number' || !(v.hours >= 1 && v.hours <= MAX_HOURS)) return undefined
   if (!Array.isArray(v.people) || !v.people.every((p) => typeof p === 'object' && p !== null && Number.isInteger((p as { id: unknown }).id) && typeof (p as { status: unknown }).status === 'string')) return undefined
-  return { hours: v.hours, people: v.people as RonReport['people'] }
+  const people = cleanPeople(v.people as RonReport['people'])
+  return people ? { hours: v.hours, people } : undefined
+}
+
+// The people of a RON report or a debrief with each `left` cleaned: undefined when one cannot be read.
+function cleanPeople<P extends { left?: LeftInField }>(people: P[]): P[] | undefined {
+  const out: P[] = []
+  for (const p of people) {
+    if (p.left === undefined) {
+      out.push(p)
+      continue
+    }
+    const left = cleanLeft(p.left)
+    if (!left) return undefined
+    out.push({ ...p, left })
+  }
+  return out
 }
 
 // Decision B14: the app writes the weather section when asked and no other settings section. Player Options and
@@ -567,7 +589,8 @@ export function buildImport(campaignId: string, mission: Mission): ImportDocumen
       ...Object.entries(mission.sections).map(([section, overrides]): [string, Map<string, SqfValue>] => [section, new Map(Object.entries(overrides).map(([k, v]) => [k, toSqf(v)]))]),
       ...(mission.emplaced && takesEmplaced() ? [emplacedSection(mission, mission.emplaced)] : []),
       ...(mission.ronSaves && takesRon() ? [ronSection(mission, mission.ronSaves)] : []),
-      ...(mission.sensors && takesSensors() ? [sensorSection(mission, mission.sensors)] : [])
+      ...(mission.sensors && takesSensors() ? [sensorSection(mission, mission.sensors)] : []),
+      ...(mission.remains && takesRemains() ? [remainsSection(mission, mission.remains)] : [])
     ])
   }
 }
@@ -584,6 +607,13 @@ function sensorSection(mission: Mission, text: string): [string, Map<string, Sqf
   if (mission.debug) pairs.set('debug', true)
   pairs.set(SENSOR_KEY, parseSqf(text))
   return [SENSOR_SECTION, pairs]
+}
+
+function remainsSection(mission: Mission, text: string): [string, Map<string, SqfValue>] {
+  const pairs = new Map<string, SqfValue>()
+  if (mission.debug) pairs.set('debug', true)
+  pairs.set(REMAINS_KEY, parseSqf(text))
+  return [REMAINS_SECTION, pairs]
 }
 
 function ronSection(mission: Mission, text: string): [string, Map<string, SqfValue>] {
@@ -733,13 +763,15 @@ export const startingGameTime = (periodStart: string): string => `${periodStart}
 // mission touched, and how much time passes before the next one. Each change goes through the change service.
 export interface Debrief {
   notes: string
-  people: { id: number; status: string; notes?: string }[]
+  people: { id: number; status: string; notes?: string; left?: LeftInField }[]
   entities: { id: number; status?: string; strength?: string; number?: number | null }[]
   // Game hours until the next mission.
   hours: number
   // The answers to the debrief's questions (debrief.ts), as the form holds them. Cleaned against the campaign's own
   // questions when the mission closes.
   answers?: DebriefAnswers
+  // The people whose remains the team brought home (remains.ts): each goes from MIA to KIA.
+  broughtHome?: number[]
 }
 
 export const DEFAULT_HOURS = 24
@@ -754,7 +786,11 @@ export function cleanDebrief(value: unknown): Debrief | undefined {
   const idOk = (x: unknown): x is { id: number } => typeof x === 'object' && x !== null && Number.isInteger((x as { id: unknown }).id)
   if (!v.people.every(idOk) || !v.entities.every(idOk)) return undefined
   const answers = typeof v.answers === 'object' && v.answers !== null && !Array.isArray(v.answers) ? (v.answers as DebriefAnswers) : undefined
-  return { notes: v.notes.trim(), hours: v.hours, people: v.people as Debrief['people'], entities: v.entities as Debrief['entities'], ...(answers ? { answers } : {}) }
+  const people = cleanPeople(v.people as Debrief['people'])
+  if (!people) return undefined
+  const broughtHome = v.broughtHome === undefined ? [] : cleanBroughtHome(v.broughtHome)
+  if (!broughtHome) return undefined
+  return { notes: v.notes.trim(), hours: v.hours, people, entities: v.entities as Debrief['entities'], ...(answers ? { answers } : {}), ...(broughtHome.length > 0 ? { broughtHome } : {}) }
 }
 
 // --- Results -----------------------------------------------------------------------------------------------------

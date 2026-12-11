@@ -262,7 +262,7 @@
       "id": "sog-bright-light-call-out",
       "scope": "sog",
       "role": "gameMaster",
-      "text": "In a Bright Light call-out, place the Bright Light crash site within about 500 m of the call-out's grid, where the aircraft came down. The enemy nearby is already moving toward the crash: let what you place show it."
+      "text": "In a Bright Light call-out for a downed aircraft, place the Bright Light crash site within about 500 m of the call-out's grid, where the aircraft came down. The enemy nearby is already moving toward the crash: let what you place show it."
     },
     {
       "id": "sog-bright-light-why-down",
@@ -606,6 +606,30 @@
       "scope": "seal",
       "role": "bluforToc",
       "text": "Eldest Son is seldom a SEAL mission: offer it only rarely, when a cache is known and the platoon could reach it unseen."
+    },
+    {
+      "id": "recovery-of-the-fallen-toc",
+      "scope": "overall",
+      "role": "bluforToc",
+      "text": "When the unit's fallen lie in the field (theUnitsFallenInTheField), bringing their remains home comes before almost anything else: offer a Recovery of the fallen on their map, at the grid where the team left them (whereTheTeamLeftThem), or near the team's last position when it gave none, and never at any other grid. Its order says whose remains, where the team left them, how long ago, and that the remains must be carried into the base. While the team is still in the field, a recovery of a man it left behind that day is a fitting follow-on."
+    },
+    {
+      "id": "recovery-of-the-fallen-planner",
+      "scope": "overall",
+      "role": "gameMaster",
+      "text": "A mission built to the Recovery of the fallen has no objective of its own: the remains are put back in the field by the game itself, where they truly lie (thePlayersFallenInTheField, whereTheRemainsTrulyLie). Place the enemy around them as the enemy's beliefs justify: an enemy that does not know of them has only its routine near; one that knows may watch them, booby-trap the ground or wait in ambush for the men who come for them."
+    },
+    {
+      "id": "remains-propaganda",
+      "scope": "overall",
+      "role": "gameMaster",
+      "text": "Remains of the players' fallen left in the field for more than two sessions (enemyHasFoundThem) have been found by the enemy, which uses them for propaganda. When you advance the world, record that as an enemy belief with the grid in its words, if none says so yet, and let the enemy act on it: it may move men to watch the place or set an ambush for the men who come back for them. Before then, decide yourself whether the enemy has found them, from where they lie and who passes. Never move or remove the remains: the game keeps them."
+    },
+    {
+      "id": "sog-bright-light-remains",
+      "scope": "sog",
+      "role": "gameMaster",
+      "text": "A Bright Light call-out may be for the remains of the unit's own fallen rather than a downed aircrew, while they lie in the field (thePlayersFallenInTheField): it is more likely the longer they have lain there and the closer the enemy is to finding them. Give it the grid where the team said it left them, and answer recovery true. A Bright Light for remains is planned as a Recovery of the fallen: no crash site and no downed airman."
     }
   ]
 }

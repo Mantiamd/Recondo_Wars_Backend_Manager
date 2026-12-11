@@ -1,3 +1,5 @@
+import { fallenView } from './aiWorld'
+import type { FallenSaid } from './remains'
 import type { AfterActionReport } from './afterAction'
 import type { AiRequest } from './aiJobs'
 import type { IntelReport, MissionItem, NewMissionItem } from './briefing'
@@ -40,6 +42,8 @@ export interface FollowOnInput {
   step?: PlanStep
   rules: string[]
   ideas?: string[]
+  // The unit's fallen left in the field on this map, by the team's word (remains.ts): a recovery may be given for them.
+  fallen?: FallenSaid[]
 }
 
 export interface FollowOnReply {
@@ -99,6 +103,7 @@ export function followOnRequest(input: FollowOnInput): AiRequest {
       [profile.briefer.itemPlural]: input.items.filter((m) => m.status === 'accepted').map((m) => ({ type: choiceLabel(guidance.missionTypes, m.missionType), target: m.target, grid: m.grid, summary: m.summary, ...(m.followOn ? { aFollowOnGivenOnDay: m.followOn.day } : {}) }))
     },
     missionTypesYouMayGive: input.offered.map((t) => ({ missionType: t.id, label: t.label })),
+    ...fallenView(input.fallen, undefined, false),
     whatWeBelieve: state.knowledge
       .filter((k) => k.values.side === 'blufor' && k.values.status !== 'superseded' && onMap(k.values.map))
       .map((k) => ({ belief: k.values.belief, status: k.values.status, source: k.values.source, ...(k.values.grid ? { grid: k.values.grid } : {}) })),

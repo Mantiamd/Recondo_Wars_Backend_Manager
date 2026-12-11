@@ -117,6 +117,11 @@
       "label": "Mortar hunt (call-out)",
       "needsSystems": ["mobileMortar", "poo"],
       "callOutOnly": true
+    },
+    {
+      "id": "recover-remains",
+      "label": "Recovery of the fallen",
+      "needsFallen": true
     }
   ],
   "callOut": {

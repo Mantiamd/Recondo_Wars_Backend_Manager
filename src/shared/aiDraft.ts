@@ -1,3 +1,4 @@
+import { remainsView, type FallenSaid, type RemainsTruth } from './remains'
 import type { PlaceForAi } from './terrainNames'
 import { isExcluded } from './assets'
 import { cleanForecast, dayOf, FORECAST_DAYS, WEATHER_LABELS, withWeather, type ForecastDay } from './mission'
@@ -672,6 +673,9 @@ export interface DraftInput {
   // A follow-on given to the team in the field for this day (briefing.ts), while no task has been placed for it: the
   // planner adds its one objective beside the enemy's reaction. `about` is its campaign plan step's words, if any.
   followOnToday?: { item: MissionItem; about?: string }
+  // The players' fallen on the mission's map (remains.ts): what the team said and where they truly lie, for a recovery
+  // and for an enemy that knows of them.
+  fallen?: { said: FallenSaid[]; truth: RemainsTruth[] }
 }
 
 // The planner's reports: the eight newest, and any report an open lead or tasking rests on, newest first.
@@ -748,6 +752,7 @@ export function draftMissionRequest(input: DraftInput): AiRequest {
         }
       : { draftSoFar: mission.instructions.map((i) => ({ system: i.scenery ? GENERIC_COMPOSITION.id : i.type, name: i.label, grid: i.grid, ...answersView(i), troops: [i.faction, i.tier].filter(Boolean).join(' '), standsForEntityId: i.entity, ...(i.people ? { people: i.people } : {}), ...(i.composition ? { composition: i.composition } : {}) })) }),
     ...(people ? { people } : {}),
+    ...remainsView(input.fallen),
     // The object lists themselves are never sent: the model chooses by card.
     ...(library.length > 0 ? { compositionLibrary: library.map((c) => cardView(c, systems.map((s) => s.id))) } : {}),
     enemy: assets.map((f) => {

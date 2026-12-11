@@ -112,6 +112,11 @@ export interface MissionView {
   // While a mission is in play: the debrief's questions for this campaign, what the form starts from (the team's own
   // tasks and counts only), and the words for what can be destroyed and how.
   debrief?: { questions: DebriefQuestion[]; prefill: DebriefAnswers; things: { id: string; label: string }[]; hows: { id: string; label: string }[] }
+  // The team's fallen (remains.ts), while a mission is in play: those it left in the field on the mission's map and has
+  // not brought home (the team's own word, with the grid it gave), how many bodies and body bags the game reports left
+  // in the field from this mission's days and carried home on them (counts only, never where), and who After Action
+  // ticks as brought home before the team says (only when that is no guess).
+  fallen?: { out: { person: number; grid: string; mission: number }[]; leftBodies: number; leftBags: number; recovered: number; guess: number[] }
   // Once the order is written: the file photo of each man the team is sent for (photos.ts), with its image.
   photos?: PhotoView[]
 }

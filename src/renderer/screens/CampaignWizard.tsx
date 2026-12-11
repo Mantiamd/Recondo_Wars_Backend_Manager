@@ -326,7 +326,7 @@ export function CampaignWizard({
                 Type of mission
                 <select value={missionType} onChange={(e) => setMissionType(e.target.value)}>
                   <option value="">Planner&apos;s choice</option>
-                  {getGuidance(profileId).missionTypes.map((t) => (
+                  {getGuidance(profileId).missionTypes.filter((t) => !t.needsFallen).map((t) => (
                     <option key={t.id} value={t.id}>
                       {t.label}
                     </option>

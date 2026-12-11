@@ -37,6 +37,7 @@ import { dayOf, hoursBetween, RON_HOURS, type Mission } from '../shared/mission'
 import { forbiddenSystems, isObjective, taskType, tooCloseToOtherTeams } from '../shared/rules'
 import { CALL_OUT_TEST_KEY, callOutRequest, readCallOut, toCallOut } from '../shared/aiCallOut'
 import { markHunted } from '../shared/tasks'
+import { propagandaMaps } from '../shared/remains'
 import { baseZones } from '../shared/homeBases'
 import { nameOf, scopeToTheater, theaterOfMap, type Change, type WorldState } from '../shared/world'
 import { cleanAutonomy, isHeld, type Autonomy } from '../shared/autonomy'
@@ -366,6 +367,7 @@ export class AiService {
       rules: { gameMaster: this.gmRules(campaign, when), bluforToc: ruleTexts(campaign.profileId, 'bluforToc', when), opforCommander: ruleTexts(campaign.profileId, 'opforCommander', when) },
       // Each role's ideas go to one job here: the game master's to advanceWorld, the TOC's to findOpportunities.
       teamHabits: habits,
+      remains: this.missions.fallenFor(campaign.id, when.maps, now),
       ideas: { gameMaster: ideaTexts(campaign.profileId, 'gameMaster', { job: 'advanceWorld', when }), bluforToc: ideaTexts(campaign.profileId, 'bluforToc', { job: 'findOpportunities', when }), opforCommander: ideaTexts(campaign.profileId, 'opforCommander', { job: 'opforTurn', when }) }
     }
   }
@@ -481,7 +483,8 @@ export class AiService {
       // The campaign plan's step due now, or the last left unfinished: never the steps to come.
       const planView = this.missions.plan(campaignId)
       const staffPlan = staffPlanView(planView?.progress, (t) => choiceLabel(guidance.missionTypes, t))
-      const request = findOpportunitiesRequest({ ...this.worldInput(campaign, 0, now), ...(staffPlan ? { staffPlan } : {}), guidance, briefer, reports: have.reports, items: have.missions.filter((m) => forTeam(m, team)), room, nothingToWorkTo, wantChoice, leadCycle, unfinished, team: team === undefined ? undefined : nameOfTeam(team), otherTeams, recent: this.missions.recentFor(campaignId), ...(campaign.maps.length > 1 ? { maps: campaign.maps, nextMissionMap: mapName } : {}) })
+      const input = this.worldInput(campaign, 0, now)
+      const request = findOpportunitiesRequest({ ...input, ...(input.remains ? { fallen: input.remains.said, propaganda: propagandaMaps(input.remains.truth) } : {}), ...(staffPlan ? { staffPlan } : {}), guidance, briefer, reports: have.reports, items: have.missions.filter((m) => forTeam(m, team)), room, nothingToWorkTo, wantChoice, leadCycle, unfinished, team: team === undefined ? undefined : nameOfTeam(team), otherTeams, recent: this.missions.recentFor(campaignId), ...(campaign.maps.length > 1 ? { maps: campaign.maps, nextMissionMap: mapName } : {}) })
       const summaryOf = (v: OpportunitiesReply) => `${v.reports.length} reports and ${v.items.length} ${briefer.itemPlural} proposed.`
       let asked = await this.ask(campaign, request, readOpportunities, summaryOf, now)
       if (!asked.ok) return fail(asked.message)
@@ -520,7 +523,7 @@ export class AiService {
           const planStep = planStepOf(i, staffPlan) ?? (replaces !== undefined ? theirs.find((m) => m.id === replaces)?.planStep : undefined)
           const item = { ...toItem(i, mapName, campaign.maps, have.reports), ...(team !== undefined ? { team } : {}), ...(planStep !== undefined ? { planStep } : {}) }
           const newBasis = newBasisOf(i, asked.value.reports)
-          const checked = prepareMission(item, campaign, have.missions.filter((m) => m.id !== replaces), leadCycle, now)
+          const checked = prepareMission(item, campaign, have.missions.filter((m) => m.id !== replaces), leadCycle, now, this.missions.fallenOn(campaignId))
           const close = tooCloseToOtherTeams(item.grid, otherGrids, campaign.profileId, 'bluforToc', this.worldWhen(campaignId, campaign, this.clock(campaignId, campaign), item.map))
           const problem =
             'problem' in checked
@@ -566,7 +569,11 @@ export class AiService {
     const state = this.world.state(campaignId, now)!
     const bases = campaign.maps.flatMap((map) => baseZones(state, map, campaign.maps.length).map((b) => ({ ...b, map })))
     const maps = callOut.nearBase ? [...new Set(bases.map((b) => b.map))] : campaign.maps
-    if ((type?.needsSystems ?? []).length > 0 && !type!.needsSystems!.some(fielded)) {
+    // MACV-SOG: a Bright Light may be for the remains of the unit's fallen, while the team says any lie in the field.
+    const fallen = callOut.recoveryType ? this.missions.fallenFor(campaignId, maps, now) : undefined
+    const forRemains = (fallen?.said.length ?? 0) > 0
+    const aircrew = (type?.needsSystems ?? []).length === 0 || type!.needsSystems!.some(fielded)
+    if (!aircrew && !forRemains) {
       this.missions.markCallOutAsked(campaignId, due.key)
       return this.done(campaignId)
     }
@@ -592,14 +599,16 @@ export class AiService {
         state,
         rules: this.gmRules(campaign, ruleContext(time, maps)),
         story: gmStoryOf(this.story.all(campaignId)),
+        ...(forRemains ? { fallen: { ...fallen!, ...(!aircrew ? { recoveryOnly: true } : {}) } } : {}),
         ...(this.setting(campaignId, CALL_OUT_TEST_KEY) === 'always' ? { forTesting: true } : {})
       })
       const asked = await this.ask(campaign, request, readCallOut, (v) => (v.comes ? `A call-out: ${v.target}.` : 'No call-out.'), now)
       if (!asked.ok) return fail(asked.message)
       this.missions.markCallOutAsked(campaignId, due.key)
       if (!asked.value.comes) return this.done(campaignId, `No call-out this time (about ${formatCost(asked.cost)}).`)
-      const item = toCallOut(asked.value, guidance, team)
-      const checked = prepareCallOut(item, campaign, this.briefing.get(campaignId).missions, now)
+      // With nothing a downed aircrew's Bright Light needs, it can only be for the remains.
+      const item = toCallOut(aircrew ? asked.value : { ...asked.value, recovery: true }, guidance, team)
+      const checked = prepareCallOut(item, campaign, this.briefing.get(campaignId).missions, now, this.missions.fallenOn(campaignId))
       this.propose(campaign, asked.runId, 'callOut', [{ change: { op: 'lead', item }, summary: `Call-out: ${item.target}`, reason: asked.value.reason, problem: 'problem' in checked ? checked.problem : undefined }], now)
       return this.done(campaignId, `A call-out came in (about ${formatCost(asked.cost)}).`)
     } finally {
@@ -616,7 +625,8 @@ export class AiService {
     const guidance = getGuidance(campaign.profileId)
     const due = this.missions.followOnDue(campaignId)
     if (!guidance.followOn || !due) return this.done(campaignId)
-    const offered = missionTypesFor(guidance, this.campaigns.assets(campaignId))
+    const fallen = this.missions.fallenFor(campaignId, [due.mission.map], now).said
+    const offered = missionTypesFor(guidance, this.campaigns.assets(campaignId), fallen.map((f) => f.map))
     if (offered.length === 0) {
       this.missions.markFollowOnAsked(campaignId, now)
       return this.done(campaignId)
@@ -643,7 +653,8 @@ export class AiService {
         given: due.given,
         ...(step ? { step } : {}),
         rules: ruleTexts(campaign.profileId, 'bluforToc', ruleContext(time, [mission.map])),
-        ideas: ideaTexts(campaign.profileId, 'bluforToc', { job: 'followOn', when: ruleContext(time, [mission.map]) })
+        ideas: ideaTexts(campaign.profileId, 'bluforToc', { job: 'followOn', when: ruleContext(time, [mission.map]) }),
+        ...(fallen.length > 0 ? { fallen } : {})
       })
       const asked = await this.ask(campaign, request, readFollowOn, (v) => (v.give ? `A follow-on: ${v.target}.` : 'No follow-on.'), now)
       if (!asked.ok) return fail(asked.message)
@@ -949,6 +960,7 @@ export class AiService {
       items: openItems,
       ...planStepsOf(openItems, this.plan(campaignId)),
       ...(followOnToday ? { followOnToday } : {}),
+      ...(campaign.kind !== 'single' ? { fallen: this.missions.fallenFor(campaignId, [mission.map], now) } : {}),
       ...(this.plan(campaignId) && Object.keys(this.plan(campaignId)!.settings).length > 0 ? { campaignSettings: this.plan(campaignId)!.settings } : {}),
       reports: briefing.reports,
       history,
@@ -1346,7 +1358,7 @@ export class AiService {
           }
         } else if (change.item.callOut) {
           // A call-out needs no room and replaces nothing: it waits for the team in the S-3 Shop.
-          const checked = prepareCallOut(change.item, campaign, this.briefing.get(campaignId).missions, now)
+          const checked = prepareCallOut(change.item, campaign, this.briefing.get(campaignId).missions, now, this.missions.fallenOn(campaignId))
           if ('problem' in checked) return fail(checked.problem)
           this.briefing.addMission(campaignId, checked.value)
         } else {
@@ -1356,7 +1368,7 @@ export class AiService {
           // The lead it replaces is withdrawn, if it is still open (the team may have selected it meanwhile).
           const leadCycle = this.missions.leadCycle(campaignId)
           const old = change.replaces ? replacedItem({ replaces: change.replaces }, held.missions.filter((m) => isOrdinary(m) && forTeam(m, change.item.team)), leadCycle) : undefined
-          const checked = prepareMission({ ...change.item, basis }, campaign, held.missions.filter((m) => m.id !== old?.id), leadCycle, now)
+          const checked = prepareMission({ ...change.item, basis }, campaign, held.missions.filter((m) => m.id !== old?.id), leadCycle, now, this.missions.fallenOn(campaignId))
           if ('problem' in checked) return fail(checked.problem)
           this.briefing.addMission(campaignId, checked.value)
           if (old) {

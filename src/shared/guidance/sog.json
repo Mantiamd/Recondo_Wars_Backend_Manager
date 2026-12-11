@@ -78,6 +78,11 @@
       "id": "bright-light",
       "label": "Bright Light (recovery)",
       "needsSystems": ["brightlight"]
+    },
+    {
+      "id": "recover-remains",
+      "label": "Recovery of the fallen",
+      "needsFallen": true
     }
   ],
   "callOut": {
@@ -85,7 +90,9 @@
     "missionType": "bright-light",
     "oneIn": 9,
     "nearBase": false,
-    "situation": "An American aircraft is down in the area of operations, across the border where the US has no bases: it was supporting another MACV-SOG recon team or Hatchet Force on the ground, or flying aerial reconnaissance over the area. One of its crew was seen alive at the wreck. The team is the Bright Light team on standby and is launched to find and recover him before the enemy does."
+    "situation": "An American aircraft is down in the area of operations, across the border where the US has no bases: it was supporting another MACV-SOG recon team or Hatchet Force on the ground, or flying aerial reconnaissance over the area. One of its crew was seen alive at the wreck. The team is the Bright Light team on standby and is launched to find and recover him before the enemy does.",
+    "recoveryType": "recover-remains",
+    "recoverySituation": "The unit's own dead lie where they fell, across the border: one of its teams had to leave a man behind, his body or his body bag still in the field. MACV-SOG never leaves its own if it can help it. The team is the Bright Light team on standby and is launched to bring the remains home before the enemy finds them or uses them."
   },
   "followOn": {
     "about": "A follow-on (the user's choice of 8 December 2026): while a team remains overnight in the field, the FOB may give it a new task for the next day of the same mission, with a FRAGO. It comes from a step of the campaign plan marked for the night out, from the game master by hand, or now and then from the S-3 when the intel since the order justifies it: about oneIn nights out in all, within withinKm of the team's tasks.",

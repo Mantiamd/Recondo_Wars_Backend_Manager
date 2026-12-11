@@ -1,3 +1,4 @@
+import { remainsCounts, remainsFrom } from './remains'
 import { countOf, thingOfClass, UNKNOWN } from './aftermath'
 import type { Mission } from './mission'
 import { normalizeGrid } from './rw2/contract'
@@ -46,6 +47,10 @@ export interface AfterActionReport {
   // and how many. The supply chance and the detonations are the enemy's side and never in it.
   planted?: string[]
   riggedRounds?: number
+  // The team's fallen carried home from the field into a base (RW_2's Remains system, fixed result remains;
+  // remains.ts): a line a day, and how many. Never where they lay.
+  remainsHome?: string[]
+  remainsRecovered?: number
 }
 
 
@@ -213,6 +218,12 @@ export function afterActionReport(mission: Mission, doc: ExportDocument): AfterA
     report.planted = [`The team planted ${plural(planted, 'rigged round')} in the enemy's supplies.`]
   }
 
+  const home = remainsCounts(remainsFrom(doc)).recovered
+  if (home > 0) {
+    report.remainsRecovered = home
+    report.remainsHome = [`The team brought home the remains of ${home === 1 ? 'one of its fallen' : `${home} of its fallen`}.`]
+  }
+
   for (const [id, fields] of doc.results) {
     const instruction = mission.instructions.find((i) => i.id === id)
     const type = text(fields.get('type')) || instruction?.type || ''
@@ -283,6 +294,8 @@ export function mergeReports(days: AfterActionReport[]): AfterActionReport {
     if (day.air?.length) merged.air = [...(merged.air ?? []), ...day.air]
     if (day.planted?.length) merged.planted = [...(merged.planted ?? []), ...day.planted]
     if (day.riggedRounds) merged.riggedRounds = (merged.riggedRounds ?? 0) + day.riggedRounds
+    if (day.remainsHome?.length) merged.remainsHome = [...(merged.remainsHome ?? []), ...day.remainsHome]
+    if (day.remainsRecovered) merged.remainsRecovered = (merged.remainsRecovered ?? 0) + day.remainsRecovered
   }
   // A task finished on a later day no longer needs the reminder that its film or samples had yet to be turned in.
   for (const task of merged.tasks) if (task.outcome === 'done') task.details = task.details.map((d) => d.replace(/ (The film counts|They count|It counts) once .*$/, ''))
@@ -310,6 +323,8 @@ export const ELDEST_SON = 'eldest-son'
 export interface JudgedBy {
   roadWatch?: { sightings: number }
   eldestSon?: true
+  // The recovery of the fallen (remains.ts): the remains brought home, the game's count or the team's, whichever is more.
+  recovery?: { home: number }
 }
 
 export function taskingOutcome(mission: Mission, report: AfterActionReport | undefined, snatch?: { prisoners: number }, judged: JudgedBy = {}): TaskingOutcome {
@@ -317,6 +332,10 @@ export function taskingOutcome(mission: Mission, report: AfterActionReport | und
   if (judged.eldestSon) {
     if ((report?.riggedRounds ?? 0) > 0) return { complete: true, unfinished: [] }
     return { complete: false, unfinished: ['Eldest Son: no rigged rounds were counted in the enemy’s supplies.'] }
+  }
+  if (judged.recovery) {
+    if (judged.recovery.home > 0) return { complete: true, unfinished: [] }
+    return { complete: false, unfinished: ['Recovery of the fallen: no remains were brought home.'] }
   }
   if (judged.roadWatch && judged.roadWatch.sightings > 0) return { complete: true, unfinished: [] }
   const given = mission.instructions.filter(isPlayerTask)
@@ -330,4 +349,4 @@ export function taskingOutcome(mission: Mission, report: AfterActionReport | und
 }
 
 export const isEmptyReport = (report: AfterActionReport): boolean =>
-  report.tasks.length === 0 && report.broughtBack.length === 0 && report.told.length === 0 && report.enemyKilled === 0 && report.civiliansKilled === 0 && !report.prisoners?.length && !report.air?.length && !report.planted?.length
+  report.tasks.length === 0 && report.broughtBack.length === 0 && report.told.length === 0 && report.enemyKilled === 0 && report.civiliansKilled === 0 && !report.prisoners?.length && !report.air?.length && !report.planted?.length && !report.remainsHome?.length

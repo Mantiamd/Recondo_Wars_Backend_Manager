@@ -14,6 +14,8 @@ import { enemyKnowledge, gmSystemsView } from './systemGuidance'
 import type { PastMission } from './variety'
 import { isGoal, type WorldState } from './world'
 import { SENSOR_SOURCE } from './sensors'
+import { remainsView, type FallenSaid, type RemainsTruth } from './remains'
+import { mapLabel } from './maps'
 import type { gmPlanView, staffPlanView } from './campaignPlan'
 
 // The sources the briefing officer's staff may cite. A sensor's reports are filed by the app from what it picked up
@@ -68,6 +70,10 @@ export interface WorldInput {
   // The campaign plan and where it stands (campaignPlan.ts), when the campaign has one. For advanceWorld only: set on
   // the game master's input, never on the input the enemy commander's request is built from.
   gmPlan?: ReturnType<typeof gmPlanView>
+  // The players' fallen left in the field (remains.ts): the team's word and the truth, where the bodies and bags lie
+  // and how long. For the game master only, like teamHabits: never in the enemy commander's request, which learns of
+  // them only through an enemy belief the game master records.
+  remains?: { said: FallenSaid[]; truth: RemainsTruth[] }
 }
 
 const current = (state: WorldState, side: string) => state.knowledge.filter((k) => k.values.side === side && k.values.status !== 'superseded')
@@ -194,6 +200,7 @@ export function advanceWorldRequest(input: WorldInput, opfor: OpforReply): AiReq
     rw2Systems: gmSystemsView(input.profileId),
     ...(input.enemyOrders ? { theEnemysOrdersFromHigher: input.enemyOrders } : {}),
     ...habitsView(input.teamHabits),
+    ...remainsView(input.remains),
     ...((input.callOutsHandledElsewhere ?? []).length > 0 ? { callOutsHandledElsewhere: input.callOutsHandledElsewhere } : {}),
     ...(input.gmPlan ? { theCampaignPlan: { ...input.gmPlan, howToUseIt: prompts.advanceWorld.campaignPlan } } : {}),
     whatTheEnemyIntends: { assessment: opfor.assessment, ...(opfor.standingPlan ? { standingPlan: opfor.standingPlan } : {}), intents: opfor.intents },
@@ -265,6 +272,20 @@ export interface OpportunitiesInput extends WorldInput {
   // The campaign plan's step the staff should give now, or the last one left unfinished (staffPlanView). Never the
   // steps to come.
   staffPlan?: ReturnType<typeof staffPlanView>
+  // The unit's fallen left in the field, by the team's word (remains.ts): a recovery may be offered on their maps, at
+  // the grid the team gave. And the maps where the enemy now uses them for propaganda, which the staff hear of.
+  fallen?: FallenSaid[]
+  propaganda?: string[]
+}
+
+// The unit's fallen as the staff and the order may have them: the team's word, and the enemy's propaganda (no grid).
+export function fallenView(fallen: readonly FallenSaid[] | undefined, propaganda: readonly string[] | undefined, several: boolean): Record<string, unknown> {
+  return {
+    ...((fallen ?? []).length > 0
+      ? { theUnitsFallenInTheField: fallen!.map((f) => ({ name: f.name, ...(several ? { map: f.map } : {}), ...(f.gridTheTeamGave ? { whereTheTeamLeftThem: f.gridTheTeamGave } : {}), leftOnTheMissionOfCycle: f.leftOnMission })) }
+      : {}),
+    ...((propaganda ?? []).length > 0 ? { enemyPropaganda: propaganda!.map((m) => `The enemy's radio and leaflets claim the bodies of the unit's dead${several ? ` (${mapLabel(m)})` : ''}, to show its men and the villages that the Americans leave their own behind.`) } : {})
+  }
 }
 
 function opportunitiesSchema(guidance: BriefingGuidance, missionTypes: GuidanceChoice[], maps: string[] = [], plan = false): Record<string, unknown> {
@@ -324,7 +345,7 @@ export function findOpportunitiesRequest(input: OpportunitiesInput): AiRequest {
   const { state, guidance, briefer } = input
   // Only the types the enemy can be given for (a prisoner snatch needs an HVT or a POW, which the NVA never field),
   // without saying why: the reason is the enemy's side.
-  const missionTypes = missionTypesFor(guidance, input.assets).map(({ needsSystems: _needs, ...t }) => t)
+  const missionTypes = missionTypesFor(guidance, input.assets, (input.fallen ?? []).map((f) => f.map)).map(({ needsSystems: _needs, needsFallen: _fallen, ...t }) => t)
   const view = {
     campaign: input.campaign,
     briefingOfficer: { title: briefer.fullTitle, gives: briefer.itemPlural, howItWorks: briefer.flow === 'leads' ? 'Offers leads; the team chooses which to take.' : 'Assigns a tasking; the team accepts it or pushes back.' },
@@ -343,6 +364,7 @@ export function findOpportunitiesRequest(input: OpportunitiesInput): AiRequest {
     ...((input.maps ?? []).length > 1 && input.nextMissionMap ? { theTeamsNextMission: { map: input.nextMissionMap } } : {}),
     ...(input.unfinished ? { unfinishedFromTheLastMission: { cycle: input.unfinished.cycle, stillToDo: input.unfinished.unfinished } } : {}),
     ...(input.staffPlan ? { theCampaignPlan: { ...input.staffPlan, howToUseIt: prompts.findOpportunities.campaignPlan } } : {}),
+    ...fallenView(input.fallen, input.propaganda, (input.maps ?? []).length > 1),
     whatThePlayersAlreadyHave: {
       beliefs: current(state, 'blufor').map((k) => ({ belief: k.values.belief, status: k.values.status, source: k.values.source })),
       // The newest, whatever order the reports were given in.

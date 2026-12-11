@@ -81,7 +81,7 @@ export function draftPlanRequest(input: DraftPlanInput): AiRequest {
   const guidance = getGuidance(input.profileId)
   const label = (id: string) => guidance.missionTypes.find((t) => t.id === id)?.label ?? id
   const offered = missionTypesFor(guidance, input.assets)
-  const notNow = guidance.missionTypes.filter((t) => !t.noLead && !t.callOutOnly && !offered.some((o) => o.id === t.id))
+  const notNow = guidance.missionTypes.filter((t) => !t.noLead && !t.callOutOnly && !t.needsFallen && !offered.some((o) => o.id === t.id))
   const systems = planSystems(input.profileId, input.assets).map((id) => {
     const system = systemFor('instruction', id)!
     return {

@@ -912,6 +912,14 @@ function ReportPanel({
           ))}
         </>
       )}
+      {(report.remainsHome ?? []).length > 0 && (
+        <>
+          <h3>Our fallen brought home</h3>
+          {report.remainsHome!.map((line, i) => (
+            <div key={i}>{line}</div>
+          ))}
+        </>
+      )}
       {(report.planted ?? []).length > 0 && (
         <>
           <h3>Rigged rounds</h3>
@@ -1031,6 +1039,10 @@ function EnablerReport({ campaign, map }: { campaign: CampaignSummary; map: stri
   )
 }
 
+// The statuses a body can be left behind in (remains.ts).
+const LOST = ['KIA', 'MIA']
+const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`
+
 // After Action: paste the day's results, then either remain overnight or return to base and debrief. The game
 // master does the rest.
 export function AfterAction({ campaign, onCampaign, onGo }: Props) {
@@ -1041,6 +1053,10 @@ export function AfterAction({ campaign, onCampaign, onGo }: Props) {
   const [pasteNote, setPasteNote] = useState<Note>()
   // Who came back in what state: shared by the overnight report and the debrief.
   const [changed, setChanged] = useState<{ id: number; status: string }[]>([])
+  // Who the team left in the field, with the grid it gives (remains.ts), and whose remains it brought home (undefined
+  // until the team changes it: then what the app ticked from the game's count).
+  const [left, setLeft] = useState<Record<number, string>>({})
+  const [home, setHome] = useState<number[]>()
   const [notes, setNotes] = useState('')
   const [hours, setHours] = useState(DEFAULT_HOURS)
   const [night, setNight] = useState(RON_HOURS)
@@ -1064,7 +1080,19 @@ export function AfterAction({ campaign, onCampaign, onGo }: Props) {
   // The team and anyone in support: a pilot can be shot down too.
   const people = [...new Set([...partyOf(m, world.state.person), ...supportOf(m, world.state.person)])].filter((p) => p.values.status === 'active' || p.values.status === 'wounded')
   const statusOf = (id: number, now: string) => changed.find((p) => p.id === id)?.status ?? now
-  const setPerson = (id: number, status: string, now: string) => setChanged([...changed.filter((p) => p.id !== id), ...(status === now ? [] : [{ id, status }])])
+  const setPerson = (id: number, status: string, now: string) => {
+    setChanged([...changed.filter((p) => p.id !== id), ...(status === now ? [] : [{ id, status }])])
+    if (!LOST.includes(status) && id in left) setLeft(Object.fromEntries(Object.entries(left).filter(([k]) => Number(k) !== id)))
+  }
+  // The people as they go to the overnight report and the debrief: each one left in the field with the grid given.
+  const reported = () => [
+    ...changed.map((p) => (p.id in left ? { ...p, left: { grid: left[p.id]! } } : p)),
+    ...Object.entries(left)
+      .filter(([id]) => !changed.some((p) => p.id === Number(id)))
+      .map(([id, grid]) => ({ id: Number(id), status: String(world.state.person.find((p) => p.id === Number(id))?.values.status ?? 'KIA'), left: { grid } }))
+  ]
+  const fallen = mission.fallen
+  const broughtHome = home ?? fallen?.guess ?? []
 
   const save = async () => {
     const result = await window.rwbm.pasteExport(campaign.id, paste)
@@ -1086,6 +1114,8 @@ export function AfterAction({ campaign, onCampaign, onGo }: Props) {
     if (result?.campaign) onCampaign(result.campaign)
     if (result?.ok) {
       setChanged([])
+      setLeft({})
+      setHome(undefined)
       setNotes('')
       setAnswers({})
     }
@@ -1093,8 +1123,8 @@ export function AfterAction({ campaign, onCampaign, onGo }: Props) {
     if (next) setWorld(next)
     await reload()
   }
-  const ron = async () => after(await run((say) => remainOvernight(window.rwbm, campaign.id, { people: changed, hours: night }, say)))
-  const close = async () => after(await run((say) => closeCycle(window.rwbm, campaign.id, { notes, people: changed, entities: [], hours, answers }, say)))
+  const ron = async () => after(await run((say) => remainOvernight(window.rwbm, campaign.id, { people: reported(), hours: night }, say)))
+  const close = async () => after(await run((say) => closeCycle(window.rwbm, campaign.id, { notes, people: reported(), entities: [], hours, answers, ...(broughtHome.length > 0 ? { broughtHome } : {}) }, say)))
 
   if (!inPlay) {
     return (
@@ -1134,6 +1164,7 @@ export function AfterAction({ campaign, onCampaign, onGo }: Props) {
             <th>Person</th>
             <th>Was</th>
             <th>Now</th>
+            <th>Left in the field</th>
           </tr>
         </thead>
         <tbody>
@@ -1149,6 +1180,23 @@ export function AfterAction({ campaign, onCampaign, onGo }: Props) {
                     <option key={c}>{c}</option>
                   ))}
                 </select>
+              </td>
+              <td>
+                {LOST.includes(statusOf(p.id, String(p.values.status))) && (
+                  <>
+                    <label>
+                      <input
+                        type="checkbox"
+                        checked={p.id in left}
+                        onChange={(e) => setLeft(e.target.checked ? { ...left, [p.id]: '' } : Object.fromEntries(Object.entries(left).filter(([k]) => Number(k) !== p.id)))}
+                      />{' '}
+                      Body left behind
+                    </label>
+                    {p.id in left && (
+                      <input className="mono" size={11} value={left[p.id]} onChange={(e) => setLeft({ ...left, [p.id]: e.target.value })} placeholder="Grid, e.g. 0452 0873" />
+                    )}
+                  </>
+                )}
               </td>
             </tr>
           ))}
@@ -1199,6 +1247,42 @@ export function AfterAction({ campaign, onCampaign, onGo }: Props) {
         <PartyPicker key={`${m.cycle}-${(m.party ?? []).join(',')}-${(m.support ?? []).join(',')}`} campaign={campaign} mission={mission} world={world} onSaved={reload} onWorld={setWorld} />
         <h2>Casualties</h2>
         {casualties}
+        {Object.keys(left).length > 0 && (
+          <p className="muted">
+            Anyone whose body was left behind is listed as MIA until a team brings the remains home. The grid you give is where the Operations Map shows them.
+          </p>
+        )}
+        {fallen && (fallen.leftBodies > 0 || fallen.leftBags > 0) && (
+          <p className="muted">
+            The game reports {[fallen.leftBodies > 0 ? plural(fallen.leftBodies, 'body', 'bodies') : '', fallen.leftBags > 0 ? plural(fallen.leftBags, 'body bag') : ''].filter(Boolean).join(' and ')} left
+            outside the base on this mission. If they are your people, tick Body left behind beside each of them.
+          </p>
+        )}
+        {fallen && fallen.out.length > 0 && (
+          <>
+            <h2>Brought home</h2>
+            <p className="muted">
+              Your fallen still in the field on this map. Tick each one whose remains this mission carried into the base.
+              {fallen.recovered > 0 ? ` The game reports ${fallen.recovered} brought into the base on this mission.` : ''}
+            </p>
+            {fallen.out.map((f) => {
+              const person = world.state.person.find((p) => p.id === f.person)
+              return (
+                <div key={f.person}>
+                  <label>
+                    <input
+                      type="checkbox"
+                      checked={broughtHome.includes(f.person)}
+                      onChange={(e) => setHome(e.target.checked ? [...broughtHome, f.person] : broughtHome.filter((id) => id !== f.person))}
+                    />{' '}
+                    {person ? `${String(person.values.rank ?? '')} ${nameOf('person', person.values)}`.trim() : `Person ${f.person}`}
+                    {f.grid ? `, left at ${f.grid.slice(0, 4)} ${f.grid.slice(4)}` : ''}
+                  </label>
+                </div>
+              )
+            })}
+          </>
+        )}
       </section>
 
       {mission.debrief && (

@@ -295,15 +295,26 @@ export function defaultExpiry(guidance: BriefingGuidance, cycle: number): number
   return guidance.rules.leadLifetimeCycles === null ? undefined : cycle + guidance.rules.leadLifetimeCycles
 }
 
+// The recovery of the fallen (remains.ts) is given only on a map where the unit's fallen lie in the field. `fallenOn`
+// is undefined where nobody checks (the game master's own hand), and lists those maps where the AI proposed it.
+function fallenProblem(campaign: CampaignSummary, missionType: unknown, map: string | undefined, fallenOn: readonly string[] | undefined): string | undefined {
+  const type = getGuidance(campaign.profileId).missionTypes.find((t) => t.id === missionType)
+  if (!type?.needsFallen || fallenOn === undefined) return undefined
+  const on = map || (campaign.maps.length === 1 ? campaign.maps[0] : undefined)
+  return on !== undefined && fallenOn.some((m) => m.toLowerCase() === on.toLowerCase()) ? undefined : 'None of the unit’s fallen lie in the field on that map.'
+}
+
 // A call-out the game master sent (the user, 2026-12-04): checked like a lead or tasking, but it needs no room, never
 // goes stale and must be of the profile's call-out type. One team has one open call-out at most.
-export function prepareCallOut(value: unknown, campaign: CampaignSummary, existing: MissionItem[], now = new Date()): Checked<Omit<MissionItem, 'id'>> {
+export function prepareCallOut(value: unknown, campaign: CampaignSummary, existing: MissionItem[], now = new Date(), fallenOn?: readonly string[]): Checked<Omit<MissionItem, 'id'>> {
   const input = record(value)
   if (!input) return { problem: 'Nothing was given to issue.' }
   const { briefer } = getProfile(campaign.profileId)
   const callOut = getGuidance(campaign.profileId).callOut
   if (!callOut) return { problem: 'This campaign has no call-outs.' }
-  if (input.missionType !== callOut.missionType) return { problem: `A call-out here is a ${callOut.missionType}.` }
+  // MACV-SOG: a Bright Light may be for the remains of the unit's own fallen.
+  const recovery = callOut.recoveryType !== undefined && input.missionType === callOut.recoveryType
+  if (input.missionType !== callOut.missionType && !recovery) return { problem: `A call-out here is a ${callOut.missionType}.` }
   const team = typeof input.team === 'number' && Number.isInteger(input.team) && input.team > 0 ? input.team : undefined
   if (existing.some((m) => m.callOut && m.status === 'open' && forTeam(m, team))) return { problem: 'The team already has a call-out waiting.' }
   const target = text(input.target, 'Target area', LIMITS.target, true)
@@ -313,13 +324,15 @@ export function prepareCallOut(value: unknown, campaign: CampaignSummary, existi
   const where = place(campaign, input.map, input.grid)
   if ('problem' in where) return where
   if (!where.value?.grid) return { problem: 'A call-out needs a grid.' }
+  const fallen = recovery ? fallenProblem(campaign, input.missionType, where.value.map, fallenOn ?? []) : undefined
+  if (fallen) return { problem: fallen }
   const stamp = now.toISOString()
   return {
     value: {
       kind: briefer.flow,
       cycle: campaign.cycle,
       ...(team !== undefined ? { team } : {}),
-      missionType: callOut.missionType,
+      missionType: recovery ? callOut.recoveryType! : callOut.missionType,
       target: target.value!,
       ...where.value,
       summary: summary.value!,
@@ -389,7 +402,9 @@ export function prepareMission(
   existing: MissionItem[],
   // The lead cycle of the team it is for (see isStale).
   leadCycle: number,
-  now = new Date()
+  now = new Date(),
+  // The maps the unit's fallen lie on, where the AI proposed it (fallenProblem).
+  fallenOn?: readonly string[]
 ): Checked<Omit<MissionItem, 'id'>> {
   const input = record(value)
   if (!input) return { problem: 'Nothing was given to issue.' }
@@ -405,6 +420,8 @@ export function prepareMission(
   if ('problem' in summary) return summary
   const where = place(campaign, input.map, input.grid)
   if ('problem' in where) return where
+  const fallen = fallenProblem(campaign, input.missionType, where.value?.map, fallenOn)
+  if (fallen) return { problem: fallen }
   let expiresCycle: number | undefined
   if (briefer.flow === 'leads') {
     // A lead must at least be live for the mission in hand, so it is never stale the moment it is offered.

@@ -110,7 +110,7 @@ function MissionTab({ campaign, profile, onCampaign, onTab }: { campaign: Campai
         Type of mission
         <select value={askedType} onChange={(e) => setType(e.target.value)} disabled={busy !== undefined}>
           <option value="">Planner&apos;s choice</option>
-          {guidance.missionTypes.map((t) => (
+          {guidance.missionTypes.filter((t) => !t.needsFallen).map((t) => (
             <option key={t.id} value={t.id}>
               {t.label}
             </option>

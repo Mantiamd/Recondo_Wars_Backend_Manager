@@ -1,5 +1,6 @@
 import type { CampaignSummary } from './campaign'
 import { dayOf, firstCycleOf, type Mission } from './mission'
+import { LEFT_REASON } from './remains'
 import type { RosterMember } from './roster'
 import { nameOf, type WorldEvent, type WorldState } from './world'
 
@@ -77,6 +78,28 @@ export function timesBecame(events: WorldEvent[], person: number, status: string
   ).length
 }
 
+// The times a person was killed, from the history (corrected changes left out): each change to KIA, and each man left
+// in the field (recorded MIA with LEFT_REASON, remains.ts), whose remains coming home later (MIA to KIA) is not a
+// second death.
+export function deathsOf(events: WorldEvent[], person: number): number {
+  let deaths = 0
+  let leftMissing = false
+  for (const e of [...events].sort((a, b) => a.id - b.id)) {
+    if (e.table !== 'person' || e.recordId !== person || (e.kind !== 'create' && e.kind !== 'update') || e.corrects !== null || e.correctedBy !== null) continue
+    const before = e.before?.status ?? null
+    const after = e.after?.status ?? null
+    if (after === before) continue
+    if (after === 'MIA' && e.reason.endsWith(LEFT_REASON)) {
+      deaths++
+      leftMissing = true
+      continue
+    }
+    if (after === 'KIA' && !(before === 'MIA' && leftMissing)) deaths++
+    leftMissing = false
+  }
+  return deaths
+}
+
 // A person's record in one campaign: the missions they went on (as the team or in support), counted once each
 // however many days they ran, and their wounds and deaths from the history.
 export function serviceOf(campaign: Pick<CampaignSummary, 'id' | 'name'> & { kind?: string }, state: WorldState, events: WorldEvent[], missions: Mission[], person: number): CampaignService | undefined {
@@ -108,7 +131,7 @@ export function serviceOf(campaign: Pick<CampaignSummary, 'id' | 'name'> & { kin
     }
   }
   counts.wounded = timesBecame(events, person, 'wounded')
-  counts.killed = timesBecame(events, person, 'KIA')
+  counts.killed = deathsOf(events, person)
   counts.missing = timesBecame(events, person, 'MIA')
 
   const team = state.team.find((t) => t.id === record.values.team)
