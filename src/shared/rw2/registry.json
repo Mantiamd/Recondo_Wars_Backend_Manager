@@ -1257,7 +1257,7 @@
       "label": "Brightlight",
       "category": "Objectives",
       "module": "RW_Core_Brightlight",
-      "description": "Objective. Spawns an aircraft crash site at this module. For jets an empty ejector seat falls under a parachute 100 to 300 meters away and the pilot lies 50 to 100 meters from where it lands; for the C-1A, which has no ejection seats, an empty parachute falls the same way; a helicopter pilot lies 50 to 100 meters from the wreck. The pilot has no headgear, facewear, backpack or weapons and one purple smoke, which he throws 45 minutes after he spawns if still free. He never fights and crawls away from enemy AI that come near. The wreck burns with the vanilla fire and smoke modules, and the fire hurts the wreck and anyone standing in it. Sentries and a patrol may guard the wreck and an outer patrol walks 200 to 400 meters out. Smell hints are off unless turned on. Players handcuff the pilot with ACE and bring him alive to a Home Base. The objective is skipped when the mission has no Home Base. Reports in the export whether the pilot was rescued or killed, by whom and when, and the defenders' detections, losses and kills. A pilot rescued or killed in an earlier cycle does not return. Objectives can also be created from rw_import.txt with brightlight instructions.",
+      "description": "Objective. Spawns an aircraft crash site at this module. For jets an empty ejector seat falls under a parachute 100 to 300 meters away and the pilot lies 50 to 100 meters from where it lands; for the C-1A, which has no ejection seats, an empty parachute falls the same way; a helicopter pilot lies 50 to 100 meters from the wreck. The pilot has no headgear, facewear, backpack or weapons and one purple smoke, which he throws 30 minutes after he spawns and again every 30 minutes while still free. He never fights and crawls away from enemy AI that come near. The wreck burns with the vanilla fire and smoke modules, and the fire hurts the wreck and anyone standing in it. Sentries and a patrol may guard the wreck and an outer patrol walks 200 to 400 meters out. Smell hints are off unless turned on. Players handcuff the pilot with ACE and bring him alive to a Home Base. The objective is skipped when the mission has no Home Base. Reports in the export whether the pilot was rescued or killed, by whom and when, and the defenders' detections, losses and kills. A pilot rescued or killed in an earlier cycle does not return. Objectives can also be created from rw_import.txt with brightlight instructions.",
       "importNotes": "Import instruction handler for type \"brightlight\". Requires \"id\" and an 8-digit \"grid\"; every other Brightlight setting, including the crash type and composition, is optional and falls back to its default.",
       "fields": [
         "composition",
@@ -1411,9 +1411,9 @@
           "key": "smokeDelay",
           "eden": "SmokeDelay",
           "type": "number",
-          "default": 45,
+          "default": 30,
           "label": "Smoke delay",
-          "help": "Minutes after the pilot spawns before he throws his purple smoke. He only throws it while free and still carrying it. 0 turns it off."
+          "help": "Minutes between the purple smokes the pilot throws. The first comes this long after he spawns and another each time it passes again. He only throws while free and still carrying his smoke. 0 turns it off."
         },
         {
           "key": "spawnMode",
