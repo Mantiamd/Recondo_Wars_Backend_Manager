@@ -19,6 +19,7 @@ import { Operations } from './Operations'
 import { folderReady, Message, MissionFolder, usePlay, useRun, Working } from './Play'
 import { AiSettings } from './Settings'
 import { TocMap } from './TocMap'
+import { ShowOnSite } from './OpenBoards'
 
 // A single mission's own window (shared/single.ts). It has no Player and Dev modes: the order is what you see, and
 // where the enemy is stays out of sight until you ask for it, so the person who generated the mission can play it.
@@ -213,6 +214,7 @@ function MissionTab({ campaign, profile, onCampaign, onTab }: { campaign: Campai
       </section>
 
       {brief && <DiscordPost campaign={campaign} order={order} />}
+      <ShowOnSite campaignId={campaign.id} />
 
       {ready && !inPlay && (
         <section className="panel">

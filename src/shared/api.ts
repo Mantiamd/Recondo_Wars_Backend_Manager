@@ -1,5 +1,6 @@
 import type { DebriefAnswers, DebriefQuestion } from './debrief'
 import type { ConnectionsView } from './connections'
+import type { OpenBoardsResult, OpenBoardsView } from './openBoards'
 import type { SetupLevel, SetupView } from './playerSetup'
 import type { DiscordPerson, DiscordStatus, LinkPlan, LinkResult, Roster, RosterResult, RosterView } from './roster'
 import type { AccessMode, AccessResult, CampaignAccess, TransferResult } from './access'
@@ -332,6 +333,11 @@ export interface RwbmApi {
   testWebhook: (campaignId: string, team: number) => Promise<DiscordResult>
   // The team's order, as its board shows it, posted to its channel (Dev mode).
   postOrder: (campaignId: string, team: number) => Promise<DiscordResult>
+  // The open boards' setup, kept once for the app (docs/OPEN_BOARDS_PROPOSAL.md): what it holds, copying a campaign's
+  // setup into it, and whether a campaign is shown on the site.
+  siteSetup: () => Promise<OpenBoardsView | undefined>
+  copySiteSetup: (campaignId: string) => Promise<OpenBoardsResult>
+  setShownOnSite: (campaignId: string, on: boolean) => Promise<OpenBoardsResult>
   setAnnounce: (campaignId: string, choice: { off?: string[]; receipts?: boolean }) => Promise<DiscordResult>
   // The debrief answers players sent from their boards for a mission (its first cycle). Either mode.
   playerDebriefs: (campaignId: string, mission: number) => Promise<PlayerDebriefsView | undefined>

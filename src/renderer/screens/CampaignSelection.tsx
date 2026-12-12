@@ -23,7 +23,7 @@ export function CampaignSelection({
   onNewSingle: () => void
   onRoster: () => void
   // One of the app's own screens: the AI connection, the terrain data, what RW_2 can be told.
-  onPage: (page: 'settings' | 'maps' | 'registry') => void
+  onPage: (page: 'settings' | 'maps' | 'registry' | 'site') => void
 }) {
   const [campaigns, setCampaigns] = useState<CampaignSummary[]>()
   const [selectedId, setSelectedId] = useState<string>()
@@ -285,7 +285,7 @@ export function CampaignSelection({
           <button onClick={onNewSingle}>Single Mission Generator ▶</button>
 
           <h1>This computer</h1>
-          <p>What every campaign and single mission here shares: the AI connection, the map data and what RW_2 can be told to do.</p>
+          <p>What every campaign and single mission here shares: the AI connection, the map data, what RW_2 can be told to do, and the players' web site and Discord.</p>
           <div className="button-row menu-buttons">
             <button className="secondary" onClick={() => onPage('settings')}>
               Settings ▶
@@ -295,6 +295,9 @@ export function CampaignSelection({
             </button>
             <button className="secondary" onClick={() => onPage('registry')}>
               Module Registry ▶
+            </button>
+            <button className="secondary" onClick={() => onPage('site')}>
+              Player Access ▶
             </button>
           </div>
 

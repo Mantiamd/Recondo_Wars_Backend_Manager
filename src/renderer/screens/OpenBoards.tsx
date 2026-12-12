@@ -1,0 +1,166 @@
+import { useEffect, useState } from 'react'
+import type { OpenBoardsResult, OpenBoardsView } from '../../shared/openBoards'
+
+// Player Access on the main menu (docs/OPEN_BOARDS_PROPOSAL.md): the web site, inbox and Discord channel, set up once
+// for every campaign and single mission on this computer, and which of them are shown on the site. Build step 1:
+// the app's setup is kept and shown, and copied from a campaign; nothing publishes from it until the switch-over.
+export function OpenBoards() {
+  const [view, setView] = useState<OpenBoardsView>()
+  const [message, setMessage] = useState<{ ok: boolean; text: string }>()
+  const [busy, setBusy] = useState(false)
+
+  useEffect(() => {
+    void window.rwbm.siteSetup().then(setView)
+  }, [])
+
+  const take = (result: OpenBoardsResult) => {
+    setMessage({ ok: result.ok, text: result.message })
+    if (result.ok) setView(result.view)
+  }
+
+  if (!view) return <section className="panel">Loading…</section>
+  if (!view.available) return <section className="panel">Not available here.</section>
+
+  const shown = view.campaigns.filter((c) => c.shown)
+  const yes = (on: boolean) => (on ? '✓' : '—')
+
+  return (
+    <>
+      <section className="panel">
+        <div className="panel-head">
+          <h1>The open boards</h1>
+          <span className={view.live ? 'ok' : 'muted'}>{view.live ? 'In use' : 'Not in use yet'}</span>
+        </div>
+        {!view.live && (
+          <p className="muted">
+            One web site for every campaign shown on it, open to read with no sign-in; one Discord channel; one code per player, needed only to write. This is
+            being built: until the switch-over, each campaign&apos;s own Player Access (under Game Master) publishes and collects as before.
+          </p>
+        )}
+        {message && <p className={message.ok ? 'ok' : 'issues error'}>{message.ok ? '✓' : '✗'} {message.text}</p>}
+
+        <h2>The app&apos;s setup</h2>
+        <table>
+          <tbody>
+            <tr>
+              <th>Site</th>
+              <td>{view.repo ? <>{view.repo} {view.url && <code>{view.url}</code>}</> : <span className="muted">none</span>}</td>
+            </tr>
+            <tr>
+              <th>Inbox</th>
+              <td>{view.inbox ? <code>{view.inbox}</code> : <span className="muted">none</span>}</td>
+            </tr>
+            <tr>
+              <th>Discord channel</th>
+              <td>{view.webhook ? `webhook ${view.webhook}` : <span className="muted">none</span>}</td>
+            </tr>
+            <tr>
+              <th>Slash commands</th>
+              <td>{view.commands ? `application ${view.commands.appId}` : <span className="muted">none</span>}</td>
+            </tr>
+            <tr>
+              <th>Tokens on this computer</th>
+              <td>
+                GitHub {yes(view.tokens.github)} · Cloudflare {yes(view.tokens.cloudflare)} · Discord bot {yes(view.tokens.bot)}
+              </td>
+            </tr>
+            {view.copiedFrom && (
+              <tr>
+                <th>Copied from</th>
+                <td>
+                  {view.copiedFrom.name}, {new Date(view.copiedFrom.at).toLocaleString()}
+                </td>
+              </tr>
+            )}
+          </tbody>
+        </table>
+
+        {!view.live && view.sources.length > 0 && (
+          <>
+            <h2>Copy a campaign&apos;s setup</h2>
+            <p className="muted">
+              Takes a campaign&apos;s site, inbox, Discord channel and slash commands as the app&apos;s, and shows that campaign on the site. Nothing is changed in the
+              campaign, which goes on publishing as now until the switch-over.
+            </p>
+            <ul>
+              {view.sources.map((s) => (
+                <li key={s.id}>
+                  <strong>{s.name}</strong>: {s.repo}
+                  {s.inbox ? ', inbox' : ''}
+                  {s.channels > 0 ? `, ${s.channels} Discord ${s.channels === 1 ? 'channel' : 'channels'}` : ''}
+                  {s.commands ? ', slash commands' : ''}{' '}
+                  <button
+                    className="secondary"
+                    disabled={busy}
+                    onClick={async () => {
+                      setBusy(true)
+                      take(await window.rwbm.copySiteSetup(s.id))
+                      setBusy(false)
+                    }}
+                  >
+                    {view.copiedFrom?.campaign === s.id ? 'Copy Again' : `Use ${s.name}'s Setup`}
+                  </button>
+                </li>
+              ))}
+            </ul>
+          </>
+        )}
+      </section>
+
+      <section className="panel">
+        <h2>Shown on the site</h2>
+        <p className="muted">
+          A campaign is shown only once its Game Master turns on <strong>Show on the site</strong> on Campaign Setup (Dev mode); a single mission, in its own
+          window. E2E test campaigns are never shown.
+        </p>
+        {shown.length === 0 ? (
+          <p className="muted">None yet.</p>
+        ) : (
+          <ul>
+            {shown.map((c) => (
+              <li key={c.id}>
+                {c.name}
+                {c.single ? ' (single mission)' : ''}
+              </li>
+            ))}
+          </ul>
+        )}
+      </section>
+    </>
+  )
+}
+
+// The Show on the site switch, for Campaign Setup (Dev mode) and the single mission's window.
+export function ShowOnSite({ campaignId }: { campaignId: string }) {
+  const [view, setView] = useState<OpenBoardsView>()
+  const [message, setMessage] = useState<{ ok: boolean; text: string }>()
+  useEffect(() => {
+    void window.rwbm.siteSetup().then(setView)
+  }, [campaignId])
+  const here = view?.campaigns.find((c) => c.id === campaignId)
+  if (!view?.available || !here) return null
+  return (
+    <section className="panel">
+      <h2>The open boards</h2>
+      <label>
+        <input
+          type="checkbox"
+          checked={here.shown}
+          disabled={here.e2e}
+          onChange={async (e) => {
+            const result = await window.rwbm.setShownOnSite(campaignId, e.target.checked)
+            setMessage({ ok: result.ok, text: result.message })
+            if (result.ok) setView(result.view)
+          }}
+        />{' '}
+        Show on the site
+      </label>
+      <p className="muted">
+        {here.e2e
+          ? 'An E2E test campaign is never shown.'
+          : `Everyone with the site's address can read what players may see of it: orders, leads, reports, the map, the journal and Personnel. Never the enemy's side.${view.live ? '' : ' The open boards are not in use yet, so this changes nothing until the switch-over.'}`}
+      </p>
+      {message && <p className={message.ok ? 'ok' : 'issues error'}>{message.ok ? '✓' : '✗'} {message.text}</p>}
+    </section>
+  )
+}

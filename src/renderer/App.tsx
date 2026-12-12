@@ -11,6 +11,7 @@ import { CampaignSelection } from './screens/CampaignSelection'
 import { CampaignWizard } from './screens/CampaignWizard'
 import { MapLibrary } from './screens/MapLibrary'
 import { MenuPage } from './MenuPage'
+import { OpenBoards } from './screens/OpenBoards'
 import { RosterScreen } from './screens/Roster'
 import { TeamPatch, usePatches } from './TeamPatch'
 import { MissionExchange } from './screens/MissionExchange'
@@ -50,7 +51,7 @@ export function App() {
   const [theme, setTheme] = useState<Theme>(loadTheme)
   const [campaign, setCampaign] = useState<CampaignSummary>()
   // A page of the main menu: a wizard, the roster, or one of the app's own screens.
-  const [creating, setCreating] = useState<'campaign' | 'single' | 'roster' | 'settings' | 'maps' | 'registry'>()
+  const [creating, setCreating] = useState<'campaign' | 'single' | 'roster' | 'settings' | 'maps' | 'registry' | 'site'>()
   const [mode, setMode] = useState<Mode>('dev')
   const [screenId, setScreenId] = useState('dashboard')
   const [version, setVersion] = useState('')
@@ -130,6 +131,10 @@ export function App() {
         ) : creating === 'registry' ? (
           <MenuPage title="Module Registry" intro="Everything RW_2 can be told to do, read from the mod." onBack={() => setCreating(undefined)}>
             <Registry />
+          </MenuPage>
+        ) : creating === 'site' ? (
+          <MenuPage title="Player Access" intro="The players' web site, inbox and Discord channel, set up once for every campaign and single mission on this computer." onBack={() => setCreating(undefined)}>
+            <OpenBoards />
           </MenuPage>
         ) : creating ? (
           <CampaignWizard key={creating} single={creating === 'single'} onCreated={openCampaign} onCancel={() => setCreating(undefined)} />
