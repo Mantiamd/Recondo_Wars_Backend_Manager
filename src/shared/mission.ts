@@ -126,6 +126,10 @@ export interface Mission {
   // each on its own days, so a mission counts its own time from when it went out; the campaign's clock is the
   // furthest any of them has reached. Not set until the mission is first sent to the game.
   time?: string
+  // The hour day 1 starts at in the game ("HH:MM"), chosen by the planner to suit the mission (a night insertion
+  // starts in the dark) or set by hand. Issuing day 1 starts the clock at its next occurrence at or after the clock
+  // the mission would otherwise start at (startClock), so the clock never runs backwards. Later days start at dawn.
+  startTime?: string
   // On a day after the first: how many hours the night before took, and whether the enemy's turn for that night
   // has been run.
   nightHours?: number
@@ -708,6 +712,7 @@ export function cleanMission(value: unknown, cycle: number): Mission | undefined
     ...(forecast ? { forecast } : {}),
     ...(Number.isInteger(v.team) && (v.team as number) > 0 ? { team: v.team as number } : {}),
     ...(isGameTime(v.time) ? { time: v.time } : {}),
+    ...(isClockTime(v.startTime) ? { startTime: v.startTime } : {}),
     ...(typeof v.nightHours === 'number' && v.nightHours >= 1 && v.nightHours <= MAX_HOURS ? { nightHours: v.nightHours } : {}),
     ...(v.nightWorked === true ? { nightWorked: true } : {}),
     ...(cleanParty(v.party) ? { party: cleanParty(v.party)! } : {}),
@@ -734,6 +739,20 @@ export function advanceGameTime(gameTime: string, hours: number): string {
   const m = GAME_TIME.exec(gameTime)!
   const start = Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3]), Number(m[4]), Number(m[5]))
   return new Date(start + Math.round(hours * 60) * 60_000).toISOString().slice(0, 16)
+}
+
+// A time of day, "HH:MM" on the 24-hour clock.
+export function isClockTime(value: unknown): value is string {
+  return typeof value === 'string' && /^([01]\d|2[0-3]):[0-5]\d$/.test(value)
+}
+
+// When a mission whose day 1 starts at startTime goes out, given the clock it would otherwise start at: that time of
+// day on the same date, or the next day when it would be earlier, so the clock never runs backwards. Without a start
+// time, the clock as it is.
+export function startClock(clock: string, startTime: string | undefined): string {
+  if (!isClockTime(startTime) || !isGameTime(clock)) return clock
+  const same = `${clock.slice(0, 11)}${startTime}`
+  return same >= clock ? same : advanceGameTime(same, 24)
 }
 
 // Whole game hours from one time to a later one; 0 when the second is not later.

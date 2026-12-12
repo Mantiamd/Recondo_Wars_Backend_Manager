@@ -35,6 +35,7 @@ import {
   cleanRon,
   laterOf,
   withWeather,
+  startClock,
   dayOf,
   emptyMission,
   firstCycleOf,
@@ -1062,7 +1063,10 @@ export class MissionService {
 
       // The mission's clock starts when it first goes out: at the campaign's clock, which is how a team that came
       // home behind the others catches up. The game is started at that date and time.
-      const time = mission.time ?? campaign.gameTime
+      // Day 1 starts at the hour the mission was planned for (Mission.startTime), at its next occurrence; issued
+      // again after going back to a draft, the same hour gives the same clock.
+      const base = mission.time ?? campaign.gameTime
+      const time = dayOf(mission) === 1 ? startClock(base, mission.startTime) : base
       mission = withWeather({ ...mission, time }, time)
       // The sensors in the ground on this map go back into the game, as RW_2 last reported each.
       const { sensors: _old, ...unstamped } = mission

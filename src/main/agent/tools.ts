@@ -47,7 +47,7 @@ export function agentMissionView(view: MissionView) {
 
 // The parts of a mission draft that are the game master's (the Mission Builder). Everything else (its team, who goes and
 // who is in support, the map the team chose, a patrol or a call-out, the order, the days) stays as stored.
-export const GM_MISSION_FIELDS = ['title', 'guidance', 'concept', 'instructions', 'sections', 'notes', 'debug', 'forecast'] as const
+export const GM_MISSION_FIELDS = ['title', 'guidance', 'concept', 'instructions', 'sections', 'notes', 'debug', 'forecast', 'startTime'] as const
 
 // A linked campaign's names and teams come from the roster, which this entry does not have.
 const ROSTER_KEYS: Record<string, string[]> = { team: ['name'], person: ['name', 'team'] }

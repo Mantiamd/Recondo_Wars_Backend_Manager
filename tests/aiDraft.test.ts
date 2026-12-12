@@ -201,6 +201,18 @@ describe('turning a draft into a mission', () => {
     expect(request.system).toContain('Give a forecast of five days')
   })
 
+  it('takes the hour the game starts at on day 1', () => {
+    expect(draftToMission({ ...reply([{}]), startTime: '03:00' }, current, assets, state).mission.startTime).toBe('03:00')
+    // Read leniently: "3:00" and "0300" are the same hour; anything else is no start time.
+    expect(draftToMission({ ...reply([{}]), startTime: '3:00' }, current, assets, state).mission.startTime).toBe('03:00')
+    expect(draftToMission({ ...reply([{}]), startTime: '0300' }, current, assets, state).mission.startTime).toBe('03:00')
+    expect(draftToMission({ ...reply([{}]), startTime: 'before dawn' }, current, assets, state).mission.startTime).toBeUndefined()
+    expect(draftToMission(reply([{}]), current, assets, state).mission.startTime).toBeUndefined()
+    const request = draftMissionRequest({ campaign: { name: 'Rhino', cycle: 2, gameTime: '1964-01-25T06:00', blufor: 'MACV-SOG', enemy: 'NVA' }, mission: current, assets, state })
+    expect((request.schema as { required: string[] }).required).toContain('startTime')
+    expect(request.system).toContain('Give startTime')
+  })
+
   it('on the next day of a mission, only adds to what is carried over', () => {
     const dayOne = draftToMission(reply([{ system: 'destroy', name: 'Cache', grid: '11000900', faction: null }]), current, assets, state).mission
     const dayTwo = { ...dayOne, cycle: 3, day: 2, firstCycle: 2, title: 'Trail watch', forecast: [{ weather: 'clear', note: '' }] }

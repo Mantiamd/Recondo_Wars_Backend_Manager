@@ -6,6 +6,7 @@ import type { CampaignSummary } from '../../shared/campaign'
 import { COMPOSITIONS, compositionById, compositionFields, GENERIC_COMPOSITION } from '../../shared/compositions'
 import { mapLabel } from '../../shared/maps'
 import {
+  dayOf,
   DEFAULT_HOURS,
   extraFields,
   factionOverrides,
@@ -427,6 +428,13 @@ export function Operations({ campaign, profile, onCampaign }: { campaign: Campai
                   ))}
                 </select>
               </label>
+              {dayOf(draft) === 1 && (
+                <label className="field">
+                  <span>Game starts at (day 1)</span>
+                  <input type="time" value={draft.startTime ?? ''} onChange={(e) => change({ startTime: e.target.value || undefined })} />
+                  <span className="muted">The planner chooses it; empty, the game starts at the campaign’s clock. Never earlier than the clock: an earlier hour starts the next day.</span>
+                </label>
+              )}
               <label className="field wide">
                 <span>What you want from this mission (optional: left empty, the AI works from the open {profile.briefer.item}, or chooses the area and mission itself)</span>
                 <textarea rows={3} value={draft.guidance} onChange={(e) => change({ guidance: e.target.value })} />

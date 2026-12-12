@@ -1,7 +1,7 @@
 import { remainsView, type FallenSaid, type RemainsTruth } from './remains'
 import type { PlaceForAi } from './terrainNames'
 import { isExcluded } from './assets'
-import { cleanForecast, dayOf, FORECAST_DAYS, WEATHER_LABELS, withWeather, type ForecastDay } from './mission'
+import { cleanForecast, dayOf, FORECAST_DAYS, isClockTime, WEATHER_LABELS, withWeather, type ForecastDay } from './mission'
 import { assetsFor } from './assets'
 import type { CampaignAssets } from './assets/campaign'
 import { storyView, type AiRequest, type AiTool, type GmStory } from './aiJobs'
@@ -574,6 +574,8 @@ export interface DraftReply {
   instructions: DraftedInstruction[]
   // Five days of weather from the day of the mission.
   forecast?: ForecastDay[]
+  // The hour day 1 starts at in the game, "HH:MM" (Mission.startTime). Older answers have none.
+  startTime?: string
 }
 
 // The compositions a campaign's mission may use: its factions' and profile's, and only those some system the model
@@ -589,8 +591,9 @@ function draftSchema(assets: CampaignAssets, systems: string[], profileId?: Prof
   return {
     type: 'object',
     additionalProperties: false,
-    required: ['title', 'concept', 'forecast', 'instructions'],
+    required: ['title', 'concept', 'forecast', 'startTime', 'instructions'],
     properties: {
+      startTime: { type: 'string', description: 'The time of day the game starts on the first day, HH:MM on the 24-hour clock, to suit the mission: see startTime in your instructions. Ignored on a later day.' },
       forecast: {
         type: 'array',
         description: `The weather for ${FORECAST_DAYS} days starting with the day of the mission, one entry a day, in order.`,
@@ -860,6 +863,13 @@ export interface DraftOptions {
   cast?: Map<string, CastEntry>
 }
 
+// The planner's start time, kept when it reads as a time of day; otherwise the one the mission had, if any.
+function startOf(answer: unknown, current: Mission): { startTime?: string } {
+  const text = typeof answer === 'string' ? answer.trim().replace(/^(\d)(?=:)/, '0$1').replace(/^(\d{2})(\d{2})$/, '$1:$2') : ''
+  if (isClockTime(text)) return { startTime: text }
+  return current.startTime ? { startTime: current.startTime } : {}
+}
+
 export function draftToMission(reply: DraftReply, current: Mission, assets: CampaignAssets, state: WorldState, profileId?: ProfileId, history?: RuleHistory, options: DraftOptions = {}): { mission: Mission; dropped: string[] } {
   const random = options.random ?? Math.random
   const now = options.now ?? current.time ?? ''
@@ -874,7 +884,7 @@ export function draftToMission(reply: DraftReply, current: Mission, assets: Camp
   const forecast = cleanForecast(reply.forecast)
   const mission: Mission = continuing
     ? { ...current, concept: reply.concept.trim(), instructions: [...current.instructions] }
-    : withWeather({ ...current, title: reply.title.trim().slice(0, 120), concept: reply.concept.trim(), instructions: [], ...(forecast ? { forecast } : {}) })
+    : withWeather({ ...current, title: reply.title.trim().slice(0, 120), concept: reply.concept.trim(), instructions: [], ...(forecast ? { forecast } : {}), ...startOf(reply.startTime, current) })
   const dropped: string[] = []
   // The character faces already in the mission (a later day carries its people), so none is given twice.
   const taken = new Set(mission.instructions.flatMap((i) => (i.people ?? []).map((p) => p.face)))

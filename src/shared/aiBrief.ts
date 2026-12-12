@@ -4,7 +4,7 @@ import type { AiRequest, PlayerStory } from './aiJobs'
 import { callOutOf, isLiveItem, type IntelReport, type MissionItem } from './briefing'
 import { choiceLabel, isPatrol, type BriefingGuidance, type OrderFormat } from './guidance'
 import { mapLabel } from './maps'
-import { firstCycleOf, formatGameTime, operatingArea, type Mission, type MissionBrief, type MissionInstruction } from './mission'
+import { dayOf, firstCycleOf, formatGameTime, operatingArea, startClock, type Mission, type MissionBrief, type MissionInstruction } from './mission'
 import { faceOf } from './cast'
 import { faceSent } from './photos'
 
@@ -90,6 +90,8 @@ export function writeOpordRequest(input: BriefInput): AiRequest {
   const newest = [...input.reports].sort((a, b) => b.id - a.id)
   const reports = newest.filter((r, i) => i < 10 || behind.has(r.id))
   const weather = mission.sections.weather
+  // When the game starts: day 1 at the hour it was planned for, as issuing will start it (MissionService.issue).
+  const starts = mission.startTime && dayOf(mission) === 1 ? startClock(mission.time ?? input.campaign.gameTime, mission.startTime) : undefined
   const view = {
     unit: { name: profile.terms.force, team: profile.terms.team, base: profile.terms.base, briefingOfficer: profile.briefer.fullTitle },
     theOrder: { document: guidance.order.document, issuedBy: guidance.order.issuedBy, heading: guidance.order.heading, paragraphs: guidance.order.paragraphs.map((p) => ({ heading: p.heading, covers: p.covers })), styleAndTerms: guidance.order.style },
@@ -105,7 +107,8 @@ export function writeOpordRequest(input: BriefInput): AiRequest {
       // A hunted target (a call-out's mortar) is known only by the area it is suspected in, never its own grid.
       .map((i) => ({ task: playerTask(i)!, what: systemFor('instruction', i.type)?.label ?? i.type, name: i.label, grid: i.hunted ? (callOut?.grid ?? '') : (normalizeGrid(i.grid) ?? ''), ...(i.hunted ? { gridIs: 'the suspected area only: the team must find it' } : {}), ...whoOf(i) })),
     [profile.briefer.itemPlural]: open.map((m) => ({ type: choiceLabel(guidance.missionTypes, m.missionType), target: m.target, grid: m.grid, summary: m.summary, status: m.status })),
-    weatherAndTimeOfDay: weather ? { weather: weather.defaultWeather, timeOfDay: weather.defaultTime } : 'not set',
+    weatherAndTimeOfDay: weather ? { weather: weather.defaultWeather, timeOfDay: starts ? starts.slice(11) : weather.defaultTime } : 'not set',
+    ...(starts ? { theTeamSetsOutFromBase: formatGameTime(starts) } : {}),
     ...(mission.forecast ? { weatherForecast: mission.forecast.map((f, i) => ({ day: i + 1, weather: WEATHER_LABELS[f.weather] ?? f.weather, forecasterAdds: f.note })) } : {}),
     friendly: {
       // The team going out and its people, when they have been chosen; otherwise every active team and person. A team

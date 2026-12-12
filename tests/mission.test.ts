@@ -23,6 +23,7 @@ import {
   missionFileCampaignId,
   newInstruction,
   nextDay,
+  startClock,
   type Mission,
   type MissionContext
 } from '../src/shared/mission'
@@ -262,6 +263,24 @@ describe('the manual loop', () => {
     mkdirSync(mod, { recursive: true })
     writeFileSync(join(mod, 'mission.sqm'), '')
     expect(service.setFolder(id, 'rtbf_tien_giang', mod)).toMatchObject({ ok: false, message: expect.stringContaining('never writes to') })
+  })
+
+  it('starts day 1 at the hour it was planned for, never before the campaign’s clock', () => {
+    ready()
+    const clock = service.view(id)!.campaign.gameTime
+    expect(clock.endsWith('T06:00')).toBe(true)
+    expect(service.saveDraft(id, { ...service.view(id)!.mission, startTime: '03:00' }, at(2))).toMatchObject({ ok: true })
+    // 0300 is before the clock's 0600, so the game starts at 0300 the next day, in the weather section too.
+    const issued = service.issue(id, at(3))
+    const next = advanceGameTime(`${clock.slice(0, 11)}03:00`, 24)
+    expect(issued).toMatchObject({ ok: true, mission: { time: next, startTime: '03:00' } })
+    // Taken back to a draft and issued again, the same hour gives the same clock.
+    expect(service.reopen(id, at(4))).toMatchObject({ ok: true })
+    expect(service.issue(id, at(5))).toMatchObject({ ok: true, mission: { time: next } })
+    // A later hour the same day is kept on that day.
+    expect(startClock('1966-02-01T06:00', '21:30')).toBe('1966-02-01T21:30')
+    expect(startClock('1966-02-01T06:00', '06:00')).toBe('1966-02-01T06:00')
+    expect(startClock('1966-02-01T06:00', undefined)).toBe('1966-02-01T06:00')
   })
 
   it('keeps what RW_2 put on the ground when the results are read from the log', () => {

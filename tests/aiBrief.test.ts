@@ -200,6 +200,15 @@ describe('the team going out', () => {
     expect(one.system).toContain('the people listed are exactly who goes')
   })
 
+  it('is given the hour the game starts at, as issuing will start it', () => {
+    const planned = writeOpordRequest({ ...input(), mission: { ...mission(), startTime: '03:00', sections: { weather: { defaultWeather: 'clear', defaultTime: 'none' } } } })
+    const view = JSON.parse(planned.user.slice(planned.user.indexOf('{'))) as { weatherAndTimeOfDay: { timeOfDay: string }; theTeamSetsOutFromBase?: string }
+    expect(view.weatherAndTimeOfDay.timeOfDay).toBe('03:00')
+    expect(view.theTeamSetsOutFromBase).toMatch(/0300$/)
+    expect(planned.system).toContain('theTeamSetsOutFromBase')
+    expect(writeOpordRequest(input()).user).not.toContain('theTeamSetsOutFromBase')
+  })
+
   it('is addressed to the team with no one named when who goes is not chosen yet', () => {
     const s = state()
     s.team.push({ id: 2, values: { name: 'RT Viper', status: 'active' }, createdAt: '', updatedAt: '' })
