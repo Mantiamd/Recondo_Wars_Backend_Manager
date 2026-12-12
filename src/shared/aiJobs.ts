@@ -142,7 +142,7 @@ export function schemaComplexity(request: Pick<AiRequest, 'schema' | 'tools'>): 
     for (const value of Object.values(o)) walk(value)
   }
   walk(request.schema)
-  for (const tool of request.tools ?? []) walk(tool.schema)
+  for (const tool of request.tools ?? []) if (tool.strict !== false) walk(tool.schema)
   return { unions, optional }
 }
 
@@ -151,6 +151,10 @@ export interface AiTool {
   description: string
   // JSON schema of the tool's input.
   schema: Record<string, unknown>
+  // false: the API does not hold the model to the schema, and the tool is left out of the grammar it compiles for the
+  // request (the answer schema and every strict tool together must stay under a size the API does not state). The tool
+  // must then take any input and say what is wrong with it. Strict when not given.
+  strict?: boolean
 }
 
 // One tool call the model made during a run, kept for the history.

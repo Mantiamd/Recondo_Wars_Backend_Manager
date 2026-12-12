@@ -40,6 +40,34 @@ describe('what the planner may answer', () => {
     expect(item.required).toHaveLength(19)
     expect(request.user).toContain('"answers"')
   })
+
+  it('offers no system the enemy has switched off, and leaves out or hands on one drafted anyway', () => {
+    // A SOG Bright Light call-out against the VC alone drafted trackers, which the VC do not use (12 December 2026).
+    const vcOnly = assets.filter((f) => f.faction === 'vc')
+    const off = vcOnly[0]!.unusedSystems
+    expect(off).toContain('tracker')
+    const request = draftMissionRequest({ campaign: { name: 'C', cycle: 1, gameTime: '', blufor: '', enemy: '' }, mission: current, assets: vcOnly, state, profileId: 'sog' })
+    const offered = (request.schema as { properties: { instructions: { items: { properties: { system: { enum: string[] } } } } } }).properties.instructions.items.properties.system.enum
+    for (const id of off) expect(offered).not.toContain(id)
+    const alone = draftToMission(reply([{ system: 'tracker', name: 'Trackers', faction: 'vc' }]), current, vcOnly, state, 'sog', undefined, { random: () => 0, everySystem: true })
+    expect(alone.mission.instructions).toEqual([])
+    expect(alone.dropped[0]).toContain('Viet Cong do not use Tracker')
+    // With the NVA in the campaign too, the trackers are theirs.
+    const both = draftToMission(reply([{ system: 'tracker', name: 'Trackers', faction: 'vc' }]), current, assets, state, 'sog', undefined, { random: () => 0, everySystem: true })
+    expect(both.mission.instructions.map((i) => [i.type, i.faction])).toEqual([['tracker', 'nva']])
+    expect(checkMission(both.mission, { campaign: { id: 'c', maps: ['rtbf_tien_giang'] }, assets, profileId: 'sog' }).filter((i) => i.level === 'error' && i.message.includes('do not use'))).toEqual([])
+  })
+
+  it('keeps the map tools out of the planner’s grammar, so the answer has room for startTime', () => {
+    // With the map tools strict the API refused the planner as too large a grammar once startTime was added (both
+    // profiles, 12 December 2026). The tools take any input and say what is wrong with it.
+    for (const profileId of ['seal', 'sog'] as const) {
+      const request = draftMissionRequest({ campaign: { name: 'C', cycle: 1, gameTime: '', blufor: '', enemy: '' }, mission: current, assets, state, profileId })
+      expect(request.tools!.length).toBeGreaterThan(0)
+      expect(request.tools!.every((t) => t.strict === false)).toBe(true)
+      expect((request.schema as { required: string[] }).required).toContain('startTime')
+    }
+  })
 })
 
 describe('routes', () => {

@@ -55,7 +55,7 @@ export function describeAnthropicError(error: unknown, model: string): string {
 // the app runs the tools and sends the results back, until it answers. Every tool is read-only.
 async function runWithTools({ apiKey, model, effort, request, runTool }: AiCall): Promise<AiReply> {
   const client = new Anthropic({ apiKey, maxRetries: 2 })
-  const tools: Anthropic.Tool[] = request.tools!.map((t) => ({ name: t.name, description: t.description, input_schema: t.schema as Anthropic.Tool.InputSchema, strict: true }))
+  const tools: Anthropic.Tool[] = request.tools!.map((t) => ({ name: t.name, description: t.description, input_schema: t.schema as Anthropic.Tool.InputSchema, strict: t.strict !== false }))
   const messages: Anthropic.MessageParam[] = [{ role: 'user', content: request.user }]
   const usage: AiUsage = { inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0 }
   const toolCalls: AiToolCall[] = []

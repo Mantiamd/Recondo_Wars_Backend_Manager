@@ -51,6 +51,13 @@ export const draftableFor = (profileId?: ProfileId, history?: RuleHistory) => {
   )
 }
 
+// Whether some enemy faction of the campaign fields a system: one every faction has switched off (unusedSystems) is
+// not offered to the planner, and an instruction drafted for it anyway goes to a faction that does, or is left out.
+const fielded = (assets: CampaignAssets, id: string): boolean => {
+  const type = id === GENERIC_COMPOSITION.id ? GENERIC_COMPOSITION.builtAs : id
+  return assets.length === 0 || assets.some((f) => !f.unusedSystems.includes(type))
+}
+
 const PHOTOGRAPH = 'photograph'
 
 // --- Map tools ---------------------------------------------------------------------------------------------------
@@ -392,10 +399,13 @@ export function ownSiteRadius(type: string, overrides: Record<string, unknown>):
 }
 
 const gridParam = (description: string) => ({ type: 'string', description: `${description} 8-digit grid, easting then northing, e.g. "04521873".` })
+// The map tools are not strict: with them strict the planner's request was refused as too large a grammar once its
+// answer gained startTime (12 December 2026). runMapTool takes any input and says what is wrong with it.
 const tool = (name: string, description: string, properties: Record<string, unknown>): AiTool => ({
   name,
   description,
-  schema: { type: 'object', additionalProperties: false, required: Object.keys(properties), properties }
+  schema: { type: 'object', additionalProperties: false, required: Object.keys(properties), properties },
+  strict: false
 })
 
 export const MAP_TOOLS: AiTool[] = [
@@ -691,7 +701,7 @@ function reportsForPlanner(reports: IntelReport[], items: MissionItem[]): IntelR
 
 export function draftMissionRequest(input: DraftInput): AiRequest {
   const { mission, state, assets } = input
-  const systems = draftableFor(input.profileId, input.history)
+  const systems = draftableFor(input.profileId, input.history).filter((s) => fielded(assets, s.id))
   const library = libraryFor(assets, systems.map((s) => s.id), input.profileId)
   const onMap = (map: unknown) => typeof map === 'string' && map.toLowerCase() === mission.map.toLowerCase()
   // The time the mission is played at, for how old each wreckage is.
@@ -900,12 +910,20 @@ export function draftToMission(reply: DraftReply, current: Mission, assets: Camp
       dropped.push(`${name}: the AI may not draft '${drafted.system}'.`)
       continue
     }
-    const faction = assets.some((f) => f.faction === drafted.faction) ? drafted.faction! : ''
-    const mine = assets.find((f) => f.faction === faction)
-    const tier = mine?.tiers.some((t) => t.id === drafted.tier) ? drafted.tier! : ''
     // A Generic Composition is sent to the game as another system, with its own settings and no troops.
     const scenery = drafted.system === GENERIC_COMPOSITION.id
     const type = scenery ? GENERIC_COMPOSITION.builtAs : drafted.system
+    const named = assets.find((f) => f.faction === drafted.faction)
+    // A faction that has switched this system off: another of the campaign's enemies that fields it, or none at all.
+    const switchedOff = named?.unusedSystems.includes(type) ?? false
+    const instead = switchedOff ? assets.find((f) => !f.unusedSystems.includes(type)) : undefined
+    if (switchedOff && !instead) {
+      dropped.push(`${name}: ${assetsFor(named!.faction)?.label ?? named!.faction} do not use ${systemFor('instruction', type)?.label ?? type} in this campaign.`)
+      continue
+    }
+    const faction = instead ? instead.faction : named ? named.faction : ''
+    const mine = assets.find((f) => f.faction === faction)
+    const tier = !instead && mine?.tiers.some((t) => t.id === drafted.tier) ? drafted.tier! : ''
     const made = newInstruction(type, mission, assets, faction, tier)
     if (!made) continue
     const system = systemFor('instruction', type)!
