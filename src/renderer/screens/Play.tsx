@@ -555,7 +555,9 @@ export function MissionRoom({ campaign, profile, onCampaign, onGo }: Props) {
   const errors = mission.issues.filter((i) => i.level === 'error').length
   const ready = m.instructions.length > 0 && errors === 0 && brief !== undefined
   const worldReady = world.state.entity.some((e) => e.values.side === 'opfor')
-  const teamChosen = m.team !== undefined && (m.party ?? []).length > 0
+  // Only the team is needed to plan: who goes may be saved now or set on After Action once the session is played
+  // (the user, 11 December 2026).
+  const teamChosen = m.team !== undefined || mission.workingTeam !== undefined
   const going = world.state.team.find((t) => t.id === m.team)
   // Leads: enough leads are in and none is selected yet, so there is nothing to plan. With fewer than the guidance
   // wants, reporting in asks the briefing officer for more first.
@@ -696,7 +698,7 @@ export function MissionRoom({ campaign, profile, onCampaign, onGo }: Props) {
                     </div>
                   </>
                 ) : (
-                  <p className="muted">Choose who goes, then plan it. The {order} is written for this call-out alone.</p>
+                  <p className="muted">Plan it; who goes can be said now or on After Action. The {order} is written for this call-out alone.</p>
                 )}
               </div>
             )}
@@ -749,7 +751,8 @@ export function MissionRoom({ campaign, profile, onCampaign, onGo }: Props) {
                   {BUTTONS.noPatrol(flow)}
                 </button>
               )}
-              {!teamChosen && worldReady && <span className="warning-text">Choose the team going out and save it first.</span>}
+              {!teamChosen && worldReady && <span className="warning-text">Choose the team going out first.</span>}
+              {teamChosen && (m.party ?? []).length === 0 && <span className="muted">Who goes need not be known yet: save it here, or set it on After Action once the session is played.</span>}
               {teamChosen && choosing && <span className="warning-text">Select one of the leads above first.</span>}
               {callOutWaiting && <span className="warning-text">Answer the call-out or say not tonight first.</span>}
               {!ai.ready && <span className="warning-text">{ai.notReady}</span>}

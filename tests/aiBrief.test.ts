@@ -200,6 +200,19 @@ describe('the team going out', () => {
     expect(one.system).toContain('the people listed are exactly who goes')
   })
 
+  it('is addressed to the team with no one named when who goes is not chosen yet', () => {
+    const s = state()
+    s.team.push({ id: 2, values: { name: 'RT Viper', status: 'active' }, createdAt: '', updatedAt: '' })
+    s.person.push({ id: 9, values: { name: 'SSG Cole', status: 'active', team: 2 }, createdAt: '', updatedAt: '' })
+    const request = writeOpordRequest({ ...input(), state: s, mission: { ...mission(), team: 2 } })
+    const friendly = (JSON.parse(request.user.slice(request.user.indexOf('{'))) as { friendly: { theTeamGoingOut: string; whoGoes?: string; people?: unknown } }).friendly
+    expect(friendly.theTeamGoingOut).toBe('RT Viper')
+    expect(friendly.whoGoes).toContain('Not chosen yet')
+    expect(friendly.people).toBeUndefined()
+    expect(request.user).not.toContain('SSG Cole')
+    expect(request.system).toContain('friendly.whoGoes')
+  })
+
   it('names the pilots and boat crews in support apart from the team', () => {
     const s = state()
     s.team.push({ id: 2, values: { name: 'RT Viper', status: 'active' }, createdAt: '', updatedAt: '' })

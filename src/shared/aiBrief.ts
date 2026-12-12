@@ -108,12 +108,18 @@ export function writeOpordRequest(input: BriefInput): AiRequest {
     weatherAndTimeOfDay: weather ? { weather: weather.defaultWeather, timeOfDay: weather.defaultTime } : 'not set',
     ...(mission.forecast ? { weatherForecast: mission.forecast.map((f, i) => ({ day: i + 1, weather: WEATHER_LABELS[f.weather] ?? f.weather, forecasterAdds: f.note })) } : {}),
     friendly: {
-      // The team going out and its people, when they have been chosen; otherwise every active team and person.
+      // The team going out and its people, when they have been chosen; otherwise every active team and person. A team
+      // may be planned for before anyone says who goes (the user, 11 December 2026: who went is set on After Action):
+      // then the order is addressed to the team and names no one as going.
       ...(mission.team !== undefined && find(state, 'team', mission.team) ? { theTeamGoingOut: nameOf('team', find(state, 'team', mission.team)!.values) } : {}),
       teams: state.team.filter((t) => (mission.team !== undefined ? t.id === mission.team : t.values.status === 'active')).map((t) => ({ name: t.values.name, notes: t.values.notes })),
-      people: state.person
-        .filter((p) => (mission.party ? mission.party.includes(p.id) : p.values.status === 'active'))
-        .map((p) => ({ name: p.values.name, rank: p.values.rank, role: p.values.role, team: find(state, 'team', p.values.team) ? nameOf('team', find(state, 'team', p.values.team)!.values) : '' })),
+      ...(mission.team !== undefined && !mission.party?.length
+        ? { whoGoes: prompts.writeOpord.whoGoesNotChosen }
+        : {
+            people: state.person
+              .filter((p) => (mission.party ? mission.party.includes(p.id) : p.values.status === 'active'))
+              .map((p) => ({ name: p.values.name, rank: p.values.rank, role: p.values.role, team: find(state, 'team', p.values.team) ? nameOf('team', find(state, 'team', p.values.team)!.values) : '' }))
+          }),
       // Pilots and boat crews in support: not on the ground with the team, named apart from it.
       ...(mission.support?.length
         ? { inSupport: state.person.filter((p) => mission.support!.includes(p.id)).map((p) => ({ name: p.values.name, rank: p.values.rank, role: p.values.role, team: find(state, 'team', p.values.team) ? nameOf('team', find(state, 'team', p.values.team)!.values) : '' })) }

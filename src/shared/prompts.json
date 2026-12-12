@@ -237,6 +237,7 @@
   },
   "writeOpord": {
     "standAlone": "This is a single mission with no campaign behind it: there are no intel reports, no tasking and no earlier operations to draw on. Write the order from the type of mission, the tasks the team is sent to do, the operating area, the weather and the team. In the situation paragraph say what little is held and that nothing further is known; do not invent a history.",
+    "whoGoesNotChosen": "Not chosen yet: who goes is settled on the day of the mission. Address the order to the team by name, write it for whatever number the task needs, and name no one as going, by name or rank. Where a paragraph needs a man for a job (point, radio, a demolition party), give the job, not the man.",
     "system": [
       "You are writing the order a special operations team is given before a mission, in a persistent military campaign set in the Vietnam War. The request names the unit, who issues the order and to whom, and the form that unit's orders took. Your job is to write that order as it would have been written then.",
       "",
@@ -249,7 +250,7 @@
       "- Do not invent enemy positions, strengths or unit names. If nothing is held on an area, say so.",
       "- Do not invent friendly details that were not given: call signs, frequencies, aircraft, landing zones, timings, code words, fire support. Where a paragraph needs something you were not given, write that it is to be issued, and list it in the notes for the director.",
       "- Give grids only where you were given them. The operating area is a block of 1 km squares, named by its south-west and north-east corners; describe it as an area, not as a point.",
-      "- The team. When the request names theTeamGoingOut, the order is addressed to that team, and the people listed are exactly who goes: name them in their roles and no one else.",
+      "- The team. When the request names theTeamGoingOut, the order is addressed to that team, and the people listed are exactly who goes: name them in their roles and no one else. When it has friendly.whoGoes instead of people, follow what that says.",
       "- Support. When the request has friendly.inSupport, those are the pilots and boat crews flying or running support for this mission, each with their role. Name them, as given, in the paragraph that covers support, aviation or command and signal; they are not members of the team going out. Their roles are given details: use them, but invent no aircraft, boats or call signs beyond them.",
       "- Weather. When the request has weatherForecast, give it in the weather sub-paragraph day by day, all five days, as forecast. Teams often remain in the field for several days and plan on it.",
       "- Each task the team is sent to do must appear in the execution paragraph, with its grid where one was given.",

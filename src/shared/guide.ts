@@ -168,7 +168,7 @@ export function guideSteps(input: GuideInput): GuideStep[] {
           : callOut === 'waiting'
             ? `A call-out has come in: an emergency that takes the place of the mission you were going to get. Answer it, or say “${BUTTONS.notTonight}” and another unit goes.`
           : callOut === 'answered'
-            ? `The team is answering the call-out. Choose who goes and have it planned; you get the ${input.order} to read. It takes a few minutes.`
+            ? `The team is answering the call-out. Have it planned (who goes can be said now or on After Action); you get the ${input.order} to read. It takes a few minutes.`
           : patrol
             ? `The team is going on patrol, with no ${input.item} behind it. Have the patrol planned; you get the ${input.order} to read. It takes a few minutes.`
           : choosing
@@ -176,8 +176,8 @@ export function guideSteps(input: GuideInput): GuideStep[] {
             : planSelected
               ? `The lead is selected. Have it planned; you get the ${input.order} to read. It takes a few minutes.`
               : input.flow === 'leads'
-                ? `Choose the team going out and who goes, then report to the ${input.briefer}. Behind the scenes time moves on and the reports come in; the ${input.briefer} offers leads, and you select the one to run. It takes a few minutes.`
-                : `Choose the team going out and who goes, then report to the ${input.briefer}. Behind the scenes time moves on, the reports come in and the mission is planned; you get the ${input.order} to read. It takes a few minutes.`,
+                ? `Choose the team going out (who goes can be said now or on After Action), then report to the ${input.briefer}. Behind the scenes time moves on and the reports come in; the ${input.briefer} offers leads, and you select the one to run. It takes a few minutes.`
+                : `Choose the team going out (who goes can be said now or on After Action), then report to the ${input.briefer}. Behind the scenes time moves on, the reports come in and the mission is planned; you get the ${input.order} to read. It takes a few minutes.`,
       screen: 'blufor',
       press: callOut === 'waiting' ? BUTTONS.answerCallOut : callOut === 'answered' ? BUTTONS.planCallOut : patrol ? BUTTONS.planPatrol : choosing ? BUTTONS.accept('leads') : planSelected ? BUTTONS.plan : BUTTONS.mission(input.briefer),
       optional: false,
