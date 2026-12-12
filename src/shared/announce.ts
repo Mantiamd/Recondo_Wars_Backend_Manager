@@ -40,6 +40,11 @@ const near = (grid: string | undefined): string => {
   return square ? ` (grid square ${square})` : ''
 }
 
+// The headline of a new order, which also brings a link that opens the board at the order.
+export const ORDER_READY = 'The order is ready.'
+// The part of the board's address that opens it at the order, once the player has signed in (src/web/main.tsx).
+export const ORDER_ANCHOR = 'order'
+
 export function boardMarks(board: TeamBoard): BoardMark[] {
   const marks: BoardMark[] = []
   for (const item of board.items) {
@@ -52,7 +57,7 @@ export function boardMarks(board: TeamBoard): BoardMark[] {
     if (spot.old || spot.source?.endsWith(FROM_THE_BOARD)) continue
     marks.push({ key: `spot:${spot.id}`, kind: 'spot', line: `New spot report${near(spot.grid)}.` })
   }
-  if (board.order) marks.push({ key: `order:${board.order.mission}:${board.order.writtenAt}`, kind: 'order', line: 'The order is ready.' })
+  if (board.order) marks.push({ key: `order:${board.order.mission}:${board.order.writtenAt}`, kind: 'order', line: ORDER_READY })
   if (board.afterAction) marks.push({ key: `afterAction:${board.afterAction.mission}`, kind: 'afterAction', line: 'The after action report is ready.' })
   for (const entry of board.journal.entries) marks.push({ key: `journal:${entry.cycle}`, kind: 'journal', line: 'A new entry in the unit journal.' })
   return marks
@@ -70,10 +75,13 @@ export function headlines(board: TeamBoard, announced: readonly string[], off: r
   return [...counts].map(([line, n]) => (n === 1 ? line : `${line} (×${n})`))
 }
 
-// The message for a team's channel, ending with a link Discord shows as "Team Boards" only.
+// The message for a team's channel, ending with a link Discord shows as "Team Boards" only; with a new order, first
+// a link shown as "Read the Order" that opens the board at the order once the player has signed in (the user,
+// 11 December 2026).
 export function announcement(team: string, lines: readonly string[], url: string | undefined): string {
   const head = `**New on ${team}'s board**`
   const body = lines.map((l) => `• ${l}`).join('\n')
+  const order = url && lines.includes(ORDER_READY) ? `\n[Read the Order](${url.split('#')[0]}#${ORDER_ANCHOR})` : ''
   const link = url ? `\n[Team Boards](${url})` : ''
-  return `${head}\n${body}${link}`
+  return `${head}\n${body}${order}${link}`
 }

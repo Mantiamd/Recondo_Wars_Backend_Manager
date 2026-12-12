@@ -78,6 +78,12 @@ function Page() {
     }
   }
 
+  // An address ending #order (the "Read the Order" link in Discord) opens the board at the order once it is signed
+  // in: the order is on the page only after the board is opened, so the browser cannot jump there itself.
+  useEffect(() => {
+    if (board && window.location.hash === '#order') requestAnimationFrame(() => document.getElementById('order')?.scrollIntoView({ block: 'start' }))
+  }, [board])
+
   useEffect(() => {
     if (supported && code !== '') void signIn(code)
     // Only on first load, with a remembered code.

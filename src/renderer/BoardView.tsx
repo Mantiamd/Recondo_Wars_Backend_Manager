@@ -753,6 +753,8 @@ export function BoardView({ board, onMark }: { board: TeamBoard; onMark?: SendMa
         </ul>
       </section>
 
+      {/* Where the board opens when its address ends #order (the "Read the Order" link in Discord, src/web/main.tsx). */}
+      {board.order && <div id="order" />}
       {board.order?.fragos?.map((f) => (
         <section key={f.day} className="panel">
           <p className="muted">Sent to the team in the field for day {f.day}. The order still stands where this does not change it.</p>

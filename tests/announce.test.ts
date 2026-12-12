@@ -56,6 +56,10 @@ describe('headlines for Discord', () => {
     // The link shows as its words only.
     expect(message.split('\n').at(-1)).toBe('[Team Boards](https://me.github.io/team-boards/)')
     expect(message).not.toMatch(/SECRET/)
+    // A new order brings a link that opens the board at it; with no new order there is none.
+    expect(message.split('\n').at(-2)).toBe('[Read the Order](https://me.github.io/team-boards/#order)')
+    expect(announcement('Alpha Squad', ['New intel report.'], 'https://me.github.io/team-boards/')).not.toContain('Read the Order')
+    expect(announcement('Alpha Squad', ['The order is ready.'], undefined)).not.toContain('](')
   })
 
   it('list only what is new, leave out the kinds switched off, and count repeats', () => {
