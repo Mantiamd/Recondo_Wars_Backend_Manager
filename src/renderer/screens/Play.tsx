@@ -24,7 +24,7 @@ import { BriefBody, CopyButton, FragoList } from './Brief'
 import { IntelBehind } from './Briefing'
 import { MissingMapData } from './MapLibrary'
 import { AiSettings, CampaignPasswords } from './Settings'
-import { ShowOnSite } from './OpenBoards'
+import { PostOrderButton, ShowOnSite } from './OpenBoards'
 import { Busy } from '../Hourglass'
 import { SCREENS, screenLabel } from '../navigation'
 
@@ -627,6 +627,7 @@ export function MissionRoom({ campaign, profile, onCampaign, onGo }: Props) {
             </button>
           )}
           {brief && <CopyButton brief={brief} />}
+          {brief && m.team !== undefined && <PostOrderButton campaignId={campaign.id} team={m.team} />}
         </div>
         {mission.teams.length > 1 && (
           <OtherTeams mission={mission} campaign={campaign} onSwitched={reload} />

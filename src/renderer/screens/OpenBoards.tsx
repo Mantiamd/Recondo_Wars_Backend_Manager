@@ -164,6 +164,38 @@ export function ShowOnSite({ campaignId, postOrders }: { campaignId: string; pos
   )
 }
 
+// Post the Order to Discord beside the order in the S-3 Shop (the user, 11 December 2026), in either mode: a link to
+// the team's order on the site. Shown only once the group's channel is saved and the campaign is shown on the site.
+export function PostOrderButton({ campaignId, team }: { campaignId: string; team: number }) {
+  const [ready, setReady] = useState(false)
+  const [busy, setBusy] = useState(false)
+  const [said, setSaid] = useState<{ ok: boolean; text: string }>()
+  useEffect(() => {
+    void window.rwbm.siteSetup().then((v) => setReady(v?.webhook !== undefined && v.campaigns.some((c) => c.id === campaignId && c.shown)))
+  }, [campaignId])
+  if (!ready) return null
+  return (
+    <>
+      <button
+        className="secondary"
+        disabled={busy}
+        title="Posts a link to this order on the team boards site to the group's Discord channel."
+        onClick={async () => {
+          if (!window.confirm("Post a link to this order to the group's Discord channel? If the site is behind, it is published first.")) return
+          setBusy(true)
+          setSaid(undefined)
+          const result = await window.rwbm.postOrder(campaignId, team)
+          setBusy(false)
+          setSaid({ ok: result.ok, text: result.message })
+        }}
+      >
+        {busy ? 'Posting…' : 'Post to Discord'}
+      </button>
+      {said && <span className={said.ok ? 'ok' : 'issues error'}>{said.ok ? '✓' : '✗'} {said.text}</span>}
+    </>
+  )
+}
+
 // Post the Order (the user, 11 December 2026): a link to a team's order on the site, posted to the group's Discord
 // channel, only when the Game Master presses it. Never the order itself as a file.
 function PostOrders({ campaignId }: { campaignId: string }) {

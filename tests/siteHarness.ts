@@ -89,7 +89,7 @@ export function siteHarness(options: Partial<PlayerAccessOptions> = {}): SiteHar
     members: [rosterMember(MILLER, 'Miller', ALPHA), rosterMember(RUIZ, 'Ruiz', BRAVO), rosterMember(DUNN, 'Dunn', null)]
   }
   const make = (more: Partial<PlayerAccessOptions> = {}) =>
-    new PlayerAccessService(campaigns, maps, missions, site, store, () => gm.on, {
+    new PlayerAccessService(campaigns, maps, missions, site, store, {
       webDir,
       tokenStore,
       iterations: ROUNDS,

@@ -181,8 +181,6 @@ export class PlayerAccessService {
     private readonly site: OpenBoardsService,
     // The app's store; none in the e2e runner and the agent entry, which then have no Player Access.
     private readonly store: SiteStore | undefined,
-    // Whether a campaign is open in Dev mode: only the Game Master posts a campaign's order.
-    private readonly isGm: (campaignId: string) => boolean,
     private readonly options: PlayerAccessOptions
   ) {
     this.world = new WorldStore(campaigns)
@@ -785,12 +783,12 @@ export class PlayerAccessService {
   }
 
   // Posts a link to a team's order on the site to the group's channel (the user, 11 December 2026: a link, never the
-  // order itself as a file). Only from the Game Master's click, in Dev mode. When the site is behind, it is published
-  // first, so the link opens the order as it stands.
+  // order itself as a file). Only from a click: the Game Master's on Campaign Setup, or the team's in the S-3 Shop, in
+  // either mode, since the link opens only what the site already shows everyone. When the site is behind, it is
+  // published first, so the link opens the order as it stands.
   async postOrder(campaignId: unknown, team: unknown, now = new Date()): Promise<DiscordResult> {
     if (!isCampaignId(campaignId) || !this.campaigns.get(campaignId)) return { ok: false, message: 'That campaign was not found.' }
     const id = campaignId
-    if (!this.isGm(id)) return { ok: false, message: 'An order is posted to Discord in Dev mode.' }
     const setup = this.site.setup()
     if (!setup.webhook) return { ok: false, message: 'Save the channel’s webhook on Player Access first.' }
     const board = typeof team === 'number' ? this.boardOf(id, team) : undefined

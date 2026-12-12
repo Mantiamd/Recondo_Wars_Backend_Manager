@@ -447,7 +447,7 @@ async function main(): Promise<number> {
   registerTocMapIpc(campaigns, maps, missions, access)
   // No Player Access store and never a real GitHub token: a test run must not be able to publish anything.
   registerPlayerAccessIpc(
-    new PlayerAccessService(campaigns, maps, missions, new OpenBoardsService(campaigns, undefined, () => true), undefined, (id) => access.modeOf(id) === 'dev', {
+    new PlayerAccessService(campaigns, maps, missions, new OpenBoardsService(campaigns, undefined, () => true), undefined, {
       webDir: join(root, 'out', 'web'),
       tokenStore: new KeyStore(join(runDir, 'no-github-token.bin'), { isAvailable: () => false, encrypt: () => Buffer.alloc(0), decrypt: () => '' })
     })

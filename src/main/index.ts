@@ -117,7 +117,7 @@ async function start(): Promise<void> {
   const isGm = (id: string) => access.modeOf(id) === 'dev'
   const site = new OpenBoardsService(campaigns, siteStore, isGm, { tokenStore: githubTokenStore, cfTokenStore, discordBotStore })
   registerOpenBoardsIpc(site)
-  const players = new PlayerAccessService(campaigns, maps, missions, site, siteStore, isGm, {
+  const players = new PlayerAccessService(campaigns, maps, missions, site, siteStore, {
     webDir: join(app.getAppPath(), 'out', 'web'),
     tokenStore: githubTokenStore,
     cfTokenStore,

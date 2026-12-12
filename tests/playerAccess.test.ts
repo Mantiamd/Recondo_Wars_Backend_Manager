@@ -81,7 +81,7 @@ describe('Player Access, the app’s', () => {
   })
 
   it('has nothing where there is no store (the e2e runner and the agent)', async () => {
-    const none = new (h.service.constructor as typeof import('../src/main/playerAccess').PlayerAccessService)(h.campaigns, h.maps, h.missions, h.site, undefined, () => true, { webDir: h.webDir, tokenStore: { load: () => undefined } as never })
+    const none = new (h.service.constructor as typeof import('../src/main/playerAccess').PlayerAccessService)(h.campaigns, h.maps, h.missions, h.site, undefined, { webDir: h.webDir, tokenStore: { load: () => undefined } as never })
     expect(await none.issue(MILLER)).toEqual({ ok: false, message: 'Player Access is not available here.' })
     expect(await none.connections()).toBeUndefined()
     expect(await none.autoTick()).toBe(false)
