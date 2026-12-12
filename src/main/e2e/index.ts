@@ -113,6 +113,11 @@ interface Options {
   // (directive `sensor`); the app must keep the two, file a reading when an enemy moves past one, and send them back
   // in the next import on the map (the next day, or the next mission).
   sensor: boolean
+  // --remains: on the first day of the first mission the test player dies at two grids and his second body is put in
+  // an ACE body bag (directives `die` and `bag`, RW_2's Remains module), so the export reports one body and one bag;
+  // the next import on the map must send both back, and RW_2 put them in place. `die` needs a multiplayer run, so with
+  // --game rw2 the runner plays on a local dedicated server (-Dedicated).
+  remains: boolean
   // --detect: on every day with a Static Defense in spawn mode `detected`, the test player is revealed at its first
   // site after the tour (directive `contact`), and its result must show it detected and its guns spawned.
   detect: boolean
@@ -199,6 +204,7 @@ function options(argv: string[]): Options {
     at: arg('at')?.split(',').map((x) => x.trim()).filter(Boolean),
     emplace: flag('emplace'),
     sensor: flag('sensor'),
+    remains: flag('remains'),
     detect: flag('detect'),
     setRon: flag('set-ron'),
     record: flag('record') ? resolve(arg('record') && !arg('record')!.startsWith('--') ? arg('record')! : (process.env.DREWSKI_REPLAY_PATH ?? '')) : undefined,
@@ -280,6 +286,9 @@ interface Report {
 }
 
 const icon: Record<Level, string> = { pass: 'PASS', fail: 'FAIL', warn: 'WARN', info: 'INFO' }
+
+// One field of an SQF row of pairs ([[key, value], ...]), as RW_2 writes its export rows.
+const rowField = (row: SqfValue, key: string): SqfValue | undefined => (Array.isArray(row) ? (row.find((p) => Array.isArray(p) && p[0] === key) as SqfValue[] | undefined)?.[1] : undefined)
 
 function markdown(r: Report): string {
   const all = [...r.setup, ...r.sessions.flatMap((s) => s.checks), ...r.after.flatMap((a) => a.checks)]
@@ -1026,7 +1035,7 @@ async function main(): Promise<number> {
       const contacts: Directive[] = plan.contacts.map((grid): Directive => ['contact', grid])
       // --sensor: planted in the first run; the next run on the map (--isolated) must send them back.
       const plantAt = opt.sensor && k === 0 ? mission.instructions.find((i) => /^\d{8}$/.test(i.grid))?.grid : undefined
-      const s = await issueSession(report.sessions.length + 1, k + 1, 1, true, undefined, [...contacts, ...(plantAt ? [['sensor', plantAt] as Directive] : [])])
+      const s = await issueSession(report.sessions.length + 1, k + 1, 1, true, undefined, [...contacts, ...(opt.remains && k === 0 ? remainsDirectives(mission) : []), ...(plantAt ? [['sensor', plantAt] as Directive] : [])])
       dropped.forEach((d) => s.checks.push({ level: 'info', what: `While building: ${d}` }))
       // Longer visits and contacts need longer than the runner's usual timeout.
       const count = mission.instructions.length
@@ -1152,11 +1161,21 @@ async function main(): Promise<number> {
       check(sent >= 2 ? 'pass' : 'fail', `Sensor System: ${sent} sensor(s) planted earlier are sent back in this import (want 2: the recovered one stays out).`)
     }
 
+    // Remains left in an earlier session go back into this import (per map, like the sensors).
+    const died = report.sessions.filter((x) => x.played).flatMap((x) => x.directives.filter(([v]) => v === 'die')).length
+    if (died > 0) {
+      const rows = read.doc?.settings.get('remains')?.get('remains')
+      const sent = Array.isArray(rows) ? rows.length : 0
+      check(sent >= died ? 'pass' : 'fail', `Remains: ${sent} body/bag row(s) left earlier are sent back in this import (want ${died}: each death's body, bagged or not).`, Array.isArray(rows) ? rows.map((r) => `${String(rowField(r, 'id'))} ${String(rowField(r, 'kind'))} at ${JSON.stringify(rowField(r, 'pos'))}`).join('\n') : undefined)
+    }
+
     // Scripted outcomes for the day.
     s.directives = directives ?? directivesFor(
       mission.instructions.map((i) => ({ id: i.id, type: i.type, scenery: i.scenery, status: typeof i.overrides.status === 'string' ? i.overrides.status : undefined })),
       lastDay
     )
+    // Remains: on day 1 of mission 1, before an emplace or a RON (the respawned player has the respawn loadout).
+    if (opt.remains && !directives && missionNo === 1 && day === 1) s.directives.push(...remainsDirectives(mission))
     // Emplaced Munitions: placed on day 1 of mission 1 when it has a RON, at its first instruction's grid.
     if (opt.emplace && !directives && missionNo === 1 && day === 1 && !lastDay) {
       const at = mission.instructions.find((i) => /^\d{8}$/.test(i.grid))?.grid
@@ -1388,6 +1407,14 @@ async function main(): Promise<number> {
       }
     }
     if (s.directives.some(([v]) => v === 'sensor')) await checkSensors(check, exp.doc.results.get('sensors'))
+    // An import that sent remains back: RW_2 says what its Remains module put back at load.
+    const sentRemains = readImport(importText).doc?.settings.get('remains')?.get('remains')
+    if (Array.isArray(sentRemains) && sentRemains.length > 0) {
+      const line = rptText.split(/\r?\n/).map((l) => l.replace(/^.*?(RWT IMPORT REMAINS)/, '$1')).find((l) => l.startsWith('RWT IMPORT REMAINS '))
+      const placed = Number(line?.match(/^RWT IMPORT REMAINS (\d+)/)?.[1] ?? -1)
+      check(placed === sentRemains.length ? 'pass' : 'fail', line ? `RW_2 put ${placed} of the ${sentRemains.length} body/bag(s) sent back in place at load.` : 'RW_2 logged no RWT IMPORT REMAINS line for the remains sent back.', line)
+    }
+    if (s.directives.some(([v]) => v === 'die')) checkRemains(check, exp.doc.results.get('remains'), s.directives, Array.isArray(sentRemains) ? sentRemains.length : 0)
     // --detect: each detected Static Defense with a contact at its site must have been detected and spawned.
     const killedToday = s.directives.filter(([v]) => v === 'kill').map(([, t]) => t)
     for (const i of detectedDefenses(mission)) {
@@ -1405,6 +1432,34 @@ async function main(): Promise<number> {
     const notMatched = pasted.results.filter((r) => !r.known && !fixed.has(r.id))
     if (notMatched.length) check('warn', `${notMatched.length} result row(s) matched no instruction: ${notMatched.map((r) => r.id).join(", ")}.`)
     s.played = true
+  }
+
+  // ---- Remains: the grids the test player dies at (the first two instruction grids) and the bag of the last body.
+  function remainsDirectives(mission: Mission): Directive[] {
+    const grids = [...new Set(mission.instructions.map((i) => i.grid).filter((g) => /^\d{8}$/.test(g)))].slice(0, 2)
+    if (!grids.length) return []
+    // One grid only (a performance mission of one system): the second death 300 m east or west of it.
+    if (grids.length === 1) {
+      const e = Number(grids[0]!.slice(0, 4))
+      grids.push(`${String(e >= 30 ? e - 30 : e + 30).padStart(4, '0')}${grids[0]!.slice(4)}`)
+    }
+    return [...grids.map((g) => ['die', g] as Directive), ['bag', grids[grids.length - 1]!] as Directive]
+  }
+
+  // What the day's deaths left in the export: a body per unbagged death and a bag per bagged one, besides any sent back
+  // that morning, and nothing removed (no one carried them home).
+  function checkRemains(check: (level: Level, what: string, detail?: string) => void, result: Map<string, SqfValue> | undefined, directives: Directive[], sentBack: number): void {
+    const list = (key: string) => {
+      const v = result?.get(key)
+      return Array.isArray(v) ? v : []
+    }
+    const rows = list('remains')
+    const dies = directives.filter(([v]) => v === 'die').length
+    const bags = directives.filter(([v]) => v === 'bag').length
+    const bodies = rows.filter((r) => rowField(r, 'kind') === 'body').length
+    const bagged = rows.filter((r) => rowField(r, 'kind') === 'bag').length
+    const ok = result !== undefined && rows.length === dies + sentBack && bagged >= bags && list('removed').length === 0
+    check(ok ? 'pass' : 'fail', `After "die" x${dies} and "bag" x${bags}, the export's remains result lists ${bodies} body(ies) and ${bagged} bag(s), ${list('removed').length} removed (want ${dies + sentBack} in all, at least ${bags} bag(s), none removed).`, rows.map((r) => `${String(rowField(r, 'id'))} ${String(rowField(r, 'kind'))} ${String(rowField(r, 'class'))} at ${JSON.stringify(rowField(r, 'pos'))}`).join('\n') || (result ? undefined : 'no remains result'))
   }
 
   // ---- Sensor System: what the day's planting left in the export, in the campaign, and what a sensor picks up.
@@ -1620,6 +1675,8 @@ async function main(): Promise<number> {
     if (extraMinutes > 0) args.push('-TimeoutMin', String(10 + Math.ceil(0.5 * count) + extraMinutes))
     if (opt.noBuild) args.push('-NoBuild')
     if (opt.preset) args.push('-Preset', opt.preset)
+    // The test player's death ends a single-player mission, so a run that kills him plays on a local dedicated server.
+    if (opt.remains) args.push('-Dedicated')
     if (missionHook) args.push('-MissionHook', missionHook)
     log(`  Starting RW_2's runner (about ${Math.round(3 + 0.5 * count)} min or more): ${rid}`)
     const out = await new Promise<{ code: number; stdout: string }>((done) => {

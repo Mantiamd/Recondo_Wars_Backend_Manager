@@ -3,6 +3,7 @@ import { directivesFor, expectedAfter, parseRpt, rolledAbsent, runFolderOf, simu
 import { readExport } from '../src/shared/rw2/exportDocument'
 import { emplacedFrom } from '../src/shared/mission'
 import { parseSqf } from '../src/shared/sqf/codec'
+import { remainsFrom } from '../src/shared/remains'
 
 const importText = (ids: [string, string][]) =>
   `[["header",[["type","import"],["campaignId","RW_E2E_1"],["map","rtbf_tien_giang"],["cycle",3],["formatVersion",1]]],["state",[]],["instructions",[${ids
@@ -58,6 +59,21 @@ describe('end-to-end harness', () => {
     expect(rows.map((r) => r.get('ammo'))).toEqual(['ClaymoreDirectionalMine_Remote_Ammo', 'APERSMine_Range_Ammo'])
     expect(rows[0]!.get('pos')).toEqual([4520, 8730, 0])
     expect(rows[0]!.get('owner')).not.toBe('')
+  })
+
+  it('kills the test player twice and bags the second body, reported as one body and one bag the app reads', () => {
+    const sim = simulateGame(importText([['footPatrol', 'footPatrol_3_1']]), [['die', '04520873'], ['die', '04600880'], ['bag', '04600880']], 'r3')
+    const run = parseRpt(sim.rpt)
+    expect(run.directives.map((d) => [d.verb, d.target, d.ok])).toEqual([['die', '04520873', true], ['die', '04600880', true], ['bag', '04600880', true]])
+    const report = remainsFrom(readExport(run.export!).doc)!
+    expect(report.inField.map((r) => [r.id, r.kind])).toEqual([['RM3-1', 'body'], ['RM3-2', 'bag']])
+    expect(report.inField[0]!.pos).toEqual([4523, 8730, 0])
+    expect(report.removed).toEqual([])
+    // The next day's import sends them back: the stand-in reports them again, and logs what it put back at load.
+    const back = importText([['footPatrol', 'footPatrol_3_1']]).replace('["settings",[]]', `["settings",[["remains",[["remains",[[["id","RM3-1"],["kind","body"],["pos",[4523,8730,0]]]]]]]]]`)
+    const next = simulateGame(back, [], 'r4')
+    expect(next.rpt).toMatch(/RWT IMPORT REMAINS 1 body\/bag\(s\) in place at load/)
+    expect(remainsFrom(readExport(parseRpt(next.rpt).export!).doc)!.inField.map((r) => r.id)).toEqual(['RM3-1'])
   })
 
   it('rebuilds an export split into parts and lines, keeping spaces', () => {

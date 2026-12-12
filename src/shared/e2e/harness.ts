@@ -237,7 +237,11 @@ export function runFolderOf(stdout: string): string | undefined {
 // `sensor` (after the tour, at a grid): the test player plants a MINISID, a relay MINISID and a second MINISID there
 // with Glass's own events and recovers the second (RW_2's fn_sensor.sqf), so the export's `sensors` result lists two
 // in place and one removed, and the next import on the map sends the two back.
-export type Directive = [verb: 'destroy' | 'kill' | 'complete' | 'contact' | 'emplace' | 'sensor' | 'ron' | 'ronmove', target: string]
+// `die` (after the tour, at a grid; multiplayer only): the test player is killed there and respawns, so RW_2's Remains
+// module tracks his body as a `body` row of the result `remains`. `bag` (the grid of an earlier `die`, or `-` for the
+// last): his body there is put in an ACE body bag, and the same row becomes a `bag`. The next import on the map sends
+// both back in the `remains` section, and the runner logs `RWT IMPORT REMAINS <n>` with what was put back.
+export type Directive = [verb: 'destroy' | 'kill' | 'complete' | 'contact' | 'emplace' | 'sensor' | 'die' | 'bag' | 'ron' | 'ronmove', target: string]
 
 // What RW_2's export reports, as its own code writes it (fn_objectiveResult.sqf and each system's report): every
 // objective result starts with type, status, progress, grid, completedBy, completedAt, detected, kia, enemyKilled,
@@ -272,7 +276,7 @@ const GROUP_SIZE = 8
 // What the export should say of an instruction after a directive, for the report. undefined: nothing to check.
 export function expectedAfter(verb: Directive[0], type: string, fields: Map<string, SqfValue> | undefined): { ok: boolean; saw: string; want: string } | undefined {
   // These target a grid (or nothing), not an instruction, so no instruction's result shows them.
-  if (verb === 'contact' || verb === 'emplace' || verb === 'sensor' || verb === 'ron' || verb === 'ronmove') return undefined
+  if (verb === 'contact' || verb === 'emplace' || verb === 'sensor' || verb === 'die' || verb === 'bag' || verb === 'ron' || verb === 'ronmove') return undefined
   if (!fields) return { ok: false, saw: 'no result', want: 'a result' }
   const status = fields.get('status')
   if (verb === 'destroy' || verb === 'complete') {
@@ -367,6 +371,9 @@ export function simulateGame(importText: string, directives: Directive[], runId:
     const back = doc.settings.get('sensorSystem')?.get('sensors')
     const n = Array.isArray(back) ? back.length : 0
     t(`RWT IMPORT SENSORS ${n} sensor(s) in place at load: []; Glass loop off true`)
+    // The Remains module's line at load: what it put back (fn_importRun.sqf).
+    const remainsBack = doc.settings.get('remains')?.get('remains')
+    t(`RWT IMPORT REMAINS ${Array.isArray(remainsBack) ? remainsBack.length : 0} body/bag(s) in place at load: []`)
   }
   perf('baseline', '-', '-')
   const byId = new Map(directives.map(([verb, target]) => [target, verb]))
@@ -421,7 +428,32 @@ export function simulateGame(importText: string, directives: Directive[], runId:
   const carried = doc.settings.get('sensorSystem')?.get('sensors')
   const sensorRows: SqfValue[] = Array.isArray(carried) ? [...carried] : []
   const sensorsRemoved: SqfValue[] = []
+  // The test mission has RW_2's Remains module: what the import sent back is reported again as it was (fn_rmRestore),
+  // and each `die` adds a body, which a `bag` turns into a bag under the same id (fn_rmBagged).
+  const remainsBack = doc.settings.get('remains')?.get('remains')
+  const remainsRows: SqfValue[] = Array.isArray(remainsBack) ? [...remainsBack] : []
+  const died: { target: string; row: [string, SqfValue][] }[] = []
   for (const [verb, target] of directives) {
+    if (verb === 'die') {
+      const half = target.length / 2
+      const at = [Number(target.slice(0, half)) * 10 ** (5 - half), Number(target.slice(half)) * 10 ** (5 - half)] as const
+      const row: [string, SqfValue][] = [['id', `RM${header.cycle}-${died.length + 1}`], ['kind', 'body'], ['class', 'B_Soldier_F'], ['unitClass', 'B_Soldier_F'], ['loadout', []], ['face', 'WhiteHead_01'], ['pos', [at[0] + 3, at[1], 0]], ['dir', 0], ['diedDate', '1968-03-01'], ['diedTime', '10:05']]
+      died.push({ target, row })
+      remainsRows.push(row as unknown as SqfValue)
+      t(`RWT DIRECTIVE OK die ${target} : simulated`)
+      dirOut.push({ verb, id: target, ok: true, detail: 'simulated' })
+      continue
+    }
+    if (verb === 'bag') {
+      const body = target === '-' ? died[died.length - 1] : died.find((d) => d.target === target)
+      if (body) {
+        body.row[1] = ['kind', 'bag']
+        body.row[2] = ['class', 'ACE_bodyBagObject']
+      }
+      t(`RWT DIRECTIVE ${body ? 'OK' : 'FAIL'} bag ${target} : ${body ? 'simulated' : 'no body from an earlier die'}`)
+      dirOut.push({ verb, id: target, ok: body !== undefined, detail: body ? 'simulated' : 'no body from an earlier die' })
+      continue
+    }
     if (verb === 'sensor') {
       // Two left in the ground and the second MINISID recovered, as RW_2's tracker reports them (fn_snReport).
       const half = target.length / 2
@@ -472,6 +504,7 @@ export function simulateGame(importText: string, directives: Directive[], runId:
     }
   }
   results.push(['sensors', [['type', 'sensorSystem'], ['sensors', sensorRows], ['removed', sensorsRemoved]]])
+  results.push(['remains', [['type', 'remains'], ['remains', remainsRows], ['removed', []]]])
   t(`RWT IMPORT summary: ${instructions.length} pass, 0 warn, 0 error, 0 skip`)
   const exportText = writeSqf([
     ['header', [['type', 'export'], ['campaignId', header.campaignId], ['map', header.map], ['cycle', header.cycle], ['formatVersion', 1]]],
