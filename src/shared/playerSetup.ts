@@ -9,9 +9,9 @@ export const SETUP_LEVELS = ['basic', 'standard', 'full'] as const
 export type SetupLevel = (typeof SETUP_LEVELS)[number]
 
 export const LEVELS: Record<SetupLevel, { label: string; what: string; accounts: string; minutes: number }> = {
-  basic: { label: 'Basic', what: 'Each team’s board on the web, opened with a code.', accounts: 'GitHub', minutes: 10 },
+  basic: { label: 'Basic', what: 'Every campaign you show, on an open web site anyone in the group can read.', accounts: 'GitHub', minutes: 10 },
   standard: { label: 'Standard', what: 'Plus spot reports, map notes and lines, and debriefs sent from the board.', accounts: 'GitHub and Cloudflare (free)', minutes: 20 },
-  full: { label: 'Full', what: 'Plus Discord: headlines in each team’s channel, receipts, and /board, /status, /spotrep.', accounts: 'GitHub, Cloudflare and a Discord server you manage', minutes: 35 }
+  full: { label: 'Full', what: 'Plus Discord: headlines in the group’s channel, receipts, and /board, /status, /spotrep, /me.', accounts: 'GitHub, Cloudflare and a Discord server you manage', minutes: 35 }
 }
 
 export type StepId = 'site' | 'codes' | 'seen' | 'inbox' | 'report' | 'channels' | 'commands' | 'schedule'
@@ -31,12 +31,12 @@ export interface SetupStep {
 }
 
 export const STEPS: SetupStep[] = [
-  { id: 'site', n: 1, title: 'The team boards site', level: 'basic', why: 'The boards are put on a free GitHub Pages site, encrypted so only each team’s codes open its own.', doneWhen: 'the first Publish has reached GitHub' },
-  { id: 'codes', n: 2, title: 'Invite your players', level: 'basic', why: 'Each player signs in with a code of their own, sent to them by Discord message or handed over.', doneWhen: 'everyone who can play has a code' },
-  { id: 'seen', n: 3, title: 'See it work', level: 'basic', why: 'Open the board on your own phone, so you know what your players see.', doneWhen: 'a board has been opened with a code' },
+  { id: 'site', n: 1, title: 'The team boards site', level: 'basic', why: 'The boards of every campaign you show are put on a free GitHub Pages site, open for anyone with its address to read.', doneWhen: 'the first Publish has reached GitHub' },
+  { id: 'codes', n: 2, title: 'Invite your players', level: 'basic', why: 'Each player has one code of their own, for every campaign, needed only to send reports, debriefs and map marks. It goes by Discord message or is handed over.', doneWhen: 'everyone in an active roster team has a code' },
+  { id: 'seen', n: 3, title: 'See it work', level: 'basic', why: 'Open the site on your own phone and sign in to write, so you know what your players see.', doneWhen: 'someone has signed in to write with a code' },
   { id: 'inbox', n: 4, title: 'The inbox', level: 'standard', why: 'Players’ spot reports, map marks and debriefs go to a small inbox on Cloudflare’s free plan until this app takes them in.', doneWhen: 'the inbox answers and the boards carry its address' },
   { id: 'report', n: 5, title: 'Send a report from your phone', level: 'standard', why: 'One spot report from your phone shows the whole way works: board, inbox, this app.', doneWhen: 'a report from the boards has been taken in' },
-  { id: 'channels', n: 6, title: 'Discord channels', level: 'full', why: 'Each team’s channel is told when something is new on its board, and when a report it sent has arrived.', doneWhen: 'every team has a channel Discord still knows' },
+  { id: 'channels', n: 6, title: 'The Discord channel', level: 'full', why: 'The group’s channel is told when something is new on a board, and when a report has arrived.', doneWhen: 'the channel’s webhook is saved and Discord still knows it' },
   { id: 'commands', n: 7, title: 'Slash commands', level: 'full', why: '/board, /status and /spotrep answer in Discord, even while this PC is off.', doneWhen: 'Discord has the commands and the endpoint is this inbox’s' },
   { id: 'schedule', n: 8, title: 'While the app is closed', level: 'basic', optional: true, why: 'Windows can start the app every hour with no window, to take in what players sent and publish.', doneWhen: 'the hourly run is on' }
 ]
@@ -67,8 +67,6 @@ export interface SetupView {
   complete: boolean
 }
 
-const PLAYING = ['active', 'wounded']
-
 // Whether each step is done, and what is wrong with one that needs attention.
 function stepDone(id: StepId, input: SetupInput): { done: boolean; problem?: string } {
   const { boards, view, schedule, checks } = input
@@ -79,8 +77,7 @@ function stepDone(id: StepId, input: SetupInput): { done: boolean; problem?: str
       return { done: boards.configured && boards.version > 0 }
     }
     case 'codes': {
-      const teams = new Set(view.discord.teams.map((t) => t.id))
-      const players = view.people.filter((p) => p.team !== undefined && teams.has(p.team) && PLAYING.includes(p.status))
+      const players = view.people.filter((p) => p.plays)
       return { done: players.length > 0 && players.every((p) => p.issuedAt !== undefined) }
     }
     case 'seen':
@@ -94,10 +91,8 @@ function stepDone(id: StepId, input: SetupInput): { done: boolean; problem?: str
     case 'report':
       return { done: view.lastBrought !== undefined }
     case 'channels': {
-      const missing = view.discord.teams.filter((t) => !t.webhook)
-      const gone = view.discord.teams.filter((t) => checks?.webhooks?.[String(t.id)] && !checks.webhooks[String(t.id)]!.ok)
-      if (gone.length > 0) return { done: false, problem: `${gone.map((t) => t.name).join(', ')}: webhook deleted in Discord` }
-      return { done: view.discord.teams.length > 0 && missing.length === 0 }
+      if (checks?.webhook && !checks.webhook.ok) return { done: false, problem: `the channel's webhook: ${checks.webhook.message}` }
+      return { done: view.discord.webhook !== undefined }
     }
     case 'commands':
       if (checks?.commands && !checks.commands.ok) return { done: false, problem: checks.commands.message }

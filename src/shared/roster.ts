@@ -16,7 +16,7 @@ export interface RosterTeam {
   notes: string
   active: boolean
   // The team's patch: a small PNG as a data URL (made in the window from the uploaded picture), or '' for none. Shown
-  // beside the team's name in the app, inside its encrypted board, and as its Discord posts' avatar.
+  // beside the team's name in the app, on its board and beside its tab on the site.
   patch: string
 }
 

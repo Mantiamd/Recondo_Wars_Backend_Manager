@@ -1,5 +1,4 @@
 import { useEffect, useState } from 'react'
-import type { CampaignSummary } from '../../shared/campaign'
 import type { CloudflareStatus, PlayerAccessView } from '../../shared/playerAccess'
 import { boardTime } from '../BoardView'
 import { campaignChanged } from '../Guide'
@@ -7,7 +6,7 @@ import { Busy } from '../Hourglass'
 
 // The players' inbox (docs/PLAYER_ACCESS_PROPOSAL.md sections 6 and 10.3): a free Cloudflare Worker the app puts up,
 // where team boards send spot reports. The app collects it every few minutes while it is open, and on Check inbox.
-export function PlayerInbox({ campaign, view, onView }: { campaign: CampaignSummary; view: PlayerAccessView; onView: (v: PlayerAccessView) => void }) {
+export function PlayerInbox({ view, onView }: { view: PlayerAccessView; onView: (v: PlayerAccessView) => void }) {
   const [cloudflare, setCloudflare] = useState<CloudflareStatus>()
   const [token, setToken] = useState('')
   const [message, setMessage] = useState<{ ok: boolean; text: string }>()
@@ -18,7 +17,7 @@ export function PlayerInbox({ campaign, view, onView }: { campaign: CampaignSumm
   }, [])
 
   const saveToken = async (value: string | null) => {
-    const result = await window.rwbm.setCloudflareToken(campaign.id, value)
+    const result = await window.rwbm.setCloudflareToken(value)
     if (!result.ok) return setMessage({ ok: false, text: result.message })
     setCloudflare(result.cloudflare)
     setToken('')
@@ -27,7 +26,7 @@ export function PlayerInbox({ campaign, view, onView }: { campaign: CampaignSumm
   const setUp = async () => {
     setBusy('Putting the inbox up on Cloudflare…')
     setMessage(undefined)
-    const result = await window.rwbm.setupInbox(campaign.id)
+    const result = await window.rwbm.setupInbox()
     setBusy(undefined)
     if (result.ok) onView(result.view)
     setMessage({ ok: result.ok, text: result.message })
@@ -35,10 +34,10 @@ export function PlayerInbox({ campaign, view, onView }: { campaign: CampaignSumm
   const collect = async () => {
     setBusy('Collecting the inbox…')
     setMessage(undefined)
-    const result = await window.rwbm.collectInbox(campaign.id)
+    const result = await window.rwbm.collectInbox()
     setBusy(undefined)
     setMessage({ ok: result.ok, text: result.message })
-    const fresh = await window.rwbm.playerAccess(campaign.id)
+    const fresh = await window.rwbm.playerAccess()
     if (fresh) onView(fresh)
     campaignChanged()
   }
@@ -47,9 +46,9 @@ export function PlayerInbox({ campaign, view, onView }: { campaign: CampaignSumm
     <section className="panel">
       <h2>Inbox for spot reports</h2>
       <p className="muted">
-        Players send spot reports from their board to a small inbox on Cloudflare&apos;s free plan. The inbox only keeps them until this app collects them;
-        it holds nothing of your campaign. Each report is signed with the player&apos;s code, so the app takes in only real ones. A report becomes a spot
-        report held by S-2, applied on its own unless you hold Player reports for review under Approvals.
+        Players send spot reports, debriefs and map marks from the site to a small inbox on Cloudflare&apos;s free plan. The inbox only keeps them until this app collects them;
+        it holds nothing of your campaign. Each one is signed with the player&apos;s code and names the campaign it is for, so the app takes in only real ones and files each in its campaign. A
+        spot report becomes one held by S-2 there, applied on its own unless you hold Player reports for review under Approvals.
       </p>
       <details>
         <summary>Setting up, once (about ten minutes)</summary>
@@ -65,12 +64,12 @@ export function PlayerInbox({ campaign, view, onView }: { campaign: CampaignSumm
             Account Resources: your account; Zone Resources: All zones (it is not used) → Continue → Create Token. Copy it.
           </li>
           <li>Paste it below, then press Set Up the Inbox.</li>
-          <li>Publish, so the boards carry the inbox&apos;s address. Players then see a Send a spot report form under their board.</li>
+          <li>Publish, so the site carries the inbox&apos;s address. Players who sign in with their code then see the forms.</li>
         </ol>
       </details>
 
       <h3>Cloudflare token: {cloudflare ? (cloudflare.hasToken ? `saved (${cloudflare.hint})` : 'none') : '…'}</h3>
-      <p className="muted">Kept encrypted on this PC for every campaign, never in a campaign file. Used only to put the inbox up.</p>
+      <p className="muted">Kept encrypted on this PC, never in a campaign file. Used only to put the inbox up.</p>
       <div className="field-row">
         <label className="field">
           {cloudflare?.hasToken ? 'New token' : 'Token'}

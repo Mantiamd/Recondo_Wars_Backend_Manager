@@ -54,7 +54,7 @@ export function useGuide(campaign: CampaignSummary | undefined, profile: Campaig
   useEffect(() => {
     if (!campaign || !profile) return setGuide(undefined)
     let current = true
-    void Promise.all([window.rwbm.mission(campaign.id), window.rwbm.aiView(campaign.id), window.rwbm.world(campaign.id), window.rwbm.getBriefing(campaign.id), window.rwbm.boardsStatus(campaign.id), window.rwbm.connections(campaign.id)]).then(([mission, ai, world, briefing, boards, connections]) => {
+    void Promise.all([window.rwbm.mission(campaign.id), window.rwbm.aiView(campaign.id), window.rwbm.world(campaign.id), window.rwbm.getBriefing(campaign.id), window.rwbm.boardsStatus(campaign.id), window.rwbm.connections()]).then(([mission, ai, world, briefing, boards, connections]) => {
       if (!current || !mission || !ai || !world) return
       const m = mission.mission
       const steps = guideSteps({
@@ -78,7 +78,7 @@ export function useGuide(campaign: CampaignSummary | undefined, profile: Campaig
         ...(mission.callOut && dayOf(m) === 1 ? { callOut: mission.callOut.answered ? ('answered' as const) : ('waiting' as const) } : {}),
         item: profile.briefer.item,
         order: getGuidance(campaign.profileId).order.document,
-        ...(boards?.configured ? { boards: { configured: true, upToDate: boards.upToDate, auto: boards.auto } } : {}),
+        ...(boards?.configured && boards.shown ? { boards: { configured: true, upToDate: boards.upToDate, auto: boards.auto } } : {}),
         ...(connections?.worst ? { connections: connections.worst } : {})
       })
       setGuide({ steps, ...(connections?.worst ? { connections: connections.worst } : {}), teams: mission.teams, workingTeam: mission.workingTeam, time: mission.time, waiting: ai.proposals.filter((p) => p.status === 'pending').length, held: ai.held ?? 0, cost: (() => {
@@ -153,7 +153,7 @@ export function Dashboard({ campaign, profile, guide, mode, onGo }: { campaign: 
         </p>
       </section>
 
-      <ConnectionsCard campaign={campaign} mode={mode} onFix={() => onGo('players')} />
+      <ConnectionsCard mode={mode} onFix={() => onGo('players')} />
 
       {guide.held > 0 && (
         <section className="panel">

@@ -11,9 +11,10 @@ import type { CampaignProfile } from './profiles'
 import { missionIsKnown, missionSheet, STANDING_SHEET, tocNotes, tocSheets, type MapString, type PinnedNote, type Stroke, type TocMapInfo, type TocNote, type TocOperation, type TocSheet } from './tocMap'
 import { BELIEF_STATUS_LABELS, nameOf, type FieldValue, type WorldState } from './world'
 
-// A team's board (docs/PLAYER_ACCESS_PROPOSAL.md section 4): everything one team may read of the campaign, as one
-// document, built when the Game Master publishes. It is encrypted for that team and put on a public web site, so
-// it is held to the rule for Campaign and Team Room screens word for word: no enemy entity, enemy belief, mission
+// A team's board (docs/PLAYER_ACCESS_PROPOSAL.md section 4, docs/OPEN_BOARDS_PROPOSAL.md section 5): what players may
+// read of one team's part of the campaign, as one document, built when the Game Master publishes. It is put on a
+// public web site in the clear, beside every other team's (every member of every team reads every board), so it is
+// held to the rule for Campaign and Team Room screens word for word: no enemy entity, enemy belief, mission
 // placement, results row, guidance, concept, director's note, proposal or enemy turn. A test checks this, keep it
 // true.
 //
@@ -21,10 +22,10 @@ import { BELIEF_STATUS_LABELS, nameOf, type FieldValue, type WorldState } from '
 // journal, the briefing records, the debrief questions), and every part is an allow-list of fields: nothing is
 // copied by spreading a record, so a field added to a record later does not reach a board by itself.
 //
-// A team sees its own business only: its own missions (their tasks, area, order, overlay, after action report and
-// debrief) and the leads or taskings addressed to it. What belongs to the whole unit is on every board: intel
-// reports, the S-2's spot reports, friendly bases, the unit journal, the notes and strings pinned to the wall and
-// the standing overlay.
+// A team's board holds its own missions (their tasks, area, order, overlay, after action report and debrief) and the
+// leads or taskings addressed to it; a mission with no team is on every team's board. What belongs to the whole unit
+// is on every board: intel reports, the S-2's spot reports, friendly bases, the unit journal, the notes and strings
+// pinned to the wall and the standing overlay.
 
 export const BOARD_FORMAT = 1
 
@@ -57,6 +58,8 @@ export interface BoardStamp {
   publishedAt: string
   // Where the page sends what players report (the Cloudflare Worker), once the Game Master has set one up.
   inbox?: string
+  // The campaign's key on the site (never its file name), which a player's report names.
+  site?: string
 }
 
 export interface BoardPerson {
@@ -144,8 +147,7 @@ export interface BoardDebrief {
 }
 
 // A player's page on a board (docs/PLAYER_PAGES_PROPOSAL.md). Every board has everyone's: who they are, their roles
-// and page notes, and their record in counts. The missions by name are on their own team's board only, and only the
-// missions of that team, so nothing of one team's operations reaches another's board.
+// and page notes, their record in counts and the missions they went on by name.
 export interface BoardPersonPage {
   person: number
   name: string
@@ -174,7 +176,7 @@ export interface TeamBoard {
   version: number
   publishedAt: string
   campaign: { name: string; profile: string }
-  // The team's patch (a PNG data URL), inside the encryption like everything else on the board.
+  // The team's patch (a PNG data URL).
   team: { id: number; name: string; patch?: string }
   // The team's own clock: its mission's game time when it has one, otherwise the campaign's. gameTimeText is it in
   // words, so the players' page needs none of the app's code to show it.
@@ -189,8 +191,9 @@ export interface TeamBoard {
   afterAction?: BoardAfterAction
   journal: BoardJournal
   debrief?: BoardDebrief
-  // Where to send a spot report; inside the encryption, so only the team knows it.
+  // Where to send a spot report, and the campaign's key on the site, which a report names.
   inbox?: string
+  site?: string
   // The players' pages and The Wall, when the roster gave them.
   personnel?: BoardPersonPage[]
   wall?: BoardWallEntry[]
@@ -198,18 +201,15 @@ export interface TeamBoard {
 
 const counts = (c: ServiceCounts): ServiceCounts => ({ missions: c.missions, days: c.days, ronNights: c.ronNights, support: c.support, wounded: c.wounded, killed: c.killed, missing: c.missing })
 
-// Everyone's page for one team's board: an allow-list of fields, the missions by name for that team's own people only.
-function personnelFor(sources: BoardSources, team: number): Pick<TeamBoard, 'personnel' | 'wall'> {
+// Everyone's page: an allow-list of fields, with the missions each went on by name.
+function personnelFor(sources: BoardSources): Pick<TeamBoard, 'personnel' | 'wall'> {
   const given = sources.personnel
   if (!given) return {}
-  const single = sources.state.team.length === 1
-  const ownMission = (m: { team?: number }) => m.team === team || (m.team === undefined && single)
   return {
     personnel: given.pages.flatMap((page) => {
       const record = sources.state.person.find((p) => p.id === page.person)
       if (!record) return []
-      const own = record.values.team === team
-      const missions = own ? page.here.missions.filter(ownMission).map((m) => ({ title: m.title, days: m.days, as: m.as })) : []
+      const missions = page.here.missions.map((m) => ({ title: m.title, days: m.days, as: m.as }))
       return [
         {
           person: page.person,
@@ -243,11 +243,9 @@ const optional = <K extends string>(key: K, value: string | undefined): Partial<
 // A mission is over once its last day closed with the team back at base.
 const isOver = (mission: Mission): boolean => mission.status === 'closed' && !mission.ron
 
-// The team's own missions. One with no team is the team's only while the campaign has a single team; with several
-// it is on nobody's board, because it is nobody's yet.
-export function missionsOfTeam(operations: TocOperation[], team: number, state: WorldState): TocOperation[] {
-  const single = state.team.length === 1
-  return operations.filter(({ mission }) => mission.team === team || (mission.team === undefined && single))
+// The team's own missions, and every mission with no team (it is nobody's yet, and every board is open to all).
+export function missionsOfTeam(operations: TocOperation[], team: number, _state: WorldState): TocOperation[] {
+  return operations.filter(({ mission }) => mission.team === team || mission.team === undefined)
 }
 
 const missionTitle = (mission: Mission): string => mission.brief?.title || mission.title || `Mission, cycle ${firstCycleOf(mission)}`
@@ -376,7 +374,8 @@ export function teamBoard(sources: BoardSources, team: number, stamp: BoardStamp
       entries: journal.entries.map((e) => ({ cycle: e.cycle, title: e.title, text: e.text, gameTime: e.gameTime }))
     },
     ...(stamp.inbox ? { inbox: stamp.inbox } : {}),
-    ...personnelFor(sources, team),
+    ...(stamp.site ? { site: stamp.site } : {}),
+    ...personnelFor(sources),
     ...(toDebrief ? { debrief: { mission: firstCycleOf(toDebrief), title: missionTitle(toDebrief), questions: questionsFor(campaign.profileId, missionTypesBuiltTo(toDebrief, sources.items)).filter((q) => !q.gameMasterOnly), things: DESTROYED_THINGS, hows: Object.entries(HOW_WORDS).map(([id, label]) => ({ id, label })) } } : {})
   }
 }

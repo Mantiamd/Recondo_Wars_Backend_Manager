@@ -8,8 +8,8 @@ import { registerIpc } from './ipc'
 import { registerMapIpc, seedBundledMaps } from './mapLibrary'
 import { registerMissionIpc } from './missions'
 import { setPortraitFolder } from './portraits'
-import { registerPlayerAccessIpc } from './playerAccess'
-import { registerOpenBoardsIpc } from './openBoards'
+import { PlayerAccessService, registerPlayerAccessIpc } from './playerAccess'
+import { OpenBoardsService, registerOpenBoardsIpc } from './openBoards'
 import { SiteStore } from './storage/siteStore'
 import workerSource from '../../worker/index.js?raw'
 import { registerTocMapIpc } from './tocMap'
@@ -109,27 +109,30 @@ async function start(): Promise<void> {
   const ai = registerAiJobsIpc(campaigns, missions, keys, aiSettings, maps)
   // Discord asks a bot to connect to its gateway once before it may send messages; this remembers it has.
   const gatewayFile = join(dataDir, 'discord', 'gateway-identified')
-  const players = registerPlayerAccessIpc(campaigns, maps, missions, access, {
+  // Player Access, the open boards (docs/OPEN_BOARDS_PROPOSAL.md): set up once for the app, in players.sqlite beside
+  // the roster.
+  const githubTokenStore = new KeyStore(join(dataDir, 'github', 'token.bin'), sealed)
+  const cfTokenStore = new KeyStore(join(dataDir, 'cloudflare', 'token.bin'), sealed)
+  const siteStore = new SiteStore(join(dataDir, 'players.sqlite'))
+  const isGm = (id: string) => access.modeOf(id) === 'dev'
+  const site = new OpenBoardsService(campaigns, siteStore, isGm, { tokenStore: githubTokenStore, cfTokenStore, discordBotStore })
+  registerOpenBoardsIpc(site)
+  const players = new PlayerAccessService(campaigns, maps, missions, site, siteStore, isGm, {
     webDir: join(app.getAppPath(), 'out', 'web'),
-    tokenStore: new KeyStore(join(dataDir, 'github', 'token.bin'), sealed),
-    cfTokenStore: new KeyStore(join(dataDir, 'cloudflare', 'token.bin'), sealed),
+    tokenStore: githubTokenStore,
+    cfTokenStore,
     workerSource,
     discordBotStore,
     roster: () => roster.roster(),
     patches: (id) => roster.patchesFor(id),
     personnel: (id) => roster.personnel(id),
-    meLines: (id) => roster.meLines(id),
+    meLines: () => roster.meLines(undefined),
     gatewayMark: { done: () => existsSync(gatewayFile), mark: () => writeFileSync(gatewayFile, new Date().toISOString()) },
     // The scheduled task starts this same program: the exe when packaged, electron.exe with the app's folder in dev.
     scheduler: new TaskScheduler({ exe: process.execPath, args: app.isPackaged ? [] : [app.getAppPath()] }),
     reports: { take: (id, change, summary, reason, now) => ai.takePlayerReport(id, change, summary, reason, now) }
   })
-  // The open boards' setup, kept once for the app (docs/OPEN_BOARDS_PROPOSAL.md). It runs nothing on its own.
-  registerOpenBoardsIpc(campaigns, new SiteStore(join(dataDir, 'players.sqlite')), (id) => access.modeOf(id) === 'dev', {
-    tokenStore: new KeyStore(join(dataDir, 'github', 'token.bin'), sealed),
-    cfTokenStore: new KeyStore(join(dataDir, 'cloudflare', 'token.bin'), sealed),
-    discordBotStore
-  })
+  registerPlayerAccessIpc(players)
   startWindowed = () => {
     if (windowed) return
     windowed = true

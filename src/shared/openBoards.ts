@@ -1,8 +1,6 @@
 // The open boards (docs/OPEN_BOARDS_PROPOSAL.md): Player Access set up once for the app, one site for every campaign
 // shown on it, one Discord channel, one code per player. Pure code shared by main, the window and the tests.
 //
-// Build step 1 keeps only the app's setup and which campaigns are shown. It runs nothing on its own: the old per-
-// campaign Player Access publishes and collects as before until the Game Master switches over (proposal section 10).
 
 import type { AnnounceKind } from './announce'
 
@@ -100,8 +98,6 @@ export interface SetupSourceCampaign {
 
 // What the window sees of the app's setup: never a token, a key or a whole webhook.
 export interface OpenBoardsView {
-  // Whether the open boards are in use. False until the switch-over (proposal section 10).
-  live: boolean
   // Whether this app has a store for it (the e2e runner and the agent entry have none).
   available: boolean
   repo?: string

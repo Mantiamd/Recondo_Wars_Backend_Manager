@@ -125,25 +125,25 @@ export async function ackInbox(inbox: InboxSettings, keys: string[], fetchImpl: 
 
 // Where the Worker posts its receipts: per sign-in lookup, the team's name and its Discord webhook. An inbox put up
 // before receipts existed answers 404, and must be set up again.
-export type ReceiptConfig = Record<string, { team: string; hook: string; name?: string }>
-
-// What else the inbox holds for the slash commands: each sign-in's team, each channel's team, the boards' address, when
-// they were last published, and the Discord application's public key.
-export interface InboxExtra {
-  lookups?: Record<string, string>
-  channels?: Record<string, string>
-  // /me: per Discord user id, the player's line (docs/PLAYER_PAGES_PROPOSAL.md).
-  me?: Record<string, string>
+// What the app tells the inbox (POST /config, docs/OPEN_BOARDS_PROPOSAL.md sections 7 and 8): each code's lookup and
+// who holds it (their name and team, for receipts and for the page's sign-in check; never their signing key), the
+// group's channel for receipts (when receipts are on), each shown campaign's name by its key, the site's address, when
+// it was last published, the Discord application's public key, and each paired Discord account's /me line.
+export interface InboxConfig {
+  lookups: Record<string, { name: string; team?: string }>
+  hook?: string
+  campaigns: Record<string, string>
+  me: Record<string, string>
   site?: string
   publishedAt?: string
   discordKey?: string
 }
 
-export async function configureInbox(inbox: InboxSettings, receipts: ReceiptConfig, fetchImpl: InboxFetch = fetch as unknown as InboxFetch, extra: InboxExtra = {}): Promise<{ ok: true } | { ok: false; message: string }> {
+export async function configureInbox(inbox: InboxSettings, config: InboxConfig, fetchImpl: InboxFetch = fetch as unknown as InboxFetch): Promise<{ ok: true } | { ok: false; message: string }> {
   try {
-    const response = await fetchImpl(`${inbox.url}/config`, { method: 'POST', headers: { Authorization: `Bearer ${inbox.key}`, 'Content-Type': 'application/json' }, body: JSON.stringify({ receipts, ...extra }) })
+    const response = await fetchImpl(`${inbox.url}/config`, { method: 'POST', headers: { Authorization: `Bearer ${inbox.key}`, 'Content-Type': 'application/json' }, body: JSON.stringify(config) })
     if (response.status === 200) return { ok: true }
-    if (response.status === 404) return { ok: false, message: 'The inbox is older than receipts. Press Set up the inbox again to update it.' }
+    if (response.status === 404) return { ok: false, message: 'The inbox is older than this app. Press Set Up the Inbox again to update it.' }
     if (response.status === 401) return { ok: false, message: 'The inbox did not accept the app’s key. Set the inbox up again.' }
     return { ok: false, message: `The inbox answered ${response.status}.` }
   } catch (error) {

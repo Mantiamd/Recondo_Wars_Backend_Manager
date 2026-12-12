@@ -1,31 +1,28 @@
 import { useEffect, useState } from 'react'
-import type { TeamBoard } from '../../shared/board'
-import { openSite } from '../../shared/boardCrypto'
 import type { CampaignSummary } from '../../shared/campaign'
-import type { BoardsStatus, GitHubStatus, PlayerAccessView, InvitesResult, SetupSource } from '../../shared/playerAccess'
-import { BoardView, boardTime } from '../BoardView'
+import type { BoardsStatus, GitHubStatus, PlayerAccessView, InvitesResult } from '../../shared/playerAccess'
+import { boardTime } from '../BoardView'
 import { Busy } from '../Hourglass'
 import { ConnectionsCard } from '../Connections'
-import { TeamPatch, usePatches } from '../TeamPatch'
+import { OpenBoards, ShowOnSite } from './OpenBoards'
 import { PlayerDiscord } from './PlayerDiscord'
 import { PlayerSchedule } from './PlayerSchedule'
 import { PlayerInbox } from './PlayerInbox'
 import { LEVELS, SETUP_LEVELS, type SetupLevel, type SetupStepView, type SetupView, type StepState } from '../../shared/playerSetup'
 
-// Player Access (docs/PLAYER_ACCESS_PROPOSAL.md): the Game Master issues each player a personal code that opens
-// their team's board in a browser, and publishes the boards to a GitHub Pages site. The try-out builds and
-// encrypts every board exactly as a Publish would, and opens one with a code the same way the players' page does.
+// Player Access (docs/PLAYER_ACCESS_PROPOSAL.md, docs/OPEN_BOARDS_PROPOSAL.md): the app publishes every campaign shown
+// on the site to one GitHub Pages site, open to read, and the Game Master gives each roster member one code, needed
+// only to write.
 
-function Codes({ campaign, view, onView }: { campaign: CampaignSummary; view: PlayerAccessView; onView: (v: PlayerAccessView) => void }) {
-  const patches = usePatches(campaign.id)
+function Codes({ view, onView }: { view: PlayerAccessView; onView: (v: PlayerAccessView) => void }) {
   // What the last invite did, for one person or many, shown in one place above the table.
   const [inviteResult, setInviteResult] = useState<InvitesResult>()
   const [inviting, setInviting] = useState(false)
-  const inviteOne = async (id: number, name: string) => {
-    if (!window.confirm(`Send ${name} a new invite? Their old code stops working at the next Publish, which this does.`)) return
+  const inviteOne = async (id: string, name: string) => {
+    if (!window.confirm(`Send ${name} a new invite? Their old code stops working at once.`)) return
     setInviting(true)
     setInviteResult(undefined)
-    const sent = await window.rwbm.sendInvite(campaign.id, id)
+    const sent = await window.rwbm.sendInvite(id)
     setInviting(false)
     setInviteResult(sent)
     if (sent.ok) onView(sent.view)
@@ -34,17 +31,17 @@ function Codes({ campaign, view, onView }: { campaign: CampaignSummary; view: Pl
   const [message, setMessage] = useState<string>()
   const [busy, setBusy] = useState(false)
 
-  const issue = async (id: number, name: string) => {
+  const issue = async (id: string, name: string) => {
     setBusy(true)
     setMessage(undefined)
-    const result = await window.rwbm.issuePlayerCode(campaign.id, id)
+    const result = await window.rwbm.issuePlayerCode(id)
     setBusy(false)
     if (!result.ok) return setMessage(result.message)
     onView(result.view)
     if (result.code) setIssued({ name, code: result.code })
   }
-  const revoke = async (id: number) => {
-    const result = await window.rwbm.revokePlayerCode(campaign.id, id)
+  const revoke = async (id: string) => {
+    const result = await window.rwbm.revokePlayerCode(id)
     if (!result.ok) return setMessage(result.message)
     onView(result.view)
     setIssued(undefined)
@@ -54,11 +51,11 @@ function Codes({ campaign, view, onView }: { campaign: CampaignSummary; view: Pl
     <section className="panel">
       <h2>Codes</h2>
       <p className="muted">
-        A code belongs to one person and opens the board of the team they are in. Give each player theirs privately. A code is shown once, when you issue it:
-        the app keeps only keys made from it and cannot show it again. Issue a new one if a player loses theirs. Revoking a code, or issuing a new one, takes
-        effect at the next Publish.
+        A code belongs to one person on the roster, for every campaign, and is needed only to send a report, a debrief or a mark on the map. Give each player
+        theirs privately. A code is shown once, when you issue it: the app keeps only keys made from it and cannot show it again. Issue a new one if a player
+        loses theirs. Revoking a code, or issuing a new one, takes effect once the inbox has been told (within a minute or two, while the app is open).
       </p>
-      <Invites campaign={campaign} view={view} onView={onView} result={inviteResult} onResult={setInviteResult} busy={inviting} onBusy={setInviting} />
+      <Invites view={view} onView={onView} result={inviteResult} onResult={setInviteResult} busy={inviting} onBusy={setInviting} />
       {issued && (
         <div className="result">
           <h2>Code for {issued.name}</h2>
@@ -75,14 +72,13 @@ function Codes({ campaign, view, onView }: { campaign: CampaignSummary; view: Pl
         </div>
       )}
       {view.people.length === 0 ? (
-        <p>There is no one in the task organization yet. Add your people under Task Organization first.</p>
+        <p>There is no one on the roster yet. Add your players under Roster on the main menu first.</p>
       ) : (
         <table>
           <thead>
             <tr>
               <th>Person</th>
               <th>Team</th>
-              <th>Status</th>
               <th>Code</th>
               <th />
             </tr>
@@ -92,26 +88,25 @@ function Codes({ campaign, view, onView }: { campaign: CampaignSummary; view: Pl
               <tr key={p.id}>
                 <td>{p.name}</td>
                 <td>
-                  {p.team !== undefined && <TeamPatch src={patches[p.team]} name={p.teamName} />}
                   {p.teamName ?? <span className="muted">No team</span>}
+                  {!p.plays && <span className="muted"> (not playing)</span>}
                 </td>
-                <td>{p.status}</td>
                 <td>{p.issuedAt ? `Issued ${boardTime(p.issuedAt)}` : <span className="muted">None</span>}</td>
                 <td>
                   <div className="button-row">
-                    <button className="secondary" disabled={busy || p.team === undefined} onClick={() => void issue(p.id, p.name)}>
+                    <button className="secondary" disabled={busy || !p.plays} onClick={() => void issue(p.id, p.name)}>
                       {p.issuedAt ? 'Issue a New Code' : 'Issue Code'}
                     </button>
                     <button
                       className="secondary"
-                      disabled={busy || inviting || p.team === undefined || !['active', 'wounded'].includes(p.status)}
+                      disabled={busy || inviting || !p.plays}
                       title="A new code, sent in a Discord direct message if they are paired on the roster; otherwise shown to hand over."
                       onClick={() => void inviteOne(p.id, p.name)}
                     >
                       Send Invite
                     </button>
                     {p.issuedAt && (
-                      <button className="danger" onClick={() => window.confirm(`Revoke ${p.name}'s code? It stops opening the board at the next Publish.`) && void revoke(p.id)}>
+                      <button className="danger" onClick={() => window.confirm(`Revoke ${p.name}'s code? They can no longer send anything with it.`) && void revoke(p.id)}>
                         Revoke
                       </button>
                     )}
@@ -131,7 +126,6 @@ function Codes({ campaign, view, onView }: { campaign: CampaignSummary; view: Pl
 // Send invites (docs/ROSTER_PROPOSAL.md section 5.3): a new code for each player, sent in a Discord direct message to
 // those paired with a Discord account on the roster. Anyone it cannot reach is listed here with their invite, once.
 function Invites({
-  campaign,
   view,
   onView,
   result,
@@ -139,7 +133,6 @@ function Invites({
   busy,
   onBusy: setBusy
 }: {
-  campaign: CampaignSummary
   view: PlayerAccessView
   onView: (v: PlayerAccessView) => void
   result: InvitesResult | undefined
@@ -148,21 +141,21 @@ function Invites({
   onBusy: (b: boolean) => void
 }) {
   const send = async (everyone: boolean) => {
-    if (everyone && !window.confirm('Send everyone a new invite? Their old codes stop working at the next Publish.')) return
+    if (everyone && !window.confirm('Send everyone a new invite? Their old codes stop working at once.')) return
     setBusy(true)
     setResult(undefined)
-    const sent = await window.rwbm.sendInvites(campaign.id, everyone)
+    const sent = await window.rwbm.sendInvites(everyone)
     setBusy(false)
     setResult(sent)
     if (sent.ok) onView(sent.view)
   }
-  const without = view.people.filter((p) => p.team !== undefined && p.issuedAt === undefined && ['active', 'wounded'].includes(p.status)).length
+  const without = view.people.filter((p) => p.plays && p.issuedAt === undefined).length
   return (
     <div className="result">
       <h3>Send invites</h3>
       <p className="muted">
-        Each player gets a new code with the board&apos;s address, in a Discord direct message if they are paired with a Discord account under Roster on the main
-        menu. Then the boards are published so the codes work.
+        Each player in an active roster team gets a new code with the site&apos;s address, in a Discord direct message if they are paired with a Discord account
+        under Roster on the main menu.
       </p>
       <div className="button-row">
         <button disabled={busy || without === 0} onClick={() => void send(false)}>
@@ -205,7 +198,7 @@ function Invites({
   )
 }
 
-function Publishing({ campaign, view, onView }: { campaign: CampaignSummary; view: PlayerAccessView; onView: (v: PlayerAccessView) => void }) {
+function Publishing({ view, onView }: { view: PlayerAccessView; onView: (v: PlayerAccessView) => void }) {
   const [github, setGithub] = useState<GitHubStatus>()
   const [token, setToken] = useState('')
   const [repo, setRepo] = useState(view.repo ?? '')
@@ -217,24 +210,24 @@ function Publishing({ campaign, view, onView }: { campaign: CampaignSummary; vie
     void window.rwbm.githubStatus().then(setGithub)
   }, [])
   useEffect(() => {
-    void window.rwbm.boardsStatus(campaign.id).then(setBoards)
-  }, [campaign.id, view])
+    void window.rwbm.boardsStatus().then(setBoards)
+  }, [view])
 
   const setAuto = async (on: boolean) => {
-    const result = await window.rwbm.setAutoPublish(campaign.id, on)
+    const result = await window.rwbm.setAutoPublish(on)
     if (!result.ok) return setMessage({ ok: false, text: result.message })
     setBoards(result.status)
   }
 
   const saveToken = async (value: string | null) => {
-    const result = await window.rwbm.setGithubToken(campaign.id, value)
+    const result = await window.rwbm.setGithubToken(value)
     if (!result.ok) return setMessage({ ok: false, text: result.message })
     setGithub(result.github)
     setToken('')
     setMessage({ ok: true, text: value === null ? 'Token removed.' : 'Token saved, encrypted on this PC.' })
   }
   const saveRepo = async () => {
-    const result = await window.rwbm.setPublishRepo(campaign.id, repo)
+    const result = await window.rwbm.setPublishRepo(repo)
     if (!result.ok) return setMessage({ ok: false, text: result.message })
     onView(result.view)
     setRepo(result.view.repo ?? '')
@@ -243,14 +236,14 @@ function Publishing({ campaign, view, onView }: { campaign: CampaignSummary; vie
   const check = async () => {
     setBusy('Asking GitHub…')
     setMessage(undefined)
-    const result = await window.rwbm.checkPublishing(campaign.id)
+    const result = await window.rwbm.checkPublishing()
     setBusy(undefined)
     setMessage({ ok: result.ok, text: result.message })
   }
   const publish = async (overwrite = false) => {
-    setBusy('Building, encrypting and sending the boards…')
+    setBusy('Building and sending the boards…')
     setMessage(undefined)
-    const result = await window.rwbm.publishBoards(campaign.id, overwrite)
+    const result = await window.rwbm.publishBoards(overwrite)
     setBusy(undefined)
     if (!result.ok && result.overwrite) {
       if (window.confirm(`${result.message}\n\nPublish anyway?`)) return publish(true)
@@ -266,8 +259,8 @@ function Publishing({ campaign, view, onView }: { campaign: CampaignSummary; vie
     <section className="panel">
       <h2>Publish to the web</h2>
       <p className="muted">
-        The boards go to a GitHub Pages site: a free web page on GitHub. Everything about your campaign on it is encrypted; only your players&apos; codes open
-        it. The page&apos;s own code and the map sheets are public.
+        The boards go to a GitHub Pages site: a free web page on GitHub, open to anyone with its address. Only what players may see of each campaign shown
+        on it is put there, never anything of the enemy.
       </p>
       <details>
         <summary>Setting up, once (about ten minutes)</summary>
@@ -276,7 +269,7 @@ function Publishing({ campaign, view, onView }: { campaign: CampaignSummary; vie
             Make a free account at <strong>github.com</strong> if you have none.
           </li>
           <li>
-            Make a new <strong>public</strong> repository (the + at the top right, then New repository), for example <code>team-boards</code>. Tick{' '}
+            Make a new <strong>public</strong> repository (the + at the top right, then New repository), for example <code>jsar-rw-boards</code>. Tick{' '}
             <strong>Add a README file</strong>: GitHub cannot publish to an empty repository.
           </li>
           <li>
@@ -294,7 +287,7 @@ function Publishing({ campaign, view, onView }: { campaign: CampaignSummary; vie
       </details>
 
       <h3>GitHub token: {github ? (github.hasToken ? `saved (${github.hint})` : 'none') : '…'}</h3>
-      <p className="muted">Kept encrypted on this PC for every campaign, never in a campaign file. The app uses it only to publish.</p>
+      <p className="muted">Kept encrypted on this PC, never in a campaign file. The app uses it only to publish.</p>
       <div className="field-row">
         <label className="field">
           {github?.hasToken ? 'New token' : 'Token'}
@@ -316,7 +309,7 @@ function Publishing({ campaign, view, onView }: { campaign: CampaignSummary; vie
       <div className="field-row">
         <label className="field">
           owner/name
-          <input value={repo} placeholder="myname/team-boards" onChange={(e) => setRepo(e.target.value)} />
+          <input value={repo} placeholder="myname/jsar-rw-boards" onChange={(e) => setRepo(e.target.value)} />
         </label>
         <div className="button-row">
           <button className="secondary" onClick={() => void saveRepo()} disabled={repo.trim() === '' || repo.trim() === view.repo}>
@@ -342,11 +335,11 @@ function Publishing({ campaign, view, onView }: { campaign: CampaignSummary; vie
       {message && <p className={message.ok ? 'ok' : 'issues error'}>{message.ok ? '✓' : '✗'} {message.text}</p>}
       {boards && boards.version > 0 && (
         <label>
-          <input type="checkbox" checked={boards.auto} onChange={(e) => void setAuto(e.target.checked)} /> Publish on my own: while the app is open, the boards go
+          <input type="checkbox" checked={boards.auto} onChange={(e) => void setAuto(e.target.checked)} /> Publish on my own: while the app is open, the site goes
           up a few minutes after anything players would see has changed (at most every six minutes)
         </label>
       )}
-      {boards && boards.version > 0 && <p className="muted">{boards.upToDate ? 'The published boards are up to date.' : 'Something players would see has changed since the last Publish.'}</p>}
+      {boards && boards.version > 0 && <p className="muted">{boards.upToDate ? 'The published site is up to date.' : 'Something players would see has changed since the last Publish.'}</p>}
       {view.lastPublish && (
         <p className="muted">
           Last Publish {boardTime(view.lastPublish.at)}
@@ -357,81 +350,11 @@ function Publishing({ campaign, view, onView }: { campaign: CampaignSummary; vie
   )
 }
 
-function TryCode({ campaign }: { campaign: CampaignSummary }) {
-  const [files, setFiles] = useState<Record<string, string>>()
-  const [summary, setSummary] = useState<string>()
-  const [code, setCode] = useState('')
-  const [opened, setOpened] = useState<TeamBoard>()
-  const [message, setMessage] = useState<string>()
-  const [busy, setBusy] = useState<string>()
-
-  const build = async () => {
-    setBusy('Building and encrypting the boards…')
-    setMessage(undefined)
-    setOpened(undefined)
-    const result = await window.rwbm.previewBoards(campaign.id)
-    setBusy(undefined)
-    if (!result.ok) return setMessage(result.message)
-    setFiles(result.files)
-    setSummary(`${result.boards} ${result.boards === 1 ? 'board' : 'boards'} for ${result.players} ${result.players === 1 ? 'player' : 'players'}, as they would be published now.`)
-  }
-  const open = async () => {
-    if (!files) return
-    setBusy('Opening the board with that code…')
-    setMessage(undefined)
-    setOpened(undefined)
-    // The same steps the players' page takes, over the files just built.
-    const result = await openSite(code, async (path) => files[path])
-    setBusy(undefined)
-    if (!result.ok) return setMessage(result.message)
-    setOpened(result.board)
-  }
-
-  return (
-    <>
-      <section className="panel">
-        <h2>Try a code</h2>
-        <p className="muted">
-          Builds every team&apos;s board and encrypts it exactly as a Publish would, without sending anything anywhere. Then type a code to open a board the way a
-          player&apos;s browser will, and see below exactly what that player gets.
-        </p>
-        <div className="button-row">
-          <button onClick={() => void build()} disabled={busy !== undefined}>
-            {files ? 'Build the Boards Again' : 'Build the Boards'}
-          </button>
-          {summary && <span className="ok">✓ {summary}</span>}
-        </div>
-        {files && (
-          <div className="field-row">
-            <label className="field">
-              Code
-              <input value={code} placeholder="XXXX-XXXX-XXXX" onChange={(e) => setCode(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && void open()} />
-            </label>
-            <div className="button-row">
-              <button onClick={() => void open()} disabled={busy !== undefined || code.trim() === ''}>
-                Open Board
-              </button>
-              {opened && (
-                <button className="secondary" onClick={() => setOpened(undefined)}>
-                  Close Board
-                </button>
-              )}
-            </div>
-          </div>
-        )}
-        {busy && <Busy>{busy}</Busy>}
-        {message && <p className="issues error">✗ {message}</p>}
-      </section>
-      {opened && <BoardView board={opened} />}
-    </>
-  )
-}
-
 const MARK: Record<StepState, string> = { done: '✓', next: '▶', later: '·', optional: '○', attention: '✗' }
 const STATE_WORD: Record<StepState, string> = { done: 'Done', next: 'Next', later: '', optional: 'Optional', attention: 'Needs attention' }
 
 // What a step holds when it is open: its instructions and the panel that does it.
-function StepBody({ step, campaign, view, onView, onSetup }: { step: SetupStepView; campaign: CampaignSummary; view: PlayerAccessView; onView: (v: PlayerAccessView) => void; onSetup: (s: SetupView) => void }) {
+function StepBody({ step, view, onView, onSetup }: { step: SetupStepView; view: PlayerAccessView; onView: (v: PlayerAccessView) => void; onSetup: (s: SetupView) => void }) {
   const [message, setMessage] = useState<{ ok: boolean; text: string }>()
   const [busy, setBusy] = useState(false)
   const act = async (call: () => Promise<{ ok: boolean; message: string }>) => {
@@ -440,14 +363,14 @@ function StepBody({ step, campaign, view, onView, onSetup }: { step: SetupStepVi
     const result = await call()
     setBusy(false)
     setMessage({ ok: result.ok, text: result.message })
-    const fresh = await window.rwbm.playerAccess(campaign.id)
+    const fresh = await window.rwbm.playerAccess()
     if (fresh) onView(fresh)
   }
   const said = message && <p className={message.ok ? 'ok' : 'issues error'}>{message.ok ? '✓' : '✗'} {message.text}</p>
   switch (step.id) {
     case 'site': {
-      // A repository of its own for each campaign, so two can run side by side.
-      const repoName = `${campaign.name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 60) || 'team'}-boards`
+      // One repository for every campaign.
+      const repoName = 'team-boards'
       return (
         <>
           <ol>
@@ -456,7 +379,7 @@ function StepBody({ step, campaign, view, onView, onSetup }: { step: SetupStepVi
             </li>
             <li>
               Make the site&apos;s repository: open <code style={{ userSelect: 'all' }}>{`https://github.com/new?name=${repoName}&visibility=public`}</code> in your
-              browser, tick <strong>Add a README file</strong>, and press <strong>Create repository</strong>. Each campaign has its own.
+              browser, tick <strong>Add a README file</strong>, and press <strong>Create repository</strong>. It serves every campaign.
             </li>
             <li>
               Make a token for it: open <code style={{ userSelect: 'all' }}>https://github.com/settings/personal-access-tokens/new</code>, name it, choose{' '}
@@ -464,11 +387,10 @@ function StepBody({ step, campaign, view, onView, onSetup }: { step: SetupStepVi
               <strong>Generate token</strong>. Copy it.
             </li>
             <li>
-              Paste the token and the repository (your-name/{repoName}) below, press Check, then Publish. A token you made for another campaign can be edited on
-              GitHub to include this repository too.
+              Paste the token and the repository (your-name/{repoName}) below, press Check, then Publish.
             </li>
           </ol>
-          <Publishing campaign={campaign} view={view} onView={onView} />
+          <Publishing view={view} onView={onView} />
         </>
       )
     }
@@ -476,31 +398,31 @@ function StepBody({ step, campaign, view, onView, onSetup }: { step: SetupStepVi
       return (
         <>
           <p className="muted">
-            Send invites gives each player a code with the board&apos;s address. Players paired with their Discord account (Roster on the main menu → Discord) get
+            Send invites gives each player a code with the site&apos;s address. Players paired with their Discord account (Roster on the main menu → Discord) get
             it in a direct message; for the rest it is shown here once, to hand over.
           </p>
-          <Codes campaign={campaign} view={view} onView={onView} />
+          <Codes view={view} onView={onView} />
         </>
       )
     case 'seen':
       return (
         <>
           <ol>
-            <li>Give yourself a code: Send invite on your own row in step 2, if you have none.</li>
+            <li>Give yourself a code: Send Invite on your own row in step 2, if you have none.</li>
             <li>Wait about ten minutes after the last Publish (GitHub keeps the old site that long).</li>
             <li>
-              On your phone, open {view.url ? <strong>{view.url}</strong> : 'the site'} and sign in with your code. Tick Remember me.
+              On your phone, open {view.url ? <strong>{view.url}</strong> : 'the site'}, open a campaign and press Sign in to write with your code.
             </li>
           </ol>
           <p className="muted">
-            {view.inbox ? 'This ticks itself once a board has been opened and the app has collected the inbox (every five minutes, or Check inbox).' : 'Once you have seen your board, press the button.'}
+            {view.inbox ? 'This ticks itself once someone has signed in and the app has collected the inbox (every five minutes, or Check inbox).' : 'Once you have seen the site, press the button.'}
           </p>
           <div className="button-row">
-            <button className={view.inbox ? 'secondary' : ''} disabled={busy} onClick={() => void window.rwbm.confirmSeen(campaign.id).then((r) => 'steps' in r && onSetup(r))}>
+            <button className={view.inbox ? 'secondary' : ''} disabled={busy} onClick={() => void window.rwbm.confirmSeen().then((r) => 'steps' in r && onSetup(r))}>
               I Saw My Board
             </button>
             {view.inbox && (
-              <button className="secondary" disabled={busy} onClick={() => void act(() => window.rwbm.collectInbox(campaign.id))}>
+              <button className="secondary" disabled={busy} onClick={() => void act(() => window.rwbm.collectInbox())}>
                 Check Inbox
               </button>
             )}
@@ -511,8 +433,8 @@ function StepBody({ step, campaign, view, onView, onSetup }: { step: SetupStepVi
     case 'inbox':
       return (
         <>
-          <PlayerInbox campaign={campaign} view={view} onView={onView} />
-          <p className="muted">After setting it up, the boards are published on their own within a few minutes so they carry the inbox&apos;s address.</p>
+          <PlayerInbox view={view} onView={onView} />
+          <p className="muted">After setting it up, the site are published on their own within a few minutes so they carry the inbox&apos;s address.</p>
         </>
       )
     case 'report':
@@ -520,11 +442,11 @@ function StepBody({ step, campaign, view, onView, onSetup }: { step: SetupStepVi
         <>
           <ol>
             <li>Wait about ten minutes after the inbox was set up, then press Check for a Newer Board on your phone.</li>
-            <li>Under the board, fill in Send a spot report (at least what you saw) and send it.</li>
-            <li>Press Check inbox here. The report is then in the S-2 Shop, sent by you.</li>
+            <li>Sign in to write on a campaign shown on the site, fill in Send a spot report (at least what you saw) and send it.</li>
+            <li>Press Check Inbox here. The report is then in that campaign&apos;s S-2 Shop, sent by you.</li>
           </ol>
           <div className="button-row">
-            <button disabled={busy} onClick={() => void act(() => window.rwbm.collectInbox(campaign.id))}>
+            <button disabled={busy} onClick={() => void act(() => window.rwbm.collectInbox())}>
               Check Inbox
             </button>
           </div>
@@ -535,15 +457,10 @@ function StepBody({ step, campaign, view, onView, onSetup }: { step: SetupStepVi
     case 'commands':
       return (
         <>
-          <PlayerDiscord campaign={campaign} view={view} onView={onView} />
-          {step.id === 'commands' && (
-            <p className="muted">
-              One Discord application answers the slash commands for one campaign at a time. For a second campaign running alongside, make another application.
-            </p>
-          )}
+          <PlayerDiscord view={view} onView={onView} />
           {step.id === 'commands' && (
             <div className="button-row">
-              <button className="secondary" disabled={busy} onClick={() => void window.rwbm.checkConnections(campaign.id).then(() => window.rwbm.playerSetup(campaign.id)).then((r) => r && onSetup(r))}>
+              <button className="secondary" disabled={busy} onClick={() => void window.rwbm.checkConnections().then(() => window.rwbm.playerSetup()).then((r) => r && onSetup(r))}>
                 Check It Works
               </button>
             </div>
@@ -551,86 +468,33 @@ function StepBody({ step, campaign, view, onView, onSetup }: { step: SetupStepVi
         </>
       )
     case 'schedule':
-      return <PlayerSchedule campaign={campaign} />
+      return <PlayerSchedule />
   }
-}
-
-// Another campaign's setup, moved here (docs/PLAYER_ACCESS_SETUP_PROPOSAL.md section 5.2): its site, inbox, Discord
-// channels and slash commands. The other campaign stops publishing; players need new codes for this one.
-function UseSetup({ campaign, onView, onDone }: { campaign: CampaignSummary; onView: (v: PlayerAccessView) => void; onDone: () => void }) {
-  const [sources, setSources] = useState<SetupSource[]>()
-  const [message, setMessage] = useState<{ ok: boolean; text: string }>()
-  const [busy, setBusy] = useState(false)
-  useEffect(() => {
-    void window.rwbm.setupSources(campaign.id).then(setSources)
-  }, [campaign.id])
-  if (!sources || sources.length === 0) return message ? <p className={message.ok ? 'ok' : 'issues error'}>{message.ok ? '✓' : '✗'} {message.text}</p> : null
-  const take = async (source: SetupSource) => {
-    if (
-      !window.confirm(
-        `Move ${source.name}'s team boards to ${campaign.name}?\n\nIts site, ${source.inbox ? 'inbox, ' : ''}${source.channels > 0 ? 'Discord channels, ' : ''}${source.commands ? 'slash commands ' : ''}come here, and ${source.name} stops publishing. Players then need new codes: send invites next.`
-      )
-    )
-      return
-    setBusy(true)
-    const result = await window.rwbm.takeOverSetup(campaign.id, source.id)
-    setBusy(false)
-    setMessage({ ok: result.ok, text: result.message })
-    if (result.ok) {
-      onView(result.view)
-      setSources([])
-      onDone()
-    }
-  }
-  return (
-    <div className="brief-card">
-      <h3>Use another campaign&apos;s setup</h3>
-      <p className="muted">
-        Starting this campaign in place of another? Move that campaign&apos;s team boards here in one step, rather than setting them up again. To run both at once,
-        set this one up fresh below instead.
-      </p>
-      {sources.map((source) => (
-        <div key={source.id} className="button-row">
-          <button disabled={busy} onClick={() => void take(source)}>
-            Use {source.name}&apos;s Setup
-          </button>
-          <span className="muted">
-            {source.repo}
-            {source.inbox ? ', inbox' : ''}
-            {source.channels > 0 ? `, ${source.channels} Discord ${source.channels === 1 ? 'channel' : 'channels'}` : ''}
-            {source.commands ? ', slash commands' : ''}
-          </span>
-        </div>
-      ))}
-      {message && <p className={message.ok ? 'ok' : 'issues error'}>{message.ok ? '✓' : '✗'} {message.text}</p>}
-    </div>
-  )
 }
 
 // The setup wizard (docs/PLAYER_ACCESS_SETUP_PROPOSAL.md section 3): choose how much the group wants, then numbered
 // steps, each ticked only when the app has checked it works. One is open at a time.
-function SetupWizard({ campaign, view, onView }: { campaign: CampaignSummary; view: PlayerAccessView; onView: (v: PlayerAccessView) => void }) {
+function SetupWizard({ view, onView }: { view: PlayerAccessView; onView: (v: PlayerAccessView) => void }) {
   const [setup, setSetup] = useState<SetupView>()
   const [open, setOpen] = useState<string>()
   const [choosing, setChoosing] = useState(false)
-  const load = () => void window.rwbm.playerSetup(campaign.id).then(setSetup)
+  const load = () => void window.rwbm.playerSetup().then(setSetup)
   useEffect(() => {
     load()
     window.addEventListener('focus', load)
     return () => window.removeEventListener('focus', load)
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [campaign.id, view])
+  }, [view])
   if (!setup) return null
 
   const choose = async (level: SetupLevel) => {
-    const result = await window.rwbm.setSetupLevel(campaign.id, level)
+    const result = await window.rwbm.setSetupLevel(level)
     if ('steps' in result) setSetup(result)
     setChoosing(false)
   }
   if (!setup.level || choosing) {
     return (
       <section className="panel">
-        {!view.repo && <UseSetup campaign={campaign} onView={onView} onDone={load} />}
         <h2>Set up Player Access</h2>
         <p className="muted">How much does your group want? You can change this later; nothing set up is lost by lowering it.</p>
         <div className="columns">
@@ -685,7 +549,7 @@ function SetupWizard({ campaign, view, onView }: { campaign: CampaignSummary; vi
                   <p className="muted">
                     {step.why} Done when {step.doneWhen}.
                   </p>
-                  <StepBody step={step} campaign={campaign} view={view} onView={onView} onSetup={setSetup} />
+                  <StepBody step={step} view={view} onView={onView} onSetup={setSetup} />
                 </div>
               )}
             </li>
@@ -696,44 +560,40 @@ function SetupWizard({ campaign, view, onView }: { campaign: CampaignSummary; vi
   )
 }
 
-export function PlayerAccess({ campaign }: { campaign: CampaignSummary }) {
+// Player Access is the app's (docs/OPEN_BOARDS_PROPOSAL.md): the same screen on the main menu and, in a campaign, under
+// Game Master, where it also has the campaign's own Show on the site and Post the Order.
+export function PlayerAccess({ campaign }: { campaign?: CampaignSummary }) {
   const [view, setView] = useState<PlayerAccessView>()
 
   useEffect(() => {
-    void window.rwbm.playerAccess(campaign.id).then(setView)
-  }, [campaign.id])
+    void window.rwbm.playerAccess().then(setView)
+  }, [campaign?.id])
 
   return (
     <>
       <section className="panel">
         <h1>Player Access</h1>
         <p className="muted">
-          Your players read their own team&apos;s board in a web browser: the order, leads or taskings, reports, the Operations Map, the after action report and the
-          journal, and nothing of the enemy. Each board is encrypted, and only that team&apos;s codes open it.
+          One web site for every campaign and single mission you show on it. Anyone with its address reads the orders, leads, reports, the Operations Map, the
+          after action reports, the journals and Personnel, and nothing of the enemy. Each player has one code, for every campaign, needed only to send a
+          report, a debrief or a mark on the map. It is set up once for the app, on the main menu or here.
         </p>
       </section>
-      {view?.handedOver && (
-        <section className="panel">
-          <p className="warning-text">
-            This campaign&apos;s team boards moved to <strong>{view.handedOver.name}</strong> on {boardTime(view.handedOver.at)}. Nothing here publishes or collects
-            any more. To give it boards again, set it up fresh under Advanced.
-          </p>
-        </section>
-      )}
+      {campaign && <ShowOnSite campaignId={campaign.id} postOrders={campaign.kind !== 'single'} />}
       {view ? (
         <>
-          <ConnectionsCard campaign={campaign} mode="dev" />
-          {!view.handedOver && <SetupWizard campaign={campaign} view={view} onView={setView} />}
+          <ConnectionsCard mode="dev" />
+          <SetupWizard view={view} onView={setView} />
           <details className="panel">
             <summary>
-              <strong>Advanced: every setting</strong> <span className="muted">(codes one by one, publishing, the inbox, Discord, the hourly run, and a try-out)</span>
+              <strong>Advanced: every setting</strong> <span className="muted">(the campaigns shown, codes one by one, publishing, the inbox, Discord and the hourly run)</span>
             </summary>
-            <Codes campaign={campaign} view={view} onView={setView} />
-            <Publishing campaign={campaign} view={view} onView={setView} />
-            <PlayerInbox campaign={campaign} view={view} onView={setView} />
-            <PlayerDiscord campaign={campaign} view={view} onView={setView} />
-            <PlayerSchedule campaign={campaign} />
-            <TryCode campaign={campaign} />
+            <OpenBoards />
+            <Codes view={view} onView={setView} />
+            <Publishing view={view} onView={setView} />
+            <PlayerInbox view={view} onView={setView} />
+            <PlayerDiscord view={view} onView={setView} />
+            <PlayerSchedule />
           </details>
         </>
       ) : (

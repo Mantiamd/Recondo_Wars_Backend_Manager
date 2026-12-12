@@ -11,7 +11,6 @@ import { CampaignSelection } from './screens/CampaignSelection'
 import { CampaignWizard } from './screens/CampaignWizard'
 import { MapLibrary } from './screens/MapLibrary'
 import { MenuPage } from './MenuPage'
-import { OpenBoards } from './screens/OpenBoards'
 import { RosterScreen } from './screens/Roster'
 import { TeamPatch, usePatches } from './TeamPatch'
 import { MissionExchange } from './screens/MissionExchange'
@@ -134,7 +133,7 @@ export function App() {
           </MenuPage>
         ) : creating === 'site' ? (
           <MenuPage title="Player Access" intro="The players' web site, inbox and Discord channel, set up once for every campaign and single mission on this computer." onBack={() => setCreating(undefined)}>
-            <OpenBoards />
+            <PlayerAccess />
           </MenuPage>
         ) : creating ? (
           <CampaignWizard key={creating} single={creating === 'single'} onCreated={openCampaign} onCancel={() => setCreating(undefined)} />

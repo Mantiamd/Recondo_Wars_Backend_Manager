@@ -2,18 +2,23 @@ import { StrictMode, useEffect, useState } from 'react'
 import { createRoot } from 'react-dom/client'
 import type { TeamBoard } from '../shared/board'
 import type { MapMark } from '../shared/mapMark'
-import { openSite, type SignInKeys } from '../shared/boardCrypto'
+import { campaignFile, deriveKeys, INDEX_FILE, normalizeCode, SITE_FORMAT, type CampaignFile, type SignInKeys, type SiteIndex } from '../shared/boardCrypto'
 import { BoardView } from '../renderer/BoardView'
 import { DebriefSend } from './DebriefSend'
 import { SpotReportForm } from './SpotReportForm'
 import { sendToInbox } from './send'
 import '../renderer/styles.css'
 
-// The players' page (docs/PLAYER_ACCESS_PROPOSAL.md section 9), published to GitHub Pages beside the encrypted
-// boards. A player types their code; the page opens their team's board in the browser. Nothing is sent anywhere.
+// The players' page (docs/OPEN_BOARDS_PROPOSAL.md section 5), published to GitHub Pages beside the boards. It opens on
+// the list of campaigns shown on the site; a campaign opens on its first team's board, with a tab per team. Anyone
+// with the address reads everything here. Sign in to write asks for the player's own code, checks it with the inbox,
+// and shows the forms that send spot reports, map marks and debriefs.
 //
-// This file and everything it imports are published in the clear, so it may import only the board's types,
-// boardCrypto, the spot report rules, BoardView and SpotReportForm. tests/webBundle.test.ts checks this.
+// The address says what is open: #<campaign>, #<campaign>/<team>, and #<campaign>/<team>/order, which opens the board
+// at the order (Discord's "Read the Order" link).
+//
+// This file and everything it imports are published in the clear, so it may import only the board's types, the
+// signing, the spot report rules, BoardView and the forms. tests/webBundle.test.ts checks this.
 
 const REMEMBER = 'rwbm-code'
 
@@ -33,128 +38,249 @@ const remember = (code: string | undefined) => {
   }
 }
 
-// A published file, never from the browser's cache: board files are renamed at every Publish.
-const read = async (path: string): Promise<string | undefined> => {
+// A published file, never from the browser's cache, so a newer Publish is read at once.
+const read = async <T,>(path: string): Promise<T | undefined> => {
   try {
     const response = await fetch(path, { cache: 'no-store' })
-    return response.ok ? await response.text() : undefined
+    return response.ok ? ((await response.json()) as T) : undefined
   } catch {
     return undefined
   }
 }
 
-function Page() {
+interface Place {
+  campaign?: string
+  team?: number
+  order: boolean
+}
+
+const placeOf = (hash: string): Place => {
+  const [campaign, team, order] = hash.replace(/^#/, '').split('/')
+  const n = Number(team)
+  return { ...(campaign ? { campaign } : {}), ...(team && Number.isInteger(n) ? { team: n } : {}), order: order === 'order' }
+}
+
+interface Writer {
+  keys: SignInKeys
+  name: string
+  team?: string
+}
+
+// Sign in to write: the code, the keys made from it with the site's salt, and the inbox's word that it is known.
+function SignIn({ index, writer, onWriter }: { index: SiteIndex; writer: Writer | undefined; onWriter: (w: Writer | undefined) => void }) {
+  const [open, setOpen] = useState(false)
   const [code, setCode] = useState(remembered)
   const [keep, setKeep] = useState(remembered() !== '')
-  const [board, setBoard] = useState<TeamBoard>()
-  const [keys, setKeys] = useState<SignInKeys>()
   const [message, setMessage] = useState<string>()
   const [busy, setBusy] = useState(false)
   const supported = typeof globalThis.crypto?.subtle !== 'undefined'
 
-  const signIn = async (typed: string) => {
+  const signIn = async (typed: string, quiet = false) => {
+    if (!index.inbox) return setMessage('The Game Master has not set up the inbox yet, so nothing can be sent from here.')
+    const normal = normalizeCode(typed)
+    if (!normal) return setMessage('A code is 12 letters and numbers, like K7QM-4XZP-9TRB.')
     setBusy(true)
     setMessage(undefined)
-    let result = await openSite(typed, read)
-    // A Publish may have landed between reading the index and the board: read both again once.
-    if (!result.ok && result.message.includes('missing')) result = await openSite(typed, read)
-    setBusy(false)
-    if (!result.ok) return setMessage(result.message)
-    remember(keep ? typed : undefined)
-    setBoard(result.board)
-    setKeys(result.keys)
-    // Once per sign-in on this browser: tells the Game Master's app a board was opened (the setup wizard's "see it
-    // work"). It carries nothing but the signature.
-    if (result.board.inbox) {
-      const key = `rwbm-opened-${result.board.team.id}-${result.board.version}`
-      let told = false
-      try {
-        told = sessionStorage.getItem(key) !== null
-        sessionStorage.setItem(key, '1')
-      } catch {
-        // No storage: tell it anyway.
+    try {
+      const keys = await deriveKeys(normal, index.salt, index.iterations)
+      const response = await fetch(`${index.inbox}/known?lookup=${encodeURIComponent(keys.lookup)}`, { cache: 'no-store' })
+      const known = (await response.json()) as { ok: boolean; name?: string; team?: string }
+      if (!known.ok || !known.name) {
+        if (!quiet) setMessage('That code is not known. Check it, or ask the Game Master for a new one.')
+        return
       }
-      if (!told) void sendToInbox(result.board, result.keys, 'opened', {}).catch(() => undefined)
+      remember(keep ? typed : undefined)
+      onWriter({ keys, name: known.name, ...(known.team ? { team: known.team } : {}) })
+      setOpen(false)
+    } catch {
+      if (!quiet) setMessage('The inbox could not be reached. Try again in a moment.')
+    } finally {
+      setBusy(false)
     }
   }
 
-  // An address ending #order (the "Read the Order" link in Discord) opens the board at the order once it is signed
-  // in: the order is on the page only after the board is opened, so the browser cannot jump there itself.
   useEffect(() => {
-    if (board && window.location.hash === '#order') requestAnimationFrame(() => document.getElementById('order')?.scrollIntoView({ block: 'start' }))
-  }, [board])
-
-  useEffect(() => {
-    if (supported && code !== '') void signIn(code)
+    if (supported && remembered() !== '' && index.inbox) void signIn(remembered(), true)
     // Only on first load, with a remembered code.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
 
-  if (!supported) {
+  if (!index.inbox || !supported) return null
+  if (writer) {
     return (
-      <section className="panel">
-        <h1>Team Board</h1>
-        <p>This browser cannot open the board. Use a current version of Chrome, Edge, Firefox or Safari.</p>
-      </section>
+      <div className="button-row">
+        <span className="muted">
+          Signed in to write as <strong>{writer.name}</strong>
+          {writer.team ? ` (${writer.team})` : ''}.
+        </span>
+        <button
+          className="secondary"
+          onClick={() => {
+            remember(undefined)
+            setCode('')
+            onWriter(undefined)
+          }}
+        >
+          Sign Out
+        </button>
+      </div>
     )
   }
-  if (board) {
+  if (!open) {
     return (
-      <main style={{ maxWidth: 1100, margin: '0 auto', padding: 16 }}>
-        <div className="button-row">
-          <button className="secondary" onClick={() => void signIn(code)} disabled={busy}>
-            Check for a Newer Board
-          </button>
-          <button
-            className="secondary"
-            onClick={() => {
-              remember(undefined)
-              setBoard(undefined)
-              setCode('')
-            }}
-          >
-            Sign Out
-          </button>
-        </div>
-        <BoardView
-          board={board}
-          {...(keys && board.inbox
-            ? {
-                onMark: async (mark: MapMark) => {
-                  try {
-                    await sendToInbox(board, keys, 'map', mark)
-                    return { ok: true, message: 'Sent. It shows on the map once the Game Master’s app has taken it in and published.' }
-                  } catch (error) {
-                    return { ok: false, message: `Not sent: ${error instanceof Error ? error.message : String(error)}. Try again in a moment.` }
-                  }
-                }
-              }
-            : {})}
-        />
-        {keys && <SpotReportForm board={board} keys={keys} />}
-        {keys && <DebriefSend board={board} keys={keys} />}
-      </main>
+      <div className="button-row">
+        <button className="secondary" onClick={() => setOpen(true)}>
+          Sign in to Write
+        </button>
+        <span className="muted">Your code is needed only to send a spot report, a debrief or a mark on the map.</span>
+      </div>
     )
   }
   return (
-    <main style={{ maxWidth: 520, margin: '10vh auto', padding: 16 }}>
-      <section className="panel">
-        <h1>Team Board</h1>
-        <p className="muted">Enter the code your Game Master gave you.</p>
-        <label className="field">
-          Code
-          <input value={code} autoComplete="off" placeholder="XXXX-XXXX-XXXX" onChange={(e) => setCode(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && !busy && void signIn(code)} />
-        </label>
-        <label>
-          <input type="checkbox" checked={keep} onChange={(e) => setKeep(e.target.checked)} /> Remember me on this device
-        </label>
-        <div className="button-row">
-          <button onClick={() => void signIn(code)} disabled={busy || code.trim() === ''}>
-            {busy ? 'Opening…' : 'Open Board'}
-          </button>
-        </div>
-        {message && <p className="issues error">✗ {message}</p>}
-      </section>
+    <section className="panel">
+      <label className="field">
+        Your code
+        <input value={code} autoComplete="off" placeholder="XXXX-XXXX-XXXX" onChange={(e) => setCode(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && !busy && void signIn(code)} />
+      </label>
+      <label>
+        <input type="checkbox" checked={keep} onChange={(e) => setKeep(e.target.checked)} /> Remember me on this device
+      </label>
+      <div className="button-row">
+        <button onClick={() => void signIn(code)} disabled={busy || code.trim() === ''}>
+          {busy ? 'Checking…' : 'Sign In'}
+        </button>
+        <button className="secondary" onClick={() => setOpen(false)}>
+          Cancel
+        </button>
+      </div>
+      {message && <p className="issues error">✗ {message}</p>}
+    </section>
+  )
+}
+
+function CampaignList({ index }: { index: SiteIndex }) {
+  return (
+    <section className="panel">
+      <h1>Team Boards</h1>
+      {index.campaigns.length === 0 ? (
+        <p className="muted">No campaign is on the site yet.</p>
+      ) : (
+        <ul>
+          {index.campaigns.map((c) => (
+            <li key={c.key} style={{ margin: '0.5em 0' }}>
+              <a href={`#${c.key}`}>
+                <strong>{c.name}</strong>
+              </a>{' '}
+              <span className="muted">
+                {c.single ? 'single mission · ' : ''}
+                {c.profile} · {c.maps.join(', ')} · {c.gameTimeText}
+              </span>
+            </li>
+          ))}
+        </ul>
+      )}
+      <p className="muted">Published {new Date(index.publishedAt).toLocaleString()}.</p>
+    </section>
+  )
+}
+
+function Page() {
+  const [index, setIndex] = useState<SiteIndex | null>()
+  const [file, setFile] = useState<CampaignFile | null>()
+  const [place, setPlace] = useState<Place>(() => placeOf(window.location.hash))
+  const [writer, setWriter] = useState<Writer>()
+
+  const load = async () => {
+    const got = await read<SiteIndex>(INDEX_FILE)
+    setIndex(got && got.format === SITE_FORMAT ? got : null)
+  }
+  useEffect(() => {
+    void load()
+    const follow = () => setPlace(placeOf(window.location.hash))
+    window.addEventListener('hashchange', follow)
+    return () => window.removeEventListener('hashchange', follow)
+  }, [])
+  useEffect(() => {
+    setFile(undefined)
+    if (place.campaign) void read<CampaignFile>(campaignFile(place.campaign)).then((f) => setFile(f && f.format === SITE_FORMAT ? f : null))
+  }, [place.campaign, index?.version])
+
+  const board: TeamBoard | undefined = file ? (file.boards.find((b) => b.team.id === place.team) ?? file.boards[0]) : undefined
+
+  // Once per browser session after signing in to write: tells the Game Master's app a code worked (the setup wizard's
+  // "see it work"). It carries nothing but the signature.
+  useEffect(() => {
+    if (!writer || !board?.inbox) return
+    let told = false
+    try {
+      told = sessionStorage.getItem('rwbm-opened') !== null
+      sessionStorage.setItem('rwbm-opened', '1')
+    } catch {
+      // No storage: tell it anyway.
+    }
+    if (!told) void sendToInbox(board, writer.keys, 'opened', {}).catch(() => undefined)
+  }, [writer, board])
+
+  // #…/order opens the board at the order once it is drawn.
+  useEffect(() => {
+    if (board && place.order) requestAnimationFrame(() => document.getElementById('order')?.scrollIntoView({ block: 'start' }))
+  }, [board, place.order])
+
+  if (index === undefined) return <main style={{ maxWidth: 1100, margin: '0 auto', padding: 16 }}>Loading…</main>
+  if (index === null) {
+    return (
+      <main style={{ maxWidth: 520, margin: '10vh auto', padding: 16 }}>
+        <section className="panel">
+          <h1>Team Boards</h1>
+          <p>Nothing has been published here yet, or it was published by a newer version of the app. Reload the page in a few minutes.</p>
+        </section>
+      </main>
+    )
+  }
+  const entry = index.campaigns.find((c) => c.key === place.campaign)
+  return (
+    <main style={{ maxWidth: 1100, margin: '0 auto', padding: 16 }}>
+      <div className="button-row">
+        {place.campaign && <a href="#">◀ All campaigns</a>}
+        <button className="secondary" onClick={() => void load()}>
+          Check for Newer Boards
+        </button>
+      </div>
+      <SignIn index={index} writer={writer} onWriter={setWriter} />
+      {!place.campaign && <CampaignList index={index} />}
+      {place.campaign && !entry && <section className="panel">That campaign is not on the site. <a href="#">See the campaigns</a>.</section>}
+      {entry && file === undefined && <section className="panel">Loading {entry.name}…</section>}
+      {entry && file === null && <section className="panel">{entry.name} could not be read. Press Check for Newer Boards in a moment.</section>}
+      {entry && file && board && (
+        <>
+          {file.boards.length > 1 && (
+            <div className="button-row">
+              {file.boards.map((b) => (
+                <a key={b.team.id} href={`#${entry.key}/${b.team.id}`} className={b.team.id === board.team.id ? 'button' : 'button secondary'}>
+                  {b.team.name}
+                </a>
+              ))}
+            </div>
+          )}
+          <BoardView
+            board={board}
+            {...(writer && board.inbox
+              ? {
+                  onMark: async (mark: MapMark) => {
+                    try {
+                      await sendToInbox(board, writer.keys, 'map', mark)
+                      return { ok: true, message: 'Sent. It shows on the map once the Game Master’s app has taken it in and published.' }
+                    } catch (error) {
+                      return { ok: false, message: `Not sent: ${error instanceof Error ? error.message : String(error)}. Try again in a moment.` }
+                    }
+                  }
+                }
+              : {})}
+          />
+          {writer && <SpotReportForm board={board} keys={writer.keys} />}
+          {writer && <DebriefSend board={board} keys={writer.keys} />}
+        </>
+      )}
     </main>
   )
 }

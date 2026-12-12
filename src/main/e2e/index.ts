@@ -21,7 +21,8 @@ import { registerMapIpc, seedBundledMaps } from '../mapLibrary'
 import { setPortraitFolder } from '../portraits'
 import { registerMissionIpc } from '../missions'
 import { registerTocMapIpc } from '../tocMap'
-import { registerPlayerAccessIpc } from '../playerAccess'
+import { PlayerAccessService, registerPlayerAccessIpc } from '../playerAccess'
+import { OpenBoardsService } from '../openBoards'
 import { CampaignStore } from '../storage/campaignStore'
 import { MapStore } from '../storage/mapStore'
 import { makeApi, type Invoke } from '../../shared/apiChannels'
@@ -444,11 +445,13 @@ async function main(): Promise<number> {
   const missions = registerMissionIpc(campaigns, maps, join(dataDir, 'snapshots'))
   const access = registerIpc(campaigns, (id) => missions.workingTeamOf(id), (id) => missions.leadCycle(id))
   registerTocMapIpc(campaigns, maps, missions, access)
-  // Never a real GitHub token: a test run must not be able to publish a campaign.
-  registerPlayerAccessIpc(campaigns, maps, missions, access, {
-    webDir: join(root, 'out', 'web'),
-    tokenStore: new KeyStore(join(runDir, 'no-github-token.bin'), { isAvailable: () => false, encrypt: () => Buffer.alloc(0), decrypt: () => '' })
-  })
+  // No Player Access store and never a real GitHub token: a test run must not be able to publish anything.
+  registerPlayerAccessIpc(
+    new PlayerAccessService(campaigns, maps, missions, new OpenBoardsService(campaigns, undefined, () => true), undefined, (id) => access.modeOf(id) === 'dev', {
+      webDir: join(root, 'out', 'web'),
+      tokenStore: new KeyStore(join(runDir, 'no-github-token.bin'), { isAvailable: () => false, encrypt: () => Buffer.alloc(0), decrypt: () => '' })
+    })
+  )
   await seedBundledMaps(maps, join(root, 'resources', 'maps'))
   setPortraitFolder(join(root, 'resources', 'portraits'))
   const keys = new KeyStore(join(dataDir, 'ai', 'api-key.bin'), {

@@ -20,8 +20,8 @@ export interface ConnectionChecks {
   github?: CheckResult
   cloudflare?: CheckResult
   inbox?: CheckResult
-  // Per team id.
-  webhooks?: Record<string, CheckResult>
+  // The group's channel's webhook.
+  webhook?: CheckResult
   commands?: CheckResult
   schedule?: CheckResult & { lastRun?: string }
 }
@@ -50,8 +50,6 @@ export interface ConnectionsInput {
   checks?: ConnectionChecks
 }
 
-// Statuses of a person who can still play, and so needs a code.
-const PLAYING = ['active', 'wounded']
 // A token closer to expiry than this many days turns its line amber.
 export const EXPIRY_WARN_DAYS = 14
 
@@ -98,9 +96,8 @@ export function connectionLines({ now, boards, view, schedule, checks }: Connect
     lines.push({ id: 'github', label: 'GitHub token', health: e.health, text: e.text, ...(e.health === 'ok' ? {} : { fix: true }) })
   }
 
-  // Codes: every person who can still play, in an active team, should have one.
-  const teams = new Set(view.discord.teams.map((t) => t.id))
-  const players = view.people.filter((p) => p.team !== undefined && teams.has(p.team) && PLAYING.includes(p.status))
+  // Codes: every roster member in an active team should have one.
+  const players = view.people.filter((p) => p.plays)
   const holding = players.filter((p) => p.issuedAt !== undefined).length
   if (players.length > 0) {
     const missing = players.filter((p) => p.issuedAt === undefined).map((p) => p.name)
@@ -130,17 +127,12 @@ export function connectionLines({ now, boards, view, schedule, checks }: Connect
     }
   }
 
-  // Discord: each active team's channel.
-  const withHook = view.discord.teams.filter((t) => t.webhook)
-  if (withHook.length > 0) {
-    const parts = view.discord.teams.map((t) => {
-      if (!t.webhook) return { name: t.name, health: 'warn' as Health, word: 'no channel' }
-      const check = checks?.webhooks?.[String(t.id)]
-      return check && !check.ok ? { name: t.name, health: 'bad' as Health, word: check.message } : { name: t.name, health: 'ok' as Health, word: '' }
-    })
+  // Discord: the group's channel.
+  if (view.discord.webhook) {
+    const check = checks?.webhook
     const announce = view.discord.lastAnnounce
-    const health = parts.some((p) => p.health === 'bad') || (announce && !announce.ok) ? 'bad' : parts.some((p) => p.health === 'warn') ? 'warn' : 'ok'
-    const text = parts.map((p) => `${p.name} ${p.health === 'ok' ? '✓' : `✗ ${p.word}`}`).join(' · ') + (announce && !announce.ok ? ` · last post failed: ${announce.message}` : '')
+    const health: Health = (check && !check.ok) || (announce && !announce.ok) ? 'bad' : 'ok'
+    const text = check && !check.ok ? `the channel's webhook: ${check.message}` : announce && !announce.ok ? `the last post failed: ${announce.message}` : 'the channel ✓'
     lines.push({ id: 'discord', label: 'Discord', health, text, ...(health === 'ok' ? {} : { fix: true }) })
   }
 

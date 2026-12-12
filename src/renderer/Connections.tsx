@@ -1,5 +1,4 @@
 import { useEffect, useState } from 'react'
-import type { CampaignSummary } from '../shared/campaign'
 import { ago, type ConnectionsView, type Health } from '../shared/connections'
 import { BUTTONS } from '../shared/guide'
 import { campaignChanged } from './Guide'
@@ -13,32 +12,32 @@ import type { Mode } from './navigation'
 const COLOUR: Record<Health, string> = { ok: '#3d8b3d', warn: '#c98a1b', bad: '#c0392b' }
 const WORD: Record<Health, string> = { ok: 'working', warn: 'needs a look soon', bad: 'not working' }
 
-export function ConnectionsCard({ campaign, mode, onFix }: { campaign: CampaignSummary; mode: Mode; onFix?: () => void }) {
+export function ConnectionsCard({ mode, onFix }: { mode: Mode; onFix?: () => void }) {
   const [view, setView] = useState<ConnectionsView>()
   const [busy, setBusy] = useState<string>()
   const [message, setMessage] = useState<{ ok: boolean; text: string }>()
 
-  const load = () => void window.rwbm.connections(campaign.id).then(setView)
+  const load = () => void window.rwbm.connections().then(setView)
   useEffect(() => {
     load()
     // The first look may start a check in the background; look again once it has had time to finish.
     const again = setTimeout(load, 15_000)
     return () => clearTimeout(again)
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [campaign.id])
+  }, [])
 
   if (!view || view.lines.length === 0) return null
   const checkAll = async () => {
     setBusy('Checking every connection…')
     setMessage(undefined)
-    const fresh = await window.rwbm.checkConnections(campaign.id)
+    const fresh = await window.rwbm.checkConnections()
     setBusy(undefined)
     if (fresh) setView(fresh)
   }
   const publish = async (overwrite = false) => {
     setBusy('Publishing…')
     setMessage(undefined)
-    const result = await window.rwbm.publishBoards(campaign.id, overwrite)
+    const result = await window.rwbm.publishBoards(overwrite)
     setBusy(undefined)
     if (!result.ok && result.overwrite) {
       if (window.confirm(`${result.message}\n\nPublish anyway?`)) return publish(true)

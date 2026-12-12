@@ -12,7 +12,7 @@ import { sendToInbox } from './send'
 //
 // Published in the clear: imports only the board's types, the encryption, the debrief form and its types.
 
-const draftKey = (board: TeamBoard) => `rwbm-debrief-${board.team.id}-${board.debrief?.mission ?? 0}`
+const draftKey = (board: TeamBoard) => `rwbm-debrief-${board.site ?? ''}-${board.team.id}-${board.debrief?.mission ?? 0}`
 
 const readDraft = (key: string): DebriefAnswers => {
   try {

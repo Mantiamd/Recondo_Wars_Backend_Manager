@@ -4,11 +4,11 @@ import type { SignInKeys } from '../shared/boardCrypto'
 import { cleanSpot, SPOT_FIELDS, type SpotKey } from '../shared/spotReport'
 import { sendToInbox } from './send'
 
-// The spot report form on the players' page (docs/PLAYER_ACCESS_PROPOSAL.md section 6): SALUTE, signed with the
+// The spot report form on the players' page (docs/OPEN_BOARDS_PROPOSAL.md section 7): SALUTE, signed with the
 // player's own key and sent to the team's inbox. The Game Master's app takes it in the next time it collects the
 // inbox (every few minutes while it is open), and the next board shows it among the spot reports held.
 //
-// Published in the clear: imports only the board's types, the encryption and the spot report rules.
+// Published in the clear: imports only the board's types, the signing and the spot report rules.
 
 const SENT = 'rwbm-sent'
 const EMPTY: Record<SpotKey, string> = { size: '', activity: '', location: '', unit: '', time: '', equipment: '' }

@@ -1,80 +1,115 @@
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
-import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import worker, { type InboxKv } from '../worker/index.js'
 import workerSource from '../worker/index.js?raw'
-import { KeyStore } from '../src/main/ai/keyStore'
 import type { CfFetch } from '../src/main/cloudflare'
 import { cleanWebhook, postWebhook, type DiscordFetch } from '../src/main/discord'
-import { MissionService } from '../src/main/missionService'
-import { missionIo } from '../src/main/missions'
-import { PlayerAccessService } from '../src/main/playerAccess'
 import { BriefingStore } from '../src/main/storage/briefingStore'
-import { CampaignStore } from '../src/main/storage/campaignStore'
-import { MapStore } from '../src/main/storage/mapStore'
-import { WorldStore } from '../src/main/storage/worldStore'
 import { announcement, boardMarks, headlines, squareOf } from '../src/shared/announce'
 import type { TeamBoard } from '../src/shared/board'
 import { prepareReport } from '../src/shared/briefing'
 import { signSubmission } from '../src/shared/boardCrypto'
 import { FakeGitHub } from './fakeGitHub'
+import { MILLER, plainKeyStore, siteHarness, type SiteHarness } from './siteHarness'
 
 const HOOK = 'https://discord.com/api/webhooks/123456789012345678/abcdefghijklmnopqrstuvwxyz_ABCDEF-123'
+const URL = 'https://me.github.io/team-boards/#k3y/1'
 
-// A board with a secret in every piece of text it holds: none may reach a headline.
-function secretBoard(): TeamBoard {
+// A board whose headline fields say what they are, and every other piece of text HIDDEN: those never reach a headline.
+function board(): TeamBoard {
   return {
     team: { id: 1, name: 'Alpha Squad' },
     items: [
-      { id: 1, kind: 'tasking', type: 'SECRET-TYPE', target: 'SECRET-TARGET', grid: '04520873', summary: 'SECRET-SUMMARY', status: 'Issued', active: true, issuedCycle: 1, response: 'SECRET-RESPONSE' },
-      { id: 2, kind: 'leads', type: 'x', target: 'x', summary: 'x', status: 'Closed', active: false, issuedCycle: 1 }
+      { id: 1, kind: 'tasking', type: 'HIDDEN-TYPE', target: 'Tax post on the bend', grid: '04520873', summary: 'HIDDEN-SUMMARY', status: 'Issued', active: true, issuedCycle: 1, response: 'HIDDEN-RESPONSE', intel: ['HIDDEN-INTEL'] },
+      { id: 2, kind: 'leads', type: 'HIDDEN', target: 'HIDDEN-CLOSED', summary: 'HIDDEN', status: 'Closed', active: false, issuedCycle: 1 },
+      { id: 3, kind: 'leads', type: 'Prisoner snatch', target: '', summary: 'HIDDEN-SUMMARY', status: 'Open', active: true, issuedCycle: 1 },
+      { id: 4, kind: 'tasking', type: 'HIDDEN', target: 'Downed pilot', grid: '0610 0720', summary: 'HIDDEN-SUMMARY', status: 'Issued', active: true, issuedCycle: 1, callOut: true }
     ],
     reports: [
-      { id: 7, source: 'SECRET-SOURCE', grade: 'B3', subject: 'SECRET-SUBJECT', body: 'SECRET-BODY', cycle: 1, grid: '0510 0610' },
-      { id: 8, source: 's', grade: 'B3', subject: 's', body: 's', cycle: 1 }
+      { id: 7, source: 'HIDDEN-SOURCE', grade: 'B3', subject: 'Sampans at night', body: 'HIDDEN-BODY', cycle: 1, grid: '0510 0610' },
+      { id: 8, source: 'HIDDEN-SOURCE', grade: 'B3', subject: 'Tax collectors', body: 'HIDDEN-BODY', cycle: 1 }
     ],
     spotReports: [
-      { id: 3, belief: 'SECRET-BELIEF', status: 'Probable', old: false, source: 'SECRET-SOURCE', grid: '0452 0873' },
-      { id: 4, belief: 'SECRET-OWN', status: 'Probable', old: false, source: 'PO2 SECRET-NAME (Alpha Squad), from the team board' },
-      { id: 5, belief: 'SECRET-OLD', status: 'Probable', old: true }
+      { id: 3, belief: 'Bunkers along the canal', status: 'Probable', old: false, source: 'HIDDEN-SOURCE', grid: '0452 0873' },
+      { id: 4, belief: 'HIDDEN-OWN', status: 'Probable', old: false, source: 'PO2 HIDDEN-NAME (Alpha Squad), from the team board' },
+      { id: 5, belief: 'HIDDEN-OLD', status: 'Probable', old: true }
     ],
-    order: { mission: 4, title: 'SECRET-TITLE', sections: [{ heading: 'SECRET-HEADING', body: 'SECRET-ORDER' }], writtenAt: '2026-11-24T10:00:00Z' },
-    afterAction: { mission: 4, title: 'SECRET-AAR', days: 1, party: [{ name: 'SECRET-NAME', status: 'active' }], report: {} as never },
-    journal: { entries: [{ cycle: 1, title: 'SECRET-JOURNAL', text: 'SECRET-ENTRY', gameTime: 'x' }] }
+    order: {
+      mission: 4,
+      title: 'Operation Eyes on the Bend',
+      sections: [{ heading: 'HIDDEN-HEADING', body: 'HIDDEN-ORDER' }],
+      writtenAt: '2026-11-24T10:00:00Z',
+      fragos: [{ day: 2, title: 'Tap the line', sections: [{ heading: 'HIDDEN-HEADING', body: 'HIDDEN-FRAGO' }] }]
+    },
+    afterAction: { mission: 4, title: 'Eyes on the Bend', days: 1, party: [{ name: 'HIDDEN-NAME', status: 'active' }], support: [], report: {} as never },
+    journal: { entries: [{ cycle: 1, title: 'First week in the delta', text: 'HIDDEN-ENTRY', gameTime: 'x' }] }
   } as unknown as TeamBoard
 }
 
 describe('headlines for Discord', () => {
-  it('name the kind and the grid square, and nothing the board says', () => {
-    const board = secretBoard()
-    const lines = headlines(board, [])
-    // A spot report a player sent from the board, or an old one, is not announced.
-    expect(lines).toEqual(['New tasking (grid square 0408).', 'New intel report (grid square 0506).', 'New intel report.', 'New spot report (grid square 0408).', 'The order is ready.', 'The after action report is ready.', 'A new entry in the unit journal.'])
-    const message = announcement(board.team.name, lines, 'https://me.github.io/team-boards/')
-    expect(message).toContain('Alpha Squad')
-    // The link shows as its words only.
-    expect(message.split('\n').at(-1)).toBe('[Team Boards](https://me.github.io/team-boards/)')
-    expect(message).not.toMatch(/SECRET/)
-    // A new order brings a link that opens the board at it; with no new order there is none.
-    expect(message.split('\n').at(-2)).toBe('[Read the Order](https://me.github.io/team-boards/#order)')
-    expect(announcement('Alpha Squad', ['New intel report.'], 'https://me.github.io/team-boards/')).not.toContain('Read the Order')
-    expect(announcement('Alpha Squad', ['The order is ready.'], undefined)).not.toContain('](')
-  })
-
-  it('list only what is new, leave out the kinds switched off, and count repeats', () => {
-    const board = secretBoard()
-    const before = boardMarks(board).map((m) => m.key)
-    expect(headlines(board, before)).toEqual([])
-    board.reports.push({ id: 9, source: 's', grade: 'B3', subject: 's', body: 's', cycle: 2 }, { id: 10, source: 's', grade: 'B3', subject: 's', body: 's', cycle: 2 })
-    board.journal.entries.push({ cycle: 2, title: 't', text: 't', gameTime: 'x' })
-    expect(headlines(board, before)).toEqual(['New intel report. (×2)', 'A new entry in the unit journal.'])
-    expect(headlines(board, before, ['journal'])).toEqual(['New intel report. (×2)'])
-    // A new order for the same mission (written again) is news; a closed tasking is not.
-    board.order = { ...board.order!, writtenAt: '2026-11-25T10:00:00Z' }
-    expect(headlines(board, before, ['journal', 'report'])).toEqual(['The order is ready.'])
+  it('say in words what is new, from the board’s headline fields only', () => {
+    const b = board()
+    const lines = headlines(b, [])
+    // A closed tasking, a spot report a player sent from the board, and an old one are not announced.
+    expect(lines).toEqual([
+      'New tasking: Tax post on the bend (grid square 0408)',
+      'New lead: Prisoner snatch',
+      'Call-out: Downed pilot (grid square 0607)',
+      'Intel report: Sampans at night (grid square 0506)',
+      'Intel report: Tax collectors',
+      'Spot report: Bunkers along the canal (grid square 0408)',
+      'Order out: Operation Eyes on the Bend',
+      'FRAGO for day 2: Tap the line',
+      'After action report: Eyes on the Bend',
+      'Unit journal: First week in the delta'
+    ])
+    expect(lines.join('\n')).not.toMatch(/HIDDEN/)
     expect(squareOf('0452 0873')).toBe('0408')
     expect(squareOf('near the bend')).toBeUndefined()
+  })
+
+  it('cut each one short at 90 characters, on one line', () => {
+    const b = board()
+    const long = `${'Sampans unloading at the ferry landing\n  after dark '.repeat(5)}end`
+    b.reports = [{ id: 9, source: 's', grade: 'B3', subject: long, body: 'b', cycle: 2 }]
+    const line = headlines(b, boardMarks(board()).map((m) => m.key))[0]!
+    expect(line.startsWith('Intel report: Sampans unloading at the ferry landing after dark Sampans')).toBe(true)
+    expect(line).not.toContain('\n')
+    expect(line).not.toContain('  ')
+    expect(line.endsWith('…')).toBe(true)
+    expect(line.length).toBeLessThanOrEqual('Intel report: '.length + 90)
+    // Short enough: kept whole.
+    b.reports = [{ id: 10, source: 's', grade: 'B3', subject: 'x'.repeat(90), body: 'b', cycle: 2 }]
+    expect(headlines(b, [])).toContain(`Intel report: ${'x'.repeat(90)}`)
+  })
+
+  it('list only what is new, once each, and leave out the kinds switched off', () => {
+    const b = board()
+    const before = boardMarks(b).map((m) => m.key)
+    expect(headlines(b, before)).toEqual([])
+    // Two reports with the same subject make one line.
+    b.reports.push({ id: 9, source: 's', grade: 'B3', subject: 'Sampans again', body: 's', cycle: 2 }, { id: 10, source: 's', grade: 'B3', subject: 'Sampans again', body: 's', cycle: 2 })
+    b.journal.entries.push({ cycle: 2, title: 'Second week', text: 't', gameTime: 'x' })
+    expect(headlines(b, before)).toEqual(['Intel report: Sampans again', 'Unit journal: Second week'])
+    expect(headlines(b, before, ['journal'])).toEqual(['Intel report: Sampans again'])
+    // A new order for the same mission (written again) is news; a closed tasking is not.
+    b.order = { ...b.order!, writtenAt: '2026-11-25T10:00:00Z' }
+    b.items.push({ id: 11, kind: 'tasking', type: 't', target: 'HIDDEN-CLOSED', summary: 's', status: 'Closed', active: false, issuedCycle: 2 })
+    expect(headlines(b, before, ['journal', 'report'])).toEqual(['Order out: Operation Eyes on the Bend'])
+  })
+
+  it('go out as one message naming where, with links that show as their words only', () => {
+    const message = announcement('Game Warden (Alpha Squad)', ['Intel report: Sampans at night', 'Order out: Eyes on the Bend'], URL)
+    expect(message.split('\n')).toEqual([
+      '**New in Game Warden (Alpha Squad)**',
+      '• Intel report: Sampans at night',
+      '• Order out: Eyes on the Bend',
+      `[Read the Order](${URL}/order)`,
+      `[Team Boards](${URL})`
+    ])
+    // With no new order there is no link to it; with no address, no link at all.
+    expect(announcement('Game Warden', ['Intel report: x'], URL)).not.toContain('Read the Order')
+    expect(announcement('Game Warden', ['Order out: x'], undefined)).not.toContain('](')
   })
 })
 
@@ -129,20 +164,26 @@ describe('receipts from the inbox', () => {
   const call = (e: ReturnType<typeof env>, path: string, body: string, key?: string) =>
     worker.fetch(new Request(`https://rwbm-x.me.workers.dev${path}`, { method: 'POST', body, headers: key ? { Authorization: `Bearer ${key}` } : {} }), e, undefined, post)
 
-  it('go only where the app said, name the team and the kind, and never what the report says', async () => {
+  it('go only to the channel the app gave, name the sender and the campaign, and never what the report says', async () => {
     const e = env()
     posts.length = 0
-    expect((await call(e, '/config', JSON.stringify({ receipts: { L1: { team: 'Alpha Squad', hook: HOOK } } }))).status).toBe(401)
-    const configured = await call(e, '/config', JSON.stringify({ receipts: { L1: { team: 'Alpha Squad', hook: HOOK, name: 'PO2 Miller' }, L2: { team: 'Bravo', hook: 'https://evil.com/x' } } }), 'secret-key')
-    expect(await configured.json()).toEqual({ ok: true, receipts: 1 })
-    await call(e, '/submit', JSON.stringify({ id: 'a', sig: 's', kind: 'spot', lookup: 'L1', payload: { activity: 'SECRET-ACTIVITY' } }))
-    await call(e, '/submit', JSON.stringify({ id: 'b', sig: 's', kind: 'spot', lookup: 'L2', payload: {} }))
-    await call(e, '/submit', JSON.stringify({ id: 'c', sig: 's', kind: 'spot', lookup: 'unknown', payload: {} }))
-    expect(posts).toEqual([{ url: HOOK, content: "Spot report received from PO2 Miller (Alpha Squad). The Game Master's app takes it in when it next checks." }])
+    expect((await call(e, '/config', JSON.stringify({ lookups: { L1: { name: 'PO2 Miller', team: 'Alpha Squad' } }, hook: HOOK }))).status).toBe(401)
+    const configured = await call(e, '/config', JSON.stringify({ lookups: { L1: { name: 'PO2 Miller', team: 'Alpha Squad' }, L2: { name: 'PO3 Ruiz' } }, hook: HOOK, campaigns: { k3y: 'Game Warden' } }), 'secret-key')
+    expect(await configured.json()).toEqual({ ok: true, codes: 2 })
+    await call(e, '/submit', JSON.stringify({ id: 'a', sig: 's', kind: 'spot', lookup: 'L1', campaign: 'k3y', team: 1, payload: { activity: 'SECRET-ACTIVITY' } }))
+    // Signing in to write is not a report: no receipt.
+    await call(e, '/submit', JSON.stringify({ id: 'b', sig: 's', kind: 'opened', lookup: 'L2', campaign: 'k3y', team: 2, payload: {} }))
+    // A code the app never told it of is refused and nothing is kept.
+    expect((await call(e, '/submit', JSON.stringify({ id: 'c', sig: 's', kind: 'spot', lookup: 'unknown', payload: {} }))).status).toBe(403)
+    expect(posts).toEqual([{ url: HOOK, content: "Spot report received from PO2 Miller (Alpha Squad), Game Warden. The Game Master's app takes it in when it next checks." }])
     // A second one straight after from the same sign-in is kept, but not announced again.
-    await call(e, '/submit', JSON.stringify({ id: 'd', sig: 's', kind: 'spot', lookup: 'L1', payload: {} }))
+    await call(e, '/submit', JSON.stringify({ id: 'd', sig: 's', kind: 'spot', lookup: 'L1', campaign: 'k3y', team: 1, payload: {} }))
     expect(posts).toHaveLength(1)
-    expect([...e.INBOX.data.keys()].filter((k) => k.startsWith('msg:'))).toHaveLength(4)
+    expect([...e.INBOX.data.keys()].filter((k) => k.startsWith('msg:'))).toHaveLength(3)
+    // A webhook that is not Discord's is never kept, so no receipt goes anywhere else.
+    const other = env()
+    await call(other, '/config', JSON.stringify({ lookups: { L9: { name: 'X' } }, hook: 'https://evil.com/x' }), 'secret-key')
+    expect(JSON.parse(other.INBOX.data.get('config:receipts')!)).not.toHaveProperty('hook')
   })
 })
 
@@ -157,49 +198,33 @@ const fakeCloudflare = (): CfFetch => async (url, init = {}) => {
 }
 
 describe('announcing on Publish', () => {
-  let dir: string
-  let campaigns: CampaignStore
-  let world: WorldStore
-  let briefing: BriefingStore
-  let service: PlayerAccessService
+  let h: SiteHarness
   let gh: FakeGitHub
   let kv: MemoryKv
   let id: string
   let discord: { url: string; content: string }[]
   let discordDown: boolean
-  let missions: MissionService
 
-  const store = (file: string) => new KeyStore(join(dir, file), { isAvailable: () => true, encrypt: (plain) => Buffer.from(plain), decrypt: (b) => b.toString() })
-  const addReport = (subject: string) => {
-    const report = prepareReport({ source: 'agent-net', reliability: 'B', credibility: 3, map: 'rtbf_tien_giang', grid: '0500 0600', subject, body: `${subject} body` }, campaigns.get(id)!)
+  const addReport = (campaign: string, subject: string) => {
+    const report = prepareReport({ source: 'agent-net', reliability: 'B', credibility: 3, map: 'rtbf_tien_giang', grid: '0500 0600', subject, body: `HIDDEN-BODY of ${subject}` }, h.campaigns.get(campaign)!)
     if ('problem' in report) throw new Error(report.problem)
-    briefing.addReport(id, report.value)
+    new BriefingStore(h.campaigns).addReport(campaign, report.value)
   }
+  const key = (campaign: string) => h.site.shown().find((c) => c.id === campaign)!.key
 
   beforeEach(() => {
-    dir = mkdtempSync(join(tmpdir(), 'rwbm-announce-'))
-    campaigns = new CampaignStore(join(dir, 'campaigns'))
-    world = new WorldStore(campaigns)
-    briefing = new BriefingStore(campaigns)
-    const maps = new MapStore(join(dir, 'maps'))
-    missions = new MissionService(campaigns, world, maps, missionIo(join(dir, 'snapshots')))
     gh = new FakeGitHub()
     kv = new MemoryKv()
     discord = []
     discordDown = false
-    const webDir = join(dir, 'web')
-    mkdirSync(webDir)
-    writeFileSync(join(webDir, 'index.html'), '<title>Team Board</title>')
-    service = new PlayerAccessService(campaigns, maps, missions, () => true, {
-      webDir,
-      tokenStore: store('gh.bin'),
-      cfTokenStore: store('cf.bin'),
-      workerSource,
+    h = siteHarness()
+    h.remake({
       fetch: gh.fetch,
+      cfTokenStore: plainKeyStore(join(h.dir, 'cloudflare', 'token.bin')),
+      workerSource,
       cfFetch: fakeCloudflare(),
       inboxFetch: async (url, init = {}) => {
-        const key = (JSON.parse(campaigns.withDb(id, (db) => (db.prepare("SELECT value FROM setting WHERE key = 'players:inbox'").get() as { value: string }).value)) as { key: string }).key
-        const response = await worker.fetch(new Request(url, { method: init.method ?? 'GET', headers: init.headers ?? {}, ...(init.body ? { body: init.body } : {}) }), { INBOX: kv, INBOX_KEY: key })
+        const response = await worker.fetch(new Request(url, { method: init.method ?? 'GET', headers: init.headers ?? {}, ...(init.body ? { body: init.body } : {}) }), { INBOX: kv, INBOX_KEY: h.site.setup().inbox!.key })
         return { status: response.status, json: () => response.json() }
       },
       discordFetch: async (url, init) => {
@@ -208,94 +233,143 @@ describe('announcing on Publish', () => {
         // A post with files is multipart: kept whole, as text.
         discord.push({ url, content: typeof init.body === 'string' ? (JSON.parse(init.body) as { content: string }).content : Buffer.from((init.body ?? new Uint8Array()) as Uint8Array).toString('utf8') })
         return { status: 204, json: async () => ({}) }
-      },
-      iterations: 1000
+      }
     })
-    id = campaigns.create({ name: 'Game Warden', profileId: 'seal', aggressorId: 'vc', maps: ['rtbf_tien_giang'] }).id
-    world.apply(id, { op: 'create', table: 'team', values: { name: 'Alpha Squad', status: 'active' } }, { actor: 'human' })
-    world.apply(id, { op: 'create', table: 'team', values: { name: 'Bravo Squad', status: 'active' } }, { actor: 'human' })
-    world.apply(id, { op: 'create', table: 'person', values: { name: 'Miller', rank: 'PO2', team: 1, status: 'active' } }, { actor: 'human' })
-    service.setToken(id, gh.token)
-    service.setRepo(id, 'me/team-boards')
+    id = h.campaign()
+    h.service.setToken(gh.token)
+    h.service.setRepo('me/team-boards')
   })
-  afterEach(() => rmSync(dir, { recursive: true, force: true }))
+  afterEach(() => h.done())
 
-  it('posts what is new to the team’s channel only, starting from what the board held when the webhook was saved', async () => {
-    addReport('OLD-SUBJECT')
-    expect(await service.setWebhook(id, 1, 'not a webhook')).toEqual({ ok: false, message: expect.stringContaining('not a Discord webhook') })
-    const saved = await service.setWebhook(id, 1, HOOK)
-    expect(saved).toMatchObject({ ok: true, view: { discord: { teams: [{ id: 1, name: 'Alpha Squad', webhook: '…5678' }, { id: 2, name: 'Bravo Squad' }], off: [], receipts: true } } })
+  it('posts what is new to the group’s one channel, naming the campaign and team, starting from what the boards held when the webhook was saved', async () => {
+    addReport(id, 'Old sampans')
+    expect(await h.service.setWebhook('not a webhook')).toEqual({ ok: false, message: expect.stringContaining('not a Discord webhook') })
+    const saved = await h.service.setWebhook(HOOK)
+    expect(saved).toMatchObject({ ok: true, view: { discord: { webhook: '…5678', off: [], receipts: true } } })
     // The address itself never goes back to the window.
     expect(JSON.stringify(saved)).not.toContain('abcdefghijklmnop')
-    await service.publish(id)
+    await h.service.publish()
     expect(discord).toEqual([])
 
-    addReport('NEW-SUBJECT')
-    const published = await service.publish(id)
-    expect(published).toMatchObject({ ok: true, message: expect.stringContaining('Posted to Discord for Alpha Squad.') })
-    expect(discord).toHaveLength(1)
-    expect(discord[0]!.url).toBe(`${HOOK}?wait=true`)
-    expect(discord[0]!.content).toContain('New intel report (grid square 0506).')
-    expect(discord[0]!.content).not.toMatch(/SUBJECT/)
+    addReport(id, 'New sampans')
+    const published = await h.service.publish()
+    expect(published).toMatchObject({ ok: true, message: expect.stringContaining('Posted to Discord for Game Warden (Alpha Squad), Game Warden (Bravo Squad).') })
+    // Every report is on every board: one message per board, both to the one webhook.
+    expect(discord.map((d) => d.url)).toEqual([`${HOOK}?wait=true`, `${HOOK}?wait=true`])
+    const url = `https://me.github.io/team-boards/#${key(id)}`
+    expect(discord[0]!.content).toBe(`**New in Game Warden (Alpha Squad)**\n• Intel report: New sampans (grid square 0506)\n[Team Boards](${url}/1)`)
+    expect(discord[1]!.content).toContain('**New in Game Warden (Bravo Squad)**')
+    expect(discord[1]!.content).toContain(`[Team Boards](${url}/2)`)
+    expect(discord.map((d) => d.content).join('\n')).not.toMatch(/Old sampans|HIDDEN/)
     // Nothing new: nothing posted.
-    await service.publish(id)
-    expect(discord).toHaveLength(1)
+    await h.service.publish()
+    expect(discord).toHaveLength(2)
   })
 
-  it('posts a team’s order to its channel only when asked, as its board shows it', async () => {
-    expect(await service.postOrder(id, 1)).toMatchObject({ ok: false, message: 'Alpha Squad has no webhook. Save one for its channel first.' })
-    await service.setWebhook(id, 1, HOOK)
-    expect(await service.postOrder(id, 1)).toMatchObject({ ok: false, message: 'Alpha Squad has no order on its board to post.' })
-    expect(missions.setWorkingTeam(id, 1)).toMatchObject({ ok: true })
-    expect(missions.saveDraft(id, { ...missions.view(id)!.mission, title: 'Eyes on the Bend', concept: 'SECRET-CONCEPT', guidance: 'SECRET-GUIDANCE' })).toMatchObject({ ok: true })
-    missions.setBrief(id, { title: "PATROL LEADER'S ORDER. OPERATION EYES ON THE BEND.\nSQUAD ALPHA.", sections: [{ heading: '1. SITUATION', body: 'The tax post on the bend.' }], directorNotes: 'SECRET-NOTES', writtenAt: '2026-12-11T10:00:00Z' })
-    const posted = await service.postOrder(id, 1)
-    expect(posted).toMatchObject({ ok: true, message: "Posted Alpha Squad's order to its channel." })
+  it('takes a campaign newly shown as already told, then posts its news under its own name', async () => {
+    await h.service.setWebhook(HOOK)
+    await h.service.publish()
+    const second = h.campaign('Second Op')
+    addReport(second, 'Already there')
+    await h.service.publish()
+    expect(discord).toEqual([])
+    addReport(second, 'Fresh one')
+    await h.service.publish()
+    expect(discord.map((d) => d.content.split('\n')[0])).toEqual(['**New in Second Op (Alpha Squad)**', '**New in Second Op (Bravo Squad)**'])
+    expect(discord[0]!.content).toContain('Intel report: Fresh one')
+  })
+
+  it('never lets anything of the enemy reach a headline', async () => {
+    await h.service.setWebhook(HOOK)
+    await h.service.publish()
+    const human = { actor: 'human' as const }
+    h.world.apply(id, { op: 'create', table: 'entity', values: { name: 'ENEMY CAMP', kind: 'camp', side: 'opfor', theater: 1, map: 'rtbf_tien_giang', grid: '0300 0400', status: 'active', description: 'ENEMY CAMP notes' } }, human)
+    h.world.apply(id, { op: 'create', table: 'entity', values: { name: 'Push', kind: 'goal', side: 'opfor', theater: 1, status: 'active', description: 'ENEMY GOAL', measure: 'loads', number: 3, target: 10 } }, human)
+    h.world.apply(id, { op: 'create', table: 'knowledge', values: { side: 'opfor', belief: 'ENEMY BELIEF', status: 'reported', map: 'rtbf_tien_giang', grid: '0310 0410' } }, human)
+    h.world.apply(id, { op: 'create', table: 'knowledge', values: { side: 'blufor', belief: 'Bunkers along the canal', status: 'reported', map: 'rtbf_tien_giang', grid: '0305 0405' } }, human)
+    expect(h.missions.setWorkingTeam(id, 1)).toMatchObject({ ok: true })
+    expect(h.missions.saveDraft(id, { ...h.missions.view(id)!.mission, title: 'Eyes on the Bend', concept: 'ENEMY CONCEPT', guidance: 'ENEMY GUIDANCE' })).toMatchObject({ ok: true })
+    h.missions.setBrief(id, { title: 'Operation Eyes on the Bend', sections: [{ heading: '1. SITUATION', body: 'The tax post on the bend.' }], directorNotes: 'ENEMY NOTES', writtenAt: '2026-12-11T10:00:00Z' })
+    addReport(id, 'Sampans at night')
+    await h.service.publish()
+    const all = discord.map((d) => d.content).join('\n')
+    expect(all).toContain('Spot report: Bunkers along the canal (grid square 0304)')
+    expect(all).toContain('Order out: Operation Eyes on the Bend')
+    expect(all).toContain(`[Read the Order](https://me.github.io/team-boards/#${key(id)}/1/order)`)
+    expect(all).not.toMatch(/ENEMY|HIDDEN/)
+  })
+
+  it('tries again at the next Publish when Discord could not be reached, and keeps quiet for kinds switched off', async () => {
+    await h.service.setWebhook(HOOK)
+    await h.service.publish()
+    addReport(id, 'A')
+    discordDown = true
+    expect(await h.service.publish()).toMatchObject({ ok: true, message: expect.stringContaining('Could not post to Discord for Game Warden (Alpha Squad)') })
+    expect(h.service.view().discord.lastAnnounce).toMatchObject({ ok: false })
+    discordDown = false
+    await h.service.publish()
+    expect(discord).toHaveLength(2)
+    expect(h.service.view().discord.lastAnnounce).toMatchObject({ ok: true })
+    expect((await h.service.setAnnounce({ off: ['report', 'nonsense'] })).ok).toBe(true)
+    expect(h.service.view().discord.off).toEqual(['report'])
+    addReport(id, 'B')
+    await h.service.publish()
+    expect(discord).toHaveLength(2)
+  })
+
+  it('posts nothing with no webhook, and takes the boards as told', async () => {
+    await h.service.publish()
+    addReport(id, 'Unheard')
+    await h.service.publish()
+    expect(discord).toEqual([])
+    await h.service.setWebhook(HOOK)
+    await h.service.publish()
+    expect(discord).toEqual([])
+  })
+
+  it('posts a team’s order to the channel only when the Game Master asks, as its board shows it', async () => {
+    expect(await h.service.postOrder(id, 1)).toMatchObject({ ok: false, message: 'Save the channel’s webhook on Player Access first.' })
+    await h.service.setWebhook(HOOK)
+    expect(await h.service.postOrder(id, 1)).toMatchObject({ ok: false, message: 'Alpha Squad has no order on its board to post.' })
+    expect(h.missions.setWorkingTeam(id, 1)).toMatchObject({ ok: true })
+    expect(h.missions.saveDraft(id, { ...h.missions.view(id)!.mission, title: 'Eyes on the Bend', concept: 'SECRET-CONCEPT', guidance: 'SECRET-GUIDANCE' })).toMatchObject({ ok: true })
+    h.missions.setBrief(id, { title: "PATROL LEADER'S ORDER. OPERATION EYES ON THE BEND.\nSQUAD ALPHA.", sections: [{ heading: '1. SITUATION', body: 'The tax post on the bend.' }], directorNotes: 'SECRET-NOTES', writtenAt: '2026-12-11T10:00:00Z' })
+    h.gm.on = false
+    expect(await h.service.postOrder(id, 1)).toMatchObject({ ok: false, message: 'An order is posted to Discord in Dev mode.' })
+    h.gm.on = true
+    const posted = await h.service.postOrder(id, 1)
+    expect(posted).toMatchObject({ ok: true, message: "Posted Alpha Squad's order to the channel." })
     expect(discord).toHaveLength(1)
     const sent = discord[0]!.content
     expect(sent).toContain(`filename="PATROL-LEADERS-ORDER-OPERATION-EYES-ON-THE-BEND-Patrol-Leaders-Order.txt"`)
     expect(sent).toContain('The tax post on the bend.')
     expect(sent).toContain('Alpha Squad')
     expect(sent).not.toMatch(/SECRET/)
-    // Never another team's, and never without a webhook of its own.
-    expect(await service.postOrder(id, 2)).toMatchObject({ ok: false, message: 'Bravo Squad has no webhook. Save one for its channel first.' })
-    expect(await service.postOrder(id, 9)).toMatchObject({ ok: false, message: 'That team is not active.' })
+    // A team with no order on its board, or no active team, gets nothing.
+    expect(await h.service.postOrder(id, 2)).toMatchObject({ ok: false, message: 'Bravo Squad has no order on its board to post.' })
+    expect(await h.service.postOrder(id, 9)).toMatchObject({ ok: false, message: 'That team is not active.' })
   })
 
-  it('tries again at the next Publish when Discord could not be reached, and keeps quiet for kinds switched off', async () => {
-    await service.setWebhook(id, 1, HOOK)
-    addReport('A')
-    discordDown = true
-    expect(await service.publish(id)).toMatchObject({ ok: true, message: expect.stringContaining('Could not post to Discord for Alpha Squad') })
-    expect(service.view(id)!.discord.lastAnnounce).toMatchObject({ ok: false })
-    discordDown = false
-    await service.publish(id)
-    expect(discord).toHaveLength(1)
-    expect((await service.setAnnounce(id, { off: ['report', 'nonsense'] })).ok).toBe(true)
-    expect(service.view(id)!.discord.off).toEqual(['report'])
-    addReport('B')
-    await service.publish(id)
-    expect(discord).toHaveLength(1)
-  })
-
-  it('tells the inbox where receipts go, for the codes of teams that have a webhook', async () => {
-    service.setCloudflareToken(id, 'cf-token-0000000000000000000000000000')
-    expect(await service.setupInbox(id)).toMatchObject({ ok: true })
-    const issued = await service.issue(id, 1)
+  it('tells the inbox where receipts go and who holds a code', async () => {
+    h.service.setCloudflareToken('cf-token-0000000000000000000000000000')
+    expect(await h.service.setupInbox()).toMatchObject({ ok: true })
+    const issued = await h.service.issue(MILLER)
     if (!issued.ok || !issued.code) throw new Error('no code')
-    await service.setWebhook(id, 1, HOOK)
-    const config = JSON.parse(kv.data.get('config:receipts')!) as { receipts: Record<string, { team: string; hook: string }> }
-    expect(Object.values(config.receipts)).toEqual([{ team: 'Alpha Squad', hook: HOOK, name: 'PO2 Miller' }])
-    expect(service.view(id)!.discord.lastReceipts).toMatchObject({ ok: true, message: 'The inbox posts receipts for 1 team.' })
-    // Switched off, the inbox is told to post none.
-    await service.setAnnounce(id, { receipts: false })
-    expect(JSON.parse(kv.data.get('config:receipts')!)).toMatchObject({ receipts: {} })
+    await h.service.setWebhook(HOOK)
+    const config = JSON.parse(kv.data.get('config:receipts')!) as { lookups: Record<string, { name: string; team?: string }>; hook?: string; campaigns: Record<string, string> }
+    expect(Object.values(config.lookups)).toEqual([{ name: 'Miller', team: 'Alpha Squad' }])
+    expect(config.hook).toBe(HOOK)
+    expect(config.campaigns).toEqual({ [key(id)]: 'Game Warden' })
+    expect(h.service.view().discord.lastReceipts).toMatchObject({ ok: true, message: 'The inbox knows 1 code and posts receipts to the channel.' })
+    // Switched off, the inbox is told of no channel.
+    await h.service.setAnnounce({ receipts: false })
+    expect(JSON.parse(kv.data.get('config:receipts')!)).not.toHaveProperty('hook')
     // The lookup the Worker holds is the player's own: a report signed with that code gets a receipt.
-    await service.setAnnounce(id, { receipts: true })
-    const lookup = Object.keys((JSON.parse(kv.data.get('config:receipts')!) as { receipts: object }).receipts)[0]!
+    await h.service.setAnnounce({ receipts: true })
+    const lookup = Object.keys((JSON.parse(kv.data.get('config:receipts')!) as { lookups: object }).lookups)[0]!
     const posts: string[] = []
-    const signed = await signSubmission({ lookup, signKey: 'AAAA' }, { kind: 'spot', boardVersion: 1, sentAt: 'x', payload: {} })
-    await worker.fetch(new Request('https://x.workers.dev/submit', { method: 'POST', body: JSON.stringify(signed) }), { INBOX: kv, INBOX_KEY: 'k' }, undefined, async (url) => posts.push(url))
+    const signed = await signSubmission({ lookup, signKey: 'AAAA' }, { kind: 'spot', campaign: key(id), team: 1, boardVersion: 1, sentAt: 'x', payload: {} })
+    await worker.fetch(new Request('https://x.workers.dev/submit', { method: 'POST', body: JSON.stringify(signed) }), { INBOX: kv, INBOX_KEY: 'k' }, undefined, async (url: string) => posts.push(url))
     expect(posts).toEqual([HOOK])
   })
 })

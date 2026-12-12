@@ -7,7 +7,10 @@ import type { DebriefAnswer, DebriefAnswers, DebriefQuestion, DebriefRow } from 
 // Free text is the exception: each player's words are kept, with their name.
 
 export interface PlayerDebrief {
+  // The campaign's person, when the roster member who sent it has one there; 0 when not.
   person: number
+  // The roster member who sent it (the open boards, docs/OPEN_BOARDS_PROPOSAL.md section 7).
+  member?: string
   name: string
   at: string
   // When the player's page sent it, by its own clock: of two from the same player, the later one counts.

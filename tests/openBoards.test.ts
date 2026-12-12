@@ -70,7 +70,7 @@ describe('the open boards setup', () => {
     expect(text).not.toContain('secret-key')
     expect(text).not.toContain(HOOK_A)
     expect(text).not.toContain('abcdefghijklmnopqrstuvwxyz')
-    expect(service.view()).toMatchObject({ live: false, available: true, repo: 'someone/co-chien-boards', inbox: INBOX.url, commands: { appId: '1234567890' } })
+    expect(service.view()).toMatchObject({ available: true, repo: 'someone/co-chien-boards', inbox: INBOX.url, commands: { appId: '1234567890' } })
   })
 
   it('shows a new campaign only once the Game Master says so, and in Dev mode', () => {

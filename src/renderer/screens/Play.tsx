@@ -264,7 +264,7 @@ export function CampaignSetup({ campaign, profile, mode }: Props & { mode: Mode 
       </Step>
 
       {mode === 'dev' && <CampaignEnd campaign={campaign} mission={mission} reload={reload} />}
-      {mode === 'dev' && <ShowOnSite campaignId={campaign.id} />}
+      {mode === 'dev' && <ShowOnSite campaignId={campaign.id} postOrders />}
       {mode === 'dev' && <CampaignPasswords campaign={campaign} mode={mode} />}
     </>
   )

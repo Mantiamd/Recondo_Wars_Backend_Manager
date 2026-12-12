@@ -124,7 +124,7 @@ describe('a team board', () => {
   const sources = (): BoardSources => boardSources(campaigns, maps, missions, id)!
   const boardOf = (team: number): TeamBoard => teamBoard(sources(), team, STAMP)!
 
-  it('shows every player’s page on every board, and the missions by name only on their own team’s', () => {
+  it('shows every player’s page, with the missions they went on, on every board (the open boards)', () => {
     fill()
     const state = world.state(id)!
     const campaign = campaigns.get(id)!
@@ -148,12 +148,10 @@ describe('a team board', () => {
       expect(board.wall).toEqual([{ name: 'Miller', team: 'Alpha Squad', killed: 1 }])
       expect(JSON.stringify(board)).not.toContain('SECRET PERSON NOTE')
     }
-    expect(alpha.personnel![0]!.missions).toEqual([{ title: 'ALPHA ORDER', days: 1, as: 'team' }])
-    expect(alpha.personnel![1]!.missions).toBeUndefined()
-    expect(bravo.personnel![0]!.missions).toBeUndefined()
-    expect(bravo.personnel![1]!.missions).toEqual([{ title: 'BRAVO ORDER', days: 1, as: 'team' }])
-    for (const word of ALPHA) expect(JSON.stringify(bravo), word).not.toContain(word)
-    for (const word of BRAVO) expect(JSON.stringify(alpha), word).not.toContain(word)
+    for (const board of [alpha, bravo]) {
+      expect(board.personnel![0]!.missions).toEqual([{ title: 'ALPHA ORDER', days: 1, as: 'team' }])
+      expect(board.personnel![1]!.missions).toEqual([{ title: 'BRAVO ORDER', days: 1, as: 'team' }])
+    }
   })
 
   it('carries nothing of the enemy or the game master, for any team', () => {
@@ -229,12 +227,12 @@ describe('a team board', () => {
     expect(alpha.afterAction).toMatchObject({ mission: alphaCycle, title: 'ALPHA ORDER', days: 1, party: [{ name: 'PO2 Miller', status: 'active' }], report: { tasks: [{ name: 'ALPHA TASK', outcome: 'done' }] } })
   })
 
-  it('leaves a mission that belongs to no team off every board while there are several teams', () => {
+  it('puts a mission that belongs to no team on every board (the open boards)', () => {
     fill()
     const s = sources()
     const orphan = s.operations.find((o) => o.mission.cycle === bravoCycle)!
     const boards = teamBoards({ ...s, operations: [{ ...orphan, mission: { ...orphan.mission, team: undefined } }] }, STAMP)
-    for (const board of boards) expect(JSON.stringify(board)).not.toContain('BRAVO ORDER')
+    for (const board of boards) expect(JSON.stringify(board)).toContain('BRAVO ORDER')
   })
 
   it('carries the FRAGOs sent to the team in the field with its order, without their notes for the director, to that team only', () => {

@@ -1,23 +1,16 @@
-import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
-import { tmpdir } from 'node:os'
+import { existsSync, readdirSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
-import { KeyStore } from '../src/main/ai/keyStore'
 import { identifyOnce, sendDirect, serverMembers, type DiscordFetch, type GatewaySocket } from '../src/main/discord'
-import { MissionService } from '../src/main/missionService'
-import { missionIo } from '../src/main/missions'
-import { PlayerAccessService } from '../src/main/playerAccess'
 import { RosterService } from '../src/main/roster'
-import { CampaignStore } from '../src/main/storage/campaignStore'
-import { MapStore } from '../src/main/storage/mapStore'
 import { RosterStore } from '../src/main/storage/rosterStore'
-import { WorldStore } from '../src/main/storage/worldStore'
-import { openSite } from '../src/shared/boardCrypto'
+import { deriveKeys } from '../src/shared/boardCrypto'
 import { inviteText } from '../src/shared/playerAccess'
 import { suggestDiscordMatches, type RosterMember } from '../src/shared/roster'
-import { FakeGitHub } from './fakeGitHub'
+import { DUNN, MILLER, plainKeyStore, rosterMember, rosterTeam, RUIZ, siteHarness, type SiteHarness } from './siteHarness'
 
 const BOT = 'MTEx.' + 'b'.repeat(60)
+const MILLER_DISCORD = '100000000000000001'
 const member = (id: string, name: string, discordId = ''): RosterMember => ({ id, name, team: null, notes: '', inGroup: true, discordName: '', discordId, picture: '', roles: [], pageNotes: '' })
 
 describe('pairing players with Discord accounts', () => {
@@ -33,11 +26,34 @@ describe('pairing players with Discord accounts', () => {
     expect(suggestDiscordMatches(roster, discord)).toEqual({ '1111111111111111': '100000000000000001' })
   })
 
-  it('writes the invite, with the link as words in Discord', () => {
-    const plain = inviteText({ campaign: 'Operation Cherry', team: 'JSAR', name: 'PO2 Miller', url: 'https://me.github.io/team-boards/', code: 'AAAA-BBBB-CCCC' })
-    expect(plain).toContain('Open https://me.github.io/team-boards/ and sign in with your code: `AAAA-BBBB-CCCC`')
-    expect(plain).toContain('PO2 Miller, you are in JSAR.')
-    expect(inviteText({ campaign: 'C', name: 'M', url: 'https://me.github.io/team-boards/', code: 'X', discord: true })).toContain('Open [Team Boards](https://me.github.io/team-boards/)')
+  it('never pairs one Discord account with two players', () => {
+    const h = siteHarness()
+    try {
+      const roster = new RosterService(h.campaigns, new RosterStore(join(h.dir, 'roster.sqlite')))
+      const id = h.campaigns.create({ name: 'Operation Cherry', profileId: 'seal', aggressorId: 'vc', maps: ['rtbf_tien_giang'] }).id
+      const human = { actor: 'human' as const }
+      h.world.apply(id, { op: 'create', table: 'team', values: { name: 'JSAR', status: 'active' } }, human)
+      h.world.apply(id, { op: 'create', table: 'person', values: { name: 'Miller', team: 1, status: 'active' } }, human)
+      h.world.apply(id, { op: 'create', table: 'person', values: { name: 'Jones', team: 1, status: 'active' } }, human)
+      roster.link(id, {})
+      const miller = roster.roster().members.find((m) => m.name === 'Miller')!
+      const jones = roster.roster().members.find((m) => m.name === 'Jones')!
+      expect(roster.matchDiscord({ [miller.id]: { id: MILLER_DISCORD, username: 'miller68' } })).toMatchObject({ ok: true })
+      expect(roster.matchDiscord({ [jones.id]: { id: MILLER_DISCORD, username: 'miller68' } })).toEqual({ ok: false, message: 'miller68 is already Miller on the roster.' })
+    } finally {
+      h.done()
+    }
+  })
+
+  it('writes the invite: one code for every campaign, the boards open to read, the link as words in Discord', () => {
+    const plain = inviteText({ team: 'JSAR', name: 'Miller', url: 'https://me.github.io/team-boards/', code: 'AAAA-BBBB-CCCC' })
+    expect(plain).toContain('Miller, JSAR.')
+    expect(plain).toContain('Anyone in the group can read the boards at https://me.github.io/team-boards/, no code needed.')
+    expect(plain).toContain('press Sign in to write and enter your code: `AAAA-BBBB-CCCC`')
+    expect(plain).toContain('It is yours for every campaign.')
+    expect(inviteText({ name: 'M', url: 'https://me.github.io/team-boards/', code: 'X', discord: true })).toContain('[Team Boards](https://me.github.io/team-boards/)')
+    // With no site yet, no address.
+    expect(inviteText({ name: 'M', code: 'X' })).toContain('The Game Master will send the boards’ address.')
   })
 })
 
@@ -87,27 +103,15 @@ describe('Discord for invites', () => {
 })
 
 describe('Send invites', () => {
-  let dir: string
-  let campaigns: CampaignStore
-  let world: WorldStore
-  let roster: RosterService
-  let service: PlayerAccessService
-  let gh: FakeGitHub
-  let id: string
+  let h: SiteHarness
   let dms: { to: string; content: string }[]
-  let identified: boolean
-
-  const store = (file: string) => new KeyStore(join(dir, file), { isAvailable: () => true, encrypt: (plain) => Buffer.from(plain), decrypt: (b) => b.toString() })
+  let sockets: number
 
   beforeEach(() => {
-    dir = mkdtempSync(join(tmpdir(), 'rwbm-invites-'))
-    campaigns = new CampaignStore(join(dir, 'campaigns'))
-    world = new WorldStore(campaigns)
-    const maps = new MapStore(join(dir, 'maps'))
-    const missions = new MissionService(campaigns, world, maps, missionIo(join(dir, 'snapshots')))
-    gh = new FakeGitHub()
+    h = siteHarness()
     dms = []
-    identified = false
+    sockets = 0
+    let identified = false
     let channel = ''
     const discordFetch: DiscordFetch = async (url, init) => {
       if (url.endsWith('/users/@me/channels')) {
@@ -122,92 +126,120 @@ describe('Send invites', () => {
       }
       return { status: 404, json: async () => ({}) }
     }
-    const botStore = store('bot.bin')
+    const botStore = plainKeyStore(join(h.dir, 'discord', 'bot.bin'))
     botStore.save(BOT)
-    roster = new RosterService(campaigns, new RosterStore(join(dir, 'roster.sqlite')), { botStore, fetch: discordFetch })
-    const webDir = join(dir, 'web')
-    mkdirSync(webDir)
-    writeFileSync(join(webDir, 'index.html'), '<title>Team Board</title>')
     let gatewayDone = false
-    service = new PlayerAccessService(campaigns, maps, missions, () => true, {
-      webDir,
-      tokenStore: store('gh.bin'),
-      fetch: gh.fetch,
+    h.remake({
       discordBotStore: botStore,
       discordFetch,
-      roster: () => roster.roster(),
+      // Nothing here may reach GitHub, Cloudflare or the inbox.
+      fetch: async () => {
+        throw new Error('no GitHub in this test')
+      },
+      cfFetch: async () => {
+        throw new Error('no Cloudflare in this test')
+      },
+      inboxFetch: async () => {
+        throw new Error('no inbox in this test')
+      },
       gatewayMark: { done: () => gatewayDone, mark: () => (gatewayDone = true) },
       openSocket: () => {
+        sockets++
         identified = true
         const socket: GatewaySocket = { send: () => setTimeout(() => socket.onmessage?.({ data: JSON.stringify({ op: 0, t: 'READY' }) }), 0), close: () => undefined, onmessage: null, onerror: null, onclose: null }
         setTimeout(() => socket.onmessage?.({ data: JSON.stringify({ op: 10 }) }), 0)
         return socket
-      },
-      iterations: 1000
+      }
     })
-    id = campaigns.create({ name: 'Operation Cherry', profileId: 'seal', aggressorId: 'vc', maps: ['rtbf_tien_giang'] }).id
-    const human = { actor: 'human' as const }
-    world.apply(id, { op: 'create', table: 'team', values: { name: 'JSAR', status: 'active' } }, human)
-    world.apply(id, { op: 'create', table: 'person', values: { name: 'Miller', rank: 'PO2', team: 1, status: 'active' } }, human)
-    world.apply(id, { op: 'create', table: 'person', values: { name: 'Jones', team: 1, status: 'wounded' } }, human)
-    world.apply(id, { op: 'create', table: 'person', values: { name: 'Gone', team: 1, status: 'KIA' } }, human)
-    roster.link(id, {})
-    const miller = roster.roster().members.find((m) => m.name === 'Miller')!
-    roster.matchDiscord({ [miller.id]: { id: '100000000000000001', username: 'miller68' } })
-    service.setToken(id, gh.token)
-    service.setRepo(id, 'me/team-boards')
+    // Miller is paired with a Discord account; Ruiz is not; Dunn is in no team.
+    h.roster.members.find((m) => m.id === MILLER)!.discordId = MILLER_DISCORD
+    h.campaign()
+    expect(h.service.setRepo('me/team-boards')).toMatchObject({ ok: true })
   })
-  afterEach(() => rmSync(dir, { recursive: true, force: true }))
+  afterEach(() => h.done())
 
-  it('DMs the paired, lists the rest once, publishes, and keeps no code', async () => {
-    const result = await service.sendInvites(id)
+  // The keys a code gives with the app's salt, against those kept for the member.
+  const opens = async (code: string, who: string) => {
+    const kept = (JSON.parse(h.store.get('site:codes')!) as { member: string; keys: { lookup: string } }[]).find((c) => c.member === who)
+    return kept !== undefined && (await deriveKeys(code, h.store.get('site:salt')!, Number(h.store.get('site:iterations')))).lookup === kept.keys.lookup
+  }
+
+  it('DMs the paired, lists the rest once, and keeps no code', async () => {
+    const result = await h.service.sendInvites()
     if (!result.ok) throw new Error(result.message)
-    // Miller by Discord (after the bot's one gateway connection); Jones has no Discord account; the dead get none.
-    expect(result.sent).toEqual(['PO2 Miller'])
-    expect(result.handOver.map((h) => [h.name, h.reason])).toEqual([['Jones', 'no Discord account matched on the roster']])
-    expect(result.message).toContain('Published')
+    // Miller by Discord (after the bot's one gateway connection); Ruiz has no Discord account; Dunn plays in no team.
+    expect(result.sent).toEqual(['Miller'])
+    expect(result.handOver.map((x) => [x.name, x.reason])).toEqual([['Ruiz', 'no Discord account matched on the roster']])
     expect(dms).toHaveLength(1)
-    expect(dms[0]).toMatchObject({ to: '100000000000000001', content: expect.stringContaining('[Team Boards](https://me.github.io/team-boards/)') })
+    expect(dms[0]).toMatchObject({ to: MILLER_DISCORD, content: expect.stringContaining('[Team Boards](https://me.github.io/team-boards/)') })
+    expect(h.service.view().people.find((p) => p.id === DUNN)!.issuedAt).toBeUndefined()
 
-    // The code in the DM opens Miller's board on the site just published.
+    // The code in the DM, and the one handed over, are the ones the app now knows each by.
     const code = dms[0]!.content.match(/`([0-9A-Z-]{14})`/)![1]!
-    const files = gh.files()
-    const opened = await openSite(code, async (p) => files[p])
-    expect(opened).toMatchObject({ ok: true, board: { team: { name: 'JSAR' } } })
     const handed = result.handOver[0]!.code
-    expect(await openSite(handed, async (p) => files[p])).toMatchObject({ ok: true })
+    expect(handed).toMatch(/^[0-9A-Z]{4}-[0-9A-Z]{4}-[0-9A-Z]{4}$/)
+    expect(result.handOver[0]!.text).toContain(handed)
+    expect(await opens(code, MILLER)).toBe(true)
+    expect(await opens(handed, RUIZ)).toBe(true)
+    expect(await opens(handed, MILLER)).toBe(false)
 
-    // No code is kept anywhere in the campaign file, and no Discord account either.
-    for (const file of readdirSync(join(dir, 'campaigns'))) {
-      const bytes = readFileSync(join(dir, 'campaigns', file)).toString('latin1')
-      expect(bytes).not.toContain(code)
-      expect(bytes).not.toContain(handed)
-      expect(bytes).not.toContain('100000000000000001')
+    // No code is kept anywhere: not in a campaign file, not in the app's store. Nor is a Discord account in a campaign.
+    const files = [...readdirSync(join(h.dir, 'campaigns')).map((f) => join(h.dir, 'campaigns', f)), join(h.dir, 'players.sqlite')].filter((f) => existsSync(f))
+    expect(files.length).toBeGreaterThan(1)
+    for (const file of files) {
+      const bytes = readFileSync(file).toString('latin1')
+      for (const c of [code, handed]) {
+        expect(bytes).not.toContain(c)
+        expect(bytes).not.toContain(c.replace(/-/g, ''))
+      }
+      if (file.includes('campaigns')) expect(bytes).not.toContain(MILLER_DISCORD)
     }
-    // Everyone has a code now: only Send new invites to everyone makes more.
-    expect(await service.sendInvites(id)).toEqual({ ok: false, message: expect.stringContaining('Everyone already has a code') })
-    const again = await service.sendInvites(id, true)
-    expect(again).toMatchObject({ ok: true, sent: ['PO2 Miller'] })
+
+    // Everyone has a code now: only Send new invites to everyone makes more. The bot connected to the gateway once.
+    expect(await h.service.sendInvites()).toEqual({ ok: false, message: expect.stringContaining('Everyone already has a code') })
+    const again = await h.service.sendInvites(true)
+    expect(again).toMatchObject({ ok: true, sent: ['Miller'] })
     expect(dms).toHaveLength(2)
+    expect(sockets).toBe(1)
+    // The new code replaced the old one.
+    expect(await opens(code, MILLER)).toBe(false)
   })
 
   it('sends one player a new invite, and leaves everyone else’s code alone', async () => {
-    await service.sendInvites(id)
-    const before = service.view(id)!.people.map((p) => [p.name, p.issuedAt])
-    const jonesBefore = before.find(([n]) => n === 'Jones')![1]
-    const one = await service.sendInvites(id, true, new Date(Date.now() + 60_000), 1)
+    await h.service.sendInvites()
+    const before = h.service.view().people
+    const one = await h.service.sendInvites(true, new Date(Date.now() + 60_000), MILLER)
     if (!one.ok) throw new Error(one.message)
-    expect(one.sent).toEqual(['PO2 Miller'])
+    expect(one.sent).toEqual(['Miller'])
     expect(one.handOver).toEqual([])
-    const after = service.view(id)!.people
-    expect(after.find((p) => p.name === 'Jones')!.issuedAt).toBe(jonesBefore)
-    expect(after.find((p) => p.name === 'PO2 Miller')!.issuedAt).not.toBe(before.find(([n]) => n === 'PO2 Miller')![1])
-    // The dead get no invite.
-    expect(await service.sendInvites(id, true, new Date(), 3)).toEqual({ ok: false, message: expect.stringContaining('cannot play (KIA)') })
+    const after = h.service.view().people
+    expect(after.find((p) => p.id === RUIZ)!.issuedAt).toBe(before.find((p) => p.id === RUIZ)!.issuedAt)
+    expect(after.find((p) => p.id === MILLER)!.issuedAt).not.toBe(before.find((p) => p.id === MILLER)!.issuedAt)
   })
 
-  it('never pairs one Discord account with two players', () => {
-    const jones = roster.roster().members.find((m) => m.name === 'Jones')!
-    expect(roster.matchDiscord({ [jones.id]: { id: '100000000000000001', username: 'miller68' } })).toEqual({ ok: false, message: 'miller68 is already Miller on the roster.' })
+  it('invites only those who play: in the group and in an active roster team', async () => {
+    expect(await h.service.sendInvites(true, new Date(), DUNN)).toEqual({ ok: false, message: 'Dunn is not in an active roster team.' })
+    expect(await h.service.sendInvites(true, new Date(), '0000000000000000')).toEqual({ ok: false, message: 'That player is not on the roster.' })
+    // Bravo stood down: Ruiz no longer plays. Miller leaves the group.
+    h.roster.teams.splice(1, 1, rosterTeam(h.roster.teams[1]!.id, 'Bravo Squad', false))
+    expect(await h.service.sendInvites(true, new Date(), RUIZ)).toEqual({ ok: false, message: 'Ruiz is not in an active roster team.' })
+    h.roster.members.push(rosterMember('4000000000000004', 'Gone', h.roster.teams[0]!.id, { inGroup: false }))
+    expect(await h.service.sendInvites(true, new Date(), '4000000000000004')).toEqual({ ok: false, message: 'That player is not on the roster.' })
+    const result = await h.service.sendInvites()
+    expect(result).toMatchObject({ ok: true, sent: ['Miller'], handOver: [] })
+    h.roster.members.find((m) => m.id === MILLER)!.team = null
+    expect(await h.service.sendInvites(true)).toEqual({ ok: false, message: 'No one on the roster is in an active team yet.' })
+  })
+
+  it('hands every invite over when the app has no bot token', async () => {
+    h.remake({ discordBotStore: plainKeyStore(join(h.dir, 'discord', 'none.bin')), discordFetch: async () => ({ status: 500, json: async () => ({}) }) })
+    const result = await h.service.sendInvites()
+    expect(result).toMatchObject({ ok: true, sent: [] })
+    if (!result.ok) return
+    expect(result.handOver.map((x) => [x.name, x.reason])).toEqual([
+      ['Miller', 'the app has no Discord bot token'],
+      ['Ruiz', 'no Discord account matched on the roster']
+    ])
+    expect(dms).toEqual([])
   })
 })

@@ -1,19 +1,11 @@
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
-import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
-import worker, { type InboxKv } from '../worker/index.js'
+import worker, { type InboxKv, type ReceiptPost } from '../worker/index.js'
 import workerSource from '../worker/index.js?raw'
-import { KeyStore } from '../src/main/ai/keyStore'
 import type { CfFetch } from '../src/main/cloudflare'
-import { MissionService } from '../src/main/missionService'
-import { missionIo } from '../src/main/missions'
-import { PlayerAccessService } from '../src/main/playerAccess'
 import { TASK_NAME, TaskScheduler, type Run } from '../src/main/schedule'
-import { CampaignStore } from '../src/main/storage/campaignStore'
-import { MapStore } from '../src/main/storage/mapStore'
-import { WorldStore } from '../src/main/storage/worldStore'
 import { FakeGitHub } from './fakeGitHub'
+import { MILLER, plainKeyStore, siteHarness, type SiteHarness } from './siteHarness'
 
 class MemoryKv implements InboxKv {
   readonly data = new Map<string, { value: string; metadata?: Record<string, string> }>()
@@ -33,15 +25,20 @@ class MemoryKv implements InboxKv {
 }
 
 const hex = (bytes: ArrayBuffer) => [...new Uint8Array(bytes)].map((b) => b.toString(16).padStart(2, '0')).join('')
-const ALPHA = '900000000000000001'
-const BRAVO = '900000000000000002'
+const CHANNEL = '900000000000000001'
+const SITE = 'https://me.github.io/team-boards/'
+// The Worker never posts anywhere in these tests: a receipt would go here.
+const noPost: ReceiptPost = async () => {
+  throw new Error('no Discord in this test')
+}
 
 describe('slash commands, answered by the inbox', () => {
   let keys: CryptoKeyPair
   let publicKey: string
   let kv: MemoryKv
   const env = () => ({ INBOX: kv, INBOX_KEY: 'secret-key' })
-  const call = (path: string, body: string, headers: Record<string, string> = {}) => worker.fetch(new Request(`https://rwbm-x.me.workers.dev${path}`, { method: 'POST', body, headers }), env())
+  const call = (path: string, body: string, headers: Record<string, string> = {}) => worker.fetch(new Request(`https://rwbm-x.me.workers.dev${path}`, { method: 'POST', body, headers }), env(), undefined, noPost)
+  const configure = (config: object) => call('/config', JSON.stringify(config), { Authorization: 'Bearer secret-key' })
   // A request as Discord sends it: Ed25519 over the timestamp and the raw body.
   const discord = async (interaction: object, tamper = false) => {
     const body = JSON.stringify(interaction)
@@ -49,7 +46,7 @@ describe('slash commands, answered by the inbox', () => {
     const sig = hex(await crypto.subtle.sign('Ed25519', keys.privateKey, new TextEncoder().encode(timestamp + body)))
     return call('/interactions', tamper ? body.replace('}', ',"x":1}') : body, { 'X-Signature-Ed25519': sig, 'X-Signature-Timestamp': timestamp })
   }
-  const command = async (name: string, channel: string) => ((await (await discord({ type: 2, data: { name }, channel_id: channel })).json()) as { type: number; data: { content: string; flags: number } })
+  const command = async (name: string, channel = CHANNEL) => (await (await discord({ type: 2, data: { name }, channel_id: channel })).json()) as { type: number; data: { content: string; flags: number } }
 
   beforeEach(async () => {
     kv = new MemoryKv()
@@ -60,7 +57,7 @@ describe('slash commands, answered by the inbox', () => {
   it('refuses anything Discord did not sign, and answers its PING', async () => {
     // Before the app gives it the key, nothing is accepted.
     expect((await discord({ type: 1 })).status).toBe(401)
-    await call('/config', JSON.stringify({ receipts: {}, discordKey: publicKey }), { Authorization: 'Bearer secret-key' })
+    await configure({ lookups: {}, discordKey: publicKey })
     expect(await (await discord({ type: 1 })).json()).toEqual({ type: 1 })
     expect((await discord({ type: 1 }, true)).status).toBe(401)
     expect((await call('/interactions', JSON.stringify({ type: 1 }))).status).toBe(401)
@@ -68,33 +65,54 @@ describe('slash commands, answered by the inbox', () => {
     expect((await call('/config', JSON.stringify({ discordKey: '0'.repeat(64) }))).status).toBe(401)
   })
 
-  it('tells each team its own business only, privately', async () => {
-    await call(
-      '/config',
-      JSON.stringify({ receipts: {}, discordKey: publicKey, lookups: { L1: 'Alpha Squad', L2: 'Bravo Squad' }, channels: { [ALPHA]: 'Alpha Squad', [BRAVO]: 'Bravo Squad' }, site: 'https://me.github.io/team-boards/', publishedAt: '2026-11-24T18:30:00.000Z' }),
-      { Authorization: 'Bearer secret-key' }
-    )
-    for (const lookup of ['L1', 'L1', 'L2']) await call('/submit', JSON.stringify({ id: crypto.randomUUID(), sig: 's', kind: 'spot', lookup, payload: { activity: 'SECRET' } }))
-    const alpha = await command('status', ALPHA)
-    expect(alpha).toEqual({ type: 4, data: { content: `Alpha Squad: 2 reports waiting for the Game Master's app to take in. The boards were last published <t:${Date.parse('2026-11-24T18:30:00.000Z') / 1000}:R>.`, flags: 64, allowed_mentions: { parse: [] } } })
-    expect((await command('status', BRAVO)).data.content).toMatch(/^Bravo Squad: 1 report waiting/)
-    // A channel that is no team's learns no team's numbers.
-    expect((await command('status', '900000000000000099')).data.content).toBe("Ask in your team's channel. [Team Boards](https://me.github.io/team-boards/)")
-    expect((await command('board', ALPHA)).data.content).toBe("Open [Alpha Squad's board](https://me.github.io/team-boards/) and sign in with your own code.")
-    expect((await command('spotrep', BRAVO)).data.content).toContain('[Send a spot report](https://me.github.io/team-boards/#spot)')
-    for (const name of ['status', 'board', 'spotrep']) expect(JSON.stringify(await command(name, ALPHA))).not.toContain('SECRET')
+  it('answers privately, with the site and what waits, never what a report says', async () => {
+    await configure({ lookups: {}, discordKey: publicKey })
+    expect((await command('board')).data).toMatchObject({ content: 'The Game Master has not published the team boards yet.', flags: 64 })
+    await configure({
+      lookups: { L1: { name: 'PO2 Miller', team: 'Alpha Squad' }, L2: { name: 'PO3 Ruiz', team: 'Bravo Squad' } },
+      discordKey: publicKey,
+      campaigns: { abc123: 'Game Warden', 'Not A Key': 'dropped' },
+      site: SITE,
+      publishedAt: '2026-11-24T18:30:00.000Z'
+    })
+    for (const lookup of ['L1', 'L1', 'L2']) expect((await call('/submit', JSON.stringify({ id: crypto.randomUUID(), sig: 's', kind: 'spot', campaign: 'abc123', lookup, payload: { activity: 'SECRET' } }))).status).toBe(200)
+    // A code the app has not told it of is refused and not counted; signing in to write is not a report.
+    expect((await call('/submit', JSON.stringify({ id: crypto.randomUUID(), sig: 's', kind: 'spot', lookup: 'L9', payload: { activity: 'SECRET' } }))).status).toBe(403)
+    await call('/submit', JSON.stringify({ id: crypto.randomUUID(), sig: 's', kind: 'opened', lookup: 'L2', payload: {} }))
+    const status = await command('status')
+    expect(status).toEqual({
+      type: 4,
+      data: {
+        content: `3 reports waiting for the Game Master's app to take in. The boards were last published <t:${Date.parse('2026-11-24T18:30:00.000Z') / 1000}:R>. On the site: Game Warden.`,
+        flags: 64,
+        allowed_mentions: { parse: [] }
+      }
+    })
+    // One channel for the group: any channel gets the same answer.
+    expect((await command('status', '900000000000000099')).data.content).toBe(status.data.content)
+    expect((await command('board')).data.content).toBe(`Read the [Team Boards](${SITE}): every campaign, open to everyone in the group. Sign in to write with your own code.`)
+    expect((await command('spotrep')).data.content).toContain(`[Send a spot report](${SITE})`)
+    expect((await command('nonsense')).data.content).toBe('That command is not one of ours.')
+    for (const name of ['status', 'board', 'spotrep', 'me']) {
+      const answer = JSON.stringify(await command(name))
+      expect(answer).not.toContain('SECRET')
+      expect(answer).not.toContain('PO2 Miller')
+      expect(answer).not.toContain('dropped')
+    }
   })
 
   it('answers /me with the asker’s own line only, privately', async () => {
-    const MILLER = '300000000000000001'
-    await call('/config', JSON.stringify({ receipts: {}, discordKey: publicKey, site: 'https://me.github.io/team-boards/', me: { [MILLER]: '**PO2 Miller**, Alpha Squad. 3 missions.', 'not-an-id': 'dropped' } }), { Authorization: 'Bearer secret-key' })
-    const ask = async (user: object) => ((await (await discord({ type: 2, data: { name: 'me' }, channel_id: ALPHA, ...user })).json()) as { data: { content: string; flags: number } })
-    const own = await ask({ member: { user: { id: MILLER } } })
-    expect(own.data).toMatchObject({ content: '**PO2 Miller**, Alpha Squad. 3 missions. [Your page](https://me.github.io/team-boards/#people)', flags: 64 })
+    const PAIRED = '300000000000000001'
+    await configure({ lookups: {}, discordKey: publicKey, site: SITE, me: { [PAIRED]: '**PO2 Miller**, Alpha Squad. 3 missions.', 'not-an-id': 'dropped' } })
+    const ask = async (user: object) => ((await (await discord({ type: 2, data: { name: 'me' }, channel_id: CHANNEL, ...user })).json()) as { data: { content: string; flags: number } })
+    const own = await ask({ member: { user: { id: PAIRED } } })
+    expect(own.data).toMatchObject({ content: `**PO2 Miller**, Alpha Squad. 3 missions. [Team Boards](${SITE})`, flags: 64 })
     // In a DM Discord sends the user on its own.
-    expect((await ask({ user: { id: MILLER } })).data.content).toContain('PO2 Miller')
+    expect((await ask({ user: { id: PAIRED } })).data.content).toContain('PO2 Miller')
     // Someone not paired learns nothing of anyone else.
-    expect((await ask({ member: { user: { id: '300000000000000002' } } })).data.content).toMatch(/^The Game Master has not paired your Discord account/)
+    const stranger = (await ask({ member: { user: { id: '300000000000000002' } } })).data.content
+    expect(stranger).toMatch(/^The Game Master has not paired your Discord account/)
+    expect(stranger).not.toContain('Miller')
   })
 })
 
@@ -112,97 +130,100 @@ describe('the app’s side of Discord and the scheduled run', () => {
   const APP = '111111111111111111'
   const KEY = 'ab'.repeat(32)
   const BOT = 'MTEx.' + 'b'.repeat(60)
-  let dir: string
-  let campaigns: CampaignStore
-  let world: WorldStore
-  let service: PlayerAccessService
+  let h: SiteHarness
   let gh: FakeGitHub
   let kv: MemoryKv
   let id: string
   let calls: { method: string; url: string; auth?: string; body?: string }[]
   let registerStatus: number
 
-  const store = (file: string) => new KeyStore(join(dir, file), { isAvailable: () => true, encrypt: (plain) => Buffer.from(plain), decrypt: (b) => b.toString() })
-
   beforeEach(() => {
-    dir = mkdtempSync(join(tmpdir(), 'rwbm-commands-'))
-    campaigns = new CampaignStore(join(dir, 'campaigns'))
-    world = new WorldStore(campaigns)
-    const maps = new MapStore(join(dir, 'maps'))
-    const missions = new MissionService(campaigns, world, maps, missionIo(join(dir, 'snapshots')))
+    h = siteHarness()
     gh = new FakeGitHub()
     kv = new MemoryKv()
     calls = []
     registerStatus = 200
-    const webDir = join(dir, 'web')
-    mkdirSync(webDir)
-    writeFileSync(join(webDir, 'index.html'), '<title>Team Board</title>')
-    service = new PlayerAccessService(campaigns, maps, missions, () => true, {
-      webDir,
-      tokenStore: store('gh.bin'),
-      cfTokenStore: store('cf.bin'),
-      discordBotStore: store('bot.bin'),
+    h.remake({
+      cfTokenStore: plainKeyStore(join(h.dir, 'cloudflare', 'token.bin')),
+      discordBotStore: plainKeyStore(join(h.dir, 'discord', 'bot.bin')),
       workerSource,
       fetch: gh.fetch,
       cfFetch: fakeCloudflare(),
       inboxFetch: async (url, init = {}) => {
-        const key = (JSON.parse(campaigns.withDb(id, (db) => (db.prepare("SELECT value FROM setting WHERE key = 'players:inbox'").get() as { value: string }).value)) as { key: string }).key
-        const response = await worker.fetch(new Request(url, { method: init.method ?? 'GET', headers: init.headers ?? {}, ...(init.body ? { body: init.body } : {}) }), { INBOX: kv, INBOX_KEY: key })
+        const response = await worker.fetch(new Request(url, { method: init.method ?? 'GET', headers: init.headers ?? {}, ...(init.body ? { body: init.body } : {}) }), { INBOX: kv, INBOX_KEY: h.site.setup().inbox!.key }, undefined, noPost)
         return { status: response.status, json: () => response.json() }
       },
       discordFetch: async (url, init) => {
         calls.push({ method: init.method, url, ...(init.headers.Authorization ? { auth: init.headers.Authorization } : {}), ...(init.body ? { body: String(init.body) } : {}) })
-        if (init.method === 'GET') return { status: 200, json: async () => ({ channel_id: ALPHA, guild_id: '800000000000000001' }) }
+        if (init.method === 'GET') return { status: 200, json: async () => ({ channel_id: CHANNEL, guild_id: '800000000000000001' }) }
         if (init.method === 'PUT') return { status: registerStatus, json: async () => ({}) }
         return { status: 204, json: async () => ({}) }
       },
-      iterations: 1000
+      openSocket: () => {
+        throw new Error('no gateway in this test')
+      }
     })
-    id = campaigns.create({ name: 'Game Warden', profileId: 'seal', aggressorId: 'vc', maps: ['rtbf_tien_giang'] }).id
-    world.apply(id, { op: 'create', table: 'team', values: { name: 'Alpha Squad', status: 'active' } }, { actor: 'human' })
-    world.apply(id, { op: 'create', table: 'person', values: { name: 'Miller', rank: 'PO2', team: 1, status: 'active' } }, { actor: 'human' })
-    service.setToken(id, gh.token)
-    service.setRepo(id, 'me/team-boards')
+    id = h.campaign()
+    h.service.setToken(gh.token)
+    h.service.setRepo('me/team-boards')
   })
-  afterEach(() => rmSync(dir, { recursive: true, force: true }))
+  afterEach(() => h.done())
 
-  it('registers the commands on the team’s server and gives the inbox the key and the channels', async () => {
-    expect(await service.setupCommands(id, { appId: APP, publicKey: KEY, botToken: BOT })).toEqual({ ok: false, message: expect.stringContaining('Set up the inbox first') })
-    service.setCloudflareToken(id, 'cf-token-0000000000000000000000000000')
-    await service.setupInbox(id)
-    await service.issue(id, 1)
-    expect(await service.setupCommands(id, { appId: APP, publicKey: KEY, botToken: BOT })).toEqual({ ok: false, message: expect.stringContaining('Save a team’s webhook first') })
-    await service.setWebhook(id, 1, HOOK)
-    expect(await service.setupCommands(id, { appId: 'abc', publicKey: KEY, botToken: BOT })).toMatchObject({ ok: false, message: expect.stringContaining('Application ID') })
-    expect(await service.setupCommands(id, { appId: APP, publicKey: 'xyz', botToken: BOT })).toMatchObject({ ok: false, message: expect.stringContaining('Public Key') })
+  const config = () => JSON.parse(kv.data.get('config:receipts')!.value) as Record<string, unknown>
+
+  it('registers the commands on the channel’s server and gives the inbox the key, the codes and the campaigns', async () => {
+    const given = { appId: APP, publicKey: KEY, botToken: BOT }
+    expect(await h.service.setupCommands({ ...given, appId: 'abc' })).toMatchObject({ ok: false, message: expect.stringContaining('Application ID') })
+    expect(await h.service.setupCommands({ ...given, publicKey: 'xyz' })).toMatchObject({ ok: false, message: expect.stringContaining('Public Key') })
+    expect(await h.service.setupCommands(given)).toEqual({ ok: false, message: expect.stringContaining('Set up the inbox first') })
+    expect(h.service.setCloudflareToken('cf-token-0000000000000000000000000000')).toMatchObject({ ok: true })
+    expect(await h.service.setupInbox()).toMatchObject({ ok: true, message: expect.stringContaining('https://rwbm-') })
+    await h.service.issue(MILLER)
+    expect(await h.service.setupCommands({ ...given, botToken: '' })).toEqual({ ok: false, message: expect.stringContaining('Paste the bot token') })
+    expect(await h.service.setupCommands(given)).toEqual({ ok: false, message: expect.stringContaining('Save the channel’s webhook first') })
+    expect(await h.service.setWebhook(HOOK)).toMatchObject({ ok: true })
     registerStatus = 403
-    expect(await service.setupCommands(id, { appId: APP, publicKey: KEY, botToken: BOT })).toMatchObject({ ok: false, message: expect.stringContaining('install link') })
+    expect(await h.service.setupCommands(given)).toMatchObject({ ok: false, message: expect.stringContaining('install link') })
     registerStatus = 200
     // The bot token was kept from the last try: it need not be pasted again.
-    const done = await service.setupCommands(id, { appId: APP, publicKey: KEY, botToken: '' })
-    expect(done).toMatchObject({ ok: true, message: expect.stringContaining('/interactions'), view: { discord: { commands: { appId: APP, endpoint: expect.stringMatching(/workers\.dev\/interactions$/), install: expect.stringContaining(`client_id=${APP}`) }, hasBotToken: true } } })
+    const done = await h.service.setupCommands({ ...given, botToken: '' })
+    expect(done).toMatchObject({
+      ok: true,
+      message: expect.stringContaining('/interactions'),
+      view: { discord: { commands: { appId: APP, endpoint: expect.stringMatching(/workers\.dev\/interactions$/), install: expect.stringContaining(`client_id=${APP}`) }, hasBotToken: true } }
+    })
     const put = calls.filter((c) => c.method === 'PUT').at(-1)!
     expect(put).toMatchObject({ url: `https://discord.com/api/v10/applications/${APP}/guilds/800000000000000001/commands`, auth: `Bot ${BOT}` })
     expect((JSON.parse(put.body!) as { name: string }[]).map((c) => c.name)).toEqual(['board', 'status', 'spotrep', 'me'])
-    const config = JSON.parse(kv.data.get('config:receipts')!.value) as Record<string, unknown>
-    expect(config).toMatchObject({ discordKey: KEY, channels: { [ALPHA]: 'Alpha Squad' }, site: 'https://me.github.io/team-boards/' })
-    expect(Object.values(config.lookups as object)).toEqual(['Alpha Squad'])
+    // The inbox knows the key, the site, the campaigns shown, who holds a code (name and team, never a signing key) and
+    // the channel for receipts.
+    const key = h.site.shown().find((c) => c.id === id)!.key
+    expect(config()).toMatchObject({ discordKey: KEY, site: SITE, campaigns: { [key]: 'Game Warden' }, hook: HOOK })
+    expect(Object.values(config().lookups as object)).toEqual([{ name: 'Miller', team: 'Alpha Squad' }])
+    const codes = JSON.parse(h.store.get('site:codes')!) as { keys: { lookup: string; signKey: string } }[]
+    expect(Object.keys(config().lookups as object)).toEqual([codes[0]!.keys.lookup])
+    expect(JSON.stringify(config())).not.toContain(codes[0]!.keys.signKey)
     // A Publish tells the inbox when, for /status.
-    await service.publish(id)
-    expect((JSON.parse(kv.data.get('config:receipts')!.value) as { publishedAt?: string }).publishedAt).toMatch(/^20\d\d-/)
-    // The bot token is the app's, never in the campaign file.
-    const settings = campaigns.withDb(id, (db) => (db.prepare('SELECT value FROM setting').all() as { value: string }[]).map((r) => r.value).join(' '))
+    expect(config().publishedAt).toBeUndefined()
+    expect(await h.service.publish()).toMatchObject({ ok: true })
+    expect(config().publishedAt).toMatch(/^20\d\d-/)
+    // Revoking a code tells the inbox at once.
+    await h.service.revoke(MILLER)
+    expect(config().lookups).toEqual({})
+    // The bot token is the app's, never in the campaign file or the app's store.
+    const settings = h.campaigns.withDb(id, (db) => (db.prepare('SELECT value FROM setting').all() as { value: string }[]).map((r) => r.value).join(' '))
     expect(settings).not.toContain(BOT)
+    expect(h.store.get('site:setup')).not.toContain(BOT)
   })
 
   it('publishes in one go on a scheduled run, without waiting for changes to settle', async () => {
-    await service.publish(id)
-    expect(await service.scheduledRun(new Date(Date.now() + 10 * 60_000))).toEqual([])
-    world.apply(id, { op: 'create', table: 'person', values: { name: 'Jones', rank: 'PO3', team: 1, status: 'active' } }, { actor: 'human' })
+    await h.service.publish()
+    expect(await h.service.scheduledRun(new Date(Date.now() + 10 * 60_000))).toBe(false)
+    h.world.apply(id, { op: 'create', table: 'person', values: { name: 'Jones', rank: 'PO3', team: 1, status: 'active' } }, { actor: 'human' })
     // Too soon after the last Publish: left for the next run.
-    expect(await service.scheduledRun(new Date(Date.now() + 60_000))).toEqual([])
-    expect(await service.scheduledRun(new Date(Date.now() + 10 * 60_000))).toEqual([id])
-    expect(service.view(id)!.lastPublish).toMatchObject({ ok: true, automatic: true, version: 2 })
+    expect(await h.service.scheduledRun(new Date(Date.now() + 60_000))).toBe(false)
+    expect(await h.service.scheduledRun(new Date(Date.now() + 10 * 60_000))).toBe(true)
+    expect(h.service.view().lastPublish).toMatchObject({ ok: true, automatic: true, version: 2 })
   })
 })
 

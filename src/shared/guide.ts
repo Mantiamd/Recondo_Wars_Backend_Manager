@@ -63,8 +63,8 @@ export interface GuideInput {
   flow: 'tasking' | 'leads'
   item: string
   order: string
-  // Player Access: the team boards on the web, once publishing is set up (repository and token). auto: the app
-  // publishes on its own; upToDate: nothing players would see has changed since the last Publish.
+  // Player Access: the team boards on the web, once publishing is set up (repository and token) and the campaign is
+  // shown on the site. auto: the app publishes on its own; upToDate: nothing players would see has changed since the last Publish.
   boards?: { configured: boolean; upToDate: boolean; auto: boolean }
   // The worst line of the Connections card (connections.ts): red adds a step pointing at the Dashboard's card.
   connections?: 'ok' | 'warn' | 'bad'

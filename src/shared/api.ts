@@ -21,7 +21,7 @@ import type { MapImportResult, MapLayers, MapProbe, MapResult, MapSummary, NewMa
 import type { Point } from './mapSearch'
 import type { ResultSummary } from './rw2/exportDocument'
 import type { Issue } from './rw2/issues'
-import type { BoardsStatus, CloudflareStatus, CloudflareTokenResult, CollectResult, DiscordResult, GitHubStatus, GitHubTokenResult, PlayerAccessResult, PlayerAccessView, PlayerDebriefsView, PreviewSiteResult, PublishResult, ScheduleStatus, InvitesResult, SetupSource, TakeOverResult } from './playerAccess'
+import type { BoardsStatus, CloudflareStatus, CloudflareTokenResult, CollectResult, DiscordResult, GitHubStatus, GitHubTokenResult, PlayerAccessResult, PlayerAccessView, PlayerDebriefsView, PublishResult, ScheduleStatus, InvitesResult } from './playerAccess'
 import type { NewMapString, NewPinnedNote, NewStroke, PinnedNoteChange, TocMapResult, TocMapView, TocStringResult, TocStrokeResult } from './tocMap'
 
 export type CampaignResult = { ok: true; campaign: CampaignSummary } | { ok: false; message: string }
@@ -306,48 +306,46 @@ export interface RwbmApi {
   routeOnMap: (worldName: string, from: Point, to: Point, mode: RouteMode) => Promise<RouteResult>
   addMapPlace: (worldName: string, place: NewMapPlace) => Promise<MapResult>
   removeMapPlace: (worldName: string, id: number) => Promise<MapResult>
-  // Player Access (shared/playerAccess.ts): who holds a code. Issuing and revoking work only in Dev mode; a code
-  // just issued is in that one result and never again.
-  playerAccess: (campaignId: string) => Promise<PlayerAccessView | undefined>
-  issuePlayerCode: (campaignId: string, person: number) => Promise<PlayerAccessResult>
-  revokePlayerCode: (campaignId: string, person: number) => Promise<PlayerAccessResult>
-  // Every team's board, encrypted exactly as a Publish would make it, for trying a code on this PC.
-  previewBoards: (campaignId: string) => Promise<PreviewSiteResult>
+  // Player Access, the open boards (docs/OPEN_BOARDS_PROPOSAL.md): the app's, not a campaign's. Who holds a code (one
+  // per roster member); a code just issued is in that one result and never again.
+  playerAccess: () => Promise<PlayerAccessView | undefined>
+  issuePlayerCode: (member: string) => Promise<PlayerAccessResult>
+  revokePlayerCode: (member: string) => Promise<PlayerAccessResult>
   // Publishing to GitHub Pages. The token is the app's and never comes back to the window, only whether there is
-  // one. Setting it, the repository and publishing work only in Dev mode. checkPublishing only reads.
+  // one. checkPublishing only reads.
   githubStatus: () => Promise<GitHubStatus>
-  setGithubToken: (campaignId: string, token: string | null) => Promise<GitHubTokenResult>
-  setPublishRepo: (campaignId: string, repo: string) => Promise<PlayerAccessResult>
-  checkPublishing: (campaignId: string) => Promise<PublishResult>
-  publishBoards: (campaignId: string, overwrite?: boolean) => Promise<PublishResult>
-  // Whether publishing is set up and the boards are up to date; for the Dashboard and the guide, in either mode.
-  boardsStatus: (campaignId: string) => Promise<BoardsStatus | undefined>
-  setAutoPublish: (campaignId: string, on: boolean) => Promise<{ ok: true; status: BoardsStatus } | { ok: false; message: string }>
+  setGithubToken: (token: string | null) => Promise<GitHubTokenResult>
+  setPublishRepo: (repo: string) => Promise<PlayerAccessResult>
+  checkPublishing: () => Promise<PublishResult>
+  publishBoards: (overwrite?: boolean) => Promise<PublishResult>
+  // Whether publishing is set up and the site is up to date; given a campaign, also whether it is shown. Either mode.
+  boardsStatus: (campaignId?: string) => Promise<BoardsStatus | undefined>
+  setAutoPublish: (on: boolean) => Promise<{ ok: true; status: BoardsStatus } | { ok: false; message: string }>
   // The players' inbox (a Cloudflare Worker): the app's Cloudflare token (never sent back, only whether there is
-  // one), setting the inbox up, and collecting it now. Dev mode only.
+  // one), setting the inbox up, and collecting it now.
   cloudflareStatus: () => Promise<CloudflareStatus>
-  setCloudflareToken: (campaignId: string, token: string | null) => Promise<CloudflareTokenResult>
-  setupInbox: (campaignId: string) => Promise<PublishResult>
-  collectInbox: (campaignId: string) => Promise<CollectResult>
-  setWebhook: (campaignId: string, team: number, url: string | null) => Promise<DiscordResult>
-  testWebhook: (campaignId: string, team: number) => Promise<DiscordResult>
-  // The team's order, as its board shows it, posted to its channel (Dev mode).
+  setCloudflareToken: (token: string | null) => Promise<CloudflareTokenResult>
+  setupInbox: () => Promise<PublishResult>
+  collectInbox: () => Promise<CollectResult>
+  // The group's Discord channel.
+  setWebhook: (url: string | null) => Promise<DiscordResult>
+  testWebhook: () => Promise<DiscordResult>
+  // A team's order, as its board shows it, posted to the group's channel (the campaign in Dev mode).
   postOrder: (campaignId: string, team: number) => Promise<DiscordResult>
-  // The open boards' setup, kept once for the app (docs/OPEN_BOARDS_PROPOSAL.md): what it holds, copying a campaign's
-  // setup into it, and whether a campaign is shown on the site.
+  // Which campaigns are shown on the site, copying an older campaign's setup into the app's, and showing or hiding one.
   siteSetup: () => Promise<OpenBoardsView | undefined>
   copySiteSetup: (campaignId: string) => Promise<OpenBoardsResult>
   setShownOnSite: (campaignId: string, on: boolean) => Promise<OpenBoardsResult>
-  setAnnounce: (campaignId: string, choice: { off?: string[]; receipts?: boolean }) => Promise<DiscordResult>
-  // The debrief answers players sent from their boards for a mission (its first cycle). Either mode.
+  setAnnounce: (choice: { off?: string[]; receipts?: boolean }) => Promise<DiscordResult>
+  // The debrief answers players sent from the site for a mission (its first cycle). Either mode.
   playerDebriefs: (campaignId: string, mission: number) => Promise<PlayerDebriefsView | undefined>
-  // Slash commands on the team's Discord server. Dev mode only.
-  setupCommands: (campaignId: string, given: { appId: string; publicKey: string; botToken: string }) => Promise<DiscordResult>
-  // The scheduled run while the app is closed: whether it is on, and turning it on or off (Dev mode).
+  // Slash commands on the group's Discord server.
+  setupCommands: (given: { appId: string; publicKey: string; botToken: string }) => Promise<DiscordResult>
+  // The scheduled run while the app is closed: whether it is on, and turning it on or off.
   schedule: () => Promise<ScheduleStatus>
-  // The Connections card: whether each part of Player Access works (connections.ts). Either mode; checking reads only.
-  connections: (campaignId: string) => Promise<ConnectionsView | undefined>
-  checkConnections: (campaignId: string) => Promise<ConnectionsView | undefined>
+  // The Connections card: whether each part of Player Access works (connections.ts). Checking reads only.
+  connections: () => Promise<ConnectionsView | undefined>
+  checkConnections: () => Promise<ConnectionsView | undefined>
   // The roster (docs/ROSTER_PROPOSAL.md): one list of teams and members for every campaign, on the main menu.
   roster: () => Promise<RosterView>
   saveRosterTeam: (team: { id?: string; name: string; notes?: string; active?: boolean }) => Promise<RosterResult>
@@ -373,16 +371,13 @@ export interface RwbmApi {
   careers: () => Promise<Record<string, import('./personnel').Career>>
   personnel: (campaignId: string) => Promise<import('./personnel').Personnel | undefined>
   // A new code for each player, sent by Discord direct message; those it cannot reach are listed once to hand over.
-  sendInvites: (campaignId: string, everyone: boolean) => Promise<InvitesResult>
+  sendInvites: (everyone: boolean) => Promise<InvitesResult>
   // The setup wizard (docs/PLAYER_ACCESS_SETUP_PROPOSAL.md section 3): its steps, the level chosen, and the Game
-  // Master saying they saw the board work (when there is no inbox to say so).
-  playerSetup: (campaignId: string) => Promise<SetupView | undefined>
-  // Moving another campaign's setup here (docs/PLAYER_ACCESS_SETUP_PROPOSAL.md 5.2).
-  setupSources: (campaignId: string) => Promise<SetupSource[]>
-  takeOverSetup: (campaignId: string, from: string) => Promise<TakeOverResult>
-  setSetupLevel: (campaignId: string, level: SetupLevel) => Promise<SetupView | { ok: false; message: string }>
-  confirmSeen: (campaignId: string) => Promise<SetupView | { ok: false; message: string }>
-  // One person's new invite (a new code), by Discord direct message or to hand over.
-  sendInvite: (campaignId: string, person: number) => Promise<InvitesResult>
-  setSchedule: (campaignId: string, on: boolean) => Promise<{ ok: true; message: string; schedule: ScheduleStatus } | { ok: false; message: string }>
+  // Master saying they saw the site work (when there is no inbox to say so).
+  playerSetup: () => Promise<SetupView | undefined>
+  setSetupLevel: (level: SetupLevel) => Promise<SetupView | { ok: false; message: string }>
+  confirmSeen: () => Promise<SetupView | { ok: false; message: string }>
+  // One player's new invite (a new code), by Discord direct message or to hand over.
+  sendInvite: (member: string) => Promise<InvitesResult>
+  setSchedule: (on: boolean) => Promise<{ ok: true; message: string; schedule: ScheduleStatus } | { ok: false; message: string }>
 }

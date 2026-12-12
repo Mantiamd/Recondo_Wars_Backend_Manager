@@ -1,28 +1,17 @@
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
-import { tmpdir } from 'node:os'
+import { mkdirSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
-import worker, { type InboxKv } from '../worker/index.js'
-import workerSource from '../worker/index.js?raw'
-import { KeyStore } from '../src/main/ai/keyStore'
-import type { CfFetch } from '../src/main/cloudflare'
-import { MissionService } from '../src/main/missionService'
-import { missionIo } from '../src/main/missions'
-import { PlayerAccessService } from '../src/main/playerAccess'
-import { CampaignStore } from '../src/main/storage/campaignStore'
-import { MapStore } from '../src/main/storage/mapStore'
-import { WorldStore } from '../src/main/storage/worldStore'
-import { openSite, signSubmission, type SignInKeys } from '../src/shared/boardCrypto'
+import type { SignInKeys } from '../src/shared/boardCrypto'
 import { questionsFor, type DebriefQuestion } from '../src/shared/debrief'
 import { mergeDebriefs } from '../src/shared/debriefMerge'
 import { newInstruction } from '../src/shared/mission'
-import { FakeGitHub } from './fakeGitHub'
+import { inboxRig, MILLER, rosterMember, RUIZ, ALPHA, type InboxRig } from './siteHarness'
 
 const Q = (id: string, kind: DebriefQuestion['kind']): DebriefQuestion => ({ id, section: 's', question: `Q ${id}`, kind })
 
 describe('debrief answers from several players', () => {
   const questions = [Q('notes', 'text'), Q('contact', 'choice'), Q('killed', 'counts'), Q('seen', 'sightings'), Q('alone', 'places')]
-  const player = (person: number, name: string, answers: object) => ({ person, name, at: '2026-11-24T10:00:00Z', answers: answers as never })
+  const player = (person: number, name: string, answers: object) => ({ person, member: `m${person}`, name, at: '2026-11-24T10:00:00Z', answers: answers as never })
 
   it('takes what one player answered, or all agree on, and leaves the rest to choose', () => {
     const merge = mergeDebriefs(questions, [
@@ -46,86 +35,30 @@ describe('debrief answers from several players', () => {
   })
 })
 
-class MemoryKv implements InboxKv {
-  readonly data = new Map<string, string>()
-  async put(key: string, value: string) {
-    this.data.set(key, value)
-  }
-  async get(key: string) {
-    return this.data.get(key) ?? null
-  }
-  async list({ prefix = '', limit = 1000 }: { prefix?: string; limit?: number }) {
-    const names = [...this.data.keys()].filter((k) => k.startsWith(prefix)).sort()
-    return { keys: names.slice(0, limit).map((name) => ({ name })), list_complete: names.length <= limit }
-  }
-  async delete(key: string) {
-    this.data.delete(key)
-  }
-}
-
-const fakeCloudflare = (): CfFetch => async (url, init = {}) => {
-  const path = url.replace('https://api.cloudflare.com/client/v4', '')
-  const reply = (result: unknown) => ({ status: 200, json: async () => ({ success: true, result, errors: [] }) })
-  if (path.startsWith('/accounts?')) return reply([{ id: 'acc1', name: 'My account' }])
-  if (path === '/accounts/acc1/workers/subdomain') return reply({ subdomain: 'mysub' })
-  if (path.startsWith('/accounts/acc1/storage/kv/namespaces')) return init.method === 'POST' ? reply({ id: 'ns1', title: 'x' }) : reply([])
-  return reply({})
-}
-
-describe('a debrief sent from the team board', () => {
+describe('a debrief sent from the team boards', () => {
   const MAP = 'rtbf_tien_giang'
-  let dir: string
-  let campaigns: CampaignStore
-  let world: WorldStore
-  let missions: MissionService
-  let service: PlayerAccessService
-  let gh: FakeGitHub
-  let kv: MemoryKv
+  const JONES = '4000000000000004'
+  let rig: InboxRig
   let id: string
 
-  const store = (file: string) => new KeyStore(join(dir, file), { isAvailable: () => true, encrypt: (plain) => Buffer.from(plain), decrypt: (b) => b.toString() })
   const at = (minute: number) => new Date(Date.UTC(2026, 10, 20, 12, minute))
 
   beforeEach(() => {
-    dir = mkdtempSync(join(tmpdir(), 'rwbm-debrief-'))
-    campaigns = new CampaignStore(join(dir, 'campaigns'))
-    world = new WorldStore(campaigns)
-    const maps = new MapStore(join(dir, 'maps'))
-    missions = new MissionService(campaigns, world, maps, missionIo(join(dir, 'snapshots')))
-    gh = new FakeGitHub()
-    kv = new MemoryKv()
-    const webDir = join(dir, 'web')
-    mkdirSync(webDir)
-    writeFileSync(join(webDir, 'index.html'), '<title>Team Board</title>')
-    service = new PlayerAccessService(campaigns, maps, missions, () => true, {
-      webDir,
-      tokenStore: store('gh.bin'),
-      cfTokenStore: store('cf.bin'),
-      workerSource,
-      fetch: gh.fetch,
-      cfFetch: fakeCloudflare(),
-      inboxFetch: async (url, init = {}) => {
-        const key = (JSON.parse(campaigns.withDb(id, (db) => (db.prepare("SELECT value FROM setting WHERE key = 'players:inbox'").get() as { value: string }).value)) as { key: string }).key
-        const response = await worker.fetch(new Request(url, { method: init.method ?? 'GET', headers: init.headers ?? {}, ...(init.body ? { body: init.body } : {}) }), { INBOX: kv, INBOX_KEY: key })
-        return { status: response.status, json: () => response.json() }
-      },
-      iterations: 1000
-    })
-    id = campaigns.create({ name: 'Game Warden', profileId: 'seal', aggressorId: 'vc', maps: [MAP] }).id
-    const human = { actor: 'human' as const }
-    world.apply(id, { op: 'create', table: 'team', values: { name: 'Alpha Squad', status: 'active' } }, human)
-    world.apply(id, { op: 'create', table: 'person', values: { name: 'Miller', rank: 'PO2', team: 1, status: 'active' } }, human)
-    world.apply(id, { op: 'create', table: 'person', values: { name: 'Jones', rank: 'PO3', team: 1, status: 'active' } }, human)
+    rig = inboxRig()
+    const h = rig.h
+    // Jones is in Alpha with Miller, on the roster and in the campaign.
+    h.roster.members.push(rosterMember(JONES, 'Jones', ALPHA))
+    id = h.campaign()
+    h.world.apply(id, { op: 'create', table: 'person', values: { name: 'Jones', rank: 'PO3', team: 1, status: 'active', member: JONES } }, { actor: 'app' })
   })
-  afterEach(() => rmSync(dir, { recursive: true, force: true }))
+  afterEach(() => rig.h.done())
 
-  // Alpha's mission goes out, and both players sign in to the board.
-  async function ready(): Promise<{ cycle: number; keys: SignInKeys[]; questions: DebriefQuestion[] }> {
-    service.setToken(id, gh.token)
-    service.setRepo(id, 'me/team-boards')
-    service.setCloudflareToken(id, 'cf-token-0000000000000000000000000000')
-    expect(await service.setupInbox(id)).toMatchObject({ ok: true })
-    expect(missions.setParty(id, 1, [1, 2], at(0))).toMatchObject({ ok: true })
+  // Alpha's mission goes out, and its players sign in to write.
+  async function ready(): Promise<{ cycle: number; keys: Record<string, SignInKeys>; questions: DebriefQuestion[] }> {
+    const { missions, campaigns, dir } = rig.h
+    expect(missions.setWorkingTeam(id, 1, at(0))).toMatchObject({ ok: true })
+    // Miller is person 1, Jones person 3.
+    expect(missions.setParty(id, 1, [1, 3], at(0))).toMatchObject({ ok: true })
     const folder = join(dir, `alpha.${MAP}`)
     mkdirSync(folder)
     writeFileSync(join(folder, 'mission.sqm'), '')
@@ -134,30 +67,16 @@ describe('a debrief sent from the team board', () => {
     mission.instructions.push({ ...newInstruction('destroy', mission, campaigns.assets(id)!, 'vc', 'localForce')!, label: 'Cache', grid: '0460 0880' })
     expect(missions.saveDraft(id, mission, at(1))).toMatchObject({ ok: true })
     expect(missions.issue(id, at(2))).toMatchObject({ ok: true })
-    const codes: string[] = []
-    for (const person of [1, 2]) {
-      const issued = await service.issue(id, person)
-      if (!issued.ok || !issued.code) throw new Error('no code')
-      codes.push(issued.code)
-    }
-    await service.publish(id)
-    const files = gh.files()
-    const keys: SignInKeys[] = []
-    let questions: DebriefQuestion[] = []
-    for (const code of codes) {
-      const opened = await openSite(code, async (p) => files[p])
-      if (!opened.ok) throw new Error(opened.message)
-      expect(opened.board.debrief).toMatchObject({ mission: mission.cycle, things: expect.arrayContaining([expect.objectContaining({ id: expect.any(String) })]), hows: expect.any(Array) })
-      questions = opened.board.debrief!.questions
-      keys.push(opened.keys)
-    }
-    return { cycle: mission.cycle, keys, questions }
+    const { keys } = await rig.ready([MILLER, JONES, RUIZ])
+    const boards = rig.boards(id)
+    const alpha = boards.find((b) => b.team.id === 1)!
+    expect(alpha.debrief).toMatchObject({ mission: mission.cycle, things: expect.arrayContaining([expect.objectContaining({ id: expect.any(String) })]), hows: expect.any(Array) })
+    // Bravo has no mission out, so nothing to debrief.
+    expect(boards.find((b) => b.team.id === 2)!.debrief).toBeUndefined()
+    return { cycle: mission.cycle, keys, questions: alpha.debrief!.questions }
   }
   let sent = 0
-  const send = async (keys: SignInKeys, payload: unknown) => {
-    const signed = await signSubmission(keys, { kind: 'debrief', boardVersion: 1, sentAt: new Date(Date.UTC(2026, 10, 24, 10, sent++)).toISOString(), payload })
-    await worker.fetch(new Request('https://x.workers.dev/submit', { method: 'POST', body: JSON.stringify(signed) }), { INBOX: kv, INBOX_KEY: 'unused' })
-  }
+  const send = (keys: SignInKeys, payload: unknown, team = 1, sentAt = new Date(Date.UTC(2026, 10, 24, 10, sent++)).toISOString()) => rig.send(keys, 'debrief', payload, { team, sentAt })
 
   it('waits on After Action for the mission the board has open, one set of answers per player', async () => {
     const { cycle, keys, questions } = await ready()
@@ -167,24 +86,59 @@ describe('a debrief sent from the team board', () => {
     const gmOnly = questionsFor('seal').find((q) => q.gameMasterOnly)
     if (gmOnly) expect(questions.some((q) => q.id === gmOnly.id)).toBe(false)
 
-    await send(keys[0]!, { mission: cycle, answers: { [text.id]: { text: 'First go' }, [choice.id]: { choice: choice.choices![0] }, ...(gmOnly ? { [gmOnly.id]: { text: 'not mine to say' } } : {}) } })
-    await send(keys[0]!, { mission: cycle, answers: { [text.id]: { text: 'Second go' }, [choice.id]: { choice: choice.choices![0] } } })
-    await send(keys[1]!, { mission: cycle, answers: { [choice.id]: { choice: choice.choices![1] } } })
-    // Another mission, and nothing answered.
-    await send(keys[1]!, { mission: cycle + 50, answers: { [text.id]: { text: 'x' } } })
-    await send(keys[1]!, { mission: cycle, answers: { nonsense: { text: 'x' } } })
-    expect(await service.collect(id)).toMatchObject({ ok: true, taken: 3, dropped: 2, message: '3 debriefs for After Action, 2 dropped (unsigned, repeated or not readable). From PO2 Miller (2 debriefs), PO3 Jones (1 debrief).' })
+    await send(keys[MILLER]!, { mission: cycle, answers: { [text.id]: { text: 'First go' }, [choice.id]: { choice: choice.choices![0] }, ...(gmOnly ? { [gmOnly.id]: { text: 'not mine to say' } } : {}) } })
+    await send(keys[MILLER]!, { mission: cycle, answers: { [text.id]: { text: 'Second go' }, [choice.id]: { choice: choice.choices![0] } } })
+    await send(keys[JONES]!, { mission: cycle, answers: { [choice.id]: { choice: choice.choices![1] } } })
+    // Another mission, nothing answered, and a board with no debrief open.
+    await send(keys[JONES]!, { mission: cycle + 50, answers: { [text.id]: { text: 'x' } } })
+    await send(keys[JONES]!, { mission: cycle, answers: { nonsense: { text: 'x' } } })
+    await send(keys[RUIZ]!, { mission: cycle, answers: { [text.id]: { text: 'From Bravo' } } }, 2)
+    expect(await rig.h.service.collect()).toMatchObject({
+      ok: true,
+      taken: 3,
+      dropped: 3,
+      message: '3 debriefs for After Action, 3 dropped (unsigned, repeated, for a campaign not shown, or not readable). From PO2 Miller (2 debriefs), PO3 Jones (1 debrief).'
+    })
 
-    const view = service.playerDebriefs(id, cycle)!
-    expect(view.players.map((p) => [p.name, Object.keys(p.answers).sort()]).sort(([a], [b]) => String(a).localeCompare(String(b)))).toEqual([
-      ['PO2 Miller', [choice.id, text.id].sort()],
-      ['PO3 Jones', [choice.id]]
+    const view = rig.h.service.playerDebriefs(id, cycle)!
+    expect(view.players.map((p) => [p.name, p.member, p.person, Object.keys(p.answers).sort()]).sort(([a], [b]) => String(a).localeCompare(String(b)))).toEqual([
+      ['PO2 Miller', MILLER, 1, [choice.id, text.id].sort()],
+      ['PO3 Jones', JONES, 3, [choice.id]]
     ])
-    const miller = view.players.find((p) => p.name === 'PO2 Miller')!
+    const miller = view.players.find((p) => p.member === MILLER)!
     expect(miller.answers[text.id]).toEqual({ text: 'Second go' })
     if (gmOnly) expect(miller.answers[gmOnly.id]).toBeUndefined()
     expect(view.merge.agreed[text.id]).toEqual({ text: 'Second go' })
     expect(view.merge.differ.map((d) => d.question)).toEqual([choice.id])
-    expect(service.playerDebriefs(id, cycle + 1)).toMatchObject({ players: [] })
+    expect(rig.h.service.playerDebriefs(id, cycle + 1)).toMatchObject({ players: [] })
+    // Kept in the campaign's own file.
+    const stored = rig.h.campaigns.withDb(id, (db) => (db.prepare("SELECT value FROM setting WHERE key = 'players:debriefs'").get() as { value: string }).value)
+    expect(JSON.parse(stored)[String(cycle)]).toHaveLength(2)
+  })
+
+  it('keeps the later of two sets from one player, whatever order they arrive in', async () => {
+    const { cycle, keys, questions } = await ready()
+    const text = questions.find((q) => q.kind === 'text')!
+    await send(keys[MILLER]!, { mission: cycle, answers: { [text.id]: { text: 'Written later' } } }, 1, '2026-11-24T11:00:00.000Z')
+    await send(keys[MILLER]!, { mission: cycle, answers: { [text.id]: { text: 'Written first' } } }, 1, '2026-11-24T10:00:00.000Z')
+    await rig.h.service.collect()
+    const players = rig.h.service.playerDebriefs(id, cycle)!.players
+    expect(players).toHaveLength(1)
+    expect(players[0]).toMatchObject({ member: MILLER, sentAt: '2026-11-24T11:00:00.000Z', answers: { [text.id]: { text: 'Written later' } } })
+    // And a later one sent afterwards replaces it.
+    await send(keys[MILLER]!, { mission: cycle, answers: { [text.id]: { text: 'Written last' } } }, 1, '2026-11-24T12:00:00.000Z')
+    await rig.h.service.collect()
+    expect(rig.h.service.playerDebriefs(id, cycle)!.players.map((p) => p.answers[text.id])).toEqual([{ text: 'Written last' }])
+  })
+
+  it('drops a debrief for a campaign not shown, or signed for another campaign', async () => {
+    const { cycle, keys, questions } = await ready()
+    const text = questions.find((q) => q.kind === 'text')!
+    const signed = await send(keys[MILLER]!, { mission: cycle, answers: { [text.id]: { text: 'Ours' } } })
+    // The same message claimed for another campaign no longer verifies.
+    expect((await rig.submit({ ...signed.signed, campaign: 'othercampaign' })).status).toBe(200)
+    rig.h.site.setShown(id, false)
+    expect(await rig.h.service.collect()).toMatchObject({ ok: true, taken: 0, dropped: 2 })
+    expect(rig.h.service.playerDebriefs(id, cycle)).toMatchObject({ players: [] })
   })
 })

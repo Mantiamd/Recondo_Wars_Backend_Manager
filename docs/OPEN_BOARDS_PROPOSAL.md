@@ -1,6 +1,6 @@
 # Open boards: one site, one channel, one code
 
-Status: proposal (2026-12-11), from the user's directions of that day. Replaces parts of `docs/PLAYER_ACCESS_PROPOSAL.md` (sections 3, 4, 5, 8 and 9) and `docs/PLAYER_ACCESS_SETUP_PROPOSAL.md` (the per-campaign setup and **Use *name*'s setup**). Where they disagree, this wins.
+Status: built (2026-12-11), from the user's directions of that day. Step 1 was built alongside the old boards; then the user chose to switch everything over at once ("even if it means rebuilding a campaign"), so the per-campaign encrypted boards were replaced in place rather than run side by side as section 10 planned. The switch-over steps outside the app (renaming the repository, deploying the Worker again, new codes by Discord) are the Game Master's. Replaces parts of `docs/PLAYER_ACCESS_PROPOSAL.md` (sections 3, 4, 5, 8 and 9) and `docs/PLAYER_ACCESS_SETUP_PROPOSAL.md` (the per-campaign setup and **Use *name*'s setup**). Where they disagree, this wins.
 
 ## 1. The idea in one paragraph
 

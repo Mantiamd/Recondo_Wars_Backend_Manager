@@ -1,9 +1,10 @@
 import { useEffect, useState } from 'react'
 import type { OpenBoardsResult, OpenBoardsView } from '../../shared/openBoards'
+import { isPatrolTeam, nameOf, type WorldRecord } from '../../shared/world'
 
-// Player Access on the main menu (docs/OPEN_BOARDS_PROPOSAL.md): the web site, inbox and Discord channel, set up once
-// for every campaign and single mission on this computer, and which of them are shown on the site. Build step 1:
-// the app's setup is kept and shown, and copied from a campaign; nothing publishes from it until the switch-over.
+// The open boards (docs/OPEN_BOARDS_PROPOSAL.md) on the main menu's Player Access: the web site, inbox and Discord
+// channel, set up once for every campaign and single mission on this computer, and which of them are shown on the
+// site. An older campaign's own setup may be copied in.
 export function OpenBoards() {
   const [view, setView] = useState<OpenBoardsView>()
   const [message, setMessage] = useState<{ ok: boolean; text: string }>()
@@ -28,15 +29,11 @@ export function OpenBoards() {
     <>
       <section className="panel">
         <div className="panel-head">
-          <h1>The open boards</h1>
-          <span className={view.live ? 'ok' : 'muted'}>{view.live ? 'In use' : 'Not in use yet'}</span>
+          <h1>The site</h1>
         </div>
-        {!view.live && (
-          <p className="muted">
-            One web site for every campaign shown on it, open to read with no sign-in; one Discord channel; one code per player, needed only to write. This is
-            being built: until the switch-over, each campaign&apos;s own Player Access (under Game Master) publishes and collects as before.
-          </p>
-        )}
+        <p className="muted">
+          One web site for every campaign shown on it, open to read with no sign-in; one Discord channel; one code per player, needed only to write.
+        </p>
         {message && <p className={message.ok ? 'ok' : 'issues error'}>{message.ok ? '✓' : '✗'} {message.text}</p>}
 
         <h2>The app&apos;s setup</h2>
@@ -75,12 +72,12 @@ export function OpenBoards() {
           </tbody>
         </table>
 
-        {!view.live && view.sources.length > 0 && (
+        {view.sources.length > 0 && (
           <>
             <h2>Copy a campaign&apos;s setup</h2>
             <p className="muted">
-              Takes a campaign&apos;s site, inbox, Discord channel and slash commands as the app&apos;s, and shows that campaign on the site. Nothing is changed in the
-              campaign, which goes on publishing as now until the switch-over.
+              Takes a campaign&apos;s site, inbox, Discord channel and slash commands (from before the open boards) as the app&apos;s, and shows that campaign
+              on the site. Players need new codes afterwards: send the invites below.
             </p>
             <ul>
               {view.sources.map((s) => (
@@ -130,8 +127,9 @@ export function OpenBoards() {
   )
 }
 
-// The Show on the site switch, for Campaign Setup (Dev mode) and the single mission's window.
-export function ShowOnSite({ campaignId }: { campaignId: string }) {
+// The Show on the site switch, for Campaign Setup (Dev mode) and the single mission's window; on Campaign Setup also
+// Post the Order for each team (postOrders).
+export function ShowOnSite({ campaignId, postOrders }: { campaignId: string; postOrders?: boolean }) {
   const [view, setView] = useState<OpenBoardsView>()
   const [message, setMessage] = useState<{ ok: boolean; text: string }>()
   useEffect(() => {
@@ -158,9 +156,47 @@ export function ShowOnSite({ campaignId }: { campaignId: string }) {
       <p className="muted">
         {here.e2e
           ? 'An E2E test campaign is never shown.'
-          : `Everyone with the site's address can read what players may see of it: orders, leads, reports, the map, the journal and Personnel. Never the enemy's side.${view.live ? '' : ' The open boards are not in use yet, so this changes nothing until the switch-over.'}`}
+          : "Everyone with the site's address can read what players may see of it: orders, leads, reports, the map, the journal and Personnel. Never the enemy's side. Set up the site on the main menu's Player Access."}
       </p>
       {message && <p className={message.ok ? 'ok' : 'issues error'}>{message.ok ? '✓' : '✗'} {message.text}</p>}
+      {postOrders && view.webhook && <PostOrders campaignId={campaignId} />}
     </section>
+  )
+}
+
+// Post the Order (the user, 11 December 2026): a team's order as the site shows it, posted to the group's Discord
+// channel as a text file, only when the Game Master presses it.
+function PostOrders({ campaignId }: { campaignId: string }) {
+  const [teams, setTeams] = useState<WorldRecord[]>([])
+  const [busy, setBusy] = useState(false)
+  const [message, setMessage] = useState<{ ok: boolean; text: string }>()
+  useEffect(() => {
+    void window.rwbm.world(campaignId).then((w) => setTeams(w ? w.state.team.filter(isPatrolTeam) : []))
+  }, [campaignId])
+  if (teams.length === 0) return null
+  return (
+    <>
+      <h3>Post the Order to Discord</h3>
+      <div className="button-row">
+        {teams.map((team) => (
+          <button
+            key={team.id}
+            className="secondary"
+            disabled={busy}
+            title="Posts the order the site shows for this team, with its FRAGOs and file photos, as a text file."
+            onClick={async () => {
+              if (!window.confirm(`Post ${nameOf('team', team.values)}'s order to the group's Discord channel? Everyone who can read the channel can read it, and Discord keeps it. Only the order as the site shows it is posted: never the director's notes or anything of the enemy.`)) return
+              setBusy(true)
+              const result = await window.rwbm.postOrder(campaignId, team.id)
+              setBusy(false)
+              setMessage({ ok: result.ok, text: result.message })
+            }}
+          >
+            {nameOf('team', team.values)}
+          </button>
+        ))}
+      </div>
+      {message && <p className={message.ok ? 'ok' : 'issues error'}>{message.ok ? '✓' : '✗'} {message.text}</p>}
+    </>
   )
 }

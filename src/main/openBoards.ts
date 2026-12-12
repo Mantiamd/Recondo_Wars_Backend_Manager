@@ -12,20 +12,16 @@ import type { CampaignStore } from './storage/campaignStore'
 import type { SiteStore } from './storage/siteStore'
 import { WorldStore } from './storage/worldStore'
 
-// The open boards' setup (docs/OPEN_BOARDS_PROPOSAL.md, build step 1): Player Access kept once for the app, and which
-// campaigns are shown on the site. Nothing here runs on a timer, publishes, collects or posts: until the switch-over
-// (proposal section 10) the per-campaign PlayerAccessService does all of that as before, and this only keeps and
-// shows the app's setup.
+// The open boards' setup (docs/OPEN_BOARDS_PROPOSAL.md): Player Access kept once for the app, and which campaigns are
+// shown on the site. PlayerAccessService publishes, collects and posts from it.
 //
 // In the app's store (SiteStore, players.sqlite):
-//   site:setup   the app's setup (SiteSetup), copied from a campaign or set here
-//   site:live    'on' once the open boards are in use (not before the switch-over)
+//   site:setup   the app's setup (SiteSetup), copied from a campaign or set on Player Access
 // In each campaign's setting table:
 //   site:show    'on' when the campaign is shown on the site (off for a new campaign; never for an E2E one)
 //   site:key     a random id for the campaign on the site, made the first time it is shown; never its file name
 
 const SETUP = 'site:setup'
-const LIVE = 'site:live'
 export const SHOW = 'site:show'
 export const SITE_KEY = 'site:key'
 
@@ -62,9 +58,27 @@ export class OpenBoardsService {
     this.world = new WorldStore(campaigns)
   }
 
+  get available(): boolean {
+    return this.store !== undefined
+  }
+
   setup(): SiteSetup {
     const stored = parse<Partial<SiteSetup>>(this.store?.get(SETUP)) ?? {}
     return { ...EMPTY_SETUP, ...stored, off: (stored.off ?? []).filter((k) => ANNOUNCE_KINDS.includes(k)), receipts: stored.receipts !== false }
+  }
+
+  // Changes part of the app's setup. A part given as undefined is removed.
+  saveSetup(change: Partial<SiteSetup>): SiteSetup {
+    if (!this.store) return this.setup()
+    const next: Record<string, unknown> = { ...this.setup(), ...change }
+    for (const [k, v] of Object.entries(change)) if (v === undefined) delete next[k]
+    this.store.put(SETUP, JSON.stringify(next))
+    return this.setup()
+  }
+
+  // Every campaign and single mission shown on the site, with its key there.
+  shown(): { id: string; key: string; name: string; single: boolean }[] {
+    return this.campaigns.list().flatMap((c) => (this.isShown(c.id) ? [{ id: c.id, key: this.campaigns.withDb(c.id, (db) => this.siteKey(db)), name: c.name, single: c.kind === 'single' }] : []))
   }
 
   // A campaign's own Player Access settings, as the per-campaign service keeps them. Read only.
@@ -100,7 +114,6 @@ export class OpenBoardsService {
   view(): OpenBoardsView {
     const setup = this.setup()
     return {
-      live: this.store?.get(LIVE) === 'on',
       available: this.store !== undefined,
       ...(setup.repo ? { repo: setup.repo, url: siteUrl(setup.repo) } : {}),
       ...(setup.inbox ? { inbox: setup.inbox.url } : {}),
@@ -119,7 +132,6 @@ export class OpenBoardsService {
   // before until the switch-over, and the campaign is shown on the site, so going live does not take it off.
   copyFrom(campaignId: unknown, now = new Date()): OpenBoardsResult {
     if (!this.store) return { ok: false, message: 'Not available here.' }
-    if (this.store.get(LIVE) === 'on') return { ok: false, message: 'The open boards are in use already: change their setup here instead.' }
     const source = this.sources().find((s) => s.id === campaignId)
     if (!source) return { ok: false, message: 'That campaign has no Player Access setup to copy.' }
     const teams = (this.world.state(source.id)?.team ?? []).map((t) => ({ id: t.id, name: nameOf('team', t.values) }))
@@ -130,7 +142,7 @@ export class OpenBoardsService {
       this.siteKey(db)
     })
     const copied = [`the site (${source.repo})`, ...(source.inbox ? ['the inbox'] : []), ...(setup.webhook ? ['the Discord channel'] : []), ...(source.commands ? ['the slash commands'] : [])]
-    const message = `Copied from ${source.name}: ${copied.join(', ')}. ${source.name} is shown on the site, and goes on publishing as now until the switch-over.${left.length > 0 ? ` Not copied, since the group has one channel: ${left.join(', ')}.` : ''}`
+    const message = `Copied from ${source.name}: ${copied.join(', ')}. ${source.name} is shown on the site.${left.length > 0 ? ` Not copied, since the group has one channel: ${left.join(', ')}.` : ''}`
     return { ok: true, message, view: this.view() }
   }
 
@@ -159,10 +171,8 @@ export class OpenBoardsService {
   }
 }
 
-export function registerOpenBoardsIpc(campaigns: CampaignStore, store: SiteStore | undefined, isGm: (id: string) => boolean, options: OpenBoardsOptions): OpenBoardsService {
-  const service = new OpenBoardsService(campaigns, store, isGm, options)
+export function registerOpenBoardsIpc(service: OpenBoardsService): void {
   ipcMain.handle('site:view', () => service.view())
   ipcMain.handle('site:copyFrom', (_e, id) => service.copyFrom(id))
   ipcMain.handle('site:setShown', (_e, id, on) => service.setShown(id, on === true))
-  return service
 }
