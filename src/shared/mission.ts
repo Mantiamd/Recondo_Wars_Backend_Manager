@@ -746,6 +746,16 @@ export function isClockTime(value: unknown): value is string {
   return typeof value === 'string' && /^([01]\d|2[0-3]):[0-5]\d$/.test(value)
 }
 
+// A time of day as a person or the planner writes it on the 24-hour clock: "0300", "300", "3:00" or "03:00" all
+// read as "03:00". Undefined when it is not one.
+export function readClockTime(text: unknown): string | undefined {
+  if (typeof text !== 'string') return undefined
+  const t = text.trim().replace(/\s*h(rs?)?$/i, '')
+  const m = /^(\d{1,2}):?(\d{2})$/.exec(t)
+  const clock = m ? `${m[1]!.padStart(2, '0')}:${m[2]}` : ''
+  return isClockTime(clock) ? clock : undefined
+}
+
 // When a mission whose day 1 starts at startTime goes out, given the clock it would otherwise start at: that time of
 // day on the same date, or the next day when it would be earlier, so the clock never runs backwards. Without a start
 // time, the clock as it is.

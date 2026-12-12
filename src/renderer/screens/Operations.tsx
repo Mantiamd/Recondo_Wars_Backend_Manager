@@ -12,6 +12,8 @@ import {
   factionOverrides,
   formatGameTime,
   needsGrid,
+  readClockTime,
+  startClock,
   newInstruction,
   usesFaction,
   type Debrief,
@@ -429,11 +431,7 @@ export function Operations({ campaign, profile, onCampaign }: { campaign: Campai
                 </select>
               </label>
               {dayOf(draft) === 1 && (
-                <label className="field">
-                  <span>Game starts at (day 1)</span>
-                  <input type="time" value={draft.startTime ?? ''} onChange={(e) => change({ startTime: e.target.value || undefined })} />
-                  <span className="muted">The planner chooses it; empty, the game starts at the campaign’s clock. Never earlier than the clock: an earlier hour starts the next day.</span>
-                </label>
+                <StartTimeField key={draft.cycle} startTime={draft.startTime} clock={view.mission.time ?? view.campaign.gameTime} onChange={(startTime) => change({ startTime })} />
               )}
               <label className="field wide">
                 <span>What you want from this mission (optional: left empty, the AI works from the open {profile.briefer.item}, or chooses the area and mission itself)</span>
@@ -946,5 +944,37 @@ function OnTheGround({ mission }: { mission: Mission }) {
         </tbody>
       </table>
     </>
+  )
+}
+
+// The hour day 1 starts at, typed on the 24-hour clock ("0300"), with the date and time the game will start at shown
+// beside it, so an afternoon is never taken for a night (a 12-hour time box once gave 1500 for 0300).
+function StartTimeField({ startTime, clock, onChange }: { startTime: string | undefined; clock: string; onChange: (startTime: string | undefined) => void }) {
+  const [text, setText] = useState(startTime ? startTime.replace(':', '') : '')
+  const read = readClockTime(text)
+  const typed = text.trim() !== ''
+  return (
+    <label className="field">
+      <span>Game starts at (day 1, 24-hour clock)</span>
+      <input
+        value={text}
+        inputMode="numeric"
+        maxLength={5}
+        placeholder="e.g. 0300"
+        onChange={(e) => {
+          setText(e.target.value)
+          const next = readClockTime(e.target.value)
+          if (e.target.value.trim() === '') onChange(undefined)
+          else if (next) onChange(next)
+        }}
+      />
+      {typed && !read ? (
+        <span className="warning-text">Not a time on the 24-hour clock. Type four digits, for example 0300 for three in the morning or 1500 for three in the afternoon.</span>
+      ) : (
+        <span className="muted">
+          {read ? `The game starts ${formatGameTime(startClock(clock, read))}.` : `Empty: the game starts at the campaign’s clock, ${formatGameTime(clock)}.`} The planner chooses it; an hour earlier than the clock starts the next day.
+        </span>
+      )}
+    </label>
   )
 }

@@ -1,7 +1,7 @@
 import { remainsView, type FallenSaid, type RemainsTruth } from './remains'
 import type { PlaceForAi } from './terrainNames'
 import { isExcluded } from './assets'
-import { cleanForecast, dayOf, FORECAST_DAYS, isClockTime, WEATHER_LABELS, withWeather, type ForecastDay } from './mission'
+import { cleanForecast, dayOf, FORECAST_DAYS, readClockTime, WEATHER_LABELS, withWeather, type ForecastDay } from './mission'
 import { assetsFor } from './assets'
 import type { CampaignAssets } from './assets/campaign'
 import { storyView, type AiRequest, type AiTool, type GmStory } from './aiJobs'
@@ -865,8 +865,8 @@ export interface DraftOptions {
 
 // The planner's start time, kept when it reads as a time of day; otherwise the one the mission had, if any.
 function startOf(answer: unknown, current: Mission): { startTime?: string } {
-  const text = typeof answer === 'string' ? answer.trim().replace(/^(\d)(?=:)/, '0$1').replace(/^(\d{2})(\d{2})$/, '$1:$2') : ''
-  if (isClockTime(text)) return { startTime: text }
+  const text = readClockTime(answer)
+  if (text) return { startTime: text }
   return current.startTime ? { startTime: current.startTime } : {}
 }
 

@@ -23,6 +23,7 @@ import {
   missionFileCampaignId,
   newInstruction,
   nextDay,
+  readClockTime,
   startClock,
   type Mission,
   type MissionContext
@@ -173,6 +174,13 @@ describe('the game clock', () => {
     expect(isGameTime('1968-03-01T06:00')).toBe(true)
     expect(isGameTime('1968-02-30T06:00')).toBe(false)
     expect(isGameTime('')).toBe(false)
+  })
+
+  it('reads a time of day typed on the 24-hour clock', () => {
+    for (const typed of ['0300', '300', '3:00', '03:00', ' 0300h ']) expect(readClockTime(typed)).toBe('03:00')
+    expect(readClockTime('1500')).toBe('15:00')
+    expect(readClockTime('2359')).toBe('23:59')
+    for (const typed of ['3 PM', '2400', '0360', '03:00 AM', 'dawn', '', 3]) expect(readClockTime(typed)).toBeUndefined()
   })
 })
 
