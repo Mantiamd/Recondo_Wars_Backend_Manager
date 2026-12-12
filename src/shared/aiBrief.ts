@@ -224,7 +224,7 @@ export function orderLines(body: string): OrderLine[] {
 }
 
 // The brief as plain text, for pasting to the players, indented by the same outline.
-export function briefText(brief: MissionBrief): string {
+export function briefText(brief: Pick<MissionBrief, 'title' | 'sections'>): string {
   const body = (text: string) => orderLines(text).map((l) => `${'    '.repeat(Math.max(0, l.depth - 1) + (l.depth > 0 ? 1 : 0))}${l.text}`)
   return [brief.title.toUpperCase(), '', ...brief.sections.flatMap((s) => [s.heading.toUpperCase(), ...body(s.body), ''])].join('\n').trimEnd()
 }

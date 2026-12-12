@@ -330,6 +330,8 @@ export interface RwbmApi {
   collectInbox: (campaignId: string) => Promise<CollectResult>
   setWebhook: (campaignId: string, team: number, url: string | null) => Promise<DiscordResult>
   testWebhook: (campaignId: string, team: number) => Promise<DiscordResult>
+  // The team's order, as its board shows it, posted to its channel (Dev mode).
+  postOrder: (campaignId: string, team: number) => Promise<DiscordResult>
   setAnnounce: (campaignId: string, choice: { off?: string[]; receipts?: boolean }) => Promise<DiscordResult>
   // The debrief answers players sent from their boards for a mission (its first cycle). Either mode.
   playerDebriefs: (campaignId: string, mission: number) => Promise<PlayerDebriefsView | undefined>

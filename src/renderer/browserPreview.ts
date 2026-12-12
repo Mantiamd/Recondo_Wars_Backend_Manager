@@ -471,6 +471,7 @@ export function installBrowserPreview(): void {
     collectInbox: async () => ({ ok: false, message: unavailable.message }),
     setWebhook: async () => ({ ok: false, message: unavailable.message }),
     testWebhook: async () => ({ ok: false, message: unavailable.message }),
+    postOrder: async () => ({ ok: false, message: unavailable.message }),
     setAnnounce: async () => ({ ok: false, message: unavailable.message }),
     playerDebriefs: async () => undefined,
     setupCommands: async () => ({ ok: false, message: unavailable.message }),

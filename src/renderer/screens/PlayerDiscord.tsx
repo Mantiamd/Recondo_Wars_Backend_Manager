@@ -38,7 +38,8 @@ export function PlayerDiscord({ campaign, view, onView }: { campaign: CampaignSu
       <p className="muted">
         Each team&apos;s channel is told when something is new on its board: a tasking or lead, an intel report, the order, the after action report, a
         journal entry. Only the kind and the 1 km grid square, never what it says. With the inbox set up, the channel also gets a receipt when one of the
-        team sends a spot report.
+        team sends a spot report. <strong>Post the Order</strong> beside a team is the one exception: it posts the order on that team&apos;s board, in full,
+        as a text file, and only when you press it.
       </p>
       <details>
         <summary>Making a webhook for a team&apos;s channel</summary>
@@ -81,6 +82,18 @@ export function PlayerDiscord({ campaign, view, onView }: { campaign: CampaignSu
               <>
                 <button className="secondary" disabled={busy} onClick={() => void run(() => window.rwbm.testWebhook(campaign.id, team.id))}>
                   Test
+                </button>
+                <button
+                  className="secondary"
+                  disabled={busy}
+                  title="Posts the order on the team's board, with its FRAGOs and file photos, as a text file. Everyone who can read the channel can read it."
+                  onClick={() =>
+                    window.confirm(
+                      `Post ${team.name}'s order to its Discord channel? Everyone who can read that channel can read the order, and Discord keeps it. Only the order as the team's board shows it is posted: never the director's notes or anything of the enemy.`
+                    ) && void run(() => window.rwbm.postOrder(campaign.id, team.id))
+                  }
+                >
+                  Post the Order
                 </button>
                 <button
                   className="danger"

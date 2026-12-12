@@ -163,6 +163,7 @@ describe('announcing on Publish', () => {
   let id: string
   let discord: { url: string; content: string }[]
   let discordDown: boolean
+  let missions: MissionService
 
   const store = (file: string) => new KeyStore(join(dir, file), { isAvailable: () => true, encrypt: (plain) => Buffer.from(plain), decrypt: (b) => b.toString() })
   const addReport = (subject: string) => {
@@ -177,7 +178,7 @@ describe('announcing on Publish', () => {
     world = new WorldStore(campaigns)
     briefing = new BriefingStore(campaigns)
     const maps = new MapStore(join(dir, 'maps'))
-    const missions = new MissionService(campaigns, world, maps, missionIo(join(dir, 'snapshots')))
+    missions = new MissionService(campaigns, world, maps, missionIo(join(dir, 'snapshots')))
     gh = new FakeGitHub()
     kv = new MemoryKv()
     discord = []
@@ -200,7 +201,8 @@ describe('announcing on Publish', () => {
       discordFetch: async (url, init) => {
         if (init.method === 'GET') return { status: 200, json: async () => ({ channel_id: '900000000000000001', guild_id: '800000000000000001' }) }
         if (discordDown) return { status: 500, json: async () => ({}) }
-        discord.push({ url, content: (JSON.parse(String(init.body ?? '{}')) as { content: string }).content })
+        // A post with files is multipart: kept whole, as text.
+        discord.push({ url, content: typeof init.body === 'string' ? (JSON.parse(init.body) as { content: string }).content : Buffer.from((init.body ?? new Uint8Array()) as Uint8Array).toString('utf8') })
         return { status: 204, json: async () => ({}) }
       },
       iterations: 1000
@@ -234,6 +236,26 @@ describe('announcing on Publish', () => {
     // Nothing new: nothing posted.
     await service.publish(id)
     expect(discord).toHaveLength(1)
+  })
+
+  it('posts a team’s order to its channel only when asked, as its board shows it', async () => {
+    expect(await service.postOrder(id, 1)).toMatchObject({ ok: false, message: 'Alpha Squad has no webhook. Save one for its channel first.' })
+    await service.setWebhook(id, 1, HOOK)
+    expect(await service.postOrder(id, 1)).toMatchObject({ ok: false, message: 'Alpha Squad has no order on its board to post.' })
+    expect(missions.setWorkingTeam(id, 1)).toMatchObject({ ok: true })
+    expect(missions.saveDraft(id, { ...missions.view(id)!.mission, title: 'Eyes on the Bend', concept: 'SECRET-CONCEPT', guidance: 'SECRET-GUIDANCE' })).toMatchObject({ ok: true })
+    missions.setBrief(id, { title: "PATROL LEADER'S ORDER. OPERATION EYES ON THE BEND.\nSQUAD ALPHA.", sections: [{ heading: '1. SITUATION', body: 'The tax post on the bend.' }], directorNotes: 'SECRET-NOTES', writtenAt: '2026-12-11T10:00:00Z' })
+    const posted = await service.postOrder(id, 1)
+    expect(posted).toMatchObject({ ok: true, message: "Posted Alpha Squad's order to its channel." })
+    expect(discord).toHaveLength(1)
+    const sent = discord[0]!.content
+    expect(sent).toContain(`filename="PATROL-LEADERS-ORDER-OPERATION-EYES-ON-THE-BEND-Patrol-Leaders-Order.txt"`)
+    expect(sent).toContain('The tax post on the bend.')
+    expect(sent).toContain('Alpha Squad')
+    expect(sent).not.toMatch(/SECRET/)
+    // Never another team's, and never without a webhook of its own.
+    expect(await service.postOrder(id, 2)).toMatchObject({ ok: false, message: 'Bravo Squad has no webhook. Save one for its channel first.' })
+    expect(await service.postOrder(id, 9)).toMatchObject({ ok: false, message: 'That team is not active.' })
   })
 
   it('tries again at the next Publish when Discord could not be reached, and keeps quiet for kinds switched off', async () => {

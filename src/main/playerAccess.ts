@@ -19,7 +19,9 @@ import { cleanSpot, spotText } from '../shared/spotReport'
 import { ackInbox, CloudflareWorkers, configureInbox, inboxAnswers, readInbox, verifyCloudflareToken, type CfFetch, type InboxFetch, type InboxSettings, type ReceiptConfig } from './cloudflare'
 import { connectionLines, worstOf, type CheckResult, type ConnectionChecks, type ConnectionsView } from '../shared/connections'
 import { SETUP_LEVELS, setupSteps, type SetupLevel, type SetupView } from '../shared/playerSetup'
-import { identifyOnce, sendDirect, setWebhookAvatar, type OpenSocket } from './discord'
+import { identifyOnce, postWebhookFiles, sendDirect, setWebhookAvatar, type OpenSocket, type WebhookFile } from './discord'
+import { mapLabel } from '../shared/maps'
+import { photoFileName, teamOrderPost } from '../shared/singleDiscord'
 import { cleanWebhook, commandsHealth, installUrl, isAppId, isBotToken, isPublicKey, postWebhook, registerCommands, webhookAlive, webhookHint, webhookPlace, type DiscordFetch } from './discord'
 import { nameOf, type Change } from '../shared/world'
 import type { AccessService } from './access'
@@ -814,6 +816,33 @@ export class PlayerAccessService {
     return sent.ok ? { ok: true, message: `Posted a test to ${known.name}'s channel.`, view } : sent
   }
 
+  // Posts a team's order to its own channel, as its board shows it: the order and its FRAGOs as a text file, with the
+  // file photos (the user's choice of 11 December 2026). The one campaign post that carries an order's words, so it
+  // goes only from the Game Master's click and only to that team's channel; teamOrderPost holds what it may carry.
+  async postOrder(campaignId: unknown, team: unknown): Promise<DiscordResult> {
+    const view = this.view(campaignId)
+    if (!view) return { ok: false, message: 'That campaign was not found.' }
+    const id = campaignId as string
+    if (!this.isGm(id)) return { ok: false, message: 'An order is posted to Discord in Dev mode.' }
+    const known = view.discord.teams.find((t) => t.id === team)
+    if (!known) return { ok: false, message: 'That team is not active.' }
+    const hook = this.campaigns.withDb(id, (db) => this.discordOf(db).webhooks[String(known.id)])
+    if (!hook) return { ok: false, message: `${known.name} has no webhook. Save one for its channel first.` }
+    const sources = this.sources(id)
+    const board = sources && teamBoards(sources, { version: 0, publishedAt: '' }).find((b) => b.team.id === known.id)
+    const op = board?.order && sources!.operations.find((o) => firstCycleOf(o.mission) === board.order!.mission)
+    const post = board && teamOrderPost(board, sources!.guidance.order.document, mapLabel(op?.mission.map ?? sources!.campaign.maps[0] ?? ''))
+    if (!post) return { ok: false, message: `${known.name} has no order on its board to post.` }
+    const photos: WebhookFile[] = post.photos.flatMap((p, i) => {
+      const m = /^data:image\/(jpeg|png);base64,(.+)$/.exec(p.dataUrl)
+      return m ? [{ name: photoFileName(p.name, i, m[1] === 'png' ? 'png' : 'jpg'), type: `image/${m[1]}`, data: Buffer.from(m[2]!, 'base64') }] : []
+    })
+    const files: WebhookFile[] = [{ name: post.fileName, type: 'text/plain; charset=utf-8', data: Buffer.from(post.text, 'utf8') }, ...photos]
+    const sent = await postWebhookFiles(hook, post.content, files, this.options.discordFetch)
+    if (!sent.ok) return sent
+    return { ok: true, message: `Posted ${known.name}'s order to its channel${photos.length > 0 ? `, with ${photos.length === 1 ? 'a file photo' : `${photos.length} file photos`}` : ''}.`, view }
+  }
+
   async setAnnounce(campaignId: unknown, choice: unknown): Promise<DiscordResult> {
     const view = this.view(campaignId)
     if (!view) return { ok: false, message: 'That campaign was not found.' }
@@ -1368,6 +1397,7 @@ export function registerPlayerAccessIpc(campaigns: CampaignStore, maps: MapStore
   ipcMain.handle('players:collect', (_e, id) => service.collect(id))
   ipcMain.handle('players:setWebhook', (_e, id, team, url) => service.setWebhook(id, team, url))
   ipcMain.handle('players:testWebhook', (_e, id, team) => service.testWebhook(id, team))
+  ipcMain.handle('players:postOrder', (_e, id, team) => service.postOrder(id, team))
   ipcMain.handle('players:setAnnounce', (_e, id, choice) => service.setAnnounce(id, choice))
   ipcMain.handle('players:debriefs', (_e, id, mission) => service.playerDebriefs(id, mission))
   ipcMain.handle('players:setupCommands', (_e, id, given) => service.setupCommands(id, given))
