@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto'
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs'
 import { join, relative, sep } from 'node:path'
 import { ipcMain } from 'electron'
-import { announcement, ANNOUNCE_KINDS, boardMarks, FROM_THE_BOARD, headlines } from '../shared/announce'
+import { announcement, ANNOUNCE_KINDS, boardMarks, FROM_THE_BOARD, headlines, ORDER_ANCHOR } from '../shared/announce'
 import { teamBoards, type TeamBoard } from '../shared/board'
 import type { Personnel } from '../shared/personnel'
 import { cleanNewNote, cleanStrokes, cleanString, LIMITS } from '../shared/tocMap'
@@ -18,9 +18,8 @@ import { cleanSpot, spotText } from '../shared/spotReport'
 import { ackInbox, CloudflareWorkers, configureInbox, inboxAnswers, readInbox, verifyCloudflareToken, type CfFetch, type InboxConfig, type InboxFetch } from './cloudflare'
 import { connectionLines, worstOf, type CheckResult, type ConnectionChecks, type ConnectionsView } from '../shared/connections'
 import { SETUP_LEVELS, setupSteps, type SetupLevel, type SetupView } from '../shared/playerSetup'
-import { identifyOnce, postWebhookFiles, sendDirect, type OpenSocket, type WebhookFile } from './discord'
+import { identifyOnce, sendDirect, type OpenSocket } from './discord'
 import { mapLabel } from '../shared/maps'
-import { photoFileName, teamOrderPost } from '../shared/singleDiscord'
 import { cleanWebhook, commandsHealth, installUrl, isAppId, isBotToken, isPublicKey, postWebhook, registerCommands, webhookAlive, webhookHint, webhookPlace, type DiscordFetch } from './discord'
 import { nameOf, type Change } from '../shared/world'
 import type { KeyStore } from './ai/keyStore'
@@ -785,29 +784,33 @@ export class PlayerAccessService {
     return sent.ok ? { ok: true, message: 'Posted a test to the channel.', view: this.view() } : sent
   }
 
-  // Posts a team's order to the group's channel, as its board shows it: the order and its FRAGOs as a text file, with
-  // the file photos (the user's choice of 11 December 2026). Only from the Game Master's click, in Dev mode;
-  // teamOrderPost holds what it may carry.
-  async postOrder(campaignId: unknown, team: unknown): Promise<DiscordResult> {
+  // Posts a link to a team's order on the site to the group's channel (the user, 11 December 2026: a link, never the
+  // order itself as a file). Only from the Game Master's click, in Dev mode. When the site is behind, it is published
+  // first, so the link opens the order as it stands.
+  async postOrder(campaignId: unknown, team: unknown, now = new Date()): Promise<DiscordResult> {
     if (!isCampaignId(campaignId) || !this.campaigns.get(campaignId)) return { ok: false, message: 'That campaign was not found.' }
     const id = campaignId
     if (!this.isGm(id)) return { ok: false, message: 'An order is posted to Discord in Dev mode.' }
-    const hook = this.site.setup().webhook
-    if (!hook) return { ok: false, message: 'Save the channel’s webhook on Player Access first.' }
-    const sources = this.sources(id)
+    const setup = this.site.setup()
+    if (!setup.webhook) return { ok: false, message: 'Save the channel’s webhook on Player Access first.' }
     const board = typeof team === 'number' ? this.boardOf(id, team) : undefined
-    if (!sources || !board) return { ok: false, message: 'That team is not active.' }
-    const op = board.order && sources.operations.find((o) => firstCycleOf(o.mission) === board.order!.mission)
-    const post = teamOrderPost(board, sources.guidance.order.document, mapLabel(op?.mission.map ?? sources.campaign.maps[0] ?? ''))
-    if (!post) return { ok: false, message: `${board.team.name} has no order on its board to post.` }
-    const photos: WebhookFile[] = post.photos.flatMap((p, i) => {
-      const m = /^data:image\/(jpeg|png);base64,(.+)$/.exec(p.dataUrl)
-      return m ? [{ name: photoFileName(p.name, i, m[1] === 'png' ? 'png' : 'jpg'), type: `image/${m[1]}`, data: Buffer.from(m[2]!, 'base64') }] : []
-    })
-    const files: WebhookFile[] = [{ name: post.fileName, type: 'text/plain; charset=utf-8', data: Buffer.from(post.text, 'utf8') }, ...photos]
-    const sent = await postWebhookFiles(hook, post.content, files, this.options.discordFetch)
+    if (!board) return { ok: false, message: 'That team is not active.' }
+    if (!board.order) return { ok: false, message: `${board.team.name} has no order on its board to post.` }
+    const shown = this.site.shown().find((c) => c.id === id)
+    if (!shown) return { ok: false, message: 'Turn on Show on the site first: the link opens the order there.' }
+    if (!setup.repo) return { ok: false, message: 'Set up the site on Player Access first.' }
+    let published = ''
+    if (!this.status().upToDate) {
+      const sent = await this.publish(false, now)
+      if (!sent.ok) return { ok: false, message: `The site could not be brought up to date first, so nothing was posted. ${sent.message}` }
+      published = ` The site was published first; players see the newest order within about ${CACHE_MINUTES} minutes.`
+    }
+    const title = board.order.title.split('\n')[0]!.trim()
+    const link = `${siteUrl(setup.repo)}#${shown.key}/${board.team.id}/${ORDER_ANCHOR}`
+    const content = [`**${title}**`, `${board.team.name}, ${shown.name}`, `[Read the Order](${link})`].join('\n')
+    const sent = await postWebhook(setup.webhook, content, this.options.discordFetch)
     if (!sent.ok) return sent
-    return { ok: true, message: `Posted ${board.team.name}'s order to the channel${photos.length > 0 ? `, with ${photos.length === 1 ? 'a file photo' : `${photos.length} file photos`}` : ''}.`, view: this.view() }
+    return { ok: true, message: `Posted a link to ${board.team.name}'s order to the channel.${published}`, view: this.view() }
   }
 
   async setAnnounce(choice: unknown): Promise<DiscordResult> {

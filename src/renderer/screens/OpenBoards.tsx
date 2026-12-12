@@ -164,8 +164,8 @@ export function ShowOnSite({ campaignId, postOrders }: { campaignId: string; pos
   )
 }
 
-// Post the Order (the user, 11 December 2026): a team's order as the site shows it, posted to the group's Discord
-// channel as a text file, only when the Game Master presses it.
+// Post the Order (the user, 11 December 2026): a link to a team's order on the site, posted to the group's Discord
+// channel, only when the Game Master presses it. Never the order itself as a file.
 function PostOrders({ campaignId }: { campaignId: string }) {
   const [teams, setTeams] = useState<WorldRecord[]>([])
   const [busy, setBusy] = useState(false)
@@ -183,9 +183,9 @@ function PostOrders({ campaignId }: { campaignId: string }) {
             key={team.id}
             className="secondary"
             disabled={busy}
-            title="Posts the order the site shows for this team, with its FRAGOs and file photos, as a text file."
+            title="Posts a link that opens this team's order on the site. The site is published first if it is behind."
             onClick={async () => {
-              if (!window.confirm(`Post ${nameOf('team', team.values)}'s order to the group's Discord channel? Everyone who can read the channel can read it, and Discord keeps it. Only the order as the site shows it is posted: never the director's notes or anything of the enemy.`)) return
+              if (!window.confirm(`Post a link to ${nameOf('team', team.values)}'s order to the group's Discord channel? It posts the order's title and a Read the Order link to it on the site; if the site is behind, it is published first.`)) return
               setBusy(true)
               const result = await window.rwbm.postOrder(campaignId, team.id)
               setBusy(false)

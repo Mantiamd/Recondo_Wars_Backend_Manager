@@ -327,7 +327,7 @@ describe('announcing on Publish', () => {
     expect(discord).toEqual([])
   })
 
-  it('posts a team’s order to the channel only when the Game Master asks, as its board shows it', async () => {
+  it('posts a link to a team’s order on the site, never the order itself, only when the Game Master asks', async () => {
     expect(await h.service.postOrder(id, 1)).toMatchObject({ ok: false, message: 'Save the channel’s webhook on Player Access first.' })
     await h.service.setWebhook(HOOK)
     expect(await h.service.postOrder(id, 1)).toMatchObject({ ok: false, message: 'Alpha Squad has no order on its board to post.' })
@@ -337,15 +337,27 @@ describe('announcing on Publish', () => {
     h.gm.on = false
     expect(await h.service.postOrder(id, 1)).toMatchObject({ ok: false, message: 'An order is posted to Discord in Dev mode.' })
     h.gm.on = true
+    const before = discord.length
+    // The site is behind the new order: it is published first, so the link opens it.
     const posted = await h.service.postOrder(id, 1)
-    expect(posted).toMatchObject({ ok: true, message: "Posted Alpha Squad's order to the channel." })
-    expect(discord).toHaveLength(1)
-    const sent = discord[0]!.content
-    expect(sent).toContain(`filename="PATROL-LEADERS-ORDER-OPERATION-EYES-ON-THE-BEND-Patrol-Leaders-Order.txt"`)
-    expect(sent).toContain('The tax post on the bend.')
-    expect(sent).toContain('Alpha Squad')
-    expect(sent).not.toMatch(/SECRET/)
-    // A team with no order on its board, or no active team, gets nothing.
+    expect(posted).toMatchObject({ ok: true, message: expect.stringContaining("Posted a link to Alpha Squad's order to the channel. The site was published first") })
+    expect(h.service.status()).toMatchObject({ upToDate: true })
+    const sent = discord.slice(before).map((d) => d.content)
+    const post = sent[sent.length - 1]!
+    const key = h.site.shown().find((c) => c.id === id)!.key
+    expect(post).toContain("PATROL LEADER'S ORDER. OPERATION EYES ON THE BEND.")
+    expect(post).toContain(`[Read the Order](https://me.github.io/team-boards/#${key}/1/order)`)
+    expect(post).not.toContain('The tax post on the bend.')
+    expect(post).not.toContain('filename=')
+    expect(sent.join(' ')).not.toMatch(/SECRET/)
+    // Once it is up to date, nothing is published again.
+    const version = h.service.view().version
+    expect(await h.service.postOrder(id, 1)).toMatchObject({ ok: true, message: "Posted a link to Alpha Squad's order to the channel." })
+    expect(h.service.view().version).toBe(version)
+    // A campaign not shown has no link to give.
+    h.site.setShown(id, false)
+    expect(await h.service.postOrder(id, 1)).toMatchObject({ ok: false, message: expect.stringContaining('Show on the site') })
+    h.site.setShown(id, true)
     expect(await h.service.postOrder(id, 2)).toMatchObject({ ok: false, message: 'Bravo Squad has no order on its board to post.' })
     expect(await h.service.postOrder(id, 9)).toMatchObject({ ok: false, message: 'That team is not active.' })
   })

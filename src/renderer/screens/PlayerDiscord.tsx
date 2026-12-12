@@ -35,7 +35,7 @@ export function PlayerDiscord({ view, onView }: { view: PlayerAccessView; onView
       <p className="muted">
         The group&apos;s channel is told when something is new on the site: a tasking or lead, an intel report, the order, the after action report, a
         journal entry, each in a line of words with a link to it. With the inbox set up, the channel also gets a receipt when someone sends a report.
-        <strong> Post the Order</strong>, on each campaign&apos;s Campaign Setup, posts a team&apos;s order in full as a text file, only when you press it.
+        <strong> Post the Order</strong>, on each campaign&apos;s Campaign Setup, posts a link straight to a team&apos;s order on the site, only when you press it.
       </p>
       <details>
         <summary>Making a webhook for the group&apos;s channel</summary>
