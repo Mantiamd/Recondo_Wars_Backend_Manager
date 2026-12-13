@@ -1,5 +1,5 @@
 import type { ReactElement } from 'react'
-import { SYMBOL_FILLS, type MarkFrame, type MarkSymbol, type MarkUnit } from '../shared/mapMark'
+import { isFreeMark, SYMBOL_FILLS, SYMBOL_INKS, type MarkFrame, type MarkSymbol, type MarkUnit } from '../shared/mapMark'
 
 // A military map symbol after APP-6, drawn by hand in SVG: the frame for whose it is, filled with the chosen colour,
 // and the unit's sign inside it. Shared by the players' page (BoardView.tsx) and the in-app Operations Map, so it
@@ -93,13 +93,53 @@ function sign(unit: MarkUnit, [x1, y1, x2, y2]: [number, number, number, number]
       return <path d={`M${x1 + w * 0.04},${y2} Q${cx},${y2 - h * 0.75} ${x2 - w * 0.04},${y2}`} {...LINE} />
     case 'antiTank':
       return <path d={`M${x1},${y2} L${cx},${y1} L${x2},${y2}`} {...LINE} />
+    // The free-standing marks are drawn by FreeMark, never in a frame.
+    case 'sbf':
+    case 'mark':
+    case 'query':
+      return null
     case 'sensor':
       // The radar's zigzag.
       return <path d={`M${x1 + w * 0.12},${cy + h * 0.22} L${cx - w * 0.1},${cy - h * 0.22} L${cx + w * 0.1},${cy + h * 0.22} L${x2 - w * 0.12},${cy - h * 0.22}`} {...LINE} />
   }
 }
 
+// A mark with no frame, in its colour's ink over a pale halo so it reads on any part of the sheet.
+function FreeMark({ unit, ink }: { unit: MarkUnit; ink: string }): ReactElement {
+  const halo = ink === '#ffffff' ? '#1d1d1b' : '#ffffff'
+  const both = (shape: (stroke: string, width: number) => ReactElement) => (
+    <g>
+      {shape(halo, 15)}
+      {shape(ink, 8)}
+    </g>
+  )
+  const line = (d: string) => (stroke: string, width: number) => <path d={d} fill="none" stroke={stroke} strokeWidth={width} strokeLinecap="round" strokeLinejoin="round" />
+  if (unit === 'sbf')
+    // The support-by-fire position: its line, an arrow from each end angled in toward the target, and SBF beneath.
+    return (
+      <g>
+        {both(line('M8,58 L92,58 M8,58 L24,26 M24,26 L13,31 M24,26 L26,39 M92,58 L76,26 M76,26 L87,31 M76,26 L74,39'))}
+        <text x={50} y={86} textAnchor="middle" dominantBaseline="central" fontFamily="Arial, Helvetica, sans-serif" fontWeight={700} fontSize={26} fill={ink} stroke={halo} strokeWidth={5} paintOrder="stroke">
+          SBF
+        </text>
+      </g>
+    )
+  if (unit === 'mark') return both(line('M18,18 L82,82 M18,82 L82,18'))
+  return (
+    <text x={50} y={54} textAnchor="middle" dominantBaseline="central" fontFamily="Arial, Helvetica, sans-serif" fontWeight={900} fontSize={96} fill={ink} stroke={halo} strokeWidth={8} paintOrder="stroke">
+      ?
+    </text>
+  )
+}
+
 export function SymbolIcon({ symbol, size, title }: { symbol: MarkSymbol; size: number; title?: string }) {
+  if (isFreeMark(symbol))
+    return (
+      <svg viewBox="0 0 100 100" width={size} height={size} role="img" aria-label={title} style={{ display: 'block', overflow: 'visible' }}>
+        {title && <title>{title}</title>}
+        <FreeMark unit={symbol.unit} ink={SYMBOL_INKS[symbol.colour]} />
+      </svg>
+    )
   const frame = FRAMES[symbol.frame]
   return (
     <svg viewBox="0 0 100 100" width={size} height={size} role="img" aria-label={title} style={{ display: 'block', overflow: 'visible' }}>

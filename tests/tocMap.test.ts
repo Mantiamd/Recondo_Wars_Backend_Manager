@@ -36,6 +36,8 @@ describe('what a person may pin or draw', () => {
     expect(cleanNewNote({ map: MAP, pos: [1, 1], title: '2 PLT', symbol: { frame: 'friendly', unit: 'infantry', colour: 'purple' } }, maps)).toMatchObject({ value: { title: '2 PLT', symbol: { colour: 'purple' } } })
     expect(cleanNewNote({ map: MAP, pos: [1, 1], title: '', symbol: { frame: 'unknown', unit: 'none', colour: 'pink' } }, maps)).toMatchObject({ value: { title: 'Unknown', symbol: { colour: 'yellow' } } })
     expect(cleanNewNote({ map: MAP, pos: [1, 1], title: 'x', symbol: { frame: 'enemy', unit: 'battleship' } }, maps)).toMatchObject({ problem: expect.stringContaining('map symbols') })
+    // A free-standing mark says only what it is, whatever frame came with it.
+    expect(cleanNewNote({ map: MAP, pos: [1, 1], title: '', symbol: { frame: 'enemy', unit: 'sbf' } }, maps)).toMatchObject({ value: { title: 'Support by fire' } })
     // A paper note stays one.
     expect(cleanNewNote({ map: MAP, pos: [1, 1], title: 'x' }, maps)).not.toHaveProperty('value.symbol')
   })

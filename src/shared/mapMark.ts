@@ -43,7 +43,7 @@ export const MARK_PAPERS = ['pink', 'lilac', 'white'] as const
 // SYMBOL_*), checked by tests/mapMark.test.ts.
 export const MARK_FRAMES = ['friendly', 'enemy', 'neutral', 'unknown'] as const
 export type MarkFrame = (typeof MARK_FRAMES)[number]
-export const MARK_UNITS = ['none', 'infantry', 'armor', 'recon', 'airAssault', 'hq', 'commandPost', 'artillery', 'mortar', 'airDefense', 'antiTank', 'sensor'] as const
+export const MARK_UNITS = ['none', 'infantry', 'armor', 'recon', 'airAssault', 'hq', 'commandPost', 'artillery', 'mortar', 'airDefense', 'antiTank', 'sensor', 'sbf', 'mark', 'query'] as const
 export type MarkUnit = (typeof MARK_UNITS)[number]
 export const MARK_COLOURS = ['blue', 'red', 'green', 'yellow', 'purple', 'white'] as const
 export type MarkColour = (typeof MARK_COLOURS)[number]
@@ -67,15 +67,24 @@ export const UNIT_LABELS: Record<MarkUnit, string> = {
   mortar: 'Mortars',
   airDefense: 'Air defense',
   antiTank: 'Anti-tank',
-  sensor: 'Radar / sensor'
+  sensor: 'Radar / sensor',
+  sbf: 'Support by fire',
+  mark: 'X',
+  query: 'Question mark'
 }
+// Marks drawn on their own, with no frame (the user, 13 December 2026): the support-by-fire graphic, a bold X and a
+// question mark. Whose it is does not show; the colour is their ink.
+export const FREE_UNITS: readonly MarkUnit[] = ['sbf', 'mark', 'query']
+export const isFreeMark = (s: Pick<MarkSymbol, 'unit'>): boolean => FREE_UNITS.includes(s.unit)
 // The frame's own fill, as the standard has it.
 export const FRAME_COLOURS: Record<MarkFrame, MarkColour> = { friendly: 'blue', enemy: 'red', neutral: 'green', unknown: 'yellow' }
 // The fills, light as on a printed overlay so the map shows through the label beside it.
 export const SYMBOL_FILLS: Record<MarkColour, string> = { blue: '#80e0ff', red: '#ff8080', green: '#aaffaa', yellow: '#ffff80', purple: '#e0a8ff', white: '#ffffff' }
+// The ink of a free-standing mark, dark enough to read on the map sheet.
+export const SYMBOL_INKS: Record<MarkColour, string> = { blue: '#1b3f9c', red: '#c3201c', green: '#1f6b2e', yellow: '#d4a017', purple: '#6b2fa0', white: '#ffffff' }
 
 // What a symbol says in words: "Enemy infantry", or "Enemy" for a frame with no type.
-export const symbolLabel = (s: MarkSymbol): string => (s.unit === 'none' ? FRAME_LABELS[s.frame] : `${FRAME_LABELS[s.frame]} ${UNIT_LABELS[s.unit].toLowerCase()}`)
+export const symbolLabel = (s: MarkSymbol): string => (isFreeMark(s) ? UNIT_LABELS[s.unit] : s.unit === 'none' ? FRAME_LABELS[s.frame] : `${FRAME_LABELS[s.frame]} ${UNIT_LABELS[s.unit].toLowerCase()}`)
 
 // A symbol as sent or stored, or undefined when it is not one. A colour not on the list falls back to the frame's.
 export function cleanSymbol(value: unknown): MarkSymbol | undefined {

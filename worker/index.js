@@ -51,7 +51,7 @@ const PENS = ['black', 'red', 'blue', 'green']
 const PAPERS = ['pink', 'lilac', 'white']
 // Map symbols (src/shared/mapMark.ts MARK_FRAMES, MARK_UNITS, MARK_COLOURS, FRAME_COLOURS; tests/mapMark.test.ts checks).
 const SYMBOL_FRAMES = { friendly: 'blue', enemy: 'red', neutral: 'green', unknown: 'yellow' }
-const SYMBOL_UNITS = ['none', 'infantry', 'armor', 'recon', 'airAssault', 'hq', 'commandPost', 'artillery', 'mortar', 'airDefense', 'antiTank', 'sensor']
+const SYMBOL_UNITS = ['none', 'infantry', 'armor', 'recon', 'airAssault', 'hq', 'commandPost', 'artillery', 'mortar', 'airDefense', 'antiTank', 'sensor', 'sbf', 'mark', 'query']
 const SYMBOL_COLOURS = ['blue', 'red', 'green', 'yellow', 'purple', 'white']
 
 const readConfig = async (env) => {
