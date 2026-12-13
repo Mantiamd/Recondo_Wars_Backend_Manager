@@ -15,6 +15,19 @@ export type MapMark =
   | { op: 'lines'; map: string; sheet: string; strokes: { pen: string; points: MarkPoint[] }[] }
   | { op: 'string'; map: string; points: MarkPoint[] }
 
+// A mark as the inbox shows it live (the Worker's GET /live), before the Game Master's app has taken it in and
+// published it: `key` is its place in the inbox, `name` whose code sent it, `team` the board it was sent from.
+// `settled` is the version of the site it went out in (or was refused by): a page holding that version or newer
+// shows it from the board instead, or not at all.
+export interface LiveMark {
+  key: string
+  team: number
+  name: string
+  sentAt: string
+  mark: MapMark
+  settled?: number
+}
+
 export const MARK_PAPERS = ['pink', 'lilac', 'white'] as const
 export const MARK_PENS = ['black', 'red', 'blue', 'green'] as const
 export const MARK_LIMITS = { title: 60, body: 2000, strokePoints: 1500, strokesAtOnce: 200, stringPins: 30 } as const

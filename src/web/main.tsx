@@ -1,7 +1,7 @@
-import { StrictMode, useEffect, useState } from 'react'
+import { StrictMode, useEffect, useRef, useState } from 'react'
 import { createRoot } from 'react-dom/client'
 import type { TeamBoard } from '../shared/board'
-import type { MapMark } from '../shared/mapMark'
+import type { LiveMark, MapMark } from '../shared/mapMark'
 import { campaignFile, deriveKeys, INDEX_FILE, normalizeCode, SITE_FORMAT, type CampaignFile, type SignInKeys, type SiteIndex } from '../shared/boardCrypto'
 import { BoardView } from '../renderer/BoardView'
 import { DebriefSend } from './DebriefSend'
@@ -43,6 +43,23 @@ const read = async <T,>(path: string): Promise<T | undefined> => {
   try {
     const response = await fetch(path, { cache: 'no-store' })
     return response.ok ? ((await response.json()) as T) : undefined
+  } catch {
+    return undefined
+  }
+}
+
+// How often an open board asks the inbox for new live marks, while the page is in view.
+const LIVE_SECONDS = 30
+
+// The live marks for a campaign: those players sent that the Game Master's app has not yet published. 'off' when the
+// inbox does not keep them (one set up before live marks); undefined when it could not be read this time.
+const readLive = async (inbox: string, campaign: string): Promise<LiveMark[] | 'off' | undefined> => {
+  try {
+    const response = await fetch(`${inbox}/live?campaign=${encodeURIComponent(campaign)}`, { cache: 'no-store' })
+    if (response.status === 404) return 'off'
+    if (!response.ok) return undefined
+    const data = (await response.json()) as { ok?: boolean; marks?: LiveMark[] }
+    return data.ok && Array.isArray(data.marks) ? data.marks : undefined
   } catch {
     return undefined
   }
@@ -200,12 +217,60 @@ function Page() {
     window.addEventListener('hashchange', follow)
     return () => window.removeEventListener('hashchange', follow)
   }, [])
+  // A newer site for the same campaign replaces the file without clearing it first, so the board stays up (and the
+  // map keeps what a player has drawn but not sent).
+  const [fileOf, setFileOf] = useState<string>()
   useEffect(() => {
-    setFile(undefined)
-    if (place.campaign) void read<CampaignFile>(campaignFile(place.campaign)).then((f) => setFile(f && f.format === SITE_FORMAT ? f : null))
+    if (place.campaign !== fileOf) setFile(undefined)
+    setFileOf(place.campaign)
+    if (place.campaign) {
+      const campaign = place.campaign
+      void read<CampaignFile>(campaignFile(campaign)).then((f) => {
+        if (f && f.format === SITE_FORMAT) setFile(f)
+        else if (campaign !== fileOf) setFile(null)
+      })
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [place.campaign, index?.version])
 
   const board: TeamBoard | undefined = file ? (file.boards.find((b) => b.team.id === place.team) ?? file.boards[0]) : undefined
+
+  // The live marks: read when a board opens, every LIVE_SECONDS while the page is in view, when it comes back into
+  // view, and just after this player sends one.
+  // A read that fails keeps the marks last read; only an inbox without live marks turns them off. A mark settled in a
+  // newer site than this page holds means a Publish has gone out: the site is read again (GitHub may take ten minutes
+  // to hand it over, so this repeats on each read until it does).
+  const [live, setLive] = useState<LiveMark[]>()
+  // The timer's reads outlive a render: they ask the board's version here, as it stands now.
+  const boardVersion = useRef<number | undefined>(undefined)
+  boardVersion.current = board?.version
+  const liveFrom = board?.inbox && board.site ? { inbox: board.inbox, campaign: board.site } : undefined
+  const refreshLive = async () => {
+    if (!liveFrom) return
+    const got = await readLive(liveFrom.inbox, liveFrom.campaign)
+    if (got === 'off') return setLive(undefined)
+    if (got === undefined) return
+    setLive(got)
+    const version = boardVersion.current
+    if (version !== undefined && got.some((m) => m.settled !== undefined && m.settled > version)) void load()
+  }
+  useEffect(() => {
+    setLive(undefined)
+    if (!liveFrom) return
+    void refreshLive()
+    const timer = window.setInterval(() => {
+      if (document.visibilityState === 'visible') void refreshLive()
+    }, LIVE_SECONDS * 1000)
+    const back = () => {
+      if (document.visibilityState === 'visible') void refreshLive()
+    }
+    document.addEventListener('visibilitychange', back)
+    return () => {
+      window.clearInterval(timer)
+      document.removeEventListener('visibilitychange', back)
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [liveFrom?.inbox, liveFrom?.campaign])
 
   // Once per browser session after signing in to write: tells the Game Master's app a code worked (the setup wizard's
   // "see it work"). It carries nothing but the signature.
@@ -264,12 +329,14 @@ function Page() {
           )}
           <BoardView
             board={board}
+            {...(live ? { live } : {})}
             {...(writer && board.inbox
               ? {
                   onMark: async (mark: MapMark) => {
                     try {
                       await sendToInbox(board, writer.keys, 'map', mark)
-                      return { ok: true, message: 'Sent. It shows on the map once the Game Master’s app has taken it in and published.' }
+                      void refreshLive()
+                      return { ok: true, message: live ? 'Sent. It is on the map for everyone now.' : 'Sent. It shows on the map once the Game Master’s app has taken it in and published.' }
                     } catch (error) {
                       return { ok: false, message: `Not sent: ${error instanceof Error ? error.message : String(error)}. Try again in a moment.` }
                     }

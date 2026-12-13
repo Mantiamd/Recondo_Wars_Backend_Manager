@@ -123,6 +123,18 @@ export async function ackInbox(inbox: InboxSettings, keys: string[], fetchImpl: 
   }
 }
 
+// Tells the inbox which live marks are settled (docs: worker/index.js, POST /live/settle): taken in and published in
+// that version of the site, or refused. An inbox from before live marks answers 404; nothing is lost by that.
+export async function settleLive(inbox: InboxSettings, keys: string[], version: number, fetchImpl: InboxFetch = fetch as unknown as InboxFetch): Promise<boolean> {
+  if (keys.length === 0) return true
+  try {
+    const response = await fetchImpl(`${inbox.url}/live/settle`, { method: 'POST', headers: { Authorization: `Bearer ${inbox.key}`, 'Content-Type': 'application/json' }, body: JSON.stringify({ keys, version }) })
+    return response.status === 200 || response.status === 404
+  } catch {
+    return false
+  }
+}
+
 // Where the Worker posts its receipts: per sign-in lookup, the team's name and its Discord webhook. An inbox put up
 // before receipts existed answers 404, and must be set up again.
 // What the app tells the inbox (POST /config, docs/OPEN_BOARDS_PROPOSAL.md sections 7 and 8): each code's lookup and

@@ -111,7 +111,7 @@ export type SubmissionKind = (typeof SUBMISSION_KINDS)[number]
 
 // One message from the site. `lookup` says whose code signed it; `sig` is an HMAC-SHA-256 over everything else, with
 // the key only that code gives. `campaign` is the campaign's key on the site and `team` the board it was sent from,
-// so the app knows where it goes. The Worker stores it unread; the app checks the signature.
+// so the app knows where it goes. The Worker stores it unread, save a map mark's payload, which it also shows live (worker/index.js); the app checks the signature.
 export interface Submission {
   id: string
   kind: SubmissionKind

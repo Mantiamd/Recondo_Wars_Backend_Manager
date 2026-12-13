@@ -11,10 +11,17 @@
 //   POST /config  what the app tells it: each code's lookup id and who holds it (name and team), the channel for
 //                 receipts, each shown campaign's name, the site's address and when it was last published, the Discord
 //                 application's public key, and each paired Discord account's /me line.
+//   GET  /live    the live marks: each map mark (a note, lines, a string) sent for a shown campaign, kept beside the
+//                 inbox so the page shows it to everyone at once, before the app has taken it in and published it. Read
+//                 by anyone, as the boards are: the sender's name, the board's team and the mark, nothing more.
+//   POST /live/settle  the app, after a Publish: the marks it has taken in went out in that version of the site (or
+//                 were refused), so a page holding that version or newer no longer needs them live.
 //   POST /interactions  Discord's slash commands (/board, /status, /spotrep, /me), answered from what the Worker holds;
 //                 each request is checked against the application's public key, as Discord requires.
 // A receipt names the kind, the sender and the campaign, never what the report says. The Worker cannot check a
 // signature (only the app knows the signing keys), so the app still checks every report before taking it in.
+// A live mark is trusted on the code alone (a known lookup), since the Worker cannot check its signature; the app checks
+// it when it collects it, and may still refuse it then.
 // It holds no campaign, no code, no signing key and nothing of the enemy. Lost, it loses only reports not yet
 // collected; each is kept for 30 days at most.
 //
@@ -31,6 +38,16 @@ const KINDS = { spot: 'Spot report', map: 'Map update', debrief: 'Debrief' }
 const RECEIPT_GAP = 20000
 const lastReceipt = new Map()
 let arrivals = 0
+// Live marks: one list per shown campaign (`live:<campaign key>`), newest last, written only by /submit; and one map
+// of the settled ones (inbox key to the site's version and when), written only by the app through /live/settle. KV
+// has no atomic update, so no key has two writers. A settled mark is shown an hour more, past GitHub's ten minutes of
+// caching, so a page still holding the older site keeps showing it until it reads the newer one.
+const LIVE = 'live:'
+const SETTLED = 'live-settled'
+const LIVE_MOST = 300
+const SETTLED_KEEP_MS = 60 * 60 * 1000
+const PENS = ['black', 'red', 'blue', 'green']
+const PAPERS = ['pink', 'lilac', 'white']
 
 const readConfig = async (env) => {
   try {
@@ -111,6 +128,79 @@ async function receipt(config, message, now, post) {
   await post(config.hook, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ content, allowed_mentions: { parse: [] } }) }).catch(() => undefined)
 }
 
+// A map mark checked as far as the Worker can without the campaign: its shape and sizes. The app's own checks come
+// when it collects it. Answers the mark as it will be shown, or undefined.
+const isPoint = (p) => Array.isArray(p) && p.length === 2 && p.every((v) => typeof v === 'number' && Number.isFinite(v))
+const shortText = (v, most) => (typeof v === 'string' && v.length <= most ? v : undefined)
+function liveMark(payload) {
+  if (!payload || typeof payload !== 'object' || typeof payload.map !== 'string' || payload.map.length > 60) return undefined
+  const map = payload.map
+  if (payload.op === 'pin') {
+    const title = shortText(payload.title, 60)
+    const body = shortText(payload.body ?? '', 2000)
+    if (!title || !title.trim() || body === undefined || !isPoint(payload.pos)) return undefined
+    return { op: 'pin', map, pos: payload.pos, paper: PAPERS.includes(payload.paper) ? payload.paper : PAPERS[0], title: title.trim(), body: body.trim() }
+  }
+  if (payload.op === 'lines' && typeof payload.sheet === 'string' && payload.sheet.length <= 40) {
+    // Each line with its pencil; a page from before sent one pen for all its lines.
+    const given = Array.isArray(payload.strokes) ? payload.strokes : Array.isArray(payload.lines) ? payload.lines.map((points) => ({ pen: payload.pen, points })) : []
+    const strokes = given
+      .slice(0, 200)
+      .filter((s) => s && PENS.includes(s.pen) && Array.isArray(s.points) && s.points.length >= 2 && s.points.length <= 1500 && s.points.every(isPoint))
+      .map((s) => ({ pen: s.pen, points: s.points }))
+    return strokes.length > 0 ? { op: 'lines', map, sheet: payload.sheet, strokes } : undefined
+  }
+  if (payload.op === 'string' && Array.isArray(payload.points) && payload.points.length >= 2 && payload.points.length <= 30 && payload.points.every(isPoint)) {
+    return { op: 'string', map, points: payload.points }
+  }
+  return undefined
+}
+
+const readList = async (env, name) => {
+  try {
+    const list = JSON.parse((await env.INBOX.get(name)) || '[]')
+    return Array.isArray(list) ? list : []
+  } catch {
+    return []
+  }
+}
+
+const readSettled = async (env) => {
+  try {
+    const settled = JSON.parse((await env.INBOX.get(SETTLED)) || '{}')
+    return settled && typeof settled === 'object' && !Array.isArray(settled) ? settled : {}
+  } catch {
+    return {}
+  }
+}
+
+// A mark still to show: settled less than an hour ago, or not settled and younger than the inbox keeps anything.
+const showing = (m, settled, now) => (settled[m.key] ? now - settled[m.key].at < SETTLED_KEEP_MS : now - Date.parse(m.sentAt) < KEEP_SECONDS * 1000)
+
+// Adds a mark to its campaign's list. KV takes one write a second to a key, so the writes of this copy of the Worker
+// go one after another, each read afresh, and a refused write is tried again a moment later. A mark that still cannot
+// be kept live is only late: the app takes it in from the inbox all the same.
+const writing = new Map()
+function addLive(env, campaign, entry) {
+  const name = `${LIVE}${campaign}`
+  const next = (writing.get(name) || Promise.resolve()).then(async () => {
+    for (let attempt = 0; attempt < 3; attempt++) {
+      try {
+        const now = Date.now()
+        const settled = await readSettled(env)
+        const list = (await readList(env, name)).filter((m) => showing(m, settled, now))
+        list.push(entry)
+        await env.INBOX.put(name, JSON.stringify(list.slice(-LIVE_MOST)))
+        return
+      } catch {
+        await new Promise((resolve) => setTimeout(resolve, 1100))
+      }
+    }
+  })
+  writing.set(name, next.catch(() => undefined))
+  return next.catch(() => undefined)
+}
+
 const json = (body, status, headers) => new Response(JSON.stringify(body), { status, headers: { ...headers, 'Content-Type': 'application/json' } })
 
 // Compares two strings in time that does not depend on where they differ.
@@ -152,6 +242,9 @@ export default {
       arrivals = (arrivals + 1) % 1e9
       const key = `msg:${String(Date.now()).padStart(15, '0')}:${String(arrivals).padStart(9, '0')}:${crypto.randomUUID()}`
       await env.INBOX.put(key, text, { expirationTtl: KEEP_SECONDS, metadata: { lookup, kind: typeof m.kind === 'string' ? m.kind.slice(0, 20) : '' } })
+      // A map mark for a shown campaign goes up live at once, under the same key the app will settle it by.
+      const live = m.kind === 'map' && typeof m.campaign === 'string' && (config.campaigns || {})[m.campaign] ? liveMark(m.payload) : undefined
+      if (live) await addLive(env, m.campaign, { key, team: Number.isInteger(m.team) ? m.team : 0, name: config.lookups[lookup].name, sentAt: new Date().toISOString(), mark: live })
       const sent = receipt(config, m, Date.now(), post)
       if (ctx && typeof ctx.waitUntil === 'function') ctx.waitUntil(sent)
       else await sent
@@ -162,6 +255,15 @@ export default {
       const config = await readConfig(env)
       const holder = (config.lookups || {})[(url.searchParams.get('lookup') || '').slice(0, 100)]
       return json(holder ? { ok: true, name: holder.name, ...(holder.team ? { team: holder.team } : {}) } : { ok: false }, 200, cors)
+    }
+
+    if (url.pathname === '/live' && request.method === 'GET') {
+      const campaign = (url.searchParams.get('campaign') || '').slice(0, 40)
+      if (!/^[a-z0-9]{1,40}$/.test(campaign)) return json({ ok: false }, 400, cors)
+      const now = Date.now()
+      const settled = await readSettled(env)
+      const marks = (await readList(env, `${LIVE}${campaign}`)).filter((m) => showing(m, settled, now)).map((m) => (settled[m.key] ? { ...m, settled: settled[m.key].v } : m))
+      return json({ ok: true, marks }, 200, { ...cors, 'Cache-Control': 'no-store' })
     }
 
     const authorized = same(request.headers.get('Authorization') || '', `Bearer ${env.INBOX_KEY}`)
@@ -194,6 +296,31 @@ export default {
         }
       }
       return json({ ok: true, deleted }, 200, {})
+    }
+
+    if (url.pathname === '/live/settle' && request.method === 'POST') {
+      if (!authorized) return json({ ok: false }, 401, {})
+      let body
+      try {
+        body = await request.json()
+      } catch {
+        return json({ ok: false }, 400, {})
+      }
+      const keys = new Set(Array.isArray(body && body.keys) ? body.keys.filter((k) => typeof k === 'string').slice(0, 1000) : [])
+      const version = body && Number.isInteger(body.version) ? body.version : undefined
+      if (version === undefined) return json({ ok: false }, 400, {})
+      const now = Date.now()
+      const map = await readSettled(env)
+      let settled = 0
+      for (const key of keys) {
+        if (map[key]) continue
+        map[key] = { v: version, at: now }
+        settled++
+      }
+      // Forgotten once the inbox would have forgotten the message itself.
+      for (const [key, s] of Object.entries(map)) if (!s || typeof s.at !== 'number' || now - s.at > KEEP_SECONDS * 1000) delete map[key]
+      await env.INBOX.put(SETTLED, JSON.stringify(map))
+      return json({ ok: true, settled }, 200, {})
     }
 
     if (url.pathname === '/config' && request.method === 'POST') {

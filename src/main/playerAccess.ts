@@ -15,7 +15,7 @@ import { isCampaignId } from '../shared/campaign'
 import type { BoardsStatus, CloudflareStatus, CollectResult, DiscordResult, DiscordView, GitHubStatus, LastCollect, LastNotice, LastPublish, PlayerAccessPerson, PlayerAccessResult, PlayerAccessView, PlayerDebriefsView, PublishResult, ScheduleStatus, InvitesResult, HandOver } from '../shared/playerAccess'
 import { inviteText } from '../shared/playerAccess'
 import { cleanSpot, spotText } from '../shared/spotReport'
-import { ackInbox, CloudflareWorkers, configureInbox, inboxAnswers, readInbox, verifyCloudflareToken, type CfFetch, type InboxConfig, type InboxFetch } from './cloudflare'
+import { ackInbox, CloudflareWorkers, configureInbox, inboxAnswers, readInbox, settleLive, verifyCloudflareToken, type CfFetch, type InboxConfig, type InboxFetch } from './cloudflare'
 import { connectionLines, worstOf, type CheckResult, type ConnectionChecks, type ConnectionsView } from '../shared/connections'
 import { SETUP_LEVELS, setupSteps, type SetupLevel, type SetupView } from '../shared/playerSetup'
 import { identifyOnce, sendDirect, type OpenSocket } from './discord'
@@ -52,6 +52,8 @@ import { formatGameTime } from '../shared/mission'
 //   site:announced      per board (campaign key and team), the keys of what the channel has been told about
 //   site:lastAnnounce, site:receiptsSent, site:lastReceipts  the last Discord post, and what the inbox was last told
 //   site:level, site:seenAt, site:connections  the setup wizard's level, the first sign-in to write, the last checks
+//   site:livePending, site:liveSettle  live marks: the inbox keys of map marks taken in and waiting for a Publish to
+//                       carry them, and those to settle with the inbox, each with its site version, until it has them
 // In each campaign's own setting table: site:show and site:key (OpenBoardsService), and players:debriefs, per
 // mission (its first cycle), each player's debrief answers sent from the site.
 //
@@ -73,6 +75,11 @@ const AUTO = 'site:auto'
 const PRINT = 'site:publishedPrint'
 const PUBLISHED_AT = 'site:publishedAt'
 const SEEN = 'site:seen'
+// The inbox keys of map marks taken in since the last Publish: shown live on the site until a Publish carries them.
+const LIVE_PENDING = 'site:livePending'
+// Live marks to settle with the inbox, each with the site's version that carries it (or that stood when it was
+// refused); kept until the inbox has them, so a call that fails is tried again at the next collect or Publish.
+const LIVE_SETTLE = 'site:liveSettle'
 const COLLECTED = 'site:lastCollect'
 const BROUGHT = 'site:lastBrought'
 const ANNOUNCED = 'site:announced'
@@ -458,6 +465,10 @@ export class PlayerAccessService {
     const boards = built.reduce((n, b) => n + b.boards.length, 0)
     const message = `Published version ${version}: ${built.length} ${built.length === 1 ? 'campaign' : 'campaigns'}, ${boards} ${boards === 1 ? 'board' : 'boards'}, ${result.uploaded} of ${result.files} files sent. Players see it within about ${CACHE_MINUTES} minutes, as GitHub keeps each file that long.${announced ? ` ${announced}` : ''}`
     record(true, message)
+    // The map marks taken in before this Publish went out in it: the site no longer needs them live.
+    this.queueSettle(parse<string[]>(this.get(LIVE_PENDING), []), version)
+    this.put(LIVE_PENDING, '[]')
+    await this.settleQueued()
     // The inbox answers /status with when the site was last published.
     await this.sendReceipts(now)
     return { ok: true, message, view: this.view() }
@@ -505,6 +516,26 @@ export class PlayerAccessService {
     return { ok: true, message: `The inbox is up at ${deployed.inbox.url} (Cloudflare account ${deployed.accountName}). Publish, and players can send spot reports from the site.`, view: this.view() }
   }
 
+  // Live marks to settle (LIVE_SETTLE), and the call that hands them to the inbox, one call per version.
+  private queueSettle(keys: string[], version: number): void {
+    if (keys.length === 0) return
+    const queued = parse<{ key: string; version: number }[]>(this.get(LIVE_SETTLE), [])
+    this.put(LIVE_SETTLE, JSON.stringify([...queued, ...keys.map((key) => ({ key, version }))].slice(-SEEN_KEPT)))
+  }
+
+  private async settleQueued(): Promise<void> {
+    const inbox = this.site.setup().inbox
+    const queued = parse<{ key: string; version: number }[]>(this.get(LIVE_SETTLE), [])
+    if (!inbox || queued.length === 0) return
+    const done = new Set<string>()
+    for (const version of [...new Set(queued.map((q) => q.version))]) {
+      const keys = queued.filter((q) => q.version === version).map((q) => q.key)
+      if (await settleLive(inbox, keys, version, this.options.inboxFetch)) for (const k of keys) done.add(k)
+    }
+    // Read again: a collect may have queued more meanwhile.
+    this.put(LIVE_SETTLE, JSON.stringify(parse<{ key: string; version: number }[]>(this.get(LIVE_SETTLE), []).filter((q) => !done.has(q.key))))
+  }
+
   // Who holds a code: the roster member, and who they are in a campaign.
   private sender(member: string, campaignId: string): Sender | undefined {
     const roster = this.roster()
@@ -543,6 +574,9 @@ export class PlayerAccessService {
       senders.set(name, c)
     }
     const shown = this.site.shown()
+    // Map marks taken in wait live on the site until the next Publish carries them; everything else read is settled at
+    // once against the site as it stands, so a refused mark leaves the site at once.
+    const liveTaken = new Set<string>()
     for (let round = 0; round < 5; round++) {
       const read = await readInbox(inbox, this.options.inboxFetch)
       if (!read.ok) {
@@ -589,6 +623,7 @@ export class PlayerAccessService {
         }
         if (signed.kind === 'map') {
           if (this.takeMark(id, signed.payload, sender, signed.team, now) === undefined) {
+            liveTaken.add(message.key)
             counts.taken++
             marks++
             credit(sender.name, 'mark')
@@ -622,6 +657,9 @@ export class PlayerAccessService {
         } else counts.dropped++
       }
       this.put(SEEN, JSON.stringify([...seen].slice(-SEEN_KEPT)))
+      this.put(LIVE_PENDING, JSON.stringify([...new Set([...parse<string[]>(this.get(LIVE_PENDING), []), ...liveTaken])].slice(-SEEN_KEPT)))
+      this.queueSettle(read.messages.map((m) => m.key).filter((k) => !liveTaken.has(k)), Number(this.get(VERSION) ?? 0))
+      await this.settleQueued()
       await ackInbox(inbox, read.messages.map((m) => m.key), this.options.inboxFetch)
       if (!read.more) break
     }

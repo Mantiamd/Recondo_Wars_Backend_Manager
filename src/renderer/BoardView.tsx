@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type CSSProperties, type PointerEvent, type ReactNode } from 'react'
 import type { TeamBoard } from '../shared/board'
-import { madeBy, MARK_LIMITS, MARK_PAPERS, MARK_PENS, markLength, thinLine, type MapMark, type MarkPoint } from '../shared/mapMark'
+import { madeBy, MARK_LIMITS, MARK_PAPERS, MARK_PENS, markLength, thinLine, type LiveMark, type MapMark, type MarkPoint } from '../shared/mapMark'
 import { fromSet, setsIn, tileOffset } from '../shared/mapSets'
 import { mapSheet, setSheet } from './mapImages'
 import { PersonnelPages, TheWall } from './PersonnelView'
@@ -166,7 +166,50 @@ function offLine(points: MarkPoint[], [px, py]: MarkPoint): number {
 
 const legsOf = (points: MarkPoint[]) => points.slice(1).map((to, i) => ({ from: points[i]!, to, distance: Math.hypot(to[0] - points[i]![0], to[1] - points[i]![1]), bearing: bearingOf(points[i]!, to) }))
 
-function BoardMap({ board, onMark }: { board: TeamBoard; onMark?: SendMark }) {
+// The board with the live marks drawn in (main.tsx reads them from the inbox): every mark not yet carried by the site
+// this page holds. Notes and strings show on every board, as published ones do; lines only on an overlay this board
+// shows. Live marks have no stored id, so they take negative ones.
+export function withLive(board: TeamBoard, live: LiveMark[]): TeamBoard {
+  const shown = live.filter((m) => m.settled === undefined || board.version < m.settled)
+  if (shown.length === 0) return board
+  const sheets = new Set(board.map.sheets.map((s) => s.id))
+  const label = (map: string) => board.map.maps.find((m) => m.worldName === map)?.label ?? map
+  const notes = [...board.map.notes]
+  const strokes = [...board.map.strokes]
+  const strings = [...board.map.strings]
+  let id = -1
+  for (const { key, name, sentAt, mark } of shown) {
+    if (!board.map.maps.some((m) => m.worldName === mark.map)) continue
+    if (mark.op === 'pin') {
+      const grid = gridText(mark.pos).replace(' ', '')
+      notes.push({
+        key: `live:${key}`,
+        source: 'pinned',
+        map: mark.map,
+        grid,
+        pos: mark.pos,
+        paper: mark.paper as TeamBoard['map']['notes'][number]['paper'],
+        title: mark.title,
+        old: false,
+        who: name,
+        what: mark.title,
+        when: `Sent ${boardTime(sentAt)}`,
+        where: `Grid ${spacedGrid(grid)}, ${label(mark.map)}`,
+        ...(mark.body ? { text: mark.body } : {}),
+        facts: []
+      })
+    } else if (mark.op === 'lines') {
+      if (!sheets.has(mark.sheet)) continue
+      for (const s of mark.strokes) strokes.push({ id: id--, map: mark.map, sheet: mark.sheet, pen: s.pen as TeamBoard['map']['strokes'][number]['pen'], points: s.points, author: name, createdAt: sentAt })
+    } else if (mark.op === 'string') {
+      strings.push({ id: id--, map: mark.map, points: mark.points, author: name, createdAt: sentAt })
+    }
+  }
+  return { ...board, map: { ...board.map, notes, strokes, strings } }
+}
+
+function BoardMap({ board, onMark, liveOn }: { board: TeamBoard; onMark?: SendMark; liveOn: boolean }) {
+  const shows = liveOn ? 'What you send is on the map for everyone at once.' : 'What you send shows on the board once the Game Master’s app has taken it in and published.'
   // A map set the campaign has two or more maps of (mapSets.ts) is offered whole, joined into one sheet, first.
   const sets = setsIn(board.map.maps.map((m) => m.worldName))
   const [mapName, setMapName] = useState(sets[0] ? `set:${sets[0].set.id}` : board.map.maps[0]?.worldName)
@@ -443,7 +486,7 @@ function BoardMap({ board, onMark }: { board: TeamBoard; onMark?: SendMark }) {
     setMarkMessage(
       failed
         ? { ok: false, text: `${sent > 0 ? `Sent ${sent} of ${marks.length}; the rest is still on the map. ` : ''}${failed}` }
-        : { ok: true, text: 'Sent. It shows on the map once the Game Master’s app has taken it in and published.' }
+        : { ok: true, text: liveOn ? 'Sent. It is on the map for everyone now.' : 'Sent. It shows on the map once the Game Master’s app has taken it in and published.' }
     )
   }
 
@@ -459,7 +502,7 @@ function BoardMap({ board, onMark }: { board: TeamBoard; onMark?: SendMark }) {
           ))}
         </div>
       )}
-      {onMark && tool !== 'look' && <p className="muted">{TOOLS.find((t) => t.id === tool)!.hint} What you send shows on the board once the Game Master&apos;s app has taken it in and published.</p>}
+      {onMark && tool !== 'look' && <p className="muted">{TOOLS.find((t) => t.id === tool)!.hint} {shows}</p>}
       {/* The pencils above the map, as on the in-app map, so the colour is chosen before drawing. */}
       {onMark && tool === 'pencil' && (
         <div className="button-row">
@@ -774,7 +817,8 @@ export function OrderPhotos({ photos }: { photos: { name: string; role: string; 
   )
 }
 
-export function BoardView({ board, onMark }: { board: TeamBoard; onMark?: SendMark }) {
+export function BoardView({ board: published, onMark, live }: { board: TeamBoard; onMark?: SendMark; live?: LiveMark[] }) {
+  const board = live ? withLive(published, live) : published
   return (
     <>
       <section className="panel">
@@ -886,7 +930,7 @@ export function BoardView({ board, onMark }: { board: TeamBoard; onMark?: SendMa
         )}
       </section>
 
-      <BoardMap board={board} {...(onMark ? { onMark } : {})} />
+      <BoardMap board={board} liveOn={live !== undefined} {...(onMark ? { onMark } : {})} />
 
       {board.afterAction && (
         <section className="panel">
