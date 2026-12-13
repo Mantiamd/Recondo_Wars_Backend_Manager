@@ -3,6 +3,7 @@ import { followOnHeard, grade, isActive, isStale, statusLabel, type IntelReport,
 import type { CampaignSummary } from './campaign'
 import { choiceLabel, type BriefingGuidance } from './guidance'
 import { bearing, distance, gridOf, type Point } from './mapSearch'
+import { cleanSymbol, symbolLabel, type MarkSymbol } from './mapMark'
 import { mapLabel } from './maps'
 import { reachOf } from './mapSets'
 import { dayOf, firstCycleOf, formatGameTime, operatingArea, type Mission } from './mission'
@@ -71,6 +72,8 @@ export interface TocNote {
   pin?: PinnedNote
   // A box the note stands for, in map metres (south-west and north-east corners): a mission's area of operations.
   area?: { sw: Point; ne: Point }
+  // Drawn as a military map symbol at its point rather than a paper note (a pinned note's `symbol`).
+  symbol?: MarkSymbol
 }
 
 // A note a person pinned. `by` says whether it was a player or the game master (in Dev mode); a game master's note
@@ -89,9 +92,12 @@ export interface PinnedNote {
   gameTime: string
   createdAt: string
   updatedAt: string
+  // Drawn as a military map symbol rather than a paper note (mapMark.ts MarkSymbol; schema step 19). The title is
+  // then the label written beside it, the symbol's own words when nobody wrote one.
+  symbol?: MarkSymbol
 }
-export type NewPinnedNote = Pick<PinnedNote, 'map' | 'pos' | 'paper' | 'title' | 'body' | 'author'> & { asGm?: boolean }
-export type PinnedNoteChange = Partial<Pick<PinnedNote, 'pos' | 'paper' | 'title' | 'body' | 'author'>>
+export type NewPinnedNote = Pick<PinnedNote, 'map' | 'pos' | 'paper' | 'title' | 'body' | 'author' | 'symbol'> & { asGm?: boolean }
+export type PinnedNoteChange = Partial<Pick<PinnedNote, 'pos' | 'paper' | 'title' | 'body' | 'author' | 'symbol'>>
 
 // A grease pencil line on the acetate, in map metres.
 export const PENS = ['black', 'red', 'blue', 'green'] as const
@@ -437,7 +443,8 @@ export function tocNotes(input: TocSources): { notes: TocNote[]; unplaced: numbe
       where: `Grid ${spaced(digits)}, ${mapLabel(map)}`,
       text: pin.body || undefined,
       facts: [],
-      pin
+      pin,
+      ...(pin.symbol ? { symbol: pin.symbol } : {})
     })
   }
 
@@ -492,14 +499,17 @@ export function cleanNewNote(value: unknown, maps: TocMapInfo[]): Checked<Omit<N
   const map = mapIn(maps, input.map)
   if (!map) return { problem: 'The note must be on one of the campaign maps.' }
   if (!isPoint(input.pos, map.worldSize)) return { problem: 'The note must be pinned inside the map.' }
-  const title = words(input.title, 'The note', LIMITS.title, true)
+  const symbol = input.symbol === undefined || input.symbol === null ? undefined : cleanSymbol(input.symbol)
+  if (input.symbol !== undefined && input.symbol !== null && !symbol) return { problem: 'Choose one of the map symbols.' }
+  // A symbol needs no words of its own: it says what it is.
+  const title = words(symbol && (typeof input.title !== 'string' || input.title.trim() === '') ? symbolLabel(symbol) : input.title, 'The note', LIMITS.title, true)
   if ('problem' in title) return title
   const body = words(input.body, 'The detail', LIMITS.body, false)
   if ('problem' in body) return body
   const author = words(input.author, 'The name', LIMITS.author, false)
   if ('problem' in author) return author
   const paper = OWN_PAPERS.includes(input.paper as Paper) ? (input.paper as Paper) : OWN_PAPERS[0]!
-  return { value: { map: map.worldName, pos: [Math.round(input.pos[0]), Math.round(input.pos[1])], paper, title: title.value, body: body.value, author: author.value, asGm: input.asGm === true } }
+  return { value: { map: map.worldName, pos: [Math.round(input.pos[0]), Math.round(input.pos[1])], paper, title: title.value, body: body.value, author: author.value, ...(symbol ? { symbol } : {}), asGm: input.asGm === true } }
 }
 
 export function cleanNoteChange(value: unknown, note: PinnedNote, maps: TocMapInfo[]): Checked<PinnedNoteChange> {
@@ -511,8 +521,15 @@ export function cleanNoteChange(value: unknown, note: PinnedNote, maps: TocMapIn
     if (!map || !isPoint(input.pos, map.worldSize)) return { problem: 'The note must be pinned inside the map.' }
     change.pos = [Math.round(input.pos[0]), Math.round(input.pos[1])]
   }
+  if (input.symbol !== undefined) {
+    if (!note.symbol) return { problem: 'A note cannot be made a symbol.' }
+    const symbol = cleanSymbol(input.symbol)
+    if (!symbol) return { problem: 'Choose one of the map symbols.' }
+    change.symbol = symbol
+  }
   if (input.title !== undefined) {
-    const title = words(input.title, 'The note', LIMITS.title, true)
+    const symbol = change.symbol ?? note.symbol
+    const title = words(symbol && typeof input.title === 'string' && input.title.trim() === '' ? symbolLabel(symbol) : input.title, 'The note', LIMITS.title, true)
     if ('problem' in title) return title
     change.title = title.value
   }

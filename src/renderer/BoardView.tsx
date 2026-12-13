@@ -1,8 +1,29 @@
 import { useEffect, useRef, useState, type CSSProperties, type PointerEvent, type ReactNode } from 'react'
 import type { TeamBoard } from '../shared/board'
-import { madeBy, MARK_LIMITS, MARK_PAPERS, MARK_PENS, markLength, thinLine, type ErasedKind, type LiveMark, type MapMark, type MarkPoint } from '../shared/mapMark'
+import {
+  FRAME_COLOURS,
+  FRAME_LABELS,
+  madeBy,
+  MARK_COLOURS,
+  MARK_FRAMES,
+  MARK_LIMITS,
+  MARK_PAPERS,
+  MARK_PENS,
+  MARK_UNITS,
+  markLength,
+  SYMBOL_FILLS,
+  symbolLabel,
+  thinLine,
+  UNIT_LABELS,
+  type ErasedKind,
+  type LiveMark,
+  type MapMark,
+  type MarkPoint,
+  type MarkSymbol
+} from '../shared/mapMark'
 import { fromSet, setsIn, tileOffset } from '../shared/mapSets'
 import { mapSheet, setSheet } from './mapImages'
+import { SymbolIcon } from './MapSymbol'
 import { RosterTable } from './PersonnelView'
 
 // A team's board as a player reads it. The same component is the Player Access try-out in the app and the players'
@@ -24,10 +45,11 @@ export const boardTime = (iso: string): string =>
 
 export type SendMark = (mark: MapMark) => Promise<{ ok: boolean; message: string }>
 
-type Tool = 'look' | 'pin' | 'pencil' | 'string'
+type Tool = 'look' | 'pin' | 'symbol' | 'pencil' | 'string'
 const TOOLS: { id: Tool; label: string; hint: string }[] = [
   { id: 'look', label: 'Look', hint: '' },
   { id: 'pin', label: 'Pin a note', hint: 'Tap the map where the note goes, write it, then Keep note. Pin as many as you like.' },
+  { id: 'symbol', label: 'Place a symbol', hint: 'Choose whose it is, the kind of unit and its colour, then tap the map where it goes. Place as many as you like.' },
   { id: 'pencil', label: 'Grease pencil', hint: 'Pick a pencil and draw; change pencils whenever you like. Each line keeps its colour.' },
   { id: 'string', label: 'Pin and string', hint: 'Tap from pin to pin to run a string; it measures as you go. New string starts another.' }
 ]
@@ -39,6 +61,7 @@ interface DraftNote {
   paper: string
   title: string
   body: string
+  symbol?: MarkSymbol
 }
 interface DraftLine {
   map: string
@@ -57,7 +80,7 @@ const count = (n: number, one: string) => `${n} ${n === 1 ? one : `${one}s`}`
 // Everything waiting, as the marks to send: each note and each string on its own, and the lines of one map and
 // overlay together, split so that no mark is too big for the inbox.
 export function marksOf(notes: DraftNote[], lines: DraftLine[], strings: DraftString[]): MapMark[] {
-  const marks: MapMark[] = notes.map((n) => ({ op: 'pin', map: n.map, pos: round(n.pos), paper: n.paper, title: n.title, body: n.body }))
+  const marks: MapMark[] = notes.map((n) => ({ op: 'pin', map: n.map, pos: round(n.pos), paper: n.paper, title: n.title, body: n.body, ...(n.symbol ? { symbol: n.symbol } : {}) }))
   const groups = new Map<string, DraftLine[]>()
   for (const l of lines) groups.set(`${l.map}|${l.sheet}`, [...(groups.get(`${l.map}|${l.sheet}`) ?? []), l])
   for (const group of groups.values()) {
@@ -151,6 +174,30 @@ function PaperNote({ at, zoom, size, paper, tilt, className, title, children, on
   )
 }
 
+// A map symbol standing at its point, with its label beneath: drawn at screen size whatever the zoom, like a note.
+function SymbolMarker({ at, zoom, size, symbol, label, className, title, onClick }: {
+  at: { left: string; top: string }
+  zoom: number
+  size: number
+  symbol: MarkSymbol
+  label: string
+  className?: string
+  title: string
+  onClick?: () => void
+}) {
+  const wrap = { position: 'absolute', ...at, width: 0, height: 0, transformOrigin: '0 0', transform: `scale(${1 / zoom})` } as CSSProperties
+  // The label is left off when it only repeats what the symbol shows.
+  const own = label !== symbolLabel(symbol)
+  return (
+    <div style={wrap}>
+      <button type="button" className={['map-symbol', className].filter(Boolean).join(' ')} style={{ position: 'absolute', left: -size / 2, top: -size / 2, width: size }} title={title} onClick={onClick}>
+        <SymbolIcon symbol={symbol} size={size} />
+        {own && <span className="map-symbol-label">{label}</span>}
+      </button>
+    </div>
+  )
+}
+
 // How far a point lies from a line, in the line's own units.
 function offLine(points: MarkPoint[], [px, py]: MarkPoint): number {
   let best = Infinity
@@ -199,6 +246,7 @@ export function withLive(board: TeamBoard, live: LiveMark[]): TeamBoard {
         pos: mark.pos,
         paper: mark.paper as TeamBoard['map']['notes'][number]['paper'],
         title: mark.title,
+        ...(mark.symbol ? { symbol: mark.symbol } : {}),
         old: false,
         who: name,
         what: mark.title,
@@ -250,6 +298,8 @@ function BoardMap({ board, onMark, liveOn }: { board: TeamBoard; onMark?: SendMa
   const [pinAt, setPinAt] = useState<MarkPoint>()
   const [pinText, setPinText] = useState({ title: '', body: '', paper: MARK_PAPERS[0] as string })
   const [draftNotes, setDraftNotes] = useState<DraftNote[]>([])
+  const [symbol, setSymbol] = useState<MarkSymbol>({ frame: 'enemy', unit: 'infantry', colour: FRAME_COLOURS.enemy })
+  const [symbolText, setSymbolText] = useState('')
   const [lines, setLines] = useState<DraftLine[]>([])
   const [strings, setStrings] = useState<DraftString[]>([])
   const [drawing, setDrawing] = useState<MarkPoint[]>()
@@ -437,7 +487,11 @@ function BoardMap({ board, onMark, liveOn }: { board: TeamBoard; onMark?: SendMa
     const at = metresAt(e)
     if (!placeAt(at)) return
     if (tool === 'pin') setPinAt(at)
-    else if (tool === 'string' && pins.length < MARK_LIMITS.stringPins) setPins([...pins, at])
+    else if (tool === 'symbol') {
+      const place = placeAt(at)!
+      setDraftNotes([...draftNotes, { map: place.map, pos: round(place.pos), paper: MARK_PAPERS[0], title: symbolText.trim() || symbolLabel(symbol), body: '', symbol }])
+      setMarkMessage(undefined)
+    } else if (tool === 'string' && pins.length < MARK_LIMITS.stringPins) setPins([...pins, at])
   }
   // Erasing, from Look: asked first, since it goes for everyone. What the page sends is checked again by the app.
   const openString = openTag ? board.map.strings.find((s) => stringKey(s) === openTag) : undefined
@@ -460,9 +514,10 @@ function BoardMap({ board, onMark, liveOn }: { board: TeamBoard; onMark?: SendMa
   }
   // Notes are small on the whole sheet and grow as the map is zoomed in, as on the in-app map.
   const noteSize = Math.round(42 + 50 * Math.min(1, Math.log(view.zoom) / Math.log(4)))
+  const symbolSize = Math.round(30 + 22 * Math.min(1, Math.log(view.zoom) / Math.log(4)))
   const stacks = new Map<string, typeof notes>()
   // On a map set two maps may have a note at the same grid: the map is part of the place.
-  for (const n of notes) if (!n.area) stacks.set(`${n.map}:${n.grid}`, [...(stacks.get(`${n.map}:${n.grid}`) ?? []), n])
+  for (const n of notes) if (!n.area && !n.symbol) stacks.set(`${n.map}:${n.grid}`, [...(stacks.get(`${n.map}:${n.grid}`) ?? []), n])
   // Where a point of the map sits on the sheet, as CSS.
   const at = ([x, y]: MarkPoint) => ({ left: `${fx(x) * 100}%`, top: `${fy(y) * 100}%` })
   // The strings on this map: those up on the board, those waiting to be sent, and the one being run now.
@@ -474,7 +529,9 @@ function BoardMap({ board, onMark, liveOn }: { board: TeamBoard; onMark?: SendMa
   // The string being run now counts as waiting once it has two pins.
   const inHand = pins.length >= 2 ? keptOn(pins) : undefined
   const allStrings = [...strings, ...(inHand ? [inHand] : [])]
-  const waiting = [draftNotes.length ? count(draftNotes.length, 'note') : '', lines.length ? count(lines.length, 'line') : '', allStrings.length ? count(allStrings.length, 'string') : '']
+  const draftPapers = draftNotes.filter((n) => !n.symbol).length
+  const draftSymbols = draftNotes.length - draftPapers
+  const waiting = [draftPapers ? count(draftPapers, 'note') : '', draftSymbols ? count(draftSymbols, 'symbol') : '', lines.length ? count(lines.length, 'line') : '', allStrings.length ? count(allStrings.length, 'string') : '']
     .filter(Boolean)
     .join(', ')
   const keepNote = () => {
@@ -575,6 +632,37 @@ function BoardMap({ board, onMark, liveOn }: { board: TeamBoard; onMark?: SendMa
           </button>
         </div>
       )}
+      {/* The symbol to place, chosen above the map before tapping it on. */}
+      {onMark && tool === 'symbol' && (
+        <div className="symbol-picker">
+          <div className="button-row">
+            {MARK_FRAMES.map((f) => (
+              <button key={f} className={symbol.frame === f ? '' : 'secondary'} onClick={() => setSymbol({ ...symbol, frame: f, colour: FRAME_COLOURS[f] })}>
+                {FRAME_LABELS[f]}
+              </button>
+            ))}
+          </div>
+          <div className="symbol-choices">
+            {MARK_UNITS.map((u) => (
+              <button key={u} className={['symbol-choice', symbol.unit === u && 'chosen'].filter(Boolean).join(' ')} title={UNIT_LABELS[u]} onClick={() => setSymbol({ ...symbol, unit: u })}>
+                <SymbolIcon symbol={{ ...symbol, unit: u }} size={34} />
+                <span>{UNIT_LABELS[u]}</span>
+              </button>
+            ))}
+          </div>
+          <div className="button-row">
+            {MARK_COLOURS.map((c) => (
+              <button key={c} aria-label={`${c} fill`} onClick={() => setSymbol({ ...symbol, colour: c })} style={{ background: SYMBOL_FILLS[c], color: '#1d1d1b', outline: symbol.colour === c ? '2px solid #1d1d1b' : 'none' }}>
+                {c}
+              </button>
+            ))}
+          </div>
+          <label className="field">
+            Label (optional, such as 2 PLT or OP North)
+            <input value={symbolText} maxLength={MARK_LIMITS.title} placeholder={symbolLabel(symbol)} onChange={(e) => setSymbolText(e.target.value)} />
+          </label>
+        </div>
+      )}
       <div className="button-row">
         {sets.map(({ set: x }) => (
           <button key={x.id} className={mapName === `set:${x.id}` ? '' : 'secondary'} onClick={() => setMapName(`set:${x.id}`)}>
@@ -614,8 +702,8 @@ function BoardMap({ board, onMark, liveOn }: { board: TeamBoard; onMark?: SendMa
       {onMark && note && pinErase(note) && (
         <div className="button-row">
           <span>{note.title}.</span>
-          <button className="danger" disabled={erasing} onClick={() => void erase(pinErase(note), 'note', () => setOpen(undefined))}>
-            Erase Note
+          <button className="danger" disabled={erasing} onClick={() => void erase(pinErase(note), note.symbol ? 'symbol' : 'note', () => setOpen(undefined))}>
+            {note.symbol ? 'Erase Symbol' : 'Erase Note'}
           </button>
         </div>
       )}
@@ -740,7 +828,7 @@ function BoardMap({ board, onMark, liveOn }: { board: TeamBoard; onMark?: SendMa
         {pinAt && <span className="toc-pin ghost" style={{ ...at(pinAt), transform: `scale(${1 / view.zoom})` }} />}
         {/* The notes: paper hanging from a push pin, as on the in-app map. Notes at one grid share the pin and fan out. */}
         {notes
-          .filter((n) => !n.area)
+          .filter((n) => !n.area && !n.symbol)
           .map((n) => {
             const stack = stacks.get(`${n.map}:${n.grid}`) ?? [n]
             const fan = stack.length > 1 ? (stack.indexOf(n) - (stack.length - 1) / 2) * Math.min(26, 70 / (stack.length - 1)) : 0
@@ -762,8 +850,29 @@ function BoardMap({ board, onMark, liveOn }: { board: TeamBoard; onMark?: SendMa
               </PaperNote>
             )
           })}
+        {/* The symbols, each standing at its own point. */}
+        {notes
+          .filter((n) => n.symbol)
+          .map((n) => (
+            <SymbolMarker
+              key={n.key}
+              at={at(n.pos as MarkPoint)}
+              zoom={view.zoom}
+              size={symbolSize}
+              symbol={n.symbol!}
+              label={n.title}
+              className={[n.old && 'old', n.key === open && 'selected'].filter(Boolean).join(' ')}
+              title={`${n.title} · grid ${spacedGrid(n.grid)} · placed by ${n.who}`}
+              onClick={() => setOpen(n.key)}
+            />
+          ))}
         {draftNotes
-          .filter((n) => onWall(n.map))
+          .filter((n) => onWall(n.map) && n.symbol)
+          .map((n, i) => (
+            <SymbolMarker key={`dsym${i}`} at={at(shift(n.map, n.pos))} zoom={view.zoom} size={symbolSize} symbol={n.symbol!} label={n.title} className="draft" title={`${n.title} (not sent yet)`} />
+          ))}
+        {draftNotes
+          .filter((n) => onWall(n.map) && !n.symbol)
           .map((n, i) => (
             <PaperNote key={`draft${i}`} at={at(shift(n.map, n.pos))} zoom={view.zoom} size={noteSize} paper={n.paper} tilt={tiltOf(`draft${i}${n.title}`)} className="draft" title={`${n.title} (not sent yet)`}>
               <span className="toc-note-text">{n.title}</span>

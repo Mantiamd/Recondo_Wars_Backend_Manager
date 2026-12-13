@@ -1853,3 +1853,82 @@ input.short {
 .the-wall td {
   vertical-align: middle;
 }
+
+/* Map symbols (MapSymbol.tsx): standing at their point on the board's map and the in-app Operations Map, with
+   their label beneath, and the picker the board chooses one from. */
+.map-symbol {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding: 0;
+  margin: 0;
+  min-width: 0;
+  border: none;
+  background: none;
+  box-shadow: none;
+  cursor: pointer;
+  filter: drop-shadow(1px 2px 2px rgba(0, 0, 0, 0.35));
+}
+.map-symbol:hover,
+.map-symbol:focus-visible,
+.map-symbol.selected {
+  background: none;
+  transform: scale(1.12);
+  z-index: 5;
+}
+.map-symbol.selected {
+  filter: drop-shadow(0 0 3px rgba(180, 67, 47, 0.95));
+}
+.map-symbol.old {
+  opacity: 0.55;
+}
+.map-symbol.draft {
+  outline: 2px dashed #1c2750;
+  outline-offset: 2px;
+  cursor: default;
+}
+.map-symbol-label {
+  margin-top: 1px;
+  padding: 0 3px;
+  white-space: nowrap;
+  font: 700 11px/1.2 Arial, Helvetica, sans-serif;
+  color: #1d1d1b;
+  background: rgba(255, 255, 255, 0.8);
+  border-radius: 2px;
+}
+.symbol-choices {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 0.4rem 0;
+}
+.symbol-choice {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  width: 84px;
+  padding: 4px;
+  background: #f4f1ea;
+  color: #1d1d1b;
+  border: 1px solid #b9b2a0;
+  font-size: 11px;
+}
+.symbol-choice.chosen {
+  outline: 2px solid #1d1d1b;
+  background: #fff;
+}
+.map-symbol-at {
+  position: absolute;
+  width: 0;
+  height: 0;
+}
+.map-symbol-at .map-symbol,
+.map-symbol-at .map-symbol:hover {
+  position: absolute;
+}
+.tool-pen .map-symbol,
+.tool-eraser .map-symbol,
+.tool-ruler .map-symbol {
+  pointer-events: none;
+}

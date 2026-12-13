@@ -711,7 +711,7 @@ export class PlayerAccessService {
     const stamp = now.toISOString()
     const author = sender.name.slice(0, LIMITS.author)
     if (input.op === 'pin') {
-      const checked = cleanNewNote({ map: input.map, pos: input.pos, paper: input.paper, title: input.title, body: input.body, author }, sources.maps)
+      const checked = cleanNewNote({ map: input.map, pos: input.pos, paper: input.paper, title: input.title, body: input.body, symbol: input.symbol, author }, sources.maps)
       if ('problem' in checked) return checked.problem
       if (this.toc.pins(id).length >= LIMITS.notes) return 'full'
       const { asGm: _asGm, ...pin } = checked.value

@@ -20,9 +20,10 @@ import {
   type TocMapView,
   type TocNote
 } from '../../shared/tocMap'
-import { madeBy } from '../../shared/mapMark'
+import { FRAME_COLOURS, FRAME_LABELS, madeBy, MARK_COLOURS, MARK_FRAMES, MARK_UNITS, SYMBOL_FILLS, symbolLabel, UNIT_LABELS, type MarkSymbol } from '../../shared/mapMark'
 import { mapLabel } from '../../shared/maps'
 import { fromSet, setsIn, tileOffset, type MapSet } from '../../shared/mapSets'
+import { SymbolIcon } from '../MapSymbol'
 import { mapSheet, setSheet } from '../mapImages'
 import { SCREENS, screenLabel, type Mode } from '../navigation'
 
@@ -35,11 +36,12 @@ import { SCREENS, screenLabel, type Mode } from '../navigation'
 // The map is moved by dragging and zoomed with the wheel. Positions are kept in map metres throughout; `Cam` says
 // where the sheet sits in the window and how many pixels a metre takes.
 
-type Tool = 'hand' | 'pin' | 'pen' | 'eraser' | 'ruler'
+type Tool = 'hand' | 'pin' | 'symbol' | 'pen' | 'eraser' | 'ruler'
 
 const TOOLS: { id: Tool; label: string; hint: string }[] = [
   { id: 'hand', label: 'Move', hint: 'Drag to move the map, wheel to zoom, click a note to read it.' },
   { id: 'pin', label: 'Pin a Note', hint: 'Click the map where the note goes.' },
+  { id: 'symbol', label: 'Place a Symbol', hint: 'Click the map where the symbol goes, then choose it.' },
   { id: 'pen', label: 'Grease Pencil', hint: 'Draw on the acetate. Right-drag still moves the map.' },
   { id: 'eraser', label: 'Rub Out', hint: 'Drag across a line to rub it out.' },
   { id: 'ruler', label: 'Pin & String', hint: 'Click to push in a pin, click again for the next. Double-click or Enter ties the string off; Escape drops it.' }
@@ -110,12 +112,14 @@ function pathOf(points: Point[]): string {
 
 // --- The notes on the wall -----------------------------------------------------------------------------------------
 
+const SYMBOL_PX = 34
+
 const NotesLayer = memo(function NotesLayer({ notes, geometry, selected, onOpen }: { notes: TocNote[]; geometry: Geometry; selected?: string; onOpen: (key: string) => void }) {
   // Notes pinned at the same grid share a pin and fan out from it.
   const stacks = new Map<string, TocNote[]>()
   // On a map set two maps may have a note at the same grid: the map is part of the place.
   const placeOf = (note: TocNote) => `${note.map}:${note.grid}`
-  for (const note of notes) stacks.set(placeOf(note), [...(stacks.get(placeOf(note)) ?? []), note])
+  for (const note of notes) if (!note.symbol) stacks.set(placeOf(note), [...(stacks.get(placeOf(note)) ?? []), note])
   const across = (x: number) => `${((x + geometry.offX) / geometry.span) * 100}%`
   const down = (y: number) => `${((geometry.height - y + geometry.offY) / geometry.spanY) * 100}%`
   return (
@@ -131,7 +135,25 @@ const NotesLayer = memo(function NotesLayer({ notes, geometry, selected, onOpen 
             ]
           : []
       )}
-      {notes.map((note) => {
+      {/* A symbol stands at its own point, with its label beneath when it says more than the symbol does. */}
+      {notes
+        .filter((note) => note.symbol)
+        .map((note) => (
+          <div key={note.key} className="map-symbol-at" style={{ left: across(note.pos[0]), top: down(note.pos[1]) }}>
+            <button
+              type="button"
+              className={['map-symbol', note.old && 'old', note.key === selected && 'selected'].filter(Boolean).join(' ')}
+              style={{ left: -SYMBOL_PX / 2, top: -SYMBOL_PX / 2, width: SYMBOL_PX }}
+              title={`${note.title} · grid ${spaced(note.grid)} · placed by ${note.who}`}
+              onPointerDown={(e) => e.stopPropagation()}
+              onClick={() => onOpen(note.key)}
+            >
+              <SymbolIcon symbol={note.symbol!} size={SYMBOL_PX} />
+              {note.title !== symbolLabel(note.symbol!) && <span className="map-symbol-label">{note.title}</span>}
+            </button>
+          </div>
+        ))}
+      {notes.filter((note) => !note.symbol).map((note) => {
         const stack = stacks.get(placeOf(note))!
         const fan = stack.length > 1 ? (stack.indexOf(note) - (stack.length - 1) / 2) * Math.min(26, 70 / (stack.length - 1)) : 0
         const style = {
@@ -208,6 +230,8 @@ interface Draft {
   author: string
   paper: Paper
   asGm: boolean
+  // Set for a map symbol: its title is then the label beside it, and may be left empty.
+  symbol?: MarkSymbol
 }
 
 function loadAuthor(): string {
@@ -321,11 +345,41 @@ function NoteCard({
   )
 }
 
+// Whose it is, the kind of unit and the fill: the frame sets the fill to its own colour, which may then be changed.
+function SymbolPicker({ symbol, onChange }: { symbol: MarkSymbol; onChange: (symbol: MarkSymbol) => void }) {
+  return (
+    <div className="symbol-picker">
+      <div className="button-row">
+        {MARK_FRAMES.map((f) => (
+          <button key={f} type="button" className={symbol.frame === f ? '' : 'secondary'} onClick={() => onChange({ ...symbol, frame: f, colour: FRAME_COLOURS[f] })}>
+            {FRAME_LABELS[f]}
+          </button>
+        ))}
+      </div>
+      <div className="symbol-choices">
+        {MARK_UNITS.map((u) => (
+          <button key={u} type="button" className={['symbol-choice', symbol.unit === u && 'chosen'].filter(Boolean).join(' ')} title={UNIT_LABELS[u]} onClick={() => onChange({ ...symbol, unit: u })}>
+            <SymbolIcon symbol={{ ...symbol, unit: u }} size={30} />
+            <span>{UNIT_LABELS[u]}</span>
+          </button>
+        ))}
+      </div>
+      <div className="button-row">
+        {MARK_COLOURS.map((c) => (
+          <button key={c} type="button" aria-label={`${c} fill`} onClick={() => onChange({ ...symbol, colour: c })} style={{ background: SYMBOL_FILLS[c], color: '#1d1d1b', outline: symbol.colour === c ? '2px solid #1d1d1b' : 'none' }}>
+            {c}
+          </button>
+        ))}
+      </div>
+    </div>
+  )
+}
+
 function DraftCard({ draft, mode, message, onChange, onSave, onCancel }: { draft: Draft; mode: Mode; message?: string; onChange: (draft: Draft) => void; onSave: () => void; onCancel: () => void }) {
   return (
     <aside className="toc-card" aria-label={draft.id === undefined ? 'New note' : 'Change the note'}>
       <header>
-        <span className={`toc-chip paper-${draft.paper}`}>{draft.id === undefined ? 'New note' : 'Change the note'}</span>
+        <span className={`toc-chip paper-${draft.paper}`}>{draft.symbol ? (draft.id === undefined ? 'New symbol' : 'Change the symbol') : draft.id === undefined ? 'New note' : 'Change the note'}</span>
         <button type="button" className="toc-card-close" onClick={onCancel} aria-label="Close">
           ×
         </button>
@@ -337,9 +391,10 @@ function DraftCard({ draft, mode, message, onChange, onSave, onCancel }: { draft
         }}
       >
         <p className="toc-card-small">Grid {spaced(gridOf(draft.pos))}</p>
+        {draft.symbol && <SymbolPicker symbol={draft.symbol} onChange={(symbol) => onChange({ ...draft, symbol })} />}
         <label className="field">
-          On the note
-          <input autoFocus value={draft.title} maxLength={LIMITS.title} placeholder="LZ Hawk, primary" onChange={(e) => onChange({ ...draft, title: e.target.value })} />
+          {draft.symbol ? 'Label (optional)' : 'On the note'}
+          <input autoFocus value={draft.title} maxLength={LIMITS.title} placeholder={draft.symbol ? symbolLabel(draft.symbol) : 'LZ Hawk, primary'} onChange={(e) => onChange({ ...draft, title: e.target.value })} />
         </label>
         <label className="field">
           The detail (optional)
@@ -349,7 +404,7 @@ function DraftCard({ draft, mode, message, onChange, onSave, onCancel }: { draft
           Signed (optional)
           <input value={draft.author} maxLength={LIMITS.author} placeholder="Your name or call sign" onChange={(e) => onChange({ ...draft, author: e.target.value })} />
         </label>
-        <div className="toc-papers" role="radiogroup" aria-label="Paper">
+        {!draft.symbol && <div className="toc-papers" role="radiogroup" aria-label="Paper">
           {OWN_PAPERS.map((paper) => (
             <button
               key={paper}
@@ -361,7 +416,7 @@ function DraftCard({ draft, mode, message, onChange, onSave, onCancel }: { draft
               onClick={() => onChange({ ...draft, paper })}
             />
           ))}
-        </div>
+        </div>}
         {mode === 'dev' && draft.id === undefined && (
           <label className="toc-card-small">
             <input type="checkbox" checked={draft.asGm} onChange={(e) => onChange({ ...draft, asGm: e.target.checked })} /> Pin it as the TOC (players can read it but not change it)
@@ -369,7 +424,7 @@ function DraftCard({ draft, mode, message, onChange, onSave, onCancel }: { draft
         )}
         {message && <p className="issues error">✗ {message}</p>}
         <div className="button-row">
-          <button type="submit" disabled={draft.title.trim() === ''}>
+          <button type="submit" disabled={!draft.symbol && draft.title.trim() === ''}>
             {draft.id === undefined ? 'Pin It' : 'Save'}
           </button>
           <button type="button" className="secondary" onClick={onCancel}>
@@ -410,6 +465,8 @@ export function TocMap({ campaign, profile, mode, focus, onGo }: { campaign: Cam
   const [chosenSheet, setChosenSheet] = useState<string>()
   const [selected, setSelected] = useState<string | undefined>(focus)
   const [draft, setDraft] = useState<Draft>()
+  // The symbol last placed, offered again for the next.
+  const [lastSymbol, setLastSymbol] = useState<MarkSymbol>({ frame: 'enemy', unit: 'infantry', colour: FRAME_COLOURS.enemy })
   const [moving, setMoving] = useState<number>()
   const [cam, setCam] = useState<Cam>()
   const [box, setBox] = useState({ w: 0, h: 0 })
@@ -622,7 +679,11 @@ export function TocMap({ campaign, profile, mode, focus, onGo }: { campaign: Cam
     if (!draft) return
     const { id, asGm, ...fields } = draft
     saveAuthor(fields.author.trim())
-    const result = id === undefined ? await window.rwbm.pinMapNote(campaign.id, { ...fields, asGm }) : await window.rwbm.changeMapNote(campaign.id, id, { title: fields.title, body: fields.body, author: fields.author, paper: fields.paper })
+    if (fields.symbol) setLastSymbol(fields.symbol)
+    const result =
+      id === undefined
+        ? await window.rwbm.pinMapNote(campaign.id, { ...fields, asGm })
+        : await window.rwbm.changeMapNote(campaign.id, id, { title: fields.title, body: fields.body, author: fields.author, paper: fields.paper, ...(fields.symbol ? { symbol: fields.symbol } : {}) })
     say(result)
     if (!result.ok) return
     const before = new Set((view?.notes ?? []).map((n) => n.key))
@@ -845,12 +906,12 @@ export function TocMap({ campaign, profile, mode, focus, onGo }: { campaign: Cam
         setOpenString(undefined)
         setInHand([...inHand, [Math.round(d.click[0]), Math.round(d.click[1])]])
         setLoose(d.click)
-      } else if (tool === 'pin') {
+      } else if (tool === 'pin' || tool === 'symbol') {
         const at = placeAt(d.click)
         if (!at) return
         setSelected(undefined)
         setMessage(undefined)
-        setDraft({ map: at.map, pos: [Math.round(at.pos[0]), Math.round(at.pos[1])], title: '', body: '', author: loadAuthor(), paper: mode === 'dev' ? 'white' : 'pink', asGm: mode === 'dev' })
+        setDraft({ map: at.map, pos: [Math.round(at.pos[0]), Math.round(at.pos[1])], title: '', body: '', author: loadAuthor(), paper: mode === 'dev' ? 'white' : 'pink', asGm: mode === 'dev', ...(tool === 'symbol' ? { symbol: lastSymbol } : {}) })
       } else if (!draft) {
         setSelected(undefined)
         setOpenString(undefined)
@@ -914,7 +975,7 @@ export function TocMap({ campaign, profile, mode, focus, onGo }: { campaign: Cam
       <div className="toc-bar">
         <div className="toc-tools" role="toolbar" aria-label="Map tools">
           {TOOLS.map((t) => (
-            <button key={t.id} type="button" className={tool === t.id && moving === undefined ? 'active' : undefined} aria-pressed={tool === t.id} onClick={() => { setTool(t.id); setMoving(undefined); dropString(); if (t.id !== 'pin') setDraft(undefined) }}>
+            <button key={t.id} type="button" className={tool === t.id && moving === undefined ? 'active' : undefined} aria-pressed={tool === t.id} onClick={() => { setTool(t.id); setMoving(undefined); dropString(); if (t.id !== 'pin' && t.id !== 'symbol') setDraft(undefined) }}>
               {t.label}
             </button>
           ))}
@@ -1123,7 +1184,7 @@ export function TocMap({ campaign, profile, mode, focus, onGo }: { campaign: Cam
               canChange={!!note.pin && (note.pin.by === 'player' || mode === 'dev')}
               onOpen={open}
               onGo={onGo}
-              onEdit={() => note.pin && setDraft({ id: note.pin.id, map: note.pin.map, pos: note.pin.pos, title: note.pin.title, body: note.pin.body, author: note.pin.author, paper: note.pin.paper, asGm: note.pin.by === 'gm' })}
+              onEdit={() => note.pin && setDraft({ id: note.pin.id, map: note.pin.map, pos: note.pin.pos, title: note.pin.title, body: note.pin.body, author: note.pin.author, paper: note.pin.paper, asGm: note.pin.by === 'gm', ...(note.pin.symbol ? { symbol: note.pin.symbol } : {}) })}
               onMove={() => note.pin && setMoving(note.pin.id)}
               onRemove={() => note.pin && void removeNote(note.pin.id)}
               onClose={() => setSelected(undefined)}

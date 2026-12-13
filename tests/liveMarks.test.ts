@@ -34,6 +34,7 @@ describe('live marks', () => {
     expect(v1.version).toBe(1)
     const mark = (payload: unknown, more = {}) => rig.send(keys[MILLER]!, 'map', payload, more)
     await mark({ op: 'pin', map: MAP, pos: [4000, 4000], paper: 'pink', title: 'Fresh tracks', body: 'Heading east' })
+    await mark({ op: 'pin', map: MAP, pos: [4100, 4100], paper: 'pink', title: 'Enemy armor', body: '', symbol: { frame: 'enemy', unit: 'armor', colour: 'nope', extra: 'x' } })
     await mark({ op: 'lines', map: MAP, sheet: 'standing', strokes: [{ pen: 'blue', points: [[100, 100], [200, 200]] }] })
     await mark({ op: 'string', map: MAP, points: [[0, 0], [1000, 0]] })
     // The Worker cannot tell this overlay is not one the board shows; the app can, and refuses it.
@@ -44,7 +45,10 @@ describe('live marks', () => {
     await mark({ op: 'string', map: MAP, points: [[0, 0], [5, 5]] }, { campaign: 'nothere' })
 
     const up = await live(key)
-    expect(up.map((m) => m.mark.op)).toEqual(['pin', 'lines', 'string', 'lines'])
+    expect(up.map((m) => m.mark.op)).toEqual(['pin', 'pin', 'lines', 'string', 'lines'])
+    // A symbol goes up with only what it is; a colour not on the list is its frame's.
+    expect(up[1]!.mark).toMatchObject({ symbol: { frame: 'enemy', unit: 'armor', colour: 'red' } })
+    expect(JSON.stringify(up[1]!.mark)).not.toContain('extra')
     // The sender's name as the inbox knows it, the board it came from; never the code's lookup or the signature.
     expect(up.every((m) => m.name === 'Miller' && m.team === 1 && m.settled === undefined)).toBe(true)
     expect(JSON.stringify(up)).not.toContain(keys[MILLER]!.lookup)
@@ -55,7 +59,10 @@ describe('live marks', () => {
     // On the page: the note, the line and the string are drawn over the published board; a line for an overlay the
     // board does not show is not.
     const shown = withLive(v1, up)
-    expect(shown.map.notes.filter((n) => n.key.startsWith('live:'))).toEqual([expect.objectContaining({ title: 'Fresh tracks', who: 'Miller', grid: '04000400', text: 'Heading east', source: 'pinned' })])
+    expect(shown.map.notes.filter((n) => n.key.startsWith('live:'))).toEqual([
+      expect.objectContaining({ title: 'Fresh tracks', who: 'Miller', grid: '04000400', text: 'Heading east', source: 'pinned' }),
+      expect.objectContaining({ title: 'Enemy armor', symbol: { frame: 'enemy', unit: 'armor', colour: 'red' } })
+    ])
     expect(shown.map.strokes.length - v1.map.strokes.length).toBe(1)
     expect(shown.map.strokes.at(-1)).toMatchObject({ pen: 'blue', author: 'Miller' })
     expect(shown.map.strings.length - v1.map.strings.length).toBe(1)
@@ -65,9 +72,9 @@ describe('live marks', () => {
     expect(collected).toMatchObject({ ok: true })
     const afterCollect = await live(key)
     expect(afterCollect.filter((m) => m.settled === 1)).toEqual([expect.objectContaining({ mark: expect.objectContaining({ sheet: 'm99' }) })])
-    expect(afterCollect.filter((m) => m.settled === undefined)).toHaveLength(3)
-    expect(JSON.parse(rig.h.store.get('site:livePending')!)).toHaveLength(3)
-    expect(new TocMapStore(rig.h.campaigns).pins(id)).toHaveLength(1)
+    expect(afterCollect.filter((m) => m.settled === undefined)).toHaveLength(4)
+    expect(JSON.parse(rig.h.store.get('site:livePending')!)).toHaveLength(4)
+    expect(new TocMapStore(rig.h.campaigns).pins(id)).toHaveLength(2)
 
     // Published: settled in version 2. A page with the new site draws them from the board alone; a page still
     // holding version 1 (GitHub's cache) keeps drawing them live, so nothing blinks out.
@@ -75,11 +82,12 @@ describe('live marks', () => {
     const v2 = board()
     expect(v2.version).toBe(2)
     const settled = await live(key)
-    expect(settled.filter((m) => m.settled === 2)).toHaveLength(3)
+    expect(settled.filter((m) => m.settled === 2)).toHaveLength(4)
     expect(JSON.parse(rig.h.store.get('site:livePending')!)).toEqual([])
     expect(withLive(v2, settled)).toBe(v2)
-    expect(withLive(v1, settled).map.notes.filter((n) => n.key.startsWith('live:'))).toHaveLength(1)
+    expect(withLive(v1, settled).map.notes.filter((n) => n.key.startsWith('live:'))).toHaveLength(2)
     expect(v2.map.notes.some((n) => n.title === 'Fresh tracks')).toBe(true)
+    expect(v2.map.notes.find((n) => n.title === 'Enemy armor')?.symbol).toEqual({ frame: 'enemy', unit: 'armor', colour: 'red' })
   })
 
   it('are settled again at the next collect when the inbox could not be reached, and stop showing an hour after', async () => {

@@ -309,6 +309,7 @@ describe('spot reports from the team boards', () => {
     expect(board.map.sheets.filter((s) => !s.old).map((s) => s.id)).toEqual(['standing'])
     const mark = (payload: unknown, team = 1) => rig.send(keys[MILLER]!, 'map', payload, { team })
     await mark({ op: 'pin', map, pos: [4520, 8730], paper: 'pink', title: 'Fresh tracks', body: 'Heading east', author: 'Someone else' })
+    await mark({ op: 'pin', map, pos: [5000, 5000], paper: 'pink', title: '', body: '', symbol: { frame: 'enemy', unit: 'mortar', colour: 'purple' } })
     // Each line in its own colour, and the form a page from before sends: one pen for all its lines.
     await mark({ op: 'lines', map, sheet: 'standing', strokes: [{ pen: 'red', points: [[100, 100], [200, 200]] }, { pen: 'blue', points: [[300, 300], [400, 300], [500, 350]] }] })
     await mark({ op: 'lines', map, sheet: 'standing', pen: 'green', lines: [[[600, 600], [700, 700]]] })
@@ -322,13 +323,18 @@ describe('spot reports from the team boards', () => {
     await mark({ op: 'pin', map, pos: [2, 2], paper: 'pink', title: 'Nobody’s', body: '' }, 99)
     expect(await rig.h.service.collect()).toEqual({
       ok: true,
-      message: '4 marks put on the Operations Map, 5 dropped (unsigned, repeated, for a campaign not shown, or not readable). From PO2 Miller (4 marks).',
-      taken: 4,
+      message: '5 marks put on the Operations Map, 5 dropped (unsigned, repeated, for a campaign not shown, or not readable). From PO2 Miller (5 marks).',
+      taken: 5,
       held: 0,
       dropped: 5
     })
     const toc = new TocMapStore(rig.h.campaigns)
-    expect(toc.pins(id)).toEqual([expect.objectContaining({ map, pos: [4520, 8730], paper: 'pink', title: 'Fresh tracks', body: 'Heading east', author: 'PO2 Miller', by: 'player' })])
+    expect(toc.pins(id)).toEqual([
+      expect.objectContaining({ map, pos: [4520, 8730], paper: 'pink', title: 'Fresh tracks', body: 'Heading east', author: 'PO2 Miller', by: 'player' }),
+      // A symbol, kept as sent, with its own words for a label.
+      expect.objectContaining({ pos: [5000, 5000], title: 'Enemy mortars', symbol: { frame: 'enemy', unit: 'mortar', colour: 'purple' } })
+    ])
+    expect(toc.pins(id)[0]).not.toHaveProperty('symbol')
     expect(toc.strokes(id).map((s) => [s.sheet, s.pen, s.points.length, s.author])).toEqual([['standing', 'red', 2, 'PO2 Miller'], ['standing', 'blue', 3, 'PO2 Miller'], ['standing', 'green', 2, 'PO2 Miller']])
     // The name is the sender's, never one the page put in.
     expect(toc.strings(id).map((s) => [s.points, s.author])).toEqual([[[[0, 0], [1000, 0]], 'PO2 Miller']])
@@ -336,6 +342,7 @@ describe('spot reports from the team boards', () => {
     await rig.h.service.publish()
     const next = rig.boards(id).find((b) => b.team.id === 1)!
     expect(next.map.notes.some((n) => n.title === 'Fresh tracks')).toBe(true)
+    expect(next.map.notes.find((n) => n.title === 'Enemy mortars')?.symbol).toEqual({ frame: 'enemy', unit: 'mortar', colour: 'purple' })
     expect(next.map.strokes).toHaveLength(3)
     expect(next.map.strings).toHaveLength(1)
     // Who made each goes on the board, for the tooltip.

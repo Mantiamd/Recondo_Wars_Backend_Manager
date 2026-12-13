@@ -1,10 +1,11 @@
 import type { DatabaseSync } from 'node:sqlite'
+import { cleanSymbol } from '../../shared/mapMark'
 import type { Point } from '../../shared/mapSearch'
 import type { MapString, Paper, Pen, PinnedNote, PinnedNoteChange, Stroke, StoredMapString, StoredStroke } from '../../shared/tocMap'
 import type { CampaignStore } from './campaignStore'
 
 // Keeps what people put on the Tactical Operations Map in the campaign file (schema version 9): the notes they
-// pinned and the grease pencil lines, and the measuring strings (version 12). Checks happen before this, in src/shared/tocMap.ts; this class only reads
+// pinned (and the map symbols, version 19) and the grease pencil lines, and the measuring strings (version 12). Checks happen before this, in src/shared/tocMap.ts; this class only reads
 // and writes rows. Callers must confirm the campaign exists first (opening a missing campaign file would create it).
 
 interface NoteRow {
@@ -20,6 +21,17 @@ interface NoteRow {
   game_time: string
   created_at: string
   updated_at: string
+  symbol?: string
+}
+
+// A symbol is kept as JSON in its own column; a paper note's is empty.
+const symbolOf = (text: string | undefined) => {
+  if (!text) return undefined
+  try {
+    return cleanSymbol(JSON.parse(text))
+  } catch {
+    return undefined
+  }
 }
 
 interface StrokeRow {
@@ -44,7 +56,8 @@ const toNote = (r: NoteRow): PinnedNote => ({
   author: r.author,
   gameTime: r.game_time,
   createdAt: r.created_at,
-  updatedAt: r.updated_at
+  updatedAt: r.updated_at,
+  ...(symbolOf(r.symbol) ? { symbol: symbolOf(r.symbol)! } : {})
 })
 
 const toStroke = (r: StrokeRow): Stroke => ({ id: r.id, map: r.map, sheet: r.sheet, pen: r.pen as Pen, points: JSON.parse(r.points) as Point[], author: r.author ?? '', by: r.drawn_by === 'gm' ? 'gm' : 'player', createdAt: r.created_at })
@@ -73,8 +86,8 @@ export class TocMapStore {
     return this.campaigns.withDb(campaignId, (db) =>
       Number(
         db
-          .prepare('INSERT INTO map_note (map, x, y, paper, title, body, pinned_by, author, game_time, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
-          .run(pin.map, pin.pos[0], pin.pos[1], pin.paper, pin.title, pin.body, pin.by, pin.author, pin.gameTime, pin.createdAt, pin.updatedAt).lastInsertRowid
+          .prepare('INSERT INTO map_note (map, x, y, paper, title, body, pinned_by, author, game_time, created_at, updated_at, symbol) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
+          .run(pin.map, pin.pos[0], pin.pos[1], pin.paper, pin.title, pin.body, pin.by, pin.author, pin.gameTime, pin.createdAt, pin.updatedAt, pin.symbol ? JSON.stringify(pin.symbol) : '').lastInsertRowid
       )
     )
   }
@@ -84,7 +97,7 @@ export class TocMapStore {
       const row = db.prepare('SELECT * FROM map_note WHERE id = ?').get(id) as unknown as NoteRow | undefined
       if (!row) return
       const next = { ...toNote(row), ...change }
-      db.prepare('UPDATE map_note SET x = ?, y = ?, paper = ?, title = ?, body = ?, author = ?, updated_at = ? WHERE id = ?').run(next.pos[0], next.pos[1], next.paper, next.title, next.body, next.author, updatedAt, id)
+      db.prepare('UPDATE map_note SET x = ?, y = ?, paper = ?, title = ?, body = ?, author = ?, symbol = ?, updated_at = ? WHERE id = ?').run(next.pos[0], next.pos[1], next.paper, next.title, next.body, next.author, next.symbol ? JSON.stringify(next.symbol) : '', updatedAt, id)
     })
   }
 

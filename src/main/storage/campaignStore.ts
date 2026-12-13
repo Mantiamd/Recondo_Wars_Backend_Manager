@@ -232,7 +232,9 @@ const MIGRATIONS: string[] = [
   `ALTER TABLE map_stroke ADD COLUMN drawn_by TEXT NOT NULL DEFAULT 'player';
    ALTER TABLE map_string ADD COLUMN drawn_by TEXT NOT NULL DEFAULT 'player';
    UPDATE map_stroke SET drawn_by = 'gm' WHERE author IN ('', 'The TOC');
-   UPDATE map_string SET drawn_by = 'gm' WHERE author IN ('', 'The TOC')`
+   UPDATE map_string SET drawn_by = 'gm' WHERE author IN ('', 'The TOC')`,
+  // 19: a pinned note may be a military map symbol (frame, unit and colour as JSON; empty for a paper note).
+  `ALTER TABLE map_note ADD COLUMN symbol TEXT NOT NULL DEFAULT ''`
 ]
 
 function writeAssets(db: DatabaseSync, assets: CampaignAssets, stamp: string): void {

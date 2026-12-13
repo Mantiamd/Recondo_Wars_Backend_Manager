@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest'
-import { MARK_LIMITS, MARK_PAPERS, MARK_PENS, markLength, thinLine } from '../src/shared/mapMark'
+import { readFileSync } from 'node:fs'
+import { join } from 'node:path'
+import { FRAME_COLOURS, MARK_COLOURS, MARK_FRAMES, MARK_LIMITS, MARK_PAPERS, MARK_PENS, MARK_UNITS, markLength, thinLine } from '../src/shared/mapMark'
 import { LIMITS, OWN_PAPERS, PENS } from '../src/shared/tocMap'
 import { marksOf } from '../src/renderer/BoardView'
 
@@ -9,6 +11,16 @@ describe('map marks from the team board', () => {
     expect([...MARK_PAPERS]).toEqual([...OWN_PAPERS])
     expect([...MARK_PENS]).toEqual([...PENS])
     for (const [key, value] of Object.entries(MARK_LIMITS)) expect(LIMITS[key as keyof typeof LIMITS], key).toBe(value)
+  })
+
+  it('offer the same symbols as the inbox lets through', () => {
+    const worker = readFileSync(join(__dirname, '../worker/index.js'), 'utf8')
+    const list = (name: string) => JSON.parse(worker.match(new RegExp(`const ${name} = (\\[[^\\]]*\\])`))![1]!.replace(/'/g, '"')) as string[]
+    expect(list('SYMBOL_UNITS')).toEqual([...MARK_UNITS])
+    expect(list('SYMBOL_COLOURS')).toEqual([...MARK_COLOURS])
+    const frames = worker.match(/const SYMBOL_FRAMES = (\{[^}]*\})/)![1]!.replace(/(\w+):/g, '"$1":').replace(/'/g, '"')
+    expect(JSON.parse(frames)).toEqual(FRAME_COLOURS)
+    expect(Object.keys(FRAME_COLOURS)).toEqual([...MARK_FRAMES])
   })
 
   it('thin a hand-drawn line and keep where it ends, and measure a string', () => {

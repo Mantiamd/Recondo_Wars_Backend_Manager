@@ -9,7 +9,8 @@
 export type MarkPoint = [number, number]
 
 export type MapMark =
-  | { op: 'pin'; map: string; pos: MarkPoint; paper: string; title: string; body: string }
+  // A note, or with `symbol` a military map symbol (its title then the label written beside it).
+  | { op: 'pin'; map: string; pos: MarkPoint; paper: string; title: string; body: string; symbol?: MarkSymbol }
   // Each line keeps the pencil it was drawn with. (The first pages sent one `pen` for all their `lines`; the app still
   // takes that form from a page left open.)
   | { op: 'lines'; map: string; sheet: string; strokes: { pen: string; points: MarkPoint[] }[] }
@@ -34,6 +35,57 @@ export interface LiveMark {
 }
 
 export const MARK_PAPERS = ['pink', 'lilac', 'white'] as const
+
+// --- Map symbols -----------------------------------------------------------------------------------------------------
+// A symbol is a pinned note drawn as a military map symbol, after APP-6: a frame for whose it is (friendly a
+// rectangle, enemy a diamond, neutral a square, unknown a quatrefoil), the kind of unit inside it, and a fill colour
+// that starts as the frame's own and may be changed. The lists are fixed: the Worker keeps a copy (worker/index.js
+// SYMBOL_*), checked by tests/mapMark.test.ts.
+export const MARK_FRAMES = ['friendly', 'enemy', 'neutral', 'unknown'] as const
+export type MarkFrame = (typeof MARK_FRAMES)[number]
+export const MARK_UNITS = ['none', 'infantry', 'armor', 'recon', 'airAssault', 'hq', 'commandPost', 'artillery', 'mortar', 'airDefense', 'antiTank', 'sensor'] as const
+export type MarkUnit = (typeof MARK_UNITS)[number]
+export const MARK_COLOURS = ['blue', 'red', 'green', 'yellow', 'purple', 'white'] as const
+export type MarkColour = (typeof MARK_COLOURS)[number]
+
+export interface MarkSymbol {
+  frame: MarkFrame
+  unit: MarkUnit
+  colour: MarkColour
+}
+
+export const FRAME_LABELS: Record<MarkFrame, string> = { friendly: 'Friendly', enemy: 'Enemy', neutral: 'Neutral', unknown: 'Unknown' }
+export const UNIT_LABELS: Record<MarkUnit, string> = {
+  none: 'No type',
+  infantry: 'Infantry',
+  armor: 'Armor',
+  recon: 'Recon',
+  airAssault: 'Air assault',
+  hq: 'Headquarters',
+  commandPost: 'Command post',
+  artillery: 'Artillery',
+  mortar: 'Mortars',
+  airDefense: 'Air defense',
+  antiTank: 'Anti-tank',
+  sensor: 'Radar / sensor'
+}
+// The frame's own fill, as the standard has it.
+export const FRAME_COLOURS: Record<MarkFrame, MarkColour> = { friendly: 'blue', enemy: 'red', neutral: 'green', unknown: 'yellow' }
+// The fills, light as on a printed overlay so the map shows through the label beside it.
+export const SYMBOL_FILLS: Record<MarkColour, string> = { blue: '#80e0ff', red: '#ff8080', green: '#aaffaa', yellow: '#ffff80', purple: '#e0a8ff', white: '#ffffff' }
+
+// What a symbol says in words: "Enemy infantry", or "Enemy" for a frame with no type.
+export const symbolLabel = (s: MarkSymbol): string => (s.unit === 'none' ? FRAME_LABELS[s.frame] : `${FRAME_LABELS[s.frame]} ${UNIT_LABELS[s.unit].toLowerCase()}`)
+
+// A symbol as sent or stored, or undefined when it is not one. A colour not on the list falls back to the frame's.
+export function cleanSymbol(value: unknown): MarkSymbol | undefined {
+  if (typeof value !== 'object' || value === null) return undefined
+  const v = value as Record<string, unknown>
+  const frame = MARK_FRAMES.find((f) => f === v.frame)
+  const unit = MARK_UNITS.find((u) => u === v.unit)
+  if (!frame || !unit) return undefined
+  return { frame, unit, colour: MARK_COLOURS.find((c) => c === v.colour) ?? FRAME_COLOURS[frame] }
+}
 export const MARK_PENS = ['black', 'red', 'blue', 'green'] as const
 export const MARK_LIMITS = { title: 60, body: 2000, strokePoints: 1500, strokesAtOnce: 200, stringPins: 30 } as const
 

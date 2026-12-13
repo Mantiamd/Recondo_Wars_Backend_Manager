@@ -49,6 +49,10 @@ const LIVE_MOST = 300
 const SETTLED_KEEP_MS = 60 * 60 * 1000
 const PENS = ['black', 'red', 'blue', 'green']
 const PAPERS = ['pink', 'lilac', 'white']
+// Map symbols (src/shared/mapMark.ts MARK_FRAMES, MARK_UNITS, MARK_COLOURS, FRAME_COLOURS; tests/mapMark.test.ts checks).
+const SYMBOL_FRAMES = { friendly: 'blue', enemy: 'red', neutral: 'green', unknown: 'yellow' }
+const SYMBOL_UNITS = ['none', 'infantry', 'armor', 'recon', 'airAssault', 'hq', 'commandPost', 'artillery', 'mortar', 'airDefense', 'antiTank', 'sensor']
+const SYMBOL_COLOURS = ['blue', 'red', 'green', 'yellow', 'purple', 'white']
 
 const readConfig = async (env) => {
   try {
@@ -149,7 +153,12 @@ function liveMark(payload) {
     const title = shortText(payload.title, 60)
     const body = shortText(payload.body ?? '', 2000)
     if (!title || !title.trim() || body === undefined || !isPoint(payload.pos)) return undefined
-    return { op: 'pin', map, pos: payload.pos, paper: PAPERS.includes(payload.paper) ? payload.paper : PAPERS[0], title: title.trim(), body: body.trim() }
+    const s = payload.symbol
+    const symbol =
+      s && typeof s === 'object' && Object.hasOwn(SYMBOL_FRAMES, s.frame) && SYMBOL_UNITS.includes(s.unit)
+        ? { frame: s.frame, unit: s.unit, colour: SYMBOL_COLOURS.includes(s.colour) ? s.colour : SYMBOL_FRAMES[s.frame] }
+        : undefined
+    return { op: 'pin', map, pos: payload.pos, paper: PAPERS.includes(payload.paper) ? payload.paper : PAPERS[0], title: title.trim(), body: body.trim(), ...(symbol ? { symbol } : {}) }
   }
   if (payload.op === 'lines' && typeof payload.sheet === 'string' && payload.sheet.length <= 40) {
     // Each line with its pencil; a page from before sent one pen for all its lines.
