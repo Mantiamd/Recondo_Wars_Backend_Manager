@@ -591,6 +591,34 @@ function BoardMap({ board, onMark, liveOn }: { board: TeamBoard; onMark?: SendMa
           <input type="checkbox" checked={showOld} onChange={(e) => setShowOld(e.target.checked)} /> Show finished business
         </label>
       </div>
+      {/* A player's note opened, line tapped or string opened: signed in, it may be erased. Above the map, to be in reach on a phone. */}
+      {onMark && lineTag && drawnErase('line', lineTag.stroke) && (
+        <div className="button-row">
+          <span>{lineTag.text}.</span>
+          <button className="danger" disabled={erasing} onClick={() => void erase(drawnErase('line', lineTag.stroke), 'line', () => setLineTag(undefined))}>
+            Erase Line
+          </button>
+          <button className="secondary" onClick={() => setLineTag(undefined)}>
+            Close
+          </button>
+        </div>
+      )}
+      {onMark && openString && drawnErase('string', openString) && (
+        <div className="button-row">
+          <span>{madeBy('Run', openString.author ?? '')}.</span>
+          <button className="danger" disabled={erasing} onClick={() => void erase(drawnErase('string', openString), 'string', () => setOpenTag(undefined))}>
+            Erase String
+          </button>
+        </div>
+      )}
+      {onMark && note && pinErase(note) && (
+        <div className="button-row">
+          <span>{note.title}.</span>
+          <button className="danger" disabled={erasing} onClick={() => void erase(pinErase(note), 'note', () => setOpen(undefined))}>
+            Erase Note
+          </button>
+        </div>
+      )}
       <div
         ref={frameRef}
         onPointerDown={down}
@@ -810,26 +838,6 @@ function BoardMap({ board, onMark, liveOn }: { board: TeamBoard; onMark?: SendMa
         </div>
       )}
       {markMessage && <p className={markMessage.ok ? 'ok' : 'issues error'}>{markMessage.ok ? '✓' : '✗'} {markMessage.text}</p>}
-      {/* A player's line tapped, or string opened: signed in, it may be erased. */}
-      {onMark && lineTag && drawnErase('line', lineTag.stroke) && (
-        <div className="button-row">
-          <span>{lineTag.text}.</span>
-          <button className="danger" disabled={erasing} onClick={() => void erase(drawnErase('line', lineTag.stroke), 'line', () => setLineTag(undefined))}>
-            Erase Line
-          </button>
-          <button className="secondary" onClick={() => setLineTag(undefined)}>
-            Close
-          </button>
-        </div>
-      )}
-      {onMark && openString && drawnErase('string', openString) && (
-        <div className="button-row">
-          <span>{madeBy('Run', openString.author ?? '')}.</span>
-          <button className="danger" disabled={erasing} onClick={() => void erase(drawnErase('string', openString), 'string', () => setOpenTag(undefined))}>
-            Erase String
-          </button>
-        </div>
-      )}
       {note && (
         <div className="result">
           <h3>{note.title}</h3>
@@ -853,11 +861,6 @@ function BoardMap({ board, onMark, liveOn }: { board: TeamBoard; onMark?: SendMa
             </ul>
           )}
           <div className="button-row">
-            {onMark && pinErase(note) && (
-              <button className="danger" disabled={erasing} onClick={() => void erase(pinErase(note), 'note', () => setOpen(undefined))}>
-                Erase Note
-              </button>
-            )}
             <button className="secondary" onClick={() => setOpen(undefined)}>
               Close
             </button>
