@@ -460,6 +460,31 @@ function BoardMap({ board, onMark }: { board: TeamBoard; onMark?: SendMark }) {
         </div>
       )}
       {onMark && tool !== 'look' && <p className="muted">{TOOLS.find((t) => t.id === tool)!.hint} What you send shows on the board once the Game Master&apos;s app has taken it in and published.</p>}
+      {/* The pencils above the map, as on the in-app map, so the colour is chosen before drawing. */}
+      {onMark && tool === 'pencil' && (
+        <div className="button-row">
+          {MARK_PENS.map((p) => (
+            <button key={p} aria-label={`${p} pencil`} onClick={() => setPen(p)} style={{ background: PEN_COLOURS[p], color: '#fff', outline: pen === p ? '2px solid #f2d649' : 'none' }}>
+              {p}
+            </button>
+          ))}
+          {liveSheets.length > 1 && (
+            <label>
+              Overlay{' '}
+              <select value={sheetId} onChange={(e) => setSheetId(e.target.value)}>
+                {liveSheets.map((s) => (
+                  <option key={s.id} value={s.id}>
+                    {s.label}
+                  </option>
+                ))}
+              </select>
+            </label>
+          )}
+          <button className="secondary" onClick={() => setLines(lines.slice(0, -1))} disabled={lines.length === 0}>
+            Undo Last Line
+          </button>
+        </div>
+      )}
       <div className="button-row">
         {sets.map(({ set: x }) => (
           <button key={x.id} className={mapName === `set:${x.id}` ? '' : 'secondary'} onClick={() => setMapName(`set:${x.id}`)}>
@@ -667,30 +692,6 @@ function BoardMap({ board, onMark }: { board: TeamBoard; onMark?: SendMark }) {
               Cancel
             </button>
           </div>
-        </div>
-      )}
-      {onMark && tool === 'pencil' && (
-        <div className="button-row">
-          {MARK_PENS.map((p) => (
-            <button key={p} aria-label={`${p} pencil`} onClick={() => setPen(p)} style={{ background: PEN_COLOURS[p], color: '#fff', outline: pen === p ? '2px solid #f2d649' : 'none' }}>
-              {p}
-            </button>
-          ))}
-          {liveSheets.length > 1 && (
-            <label>
-              Overlay{' '}
-              <select value={sheetId} onChange={(e) => setSheetId(e.target.value)}>
-                {liveSheets.map((s) => (
-                  <option key={s.id} value={s.id}>
-                    {s.label}
-                  </option>
-                ))}
-              </select>
-            </label>
-          )}
-          <button className="secondary" onClick={() => setLines(lines.slice(0, -1))} disabled={lines.length === 0}>
-            Undo Last Line
-          </button>
         </div>
       )}
       {onMark && tool === 'string' && (
