@@ -259,6 +259,24 @@
       "text": "A mission that answers a call-out (its only open tasking or lead is a call-out the team has answered) replaces the team's planned mission. Build it to that call-out alone, quickly and close to where the call-out says: the team is launched in a hurry, so let the enemy around it be what is already there, plus whatever the emergency itself draws in."
     },
     {
+      "id": "boat-routes-from-the-edge",
+      "scope": "overall",
+      "role": "gameMaster",
+      "text": "A Boat Route is a patrol passing along the waterways: it comes from somewhere and goes somewhere. Give waypoints along the stretch of water it patrols and leave its start and end empty: the app brings the boats in from the map edge and takes them out by it along the water. Never start or end one where the players could see the boats appear or vanish."
+    },
+    {
+      "id": "photograph-site",
+      "scope": "overall",
+      "role": "gameMaster",
+      "text": "Every Photograph stands on a composition from the library that matches what the team is sent to photograph: name one. A tax post, an official's house or a meeting place is one of the shacks or sheds also used for an HVT; a camp is one of the camps. When you name none that fits, the app picks one, which may not match."
+    },
+    {
+      "id": "background-villages",
+      "scope": "seal",
+      "role": "gameMaster",
+      "text": "On the first day of a mission the app itself places Civilian Activity in every village of five or more homes across the whole map, so the map is lived in. Place your own Civilian Activity only where the mission needs particular civilians, such as a village the team is sent to or one beside an objective; the app places none within 500 m of yours."
+    },
+    {
       "id": "sog-bright-light-call-out",
       "scope": "sog",
       "role": "gameMaster",

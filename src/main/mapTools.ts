@@ -3,6 +3,7 @@ import { ROUTE_MODES, type MapLayers, type MapProbe, type Nearby, type RouteMode
 import {
   alongPath,
   distanceTo,
+  edgeWater,
   findRoute,
   fieldsNear,
   flatSitesNear,
@@ -227,6 +228,24 @@ export class MapTools {
     }
     const kinds: readonly string[] = rule.kinds
     return findRoute(terrain.lists['roads.lines'] ?? [], from, to, { allow: (line) => line.kind !== undefined && kinds.includes(line.kind) })
+  }
+
+  // The Map Index's villages: where, their name (often none) and how many homes each has.
+  villages(worldName: string): { pos: Point; name: string; homes: number }[] {
+    const terrain = this.terrain(worldName)
+    return (terrain?.lists['buildings.villages'] ?? []).flatMap((f) => {
+      const pos = positionOf(f)
+      return pos ? [{ pos, name: typeof f.data.name === 'string' ? f.data.name : '', homes: num(f.data.homes) }] : []
+    })
+  }
+
+  // Where a boat leaves the map by water from a point (edgeWater in mapSearch.ts), over the water a boat may use.
+  // `accept` and `avoid` as edgeWater takes them.
+  edgeWater(worldName: string, from: Point, accept?: (p: Point) => boolean, avoid?: Point): { pos: Point; path: Point[]; distance: number } | undefined {
+    const terrain = this.terrain(worldName)
+    if (!terrain) return undefined
+    const rule = ROUTE_MODES.boat
+    return edgeWater(terrain.lists['water.lines'] ?? [], from, terrain.worldSize, { allow: (line) => num(line.data.minWidth) >= rule.minWidth, accept, avoid })
   }
 
   // A chain of stops RW_2 drives between on the roads (a Convoy), checked and moved onto one connected stretch of

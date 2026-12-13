@@ -64,7 +64,7 @@ export function recentMissions(all: Mission[], current: Mission, limit = MISSION
     .slice(0, limit)
     .map((m) => {
       const enemyLayout: Record<string, number> = {}
-      for (const i of m.instructions.filter((x) => !isObjective(taskType(x)))) enemyLayout[labelOf(i.type)] = (enemyLayout[labelOf(i.type)] ?? 0) + 1
+      for (const i of m.instructions.filter((x) => !isObjective(taskType(x)) && !x.background)) enemyLayout[labelOf(i.type)] = (enemyLayout[labelOf(i.type)] ?? 0) + 1
       const first = all.find((d) => firstCycleOf(d) === firstCycleOf(m) && dayOf(d) === 1)
       return {
         title: m.title,

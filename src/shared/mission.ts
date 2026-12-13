@@ -63,6 +63,9 @@ export interface MissionInstruction {
   // is judged with that follow-on, not with the mission's own tasking. Set by the app, never by the planner. Never
   // sent to the game.
   followOn?: number
+  // Civilian Activity the app placed in a village across the map, not the planner (missionCatalog.json
+  // backgroundVillages; the user, 13 December 2026): the people of the map, there on every mission. Never sent to the game.
+  background?: boolean
 }
 
 // A fragmentary order: what the TOC sent the team in the field with a follow-on, for the next day. The order itself
@@ -440,12 +443,24 @@ const NOT_A_PLACE = ['landAnimals']
 // north-east square). It tells the players roughly where they are going without saying where anything is: the
 // order is given it, and the Operations Map draws it.
 export function operatingArea(mission: Mission): { southWest: string; northEast: string } | undefined {
-  const grids = mission.instructions.filter((i) => !NOT_A_PLACE.includes(i.type)).flatMap((i) => normalizeGrid(i.grid) ?? [])
+  // The villages the app peopled across the map (background) are no part of where the team is sent.
+  const grids = mission.instructions.filter((i) => !NOT_A_PLACE.includes(i.type) && !i.background).flatMap((i) => normalizeGrid(i.grid) ?? [])
   if (grids.length === 0) return undefined
   const east = grids.map((g) => Number(g.slice(0, 2)))
   const north = grids.map((g) => Number(g.slice(4, 6)))
   const square = (e: number, n: number) => `${String(e).padStart(2, '0')}${String(n).padStart(2, '0')}`
   return { southWest: square(Math.min(...east), Math.min(...north)), northEast: square(Math.max(...east) + 1, Math.max(...north) + 1) }
+}
+
+// Whether a Civilian Activity the app placed in a village across the map (background) had anything happen in a day's
+// results: a resident killed, talked to, refusing to talk, or telling something. A quiet one is left out of the AI's
+// view of the results and only counted.
+// The fields are a result row's (resultRows: each value as SQF text).
+export function backgroundStirred(fields: readonly [string, string][]): boolean {
+  const value = (k: string) => fields.find(([key]) => key === k)?.[1]?.trim() ?? ''
+  const n = (k: string) => Number(value(k)) || 0
+  const given = value('intelGiven')
+  return n('civiliansKilled') > 0 || n('conversations') > 0 || n('refused') > 0 || (given !== '' && given !== '[]')
 }
 
 export function newInstruction(type: string, mission: Mission, assets: CampaignAssets, faction = '', tier = ''): MissionInstruction | undefined {
@@ -679,7 +694,7 @@ export function cleanMission(value: unknown, cycle: number): Mission | undefined
       const [face, name, role] = [text(q.face, 80), text(q.name, 120), text(q.role ?? '', 120)]
       return face && name && role !== undefined && CAST_AS.includes(q.as as CastPerson['as']) ? [{ face, name, role, as: q.as as CastPerson['as'] }] : []
     })
-    instructions.push({ type, id: id.trim(), label: label.trim(), entity: (raw.entity as number | null | undefined) ?? null, faction, tier, grid: grid.trim(), overrides, extra: extra as Record<string, string>, ...(note ? { note } : {}), ...(composition ? { composition } : {}), ...(raw.scenery === true ? { scenery: true } : {}), ...(raw.hunted === true ? { hunted: true } : {}), ...(people.length > 0 ? { people } : {}), ...(Number.isInteger(raw.followOn) && (raw.followOn as number) > 0 ? { followOn: raw.followOn as number } : {}) })
+    instructions.push({ type, id: id.trim(), label: label.trim(), entity: (raw.entity as number | null | undefined) ?? null, faction, tier, grid: grid.trim(), overrides, extra: extra as Record<string, string>, ...(note ? { note } : {}), ...(composition ? { composition } : {}), ...(raw.scenery === true ? { scenery: true } : {}), ...(raw.hunted === true ? { hunted: true } : {}), ...(raw.background === true ? { background: true } : {}), ...(people.length > 0 ? { people } : {}), ...(Number.isInteger(raw.followOn) && (raw.followOn as number) > 0 ? { followOn: raw.followOn as number } : {}) })
   }
   const sections: Record<string, Record<string, SettingValue>> = {}
   for (const [name, raw] of Object.entries((v.sections ?? {}) as Record<string, unknown>)) {

@@ -178,7 +178,7 @@
       "notes": "Do not overuse it.",
       "enemyKnows": "Boat patrols, for when you believe the Americans are using a particular waterway often.",
       "sog": "Never in a MACV-SOG campaign.",
-      "settings": { "overall": { "spawnMode": "trigger" } }
+      "settings": { "overall": { "spawnMode": "trigger", "repeat": true, "repeatInterval": 1800 } }
     },
     "poo": {
       "standsFor": "A mortar's point of origin: the site it fires from.",

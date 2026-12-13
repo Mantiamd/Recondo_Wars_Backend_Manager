@@ -662,6 +662,48 @@ export function mapSide([x, y]: Point, worldSize: number): number {
   return gaps.indexOf(Math.min(...gaps))
 }
 
+// Where a boat leaves the map by water from `from`, the way a Boat Route comes in from the edge and goes out by it (the
+// user, 13 December 2026: a patrol that starts and ends mid-map appears and vanishes in sight of the players). The
+// candidates are the water lines' points within `near` metres of the map's border that `accept` allows (the app keeps
+// them clear of the players' bases), one for each stretch of border (`apart` metres), nearest to `from` first; of the
+// first `tries`, the one nearest along the water is taken, and its path from `from` is given. With `avoid` (the other
+// end's exit), another exit is preferred when one is not much further: at most twice as far plus 2 km. The point is set
+// `inset` metres inside the border, as RW_2's own edge points are. RW_2's "edge" steers straight to the nearest border
+// water, which may be a canal that joins nothing, so the app finds it by water instead. Undefined when no water
+// reaches the border, or none joins `from`.
+export function edgeWater(
+  lines: MapFeature[],
+  from: Point,
+  worldSize: number,
+  { allow, accept, avoid, near = 60, apart = 300, tries = 8, inset = 10 }: { allow?: (line: MapFeature) => boolean; accept?: (p: Point) => boolean; avoid?: Point; near?: number; apart?: number; tries?: number; inset?: number } = {}
+): { pos: Point; path: Point[]; distance: number } | undefined {
+  const gap = ([x, y]: Point) => Math.min(x, y, worldSize - x, worldSize - y)
+  const inside = (v: number) => Math.min(worldSize - inset, Math.max(inset, v))
+  const found: Point[] = []
+  for (const line of lines) {
+    if (allow && !allow(line)) continue
+    for (const p of pointsOf(line)) {
+      const q: Point = [inside(p[0]), inside(p[1])]
+      if (gap(p) <= near && (!accept || accept(q))) found.push(p)
+    }
+  }
+  // One point for each stretch of border: the one nearest the border.
+  const kept: Point[] = []
+  for (const p of found.sort((a, b) => gap(a) - gap(b))) if (!kept.some((q) => distance(p, q) < apart)) kept.push(p)
+  const reached: { pos: Point; path: Point[]; distance: number }[] = []
+  for (const p of kept.sort((a, b) => distance(a, from) - distance(b, from)).slice(0, tries)) {
+    const way = findRoute(lines, from, p, { allow })
+    if (!way || way.end.offset > near || way.points.length < 2) continue
+    const pos: Point = [Math.round(inside(p[0])), Math.round(inside(p[1]))]
+    reached.push({ pos, path: [...way.points.slice(0, -1), pos], distance: Math.round(way.distance + way.start.offset) })
+  }
+  if (reached.length === 0) return undefined
+  const nearest = reached.reduce((x, y) => (y.distance < x.distance ? y : x))
+  const other = avoid ? reached.filter((r) => distance(r.pos, avoid) >= apart) : []
+  const elsewhere = other.length > 0 ? other.reduce((x, y) => (y.distance < x.distance ? y : x)) : undefined
+  return elsewhere && elsewhere.distance <= nearest.distance * 2 + 2000 ? elsewhere : nearest
+}
+
 // What pinning a map edge start or end counts for against metres of moving, when choosing the stretch of road.
 const PIN_COST = 500
 

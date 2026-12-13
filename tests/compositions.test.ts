@@ -157,7 +157,8 @@ describe('the game master choosing a composition', () => {
     // Not in a MACV-SOG campaign: the market, and anything only for a system its rules forbid.
     expect(card('civilian/village/market')).toBeUndefined()
     expect(card('eighties/comms/comms_tower_01')).toBeUndefined()
-    expect(request.user).not.toContain('Land_vn_o_shelter_06')
+    // An object of a composition that is none of its targets (the camps' shelters now are: a Photograph's).
+    expect(request.user).not.toContain('Land_Axe_F')
     // The Generic Composition is offered as a system of its own, and is not an objective.
     expect(view.systemsYouMayUse.find((s) => s.id === GENERIC_COMPOSITION.id)).toMatchObject({ label: 'Generic Composition', isAnObjective: false })
     // A site is shown with what it was last time.

@@ -9,7 +9,7 @@ import type { MapProbe } from './mapLibrary'
 import { alongPath, gridOf, type ChainStop, type RoadChain, type RoadChainOptions, type ClearSpot, type Ring, type FieldRow, type FlatSite, type OffRoadSpot, type Point, type Route, type SquareSummary } from './mapSearch'
 import type { IntelReport, MissionItem } from './briefing'
 import { choiceLabel, getGuidance } from './guidance'
-import { cardView, compositionById, compositionFields, compositionsIn, fitsSystem, GENERIC_COMPOSITION, SITE_GAP, usableBy } from './compositions'
+import { cardView, compositionById, compositionFields, compositionsFor, compositionsIn, fitsSystem, GENERIC_COMPOSITION, SITE_GAP, usableBy, type Composition } from './compositions'
 import catalog from './missionCatalog.json'
 import type { ProfileId } from './profiles'
 import { forbiddenSystems, isObjective, type RuleHistory } from './rules'
@@ -59,6 +59,53 @@ const fielded = (assets: CampaignAssets, id: string): boolean => {
 }
 
 const PHOTOGRAPH = 'photograph'
+const BOAT_ROUTE = 'boatRoute'
+const CIVILIANS = 'civilianActivity'
+
+// A Boat Route comes in from the map edge and goes out by it (the user, 13 December 2026: a patrol that starts and ends
+// mid-map appears and vanishes in sight of the players). A start or end the planner left empty, or gave as "edge", is
+// set to the border water the boats reach along the water from its first or last waypoint (MapTools.edgeWater), clear
+// of the players' bases (`accept`), the end by another exit than the start where one is not much further; steeredRoute
+// then lays the leg to it along the water (RW_2's own "edge" steers straight, across land if need be). A start or end
+// the planner gave as a grid is kept. When an open end's water joins no edge (a canal that goes nowhere), the route is
+// left out (`fatal`), since its boats would appear or vanish where they are seen.
+export type EdgeWaterLookup = (from: Point, accept?: (p: Point) => boolean, avoid?: Point) => { pos: Point } | undefined
+// How near the map edge a Boat Route's start or end grid must be to be kept as the planner gave it.
+const EDGE_GRID = 100
+
+export function edgeEnds(drafted: DraftedAnswers, grid: string, edge: EdgeWaterLookup, accept?: (p: Point) => boolean, worldSize?: number): { answers: DraftedAnswers } | { fatal: string } {
+  const way = (drafted.waypoints ?? []).flatMap((w) => (gridToPoint(w) ? [gridToPoint(w)!] : []))
+  const at = gridToPoint(grid)
+  // Open: empty, "edge", or a grid away from the map edge (the planner often repeats its first or last waypoint there,
+  // which is just where the boats would appear or vanish). A grid within EDGE_GRID metres of the edge is kept.
+  const open = (t?: string | null) => {
+    const text = (t ?? '').trim()
+    if (['', 'edge'].includes(text)) return true
+    const p = gridToPoint(text)
+    return p !== undefined && worldSize !== undefined && Math.min(p[0], p[1], worldSize - p[0], worldSize - p[1]) > EDGE_GRID
+  }
+  const answers: DraftedAnswers = { ...drafted }
+  let startAt: Point | undefined
+  for (const end of [
+    { key: 'startGrid' as const, from: way[0] ?? at, word: 'start' },
+    { key: 'endGrid' as const, from: way.at(-1) ?? at, word: 'end' }
+  ]) {
+    if (!open(drafted[end.key]) || !end.from) continue
+    const found = edge(end.from, accept, end.key === 'endGrid' ? startAt : undefined)
+    if (!found) return { fatal: `the water at its ${end.word} joins no map edge clear of the players' bases, so its boats would ${end.word === 'start' ? 'appear' : 'vanish'} where they can be seen` }
+    if (end.key === 'startGrid') startAt = found.pos
+    answers[end.key] = gridOf(found.pos)
+  }
+  return { answers }
+}
+
+// The site a Photograph stands on when the planner named none that fits: without one RW_2 puts up its own default
+// target, a lone bulldozer (the user, 13 December 2026). The one this entity was last given, when it fits; otherwise
+// one of the intact compositions with a target that fit a Photograph in this campaign, at random. Undefined when none.
+export function photographSite(assets: CampaignAssets, profileId: ProfileId | undefined, lastSite: string | undefined, random: () => number): Composition | undefined {
+  const all = compositionsFor(PHOTOGRAPH, assets.map((f) => f.faction), profileId).filter((c) => c.state === 'intact' && (c.targets ?? []).length > 0)
+  return all.find((c) => c.id === lastSite) ?? (all.length > 0 ? all[Math.min(all.length - 1, Math.floor(random() * all.length))] : undefined)
+}
 
 // --- Map tools ---------------------------------------------------------------------------------------------------
 
@@ -759,11 +806,11 @@ export function draftMissionRequest(input: DraftInput): AiRequest {
                   }
                 }
               : {}),
-            carriedOver: mission.instructions.map((i) => ({ system: i.type, name: i.label, grid: i.grid, ...answersView(i), troops: [i.faction, i.tier].filter(Boolean).join(' '), standsForEntityId: i.entity, ...(i.people ? { people: i.people } : {}), ...(typeof i.overrides.status === 'string' ? { stateFromYesterday: i.overrides.status } : {}) })),
+            carriedOver: mission.instructions.filter((i) => !i.background).map((i) => ({ system: i.type, name: i.label, grid: i.grid, ...answersView(i), troops: [i.faction, i.tier].filter(Boolean).join(' '), standsForEntityId: i.entity, ...(i.people ? { people: i.people } : {}), ...(typeof i.overrides.status === 'string' ? { stateFromYesterday: i.overrides.status } : {}) })),
             forecast: mission.forecast ?? []
           }
         }
-      : { draftSoFar: mission.instructions.map((i) => ({ system: i.scenery ? GENERIC_COMPOSITION.id : i.type, name: i.label, grid: i.grid, ...answersView(i), troops: [i.faction, i.tier].filter(Boolean).join(' '), standsForEntityId: i.entity, ...(i.people ? { people: i.people } : {}), ...(i.composition ? { composition: i.composition } : {}) })) }),
+      : { draftSoFar: mission.instructions.filter((i) => !i.background).map((i) => ({ system: i.scenery ? GENERIC_COMPOSITION.id : i.type, name: i.label, grid: i.grid, ...answersView(i), troops: [i.faction, i.tier].filter(Boolean).join(' '), standsForEntityId: i.entity, ...(i.people ? { people: i.people } : {}), ...(i.composition ? { composition: i.composition } : {}) })) }),
     ...(people ? { people } : {}),
     ...remainsView(input.fallen),
     // The object lists themselves are never sent: the model chooses by card.
@@ -871,6 +918,14 @@ export interface DraftOptions {
   worldSize?: number
   // The campaign's cast (cast.ts), so each character face stays one person.
   cast?: Map<string, CastEntry>
+  // Where a boat reaches the map's border by water from a point (MapTools.edgeWater): a Boat Route comes in from the
+  // edge and goes out by it (edgeEnds).
+  edgeWater?: EdgeWaterLookup
+  // A Photograph the planner named no fitting site for stands on one the app picks (photographSite).
+  photographSites?: boolean
+  // The map's villages (the Map Index's): on a mission's first day the app places Civilian Activity in each with
+  // enough homes (missionCatalog.json backgroundVillages), where the planner placed none and the campaign may use it.
+  villages?: { pos: Point; name: string; homes: number }[]
 }
 
 // The planner's start time, kept when it reads as a time of day; otherwise the one the mission had, if any.
@@ -904,7 +959,18 @@ export function draftToMission(reply: DraftReply, current: Mission, assets: Camp
   const bases = history?.bases ?? []
   // Static Defense instructions built from this answer: a later one takes the author's supplement settings.
   let gunGroups = 0
-  for (const drafted of reply.instructions) {
+  // The people of the map: Civilian Activity in every village with enough homes, on the first day only (a later day
+  // carries them), where the campaign may use it and the planner placed none near.
+  const villageRule = catalog.backgroundVillages
+  const background = new Set<DraftedInstruction>()
+  if (!continuing && options.villages && allowed.some((s) => s.id === CIVILIANS) && fielded(assets, CIVILIANS)) {
+    const own = reply.instructions.filter((i) => i.system === CIVILIANS).flatMap((i) => (gridToPoint(i.grid) ? [gridToPoint(i.grid)!] : []))
+    for (const v of options.villages) {
+      if (v.homes < villageRule.minHomes || own.some((p) => Math.hypot(p[0] - v.pos[0], p[1] - v.pos[1]) < villageRule.apartMetres)) continue
+      background.add({ system: CIVILIANS, name: v.name ? `${v.name} villagers` : `Villagers at ${gridOf(v.pos)}`, grid: gridOf(v.pos), targetGrid: null, faction: assets[0]?.faction ?? null, tier: null, entityId: null, reason: villageRule.reason })
+    }
+  }
+  for (const drafted of [...reply.instructions, ...background]) {
     const name = drafted.name?.trim() || drafted.system
     if (!allowed.some((s) => s.id === drafted.system)) {
       dropped.push(`${name}: the AI may not draft '${drafted.system}'.`)
@@ -1014,8 +1080,18 @@ export function draftToMission(reply: DraftReply, current: Mission, assets: Camp
     }
     // The site, from the library. One the app does not know, or that does not fit this system or this enemy, is
     // left out and said so; the instruction stays, with the mod's own site.
-    const site = handMadeWreck ? undefined : compositionById(drafted.composition)
-    const fits = site !== undefined && fitsSystem(site, drafted.system) && usableBy(site, assets.map((f) => f.faction), profileId)
+    const namedSite = handMadeWreck ? undefined : compositionById(drafted.composition)
+    const namedFits = namedSite !== undefined && fitsSystem(namedSite, drafted.system) && usableBy(namedSite, assets.map((f) => f.faction), profileId)
+    // A Photograph never goes out on the mod's own site (a lone bulldozer): the app gives it one from the library.
+    const forPhoto = options.photographSites && type === PHOTOGRAPH && !namedFits && !handMadeWreck
+    const picked = forPhoto ? photographSite(assets, profileId, lastSite, random) : undefined
+    if (forPhoto && !picked) {
+      dropped.push(`${name}: left out, because a Photograph needs a site from the library and none may be used in this campaign.`)
+      continue
+    }
+    if (picked) dropped.push(`${name}: ${drafted.composition ? `the composition '${drafted.composition}' ${namedSite ? 'does not fit a Photograph in this campaign' : 'is not in the library'}` : 'no site was named'}, so it stands on '${picked.name}' (${picked.id}).`)
+    const site = picked ?? namedSite
+    const fits = site !== undefined && (picked !== undefined || namedFits)
     if (handMadeWreck) {
       dropped.push(`${name}: '${drafted.composition}' is a hand-made wreck, which the planner is no longer given: wreckage is built by the app from what stood there.`)
       if (scenery) continue
@@ -1025,7 +1101,7 @@ export function draftToMission(reply: DraftReply, current: Mission, assets: Camp
       dropped.push(`${name}: a Generic Composition needs a composition from the library${drafted.composition ? `, and '${drafted.composition}' ${site ? 'may not be used in this campaign' : 'is not in it'}` : ''}.`)
       continue
     }
-    if (drafted.composition && !fits && !handMadeWreck) dropped.push(`${name}: the composition '${drafted.composition}' ${site ? `does not fit ${system.label} in this campaign` : 'is not in the library'}, so the mod’s own site is used.`)
+    if (drafted.composition && !fits && !handMadeWreck && !picked) dropped.push(`${name}: the composition '${drafted.composition}' ${site ? `does not fit ${system.label} in this campaign` : 'is not in the library'}, so the mod’s own site is used.`)
     // Part of the site destroyed in an earlier mission: those objects are left out and their wrecks lie where they stood.
     const standing = fits ? withPartialWrecks(site, partialWrecksOf(state, standsFor?.id, site.id), now) : undefined
     const placed = standing ? compositionFields(standing, type, drafted.compositionTarget) : undefined
@@ -1111,9 +1187,21 @@ export function draftToMission(reply: DraftReply, current: Mission, assets: Camp
         grid = to
       }
     }
+    // A village the planner's own Civilian Activity, or another village's, already covers gets no second one.
+    if (background.has(drafted)) {
+      const here = gridToPoint(grid)
+      if (here && mission.instructions.some((i) => i.type === CIVILIANS && gridToPoint(i.grid) && Math.hypot(gridToPoint(i.grid)![0] - here[0], gridToPoint(i.grid)![1] - here[1]) < villageRule.apartMetres)) continue
+    }
+    // A Boat Route in from the map edge and out by it, along the water.
+    const ends = options.edgeWater && type === BOAT_ROUTE ? edgeEnds(drafted, grid, options.edgeWater, (p) => !insideBase(gridOf(p), bases), options.worldSize) : undefined
+    if (ends && 'fatal' in ends) {
+      dropped.push(`${name}: left out, because ${ends.fatal}.`)
+      continue
+    }
+    const route: DraftedInstruction = ends ? { ...drafted, ...ends.answers } : drafted
     const steered =
-      options.waterPath && catalog.steersStraight.systems.includes(type) && (drafted.waypoints ?? []).length > 0
-        ? steeredRoute(grid, drafted, options.waterPath)
+      options.waterPath && catalog.steersStraight.systems.includes(type) && (route.waypoints ?? []).length > 0
+        ? steeredRoute(grid, route, options.waterPath)
         : undefined
     if (steered) dropped.push(`${name}: its route laid along the water, ${steered.waypoints.length} points in place of ${(drafted.waypoints ?? []).length}, so its boats keep to the channel.`)
     // A convoy's start, points and end all on one stretch of road, or RW_2 skips it.
@@ -1145,7 +1233,7 @@ export function draftToMission(reply: DraftReply, current: Mission, assets: Camp
       dropped.push(`${name}: left out, because ${longCarry}.`)
       continue
     }
-    const answers = steered ? { ...drafted, waypoints: steered.waypoints, haltAt: steered.haltAt } : roads ? { ...drafted, ...roads.answers } : trucks ? { ...drafted, stages: trucks.stages } : wet ? { ...drafted, stages: wet.stages } : drafted
+    const answers = steered ? { ...route, waypoints: steered.waypoints, haltAt: steered.haltAt } : roads ? { ...drafted, ...roads.answers } : trucks ? { ...drafted, stages: trucks.stages } : wet ? { ...drafted, stages: wet.stages } : route
     const answered = applyAnswers(type, answers, { profileId, grid, overrides: made.overrides, random, composition: compositionById, fields: options.fields, cast, taken })
     if (answered.fatal) {
       dropped.push(`${name}: ${answered.fatal}.`)
@@ -1178,6 +1266,19 @@ export function draftToMission(reply: DraftReply, current: Mission, assets: Camp
       overrides: { ...(scenery ? {} : made.overrides), ...author(type), ...(placed?.overrides ?? {}), ...(scenery ? GENERIC_COMPOSITION.settings : {}), ...answered.overrides, ...(target && system.settings.some((s) => s.key === 'targetGrid') ? { targetGrid: target } : {}) },
       note: drafted.reason.trim()
     })
+    if (background.has(drafted)) {
+      const made = mission.instructions.at(-1)!
+      made.background = true
+      made.overrides = { ...made.overrides, ...(villageRule.settings as Record<string, SettingValue>) }
+    }
+  }
+  // The background villages are said once, not one line each.
+  if (background.size > 0) {
+    const names = [...background].map((d) => `${d.name}:`)
+    const kept = dropped.filter((d) => !names.some((n) => d.startsWith(n)))
+    dropped.splice(0, dropped.length, ...kept)
+    const placed = mission.instructions.filter((i) => i.background).length
+    dropped.push(`The app placed Civilian Activity in ${placed} of the map's ${background.size} villages of ${villageRule.minHomes} or more homes, the people living there${placed < background.size ? ` (the others had no homes in reach or lie within ${villageRule.apartMetres} m of another)` : ''}.`)
   }
   for (const [id, informant] of informants) {
     const at = mission.instructions.find((i) => i.id === id)!

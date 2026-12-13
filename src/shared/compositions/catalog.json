@@ -307,6 +307,9 @@
     "nva/bivouac/bivouac_09": {
       "name": "Work camp with watch towers",
       "faction": "nva",
+      "profiles": [
+        "sog"
+      ],
       "fits": [
         "destroy",
         "generic"
@@ -538,6 +541,9 @@
     "nva/trail_works/trail_construction_01": {
       "name": "Trail construction with bulldozer",
       "faction": "nva",
+      "profiles": [
+        "sog"
+      ],
       "fits": [
         "photograph",
         "generic"
@@ -555,6 +561,9 @@
     "nva/trail_works/trail_construction_02": {
       "name": "Trail construction site with shelter",
       "faction": "nva",
+      "profiles": [
+        "sog"
+      ],
       "fits": [
         "photograph",
         "generic"
@@ -594,10 +603,14 @@
       "faction": "any",
       "fits": [
         "camp",
-        "generic"
+        "generic",
+        "photograph"
       ],
       "state": "intact",
       "description": "Eleven small tents around a cook fire with log seats, an axe and hand carts.",
+      "targets": [
+        "Land_vn_o_shelter_06"
+      ],
       "tags": [
         "fire"
       ],
@@ -608,10 +621,14 @@
       "faction": "any",
       "fits": [
         "camp",
-        "generic"
+        "generic",
+        "photograph"
       ],
       "state": "intact",
       "description": "Four small tents on sleeping platforms with bedrolls, a shelter, a cooking pot and a candle. Very small.",
+      "targets": [
+        "Land_vn_o_shelter_03"
+      ],
       "tags": [],
       "source": "Neutral/Camps/camp_4tents_cookingpots.txt"
     },
@@ -808,10 +825,14 @@
       "faction": "vc",
       "fits": [
         "hvt",
-        "pow"
+        "pow",
+        "photograph"
       ],
       "state": "intact",
       "description": "One slum shack with two benches by a campfire.",
+      "targets": [
+        "Land_Slum_02_F"
+      ],
       "tags": [
         "fire"
       ],
@@ -822,10 +843,14 @@
       "faction": "vc",
       "fits": [
         "hvt",
-        "pow"
+        "pow",
+        "photograph"
       ],
       "state": "intact",
       "description": "Three slum houses close together.",
+      "targets": [
+        "Land_vn_slum_house01_f"
+      ],
       "tags": [],
       "source": "VC/POWandHVT/POWandHVT_shack2.txt"
     },
@@ -834,10 +859,14 @@
       "faction": "vc",
       "fits": [
         "hvt",
-        "pow"
+        "pow",
+        "photograph"
       ],
       "state": "intact",
       "description": "Two sheds, a wash line and a rubbish drum.",
+      "targets": [
+        "Land_Shed_05_F"
+      ],
       "tags": [],
       "source": "VC/POWandHVT/POWandHVT_shack3.txt"
     },
@@ -846,10 +875,14 @@
       "faction": "vc",
       "fits": [
         "hvt",
-        "pow"
+        "pow",
+        "photograph"
       ],
       "state": "intact",
       "description": "A slum shack and a shed, a wash line, a rubbish drum and a wrecked UAZ.",
+      "targets": [
+        "Land_Slum_01_F"
+      ],
       "tags": [],
       "source": "VC/POWandHVT/POWandHVT_shack4.txt"
     },
@@ -858,10 +891,14 @@
       "faction": "vc",
       "fits": [
         "hvt",
-        "pow"
+        "pow",
+        "photograph"
       ],
       "state": "intact",
       "description": "One shed, a boat under a cover and a rubbish drum.",
+      "targets": [
+        "Land_Shed_07_F"
+      ],
       "tags": [],
       "source": "VC/POWandHVT/POWandHVT_shack5.txt"
     },
@@ -870,10 +907,14 @@
       "faction": "vc",
       "fits": [
         "hvt",
-        "pow"
+        "pow",
+        "photograph"
       ],
       "state": "intact",
       "description": "Two sheds, a boat under a cover, a wash line and a rubbish drum.",
+      "targets": [
+        "Land_Shed_05_F"
+      ],
       "tags": [],
       "source": "VC/POWandHVT/POWandHVT_shack6.txt"
     },
@@ -882,10 +923,14 @@
       "faction": "vc",
       "fits": [
         "hvt",
-        "pow"
+        "pow",
+        "photograph"
       ],
       "state": "intact",
       "description": "Three slum houses and a lean-to, with a rubbish drum.",
+      "targets": [
+        "Land_Slum_House01_F"
+      ],
       "tags": [],
       "source": "VC/POWandHVT/POWandHVT_shack7.txt"
     },

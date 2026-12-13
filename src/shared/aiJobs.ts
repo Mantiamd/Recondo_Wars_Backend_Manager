@@ -2,7 +2,7 @@ import { habitsView, type TeamHabits } from './habits'
 import type { AiModelId } from './ai'
 import type { Autonomy } from './autonomy'
 import type { NewIntelReport, NewMissionItem } from './briefing'
-import type { Mission, ResultRow } from './mission'
+import { backgroundStirred, type Mission, type ResultRow } from './mission'
 import { entityBaseProblem } from './homeBases'
 import { joined } from './mapSets'
 import { ideasView } from './ideas'
@@ -334,6 +334,10 @@ function onTheGround(mission: Mission, id: string): { onTheGround?: { menAndVehi
 
 export function evaluateResultsRequest(input: EvaluationInput): AiRequest {
   const { mission, state } = input
+  // The villages the app peopled across the map: only those where something happened are shown, the rest counted.
+  const background = new Set(mission.instructions.filter((i) => i.background).map((i) => i.id))
+  const stirred = new Set(input.results.filter((r) => background.has(r.id) && backgroundStirred(r.fields)).map((r) => r.id))
+  const shown = (id: string) => !background.has(id) || stirred.has(id)
   const view = {
     campaign: input.campaign,
     rulesFromTheCampaignAuthor: input.rules ?? [],
@@ -352,7 +356,8 @@ export function evaluateResultsRequest(input: EvaluationInput): AiRequest {
       // The players' own people as the debrief left them: who came back in what state.
       ...(mission.team !== undefined && find(state, 'team', mission.team) ? { theTeamThatWentOut: nameOf('team', find(state, 'team', mission.team)!.values) } : {}),
       rosterAfterTheDebrief: state.person.map((p) => ({ name: nameOf('person', p.values), rank: p.values.rank, status: p.values.status, ...(mission.party ? { wentOnTheMission: mission.party.includes(p.id) } : {}), ...(mission.support?.includes(p.id) ? { inSupportOfTheMission: true } : {}) })),
-      instructions: mission.instructions.map((i) => ({
+      ...(background.size > 0 ? { quietVillagesPlacedByTheApp: background.size - stirred.size } : {}),
+      instructions: mission.instructions.filter((i) => shown(i.id)).map((i) => ({
         id: i.id,
         system: i.type,
         name: i.label,
@@ -362,7 +367,7 @@ export function evaluateResultsRequest(input: EvaluationInput): AiRequest {
         ...onTheGround(mission, i.id)
       }))
     },
-    results: input.results.map((r) => ({ id: r.id, fromThisMission: r.known, standsForEntityId: r.entity, fields: Object.fromEntries(r.fields) })),
+    results: input.results.filter((r) => shown(r.id)).map((r) => ({ id: r.id, fromThisMission: r.known, standsForEntityId: r.entity, fields: Object.fromEntries(r.fields) })),
     ...habitsView(input.teamHabits),
     world: {
       areas: state.area.map((a) => ({ id: a.id, name: a.values.name, map: a.values.map, southWest: a.values.sw, northEast: a.values.ne })),

@@ -316,7 +316,7 @@ export function writeDigestRequest(input: DigestInput): AiRequest {
       ...(mission.support?.length ? { inSupport: state.person.filter((p) => mission.support!.includes(p.id)).map((p) => ({ name: nameOf('person', p.values), rank: p.values.rank, role: p.values.role, statusNow: p.values.status })) } : {}),
       whatTheUserWanted: operation.days[0]!.guidance,
       yourConcept: operation.days[0]!.concept ?? '',
-      whatWasInIt: mission.instructions.map((i) => ({ system: i.type, name: i.label, grid: i.grid, troops: [i.faction, i.tier].filter(Boolean).join(' ') })),
+      whatWasInIt: mission.instructions.filter((i) => !i.background).map((i) => ({ system: i.type, name: i.label, grid: i.grid, troops: [i.faction, i.tier].filter(Boolean).join(' ') })),
       debriefNotesFromTheUser: notesOf(operation),
       ...(answersOf(operation).length > 0 ? { theTeamsDebrief: answersOf(operation) } : {}),
       whatTheGameConfirmed: operation.report ?? 'No results were pasted.',

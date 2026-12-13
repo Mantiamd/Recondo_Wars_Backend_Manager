@@ -1017,6 +1017,9 @@ export class AiService {
         nearChannel: (pos, least, most, within) => this.mapTools.nearChannel(mission.map, pos, least, most, within),
         nearWater: (pos, within) => this.mapTools.nearWater(mission.map, pos, within),
         nearHomes: (pos, radius, within) => this.mapTools.nearHomes(mission.map, pos, radius, within),
+        edgeWater: (from, accept, avoid) => this.mapTools.edgeWater(mission.map, from, accept, avoid),
+        photographSites: true,
+        villages: this.mapTools.villages(mission.map),
         now: mission.time ?? this.clock(campaignId, campaign),
         roadside: (losses, how, stage, seed) => this.mapTools.roadside(mission.map, losses, how, stage, seed),
         sites: this.missions.sitesFor(campaignId),
@@ -1031,15 +1034,17 @@ export class AiService {
       }
       const saved = this.missions.saveDraft(campaignId, markHunted(drafted, needs), now)
       if (!saved.ok) return fail(`The AI's draft could not be saved: ${saved.message}`)
-      this.world.note(campaignId, `The AI drafted the mission for cycle ${mission.cycle}: ${drafted.instructions.length} instructions (about ${formatCost(cost)}).`, { actor: 'llm' }, now)
-      const added = drafted.instructions.length - (dayOf(mission) > 1 ? mission.instructions.length : 0)
+      // The villages the app placed across the map are not the AI's (aiDraft.ts backgroundVillages).
+      const own = drafted.instructions.filter((i) => !i.background).length
+      this.world.note(campaignId, `The AI drafted the mission for cycle ${mission.cycle}: ${own} instructions (about ${formatCost(cost)}).`, { actor: 'llm' }, now)
+      const added = own - (dayOf(mission) > 1 ? mission.instructions.filter((i) => !i.background).length : 0)
       const unplaced = followOnToday && !saved.mission.instructions.some((i) => i.followOn === followOnToday.item.id) ? ['No task was placed for the follow-on; place one by hand, or it is not played.'] : []
       const problems = saved.issues.filter((i) => i.level === 'error').length
       const broken = saved.issues.filter((i) => i.level === 'warning' && i.message.includes('ule')).length
       return this.done(
         campaignId,
         [
-          dayOf(mission) > 1 ? `The AI added ${added} instructions for day ${dayOf(mission)} for about ${formatCost(cost)}.` : `The AI drafted ${drafted.instructions.length} instructions for about ${formatCost(cost)}.`,
+          dayOf(mission) > 1 ? `The AI added ${added} instructions for day ${dayOf(mission)} for about ${formatCost(cost)}.` : `The AI drafted ${own} instructions for about ${formatCost(cost)}.`,
           problems > 0 ? `${problems} need fixing before the mission can be sent; they are listed under Check and send.` : 'Review them, change what you like, then write the file.',
           ...(broken > 0 ? [`${broken} of your rules are not met; see Check and send.`] : []),
           ...unplaced,
