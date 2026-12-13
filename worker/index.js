@@ -2,8 +2,9 @@
 // free plan, deployed by the Recondo Wars Backend Manager. It does these things only:
 //   POST /submit  takes a report sent from the site and keeps it (Workers KV) until the app collects it, then posts a
 //                 receipt ("Spot report received from PO2 Miller (JSAR), Co Chien") to the group's Discord channel, if
-//                 the app gave it one. A report whose code the app has not told it of is refused before anything is
-//                 kept, since the site, and so this address, is open to anyone.
+//                 the app gave it one (never for a map mark, which shows on the site at once). A report whose code
+//                 the app has not told it of is refused before anything is kept, since the site, and so this
+//                 address, is open to anyone.
 //   GET  /known   whether a code's lookup id is one the app told it of, and whose: the page's check at sign-in, so a
 //                 mistyped or revoked code is told at once.
 //   GET  /inbox   hands the waiting reports to the app, which shows the inbox key.
@@ -33,7 +34,7 @@ const KEEP_SECONDS = 60 * 60 * 24 * 30
 const BATCH = 100
 const CONFIG = 'config:receipts'
 const WEBHOOK = /^https:\/\/discord\.com\/api\/webhooks\/\d+\/[A-Za-z0-9_-]+$/
-const KINDS = { spot: 'Spot report', map: 'Map update', debrief: 'Debrief' }
+const KINDS = { spot: 'Spot report', debrief: 'Debrief' }
 // At most one receipt per code every RECEIPT_GAP ms, in this copy of the Worker: a guard against a flood.
 const RECEIPT_GAP = 20000
 const lastReceipt = new Map()
@@ -115,8 +116,8 @@ async function answer(env, config, interaction) {
 
 // The receipt for a stored report, or nothing when the app gave no channel for receipts.
 async function receipt(config, message, now, post) {
-  // Signing in is not a report: no receipt.
-  if (message.kind === 'opened') return
+  // Signing in is not a report, and a map mark shows on the site at once (live marks): no receipt for either.
+  if (message.kind === 'opened' || message.kind === 'map') return
   const holder = (config.lookups || {})[message.lookup]
   if (!holder || typeof config.hook !== 'string' || !WEBHOOK.test(config.hook)) return
   if (now - (lastReceipt.get(message.lookup) || 0) < RECEIPT_GAP) return

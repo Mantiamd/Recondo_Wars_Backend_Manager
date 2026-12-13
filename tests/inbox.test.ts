@@ -120,6 +120,8 @@ describe('the inbox Worker', () => {
     }
     await call(e, 'POST', '/submit', JSON.stringify({ id: 'm1', sig: 's', lookup: 'R1', kind: 'spot', campaign: 'gw1', payload: { size: 'SECRET SIZE' } }), undefined, post)
     await call(e, 'POST', '/submit', JSON.stringify({ id: 'm2', sig: 's', lookup: 'R2', kind: 'debrief', campaign: 'nowhere', payload: {} }), undefined, post)
+    // A map mark shows on the site at once: no receipt.
+    await call(e, 'POST', '/submit', JSON.stringify({ id: 'm4', sig: 's', lookup: 'R1', kind: 'map', campaign: 'gw1', payload: { op: 'pin', map: 'm', x: 1, y: 1, text: 'x' } }), undefined, post)
     // Signing in is no report: no receipt.
     await call(e, 'POST', '/submit', JSON.stringify({ id: 'm3', sig: 's', lookup: 'R2', kind: 'opened', campaign: 'gw1', payload: {} }), undefined, post)
     expect(posts.map((p) => p.url)).toEqual([hook, hook])
