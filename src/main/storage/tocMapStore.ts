@@ -1,6 +1,6 @@
 import type { DatabaseSync } from 'node:sqlite'
 import type { Point } from '../../shared/mapSearch'
-import type { KeptMapString, KeptStroke, MapString, Paper, Pen, PinnedNote, PinnedNoteChange, Stroke } from '../../shared/tocMap'
+import type { MapString, Paper, Pen, PinnedNote, PinnedNoteChange, Stroke, StoredMapString, StoredStroke } from '../../shared/tocMap'
 import type { CampaignStore } from './campaignStore'
 
 // Keeps what people put on the Tactical Operations Map in the campaign file (schema version 9): the notes they
@@ -29,6 +29,7 @@ interface StrokeRow {
   pen: string
   points: string
   author?: string
+  drawn_by?: string
   created_at: string
 }
 
@@ -46,7 +47,7 @@ const toNote = (r: NoteRow): PinnedNote => ({
   updatedAt: r.updated_at
 })
 
-const toStroke = (r: StrokeRow): Stroke => ({ id: r.id, map: r.map, sheet: r.sheet, pen: r.pen as Pen, points: JSON.parse(r.points) as Point[], author: r.author ?? '', createdAt: r.created_at })
+const toStroke = (r: StrokeRow): Stroke => ({ id: r.id, map: r.map, sheet: r.sheet, pen: r.pen as Pen, points: JSON.parse(r.points) as Point[], author: r.author ?? '', by: r.drawn_by === 'gm' ? 'gm' : 'player', createdAt: r.created_at })
 
 function inOne<T>(db: DatabaseSync, fn: () => T): T {
   db.exec('BEGIN')
@@ -67,11 +68,14 @@ export class TocMapStore {
     return this.campaigns.withDb(campaignId, (db) => (db.prepare('SELECT * FROM map_note ORDER BY id').all() as unknown as NoteRow[]).map(toNote))
   }
 
-  addPin(campaignId: string, pin: Omit<PinnedNote, 'id'>): void {
-    this.campaigns.withDb(campaignId, (db) =>
-      db
-        .prepare('INSERT INTO map_note (map, x, y, paper, title, body, pinned_by, author, game_time, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
-        .run(pin.map, pin.pos[0], pin.pos[1], pin.paper, pin.title, pin.body, pin.by, pin.author, pin.gameTime, pin.createdAt, pin.updatedAt)
+  // Answers the new note's id.
+  addPin(campaignId: string, pin: Omit<PinnedNote, 'id'>): number {
+    return this.campaigns.withDb(campaignId, (db) =>
+      Number(
+        db
+          .prepare('INSERT INTO map_note (map, x, y, paper, title, body, pinned_by, author, game_time, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
+          .run(pin.map, pin.pos[0], pin.pos[1], pin.paper, pin.title, pin.body, pin.by, pin.author, pin.gameTime, pin.createdAt, pin.updatedAt).lastInsertRowid
+      )
     )
   }
 
@@ -92,11 +96,12 @@ export class TocMapStore {
     return this.campaigns.withDb(campaignId, (db) => (db.prepare('SELECT * FROM map_stroke ORDER BY id').all() as unknown as StrokeRow[]).map(toStroke))
   }
 
-  addStrokes(campaignId: string, strokes: KeptStroke[], createdAt: string): void {
-    this.campaigns.withDb(campaignId, (db) =>
+  // Answers the new lines' ids, in order.
+  addStrokes(campaignId: string, strokes: StoredStroke[], createdAt: string): number[] {
+    return this.campaigns.withDb(campaignId, (db) =>
       inOne(db, () => {
-        const add = db.prepare('INSERT INTO map_stroke (map, sheet, pen, points, author, created_at) VALUES (?, ?, ?, ?, ?, ?)')
-        for (const s of strokes) add.run(s.map, s.sheet, s.pen, JSON.stringify(s.points), s.author, createdAt)
+        const add = db.prepare('INSERT INTO map_stroke (map, sheet, pen, points, author, drawn_by, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)')
+        return strokes.map((s) => Number(add.run(s.map, s.sheet, s.pen, JSON.stringify(s.points), s.author, s.by, createdAt).lastInsertRowid))
       })
     )
   }
@@ -116,18 +121,22 @@ export class TocMapStore {
 
   strings(campaignId: string): MapString[] {
     return this.campaigns.withDb(campaignId, (db) =>
-      (db.prepare('SELECT * FROM map_string ORDER BY id').all() as unknown as { id: number; map: string; points: string; author?: string; created_at: string }[]).map((r) => ({
+      (db.prepare('SELECT * FROM map_string ORDER BY id').all() as unknown as { id: number; map: string; points: string; author?: string; drawn_by?: string; created_at: string }[]).map((r) => ({
         id: r.id,
         map: r.map,
         points: JSON.parse(r.points) as Point[],
         author: r.author ?? '',
+        by: r.drawn_by === 'gm' ? ('gm' as const) : ('player' as const),
         createdAt: r.created_at
       }))
     )
   }
 
-  addString(campaignId: string, string: KeptMapString, createdAt: string): void {
-    this.campaigns.withDb(campaignId, (db) => db.prepare('INSERT INTO map_string (map, points, author, created_at) VALUES (?, ?, ?, ?)').run(string.map, JSON.stringify(string.points), string.author, createdAt))
+  // Answers the new string's id.
+  addString(campaignId: string, string: StoredMapString, createdAt: string): number {
+    return this.campaigns.withDb(campaignId, (db) =>
+      Number(db.prepare('INSERT INTO map_string (map, points, author, drawn_by, created_at) VALUES (?, ?, ?, ?, ?)').run(string.map, JSON.stringify(string.points), string.author, string.by, createdAt).lastInsertRowid)
+    )
   }
 
   removeString(campaignId: string, id: number): void {

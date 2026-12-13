@@ -108,9 +108,9 @@ describe('a team board', () => {
 
     const toc = new TocMapStore(campaigns)
     toc.addPin(id, { map: MAP, pos: [1000, 1000], paper: 'pink', title: 'Rally point', body: '', by: 'player', author: 'Miller', gameTime: campaign.gameTime, createdAt: at(20).toISOString(), updatedAt: at(20).toISOString() })
-    toc.addStrokes(id, [{ map: MAP, sheet: STANDING_SHEET, pen: 'black', points: [[0, 0], [10, 10]], author: '' }], at(21).toISOString())
-    toc.addStrokes(id, [{ map: MAP, sheet: missionSheet(alphaCycle), pen: 'red', points: [[20, 20], [30, 30]], author: '' }], at(22).toISOString())
-    toc.addStrokes(id, [{ map: MAP, sheet: missionSheet(bravoCycle), pen: 'blue', points: [[40, 40], [50, 50]], author: '' }], at(23).toISOString())
+    toc.addStrokes(id, [{ map: MAP, sheet: STANDING_SHEET, pen: 'black', points: [[0, 0], [10, 10]], author: '', by: 'player' }], at(21).toISOString())
+    toc.addStrokes(id, [{ map: MAP, sheet: missionSheet(alphaCycle), pen: 'red', points: [[20, 20], [30, 30]], author: '', by: 'player' }], at(22).toISOString())
+    toc.addStrokes(id, [{ map: MAP, sheet: missionSheet(bravoCycle), pen: 'blue', points: [[40, 40], [50, 50]], author: '', by: 'player' }], at(23).toISOString())
 
     const entry = { cycle: alphaCycle, gameTime: campaign.gameTime, createdAt: at(30).toISOString() }
     new StoryStore(campaigns).put(id, [

@@ -14,6 +14,11 @@ export type MapMark =
   // takes that form from a page left open.)
   | { op: 'lines'; map: string; sheet: string; strokes: { pen: string; points: MarkPoint[] }[] }
   | { op: 'string'; map: string; points: MarkPoint[] }
+  // Takes a player's note, line or string down: by its id on the board, or, for one still live on the site, by the
+  // inbox key it came in under (and which of a message's lines). Never one of the TOC's.
+  | { op: 'erase'; what: ErasedKind; id?: number; live?: string; index?: number }
+
+export type ErasedKind = 'pin' | 'line' | 'string'
 
 // A mark as the inbox shows it live (the Worker's GET /live), before the Game Master's app has taken it in and
 // published it: `key` is its place in the inbox, `name` whose code sent it, `team` the board it was sent from.

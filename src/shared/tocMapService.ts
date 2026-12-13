@@ -10,8 +10,8 @@ import {
   tocNotes,
   tocSheets,
   type MapString,
-  type KeptMapString,
-  type KeptStroke,
+  type StoredMapString,
+  type StoredStroke,
   type PinnedNote,
   type PinnedNoteChange,
   type Stroke,
@@ -36,15 +36,15 @@ export interface TocMapRepo {
   // Whether the campaign is open in Dev mode, where the game master pins notes and may change anyone's.
   isGm(campaignId: string): boolean
   pins(campaignId: string): PinnedNote[]
-  addPin(campaignId: string, pin: Omit<PinnedNote, 'id'>): void
+  addPin(campaignId: string, pin: Omit<PinnedNote, 'id'>): number | void
   updatePin(campaignId: string, id: number, change: PinnedNoteChange, updatedAt: string): void
   removePin(campaignId: string, id: number): void
   strokes(campaignId: string): Stroke[]
-  addStrokes(campaignId: string, strokes: KeptStroke[], createdAt: string): void
+  addStrokes(campaignId: string, strokes: StoredStroke[], createdAt: string): number[] | void
   removeStrokes(campaignId: string, ids: number[]): void
   wipe(campaignId: string, map: string, sheet: string): void
   strings(campaignId: string): MapString[]
-  addString(campaignId: string, string: KeptMapString, createdAt: string): void
+  addString(campaignId: string, string: StoredMapString, createdAt: string): number | void
   removeString(campaignId: string, id: number): void
 }
 
@@ -93,8 +93,11 @@ export function tocMapApi(repo: TocMapRepo): TocMapApi {
     }
   }
   // A player may change or take down a player's note; the game master's notes are the game master's.
-  // A line or string drawn in the app with no name signed: the game master's, in Dev mode, is the TOC's.
-  const signed = <T extends { author: string }>(id: string, mark: T): T => (mark.author === '' && repo.isGm(id) ? { ...mark, author: 'The TOC' } : mark)
+  // A line or string drawn in the app: the game master's (Dev mode) is the TOC's, and signed so when no name is.
+  const signed = <T extends { author: string }>(id: string, mark: T): T & { by: 'player' | 'gm' } => {
+    const gm = repo.isGm(id)
+    return { ...mark, author: mark.author === '' && gm ? 'The TOC' : mark.author, by: gm ? 'gm' : 'player' }
+  }
   const mine = (id: string, noteId: unknown): PinnedNote | string => {
     const note = repo.pins(id).find((p) => p.id === noteId)
     if (!note) return 'That note is no longer on the map.'

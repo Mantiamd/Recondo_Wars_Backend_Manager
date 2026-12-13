@@ -115,6 +115,51 @@ describe('live marks', () => {
     expect(await live(key)).toEqual([])
   })
 
+  it('erase a player’s note, line or string, live at once and for good once taken in, but never the TOC’s', async () => {
+    const { keys } = await rig.ready([MILLER])
+    const key = rig.key(id)
+    const toc = new TocMapStore(rig.h.campaigns)
+    const stamp = new Date().toISOString()
+    const gmPin = toc.addPin(id, { map: MAP, pos: [500, 500], paper: 'white', title: 'From the TOC', body: '', by: 'gm', author: 'The TOC', gameTime: '', createdAt: stamp, updatedAt: stamp })
+    const playerPin = toc.addPin(id, { map: MAP, pos: [600, 600], paper: 'pink', title: 'Old tracks', body: '', by: 'player', author: 'Dunn', gameTime: '', createdAt: stamp, updatedAt: stamp })
+    const [gmLine] = toc.addStrokes(id, [{ map: MAP, sheet: 'standing', pen: 'black', points: [[0, 0], [9, 9]], author: 'The TOC', by: 'gm' }], stamp)
+    const playerString = toc.addString(id, { map: MAP, points: [[0, 0], [50, 0]], author: 'Dunn', by: 'player' }, stamp)
+    await rig.h.service.publish()
+    const v2 = board()
+    expect(v2.map.notes.find((n) => n.pin?.id === gmPin)?.pin?.by).toBe('gm')
+    expect(v2.map.strokes.find((s) => s.id === gmLine)?.by).toBe('gm')
+
+    const mark = (payload: unknown) => rig.send(keys[MILLER]!, 'map', payload)
+    // Two lines sent together, still live; the second is erased by its inbox key and place before the app sees either.
+    await mark({ op: 'lines', map: MAP, sheet: 'standing', strokes: [{ pen: 'red', points: [[100, 100], [200, 200]] }, { pen: 'blue', points: [[300, 300], [400, 400]] }] })
+    const linesKey = (await live(key))[0]!.key
+    await mark({ op: 'erase', what: 'line', live: linesKey, index: 1 })
+    await mark({ op: 'erase', what: 'pin', id: playerPin })
+    await mark({ op: 'erase', what: 'string', id: playerString })
+    // Someone tries the TOC's note and line.
+    await mark({ op: 'erase', what: 'pin', id: gmPin })
+    await mark({ op: 'erase', what: 'line', id: gmLine })
+
+    // On the page at once: the player's things are gone, the TOC's stay.
+    const shown = withLive(v2, await live(key))
+    expect(shown.map.notes.some((n) => n.pin?.id === playerPin)).toBe(false)
+    expect(shown.map.notes.some((n) => n.pin?.id === gmPin)).toBe(true)
+    expect(shown.map.strings.some((s) => s.id === playerString)).toBe(false)
+    expect(shown.map.strokes.some((s) => s.id === gmLine)).toBe(true)
+    expect(shown.map.strokes.filter((s) => s.live).map((s) => s.pen)).toEqual(['red'])
+
+    // The app does the same for good, and refuses the TOC's (those leave the site at once).
+    const collected = await rig.h.service.collect()
+    expect(collected).toMatchObject({ ok: true, taken: 4, dropped: 2 })
+    expect(toc.pins(id).map((p) => p.id)).toEqual([gmPin])
+    expect(toc.strings(id)).toEqual([])
+    expect(toc.strokes(id).map((s) => [s.pen, s.by])).toEqual([['black', 'gm'], ['red', 'player']])
+    await rig.h.service.publish()
+    const v3 = board()
+    expect(withLive(v3, await live(key))).toBe(v3)
+    expect(v3.map.notes.some((n) => n.pin?.id === gmPin)).toBe(true)
+  })
+
   it('are settled only with the inbox key', async () => {
     await rig.ready([MILLER])
     const settle = (key?: string) =>

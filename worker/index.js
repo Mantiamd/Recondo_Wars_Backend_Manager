@@ -11,7 +11,7 @@
 //   POST /config  what the app tells it: each code's lookup id and who holds it (name and team), the channel for
 //                 receipts, each shown campaign's name, the site's address and when it was last published, the Discord
 //                 application's public key, and each paired Discord account's /me line.
-//   GET  /live    the live marks: each map mark (a note, lines, a string) sent for a shown campaign, kept beside the
+//   GET  /live    the live marks: each map mark (a note, lines, a string, or an erase) sent for a shown campaign, kept beside the
 //                 inbox so the page shows it to everyone at once, before the app has taken it in and published it. Read
 //                 by anyone, as the boards are: the sender's name, the board's team and the mark, nothing more.
 //   POST /live/settle  the app, after a Publish: the marks it has taken in went out in that version of the site (or
@@ -133,7 +133,16 @@ async function receipt(config, message, now, post) {
 const isPoint = (p) => Array.isArray(p) && p.length === 2 && p.every((v) => typeof v === 'number' && Number.isFinite(v))
 const shortText = (v, most) => (typeof v === 'string' && v.length <= most ? v : undefined)
 function liveMark(payload) {
-  if (!payload || typeof payload !== 'object' || typeof payload.map !== 'string' || payload.map.length > 60) return undefined
+  if (!payload || typeof payload !== 'object') return undefined
+  // An erase names a note, line or string by its id on the board, or by the inbox key it came in under while live. The
+  // page leaves the TOC's own alone, and the app refuses to erase them.
+  if (payload.op === 'erase' && ['pin', 'line', 'string'].includes(payload.what)) {
+    if (Number.isInteger(payload.id) && payload.id > 0) return { op: 'erase', what: payload.what, id: payload.id }
+    if (typeof payload.live === 'string' && payload.live.startsWith('msg:') && payload.live.length <= 200)
+      return { op: 'erase', what: payload.what, live: payload.live, index: Number.isInteger(payload.index) && payload.index >= 0 ? payload.index : 0 }
+    return undefined
+  }
+  if (typeof payload.map !== 'string' || payload.map.length > 60) return undefined
   const map = payload.map
   if (payload.op === 'pin') {
     const title = shortText(payload.title, 60)

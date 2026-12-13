@@ -110,23 +110,34 @@ export interface Stroke {
   // Who drew it: a player's roster name for a line sent from the team boards, the name the user signs notes with
   // in the app, or "The TOC". Empty for a line drawn before names were kept.
   author: string
+  // Whether a player drew it or the game master (in Dev mode). Players may erase a player's line from the team board;
+  // the game master's stays until the game master rubs it out.
+  by: 'player' | 'gm'
   createdAt: string
+  // Only on the players' page: a line still live from the inbox (its message's key, and which of its lines).
+  live?: { key: string; index: number }
 }
 // A line as it is sent to be drawn (the name is optional), and as it is kept once checked.
 export type NewStroke = Pick<Stroke, 'map' | 'sheet' | 'pen' | 'points'> & { author?: string }
 export type KeptStroke = Pick<Stroke, 'map' | 'sheet' | 'pen' | 'points' | 'author'>
+// As stored: with who drew it.
+export type StoredStroke = KeptStroke & Pick<Stroke, 'by'>
 
 // A string run from push pin to push pin to measure a distance or a route, in map metres. `points` are the pins.
 export interface MapString {
   id: number
   map: string
   points: Point[]
-  // Who ran it, as for a line.
+  // Who ran it, and whether a player or the game master, as for a line.
   author: string
+  by: 'player' | 'gm'
   createdAt: string
+  // Only on the players' page: a string still live from the inbox.
+  live?: { key: string; index: number }
 }
 export type NewMapString = Pick<MapString, 'map' | 'points'> & { author?: string }
 export type KeptMapString = Pick<MapString, 'map' | 'points' | 'author'>
+export type StoredMapString = KeptMapString & Pick<MapString, 'by'>
 
 export interface TocSheet {
   id: string

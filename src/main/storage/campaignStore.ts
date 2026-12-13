@@ -225,7 +225,14 @@ const MIGRATIONS: string[] = [
   // 17: who drew each grease pencil line and ran each string on the Tactical Operations Map, shown when the pointer
   // rests on it. Empty for those from before.
   `ALTER TABLE map_stroke ADD COLUMN author TEXT NOT NULL DEFAULT '';
-   ALTER TABLE map_string ADD COLUMN author TEXT NOT NULL DEFAULT ''`
+   ALTER TABLE map_string ADD COLUMN author TEXT NOT NULL DEFAULT ''`,
+  // 18: whether a player or the game master drew each line and ran each string, so players may erase a player's from
+  // the team board and never the TOC's. Those from before names were kept cannot be told apart, and are taken as the
+  // TOC's.
+  `ALTER TABLE map_stroke ADD COLUMN drawn_by TEXT NOT NULL DEFAULT 'player';
+   ALTER TABLE map_string ADD COLUMN drawn_by TEXT NOT NULL DEFAULT 'player';
+   UPDATE map_stroke SET drawn_by = 'gm' WHERE author IN ('', 'The TOC');
+   UPDATE map_string SET drawn_by = 'gm' WHERE author IN ('', 'The TOC')`
 ]
 
 function writeAssets(db: DatabaseSync, assets: CampaignAssets, stamp: string): void {

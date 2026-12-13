@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import type { BoardPersonPage, BoardWallEntry } from '../shared/board'
+import type { BoardPerson, BoardPersonPage, BoardWallEntry } from '../shared/board'
 import type { Personnel, ServiceCounts } from '../shared/personnel'
 
 // The players' pages and The Wall (docs/PLAYER_PAGES_PROPOSAL.md). The same view is the Personnel screen in the app
@@ -162,5 +162,73 @@ export function TheWall({ wall }: { wall: BoardWallEntry[] }) {
         ))}
       </tbody>
     </table>
+  )
+}
+
+// The board's Roster (the user, 13 December 2026: the Roster, the player pages and The Wall as one): everyone in the
+// group, this team first, with their picture, team, position and status in this campaign and the times each has been
+// killed across all campaigns. A row with a player page opens it. Pages and The Wall are joined by name, as the board
+// carries no roster ids; someone on The Wall with no part in this campaign still has a row. A board without pages
+// (no roster behind the campaign) lists the team as before.
+export function RosterTable({ team, roster, pages, wall }: { team: string; roster: BoardPerson[]; pages?: BoardPersonPage[]; wall?: BoardWallEntry[] }) {
+  const [open, setOpen] = useState<number>()
+  // /me in Discord links to the board with #people (the Roster's place now).
+  useEffect(() => {
+    if (location.hash === '#people') document.getElementById('people')?.scrollIntoView()
+  }, [])
+  const killed = new Map((wall ?? []).map((w) => [w.name, w.killed]))
+  interface Row {
+    key: string
+    name: string
+    rank: string
+    team: string
+    position: string
+    status: string
+    killed?: number
+    picture?: string
+    page?: BoardPersonPage
+  }
+  const rows: Row[] = pages
+    ? pages.map((p) => ({ key: `p${p.person}`, name: p.name, rank: p.rank, team: p.team, position: p.position, status: p.status, killed: killed.get(p.name) ?? p.career.killed, ...(p.picture ? { picture: p.picture } : {}), page: p }))
+    : roster.map((p, i) => ({ key: `r${i}`, name: p.name, rank: p.rank, team, position: p.role, status: p.status, ...(killed.has(p.name) ? { killed: killed.get(p.name)! } : {}) }))
+  const named = new Set(rows.map((r) => r.name))
+  for (const [i, w] of (wall ?? []).entries()) if (!named.has(w.name)) rows.push({ key: `w${i}`, name: w.name, rank: '', team: w.team, position: '', status: '', killed: w.killed, ...(w.picture ? { picture: w.picture } : {}) })
+  const order = (r: Row) => (r.team === team ? 0 : r.team ? 1 : 2)
+  rows.sort((a, b) => order(a) - order(b) || a.team.localeCompare(b.team) || a.name.localeCompare(b.name))
+  if (rows.length === 0) return <p className="muted">Nobody yet.</p>
+  const shown = rows.find((r) => r.page && r.page.person === open)?.page
+  return (
+    <>
+      {shown && <PersonPage page={shown} onClose={() => setOpen(undefined)} />}
+      <table className="the-wall">
+        <thead>
+          <tr>
+            <th />
+            <th>Name</th>
+            <th>Team</th>
+            <th>Position</th>
+            <th>Status</th>
+            <th>Times killed</th>
+          </tr>
+        </thead>
+        <tbody>
+          {rows.map((r) => (
+            <tr key={r.key} className={r.page ? 'clickable' : undefined} style={r.page ? { cursor: 'pointer' } : undefined} onClick={r.page ? () => setOpen(r.page!.person === open ? undefined : r.page!.person) : undefined} title={r.page ? 'Open their page' : undefined}>
+              <td>
+                <PlayerPicture src={r.picture} name={r.name} size={28} />
+              </td>
+              <td>
+                {r.page ? <button className="link">{[r.rank, r.name].filter(Boolean).join(' ')}</button> : [r.rank, r.name].filter(Boolean).join(' ')}
+                {r.page && r.page.roles.length > 0 && <span className="muted"> · {r.page.roles.join(' · ')}</span>}
+              </td>
+              <td className="muted">{r.team || '—'}</td>
+              <td>{r.position || '—'}</td>
+              <td>{r.status || '—'}</td>
+              <td>{r.killed ?? '—'}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </>
   )
 }

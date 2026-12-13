@@ -201,7 +201,7 @@ describe('briefing storage and API', () => {
   afterEach(() => rmSync(dir, { recursive: true, force: true }))
 
   it('is at the newest schema version', () => {
-    expect(schemaVersion()).toBe(17)
+    expect(schemaVersion()).toBe(18)
   })
 
   it('saves, answers and deletes leads and reports in the campaign file', async () => {

@@ -52,6 +52,7 @@ import { formatGameTime } from '../shared/mission'
 //   site:announced      per board (campaign key and team), the keys of what the channel has been told about
 //   site:lastAnnounce, site:receiptsSent, site:lastReceipts  the last Discord post, and what the inbox was last told
 //   site:level, site:seenAt, site:connections  the setup wizard's level, the first sign-in to write, the last checks
+//   site:liveRows       live marks taken in: the note, lines or string each became, for an erase sent while it was live
 //   site:livePending, site:liveSettle  live marks: the inbox keys of map marks taken in and waiting for a Publish to
 //                       carry them, and those to settle with the inbox, each with its site version, until it has them
 // In each campaign's own setting table: site:show and site:key (OpenBoardsService), and players:debriefs, per
@@ -80,6 +81,9 @@ const LIVE_PENDING = 'site:livePending'
 // Live marks to settle with the inbox, each with the site's version that carries it (or that stood when it was
 // refused); kept until the inbox has them, so a call that fails is tried again at the next collect or Publish.
 const LIVE_SETTLE = 'site:liveSettle'
+// What each map mark taken in became (by its inbox key: the kind and the stored ids), so a player can erase one they
+// saw live before it was published.
+const LIVE_ROWS = 'site:liveRows'
 const COLLECTED = 'site:lastCollect'
 const BROUGHT = 'site:lastBrought'
 const ANNOUNCED = 'site:announced'
@@ -566,10 +570,11 @@ export class PlayerAccessService {
     const reports = this.options.reports
     const counts = { taken: 0, held: 0, dropped: 0 }
     let marks = 0
+    let erased = 0
     let debriefs = 0
-    const senders = new Map<string, { report: number; mark: number; debrief: number }>()
-    const credit = (name: string, kind: 'report' | 'mark' | 'debrief') => {
-      const c = senders.get(name) ?? { report: 0, mark: 0, debrief: 0 }
+    const senders = new Map<string, { report: number; mark: number; erased: number; debrief: number }>()
+    const credit = (name: string, kind: 'report' | 'mark' | 'erased' | 'debrief') => {
+      const c = senders.get(name) ?? { report: 0, mark: 0, erased: 0, debrief: 0 }
       c[kind]++
       senders.set(name, c)
     }
@@ -622,11 +627,13 @@ export class PlayerAccessService {
           continue
         }
         if (signed.kind === 'map') {
-          if (this.takeMark(id, signed.payload, sender, signed.team, now) === undefined) {
+          if (this.takeMark(id, message.key, signed.payload, sender, signed.team, now) === undefined) {
             liveTaken.add(message.key)
             counts.taken++
-            marks++
-            credit(sender.name, 'mark')
+            const erase = (signed.payload as { op?: unknown } | null)?.op === 'erase'
+            if (erase) erased++
+            else marks++
+            credit(sender.name, erase ? 'erased' : 'mark')
           } else counts.dropped++
           continue
         }
@@ -664,17 +671,18 @@ export class PlayerAccessService {
       if (!read.more) break
     }
     const total = counts.taken + counts.held + counts.dropped
-    const spots = counts.taken - marks - debriefs
+    const spots = counts.taken - marks - erased - debriefs
     const parts = [
-      spots > 0 || (marks === 0 && debriefs === 0 && counts.held === 0) ? `${spots} ${spots === 1 ? 'report' : 'reports'} taken in` : '',
+      spots > 0 || (marks === 0 && erased === 0 && debriefs === 0 && counts.held === 0) ? `${spots} ${spots === 1 ? 'report' : 'reports'} taken in` : '',
       marks > 0 ? `${marks} ${marks === 1 ? 'mark' : 'marks'} put on the Operations Map` : '',
+      erased > 0 ? `${erased} erased from the Operations Map` : '',
       debriefs > 0 ? `${debriefs} ${debriefs === 1 ? 'debrief' : 'debriefs'} for After Action` : '',
       counts.held > 0 ? `${counts.held} waiting under Approvals` : '',
       counts.dropped > 0 ? `${counts.dropped} dropped (unsigned, repeated, for a campaign not shown, or not readable)` : ''
     ].filter(Boolean)
     const plural = (n: number, one: string) => `${n} ${n === 1 ? one : `${one}s`}`
     const from = [...senders]
-      .map(([name, c]) => `${name} (${[c.report ? plural(c.report, 'report') : '', c.mark ? plural(c.mark, 'mark') : '', c.debrief ? plural(c.debrief, 'debrief') : ''].filter(Boolean).join(', ')})`)
+      .map(([name, c]) => `${name} (${[c.report ? plural(c.report, 'report') : '', c.mark ? plural(c.mark, 'mark') : '', c.erased ? `${c.erased} erased` : '', c.debrief ? plural(c.debrief, 'debrief') : ''].filter(Boolean).join(', ')})`)
       .join(', ')
     const message = total === 0 ? 'Nothing new in the inbox.' : `${parts.join(', ')}.${from ? ` From ${from}.` : ''}`
     const record = JSON.stringify({ at: now.toISOString(), ok: true, message, ...counts })
@@ -691,20 +699,23 @@ export class PlayerAccessService {
 
   // A mark a player sent for the Operations Map (mapMark.ts), checked by the TOC Map's own rules and stored as the TOC
   // Map stores what is pinned or drawn there, signed with the player's name. Lines go only on an overlay the board
-  // they were drawn on shows (the standing one, or one of that team's missions still under way). Answers with the
-  // problem, or undefined once it is stored.
-  private takeMark(id: string, payload: unknown, sender: Sender, team: number, now: Date): string | undefined {
+  // they were drawn on shows (the standing one, or one of that team's missions still under way). An erase takes down
+  // a player's note, line or string (never the TOC's), named by its stored id or, for one still live on the site, by
+  // the inbox key it came in under (LIVE_ROWS). `key` is this message's own inbox key. Answers with the problem, or
+  // undefined once it is done.
+  private takeMark(id: string, key: string, payload: unknown, sender: Sender, team: number, now: Date): string | undefined {
     const sources = this.sources(id)
     const board = this.boardOf(id, team)
     if (!sources || !board || typeof payload !== 'object' || payload === null) return 'unreadable'
     const input = payload as Record<string, unknown>
     const stamp = now.toISOString()
+    const author = sender.name.slice(0, LIMITS.author)
     if (input.op === 'pin') {
-      const checked = cleanNewNote({ map: input.map, pos: input.pos, paper: input.paper, title: input.title, body: input.body, author: sender.name.slice(0, LIMITS.author) }, sources.maps)
+      const checked = cleanNewNote({ map: input.map, pos: input.pos, paper: input.paper, title: input.title, body: input.body, author }, sources.maps)
       if ('problem' in checked) return checked.problem
       if (this.toc.pins(id).length >= LIMITS.notes) return 'full'
       const { asGm: _asGm, ...pin } = checked.value
-      this.toc.addPin(id, { ...pin, by: 'player', gameTime: sources.campaign.gameTime, createdAt: stamp, updatedAt: stamp })
+      this.keepLiveRow(key, 'pin', [this.toc.addPin(id, { ...pin, by: 'player', gameTime: sources.campaign.gameTime, createdAt: stamp, updatedAt: stamp })])
       return undefined
     }
     if (input.op === 'lines') {
@@ -716,23 +727,61 @@ export class PlayerAccessService {
           ? (input.lines as unknown[]).map((points) => ({ pen: input.pen, points }))
           : []
       const checked = cleanStrokes(
-        strokes.map((s) => ({ map: input.map, sheet: input.sheet, pen: s.pen, points: s.points, author: sender.name.slice(0, LIMITS.author) })),
+        strokes.map((s) => ({ map: input.map, sheet: input.sheet, pen: s.pen, points: s.points, author })),
         sources.maps,
         sheets
       )
       if ('problem' in checked) return checked.problem
       if (this.toc.strokes(id).length + checked.value.length > LIMITS.strokes) return 'full'
-      this.toc.addStrokes(id, checked.value, stamp)
+      this.keepLiveRow(key, 'line', this.toc.addStrokes(id, checked.value.map((s) => ({ ...s, by: 'player' as const })), stamp))
       return undefined
     }
     if (input.op === 'string') {
-      const checked = cleanString({ map: input.map, points: input.points, author: sender.name.slice(0, LIMITS.author) }, sources.maps)
+      const checked = cleanString({ map: input.map, points: input.points, author }, sources.maps)
       if ('problem' in checked) return checked.problem
       if (this.toc.strings(id).length >= LIMITS.strings) return 'full'
-      this.toc.addString(id, checked.value, stamp)
+      this.keepLiveRow(key, 'string', [this.toc.addString(id, { ...checked.value, by: 'player' }, stamp)])
+      return undefined
+    }
+    if (input.op === 'erase') {
+      const what = input.what
+      if (what !== 'pin' && what !== 'line' && what !== 'string') return 'unreadable'
+      // The stored row: by its id, or the one a live mark became (a line message may hold several lines: `index`).
+      let row: number | undefined
+      if (Number.isInteger(input.id)) row = input.id as number
+      else if (typeof input.live === 'string') {
+        const kept = parse<Record<string, { what: string; ids: number[] }>>(this.get(LIVE_ROWS), {})[input.live]
+        if (kept?.what === what) row = kept.ids[Number.isInteger(input.index) ? (input.index as number) : 0]
+      }
+      if (row === undefined) return 'not found'
+      if (what === 'pin') {
+        const pin = this.toc.pins(id).find((p) => p.id === row)
+        if (!pin) return 'not found'
+        if (pin.by === 'gm') return 'the TOC’s'
+        this.toc.removePin(id, pin.id)
+      } else if (what === 'line') {
+        const stroke = this.toc.strokes(id).find((s) => s.id === row)
+        if (!stroke) return 'not found'
+        if (stroke.by === 'gm') return 'the TOC’s'
+        // Only a line on an overlay that board shows.
+        if (!board.map.sheets.some((s) => s.id === stroke.sheet)) return 'not on this board'
+        this.toc.removeStrokes(id, [stroke.id])
+      } else {
+        const string = this.toc.strings(id).find((s) => s.id === row)
+        if (!string) return 'not found'
+        if (string.by === 'gm') return 'the TOC’s'
+        this.toc.removeString(id, string.id)
+      }
       return undefined
     }
     return 'unknown'
+  }
+
+  // What a live mark became once taken in, by its inbox key, so an erase sent while it was still live finds it.
+  private keepLiveRow(key: string, what: 'pin' | 'line' | 'string', ids: number[]): void {
+    const rows = parse<Record<string, { what: string; ids: number[] }>>(this.get(LIVE_ROWS), {})
+    rows[key] = { what, ids }
+    this.put(LIVE_ROWS, JSON.stringify(Object.fromEntries(Object.entries(rows).slice(-SEEN_KEPT))))
   }
 
   // A player's debrief answers (proposal section 7), for the mission the board they sent it from has open for debrief,

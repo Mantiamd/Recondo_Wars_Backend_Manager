@@ -1,9 +1,9 @@
 import { useEffect, useRef, useState, type CSSProperties, type PointerEvent, type ReactNode } from 'react'
 import type { TeamBoard } from '../shared/board'
-import { madeBy, MARK_LIMITS, MARK_PAPERS, MARK_PENS, markLength, thinLine, type LiveMark, type MapMark, type MarkPoint } from '../shared/mapMark'
+import { madeBy, MARK_LIMITS, MARK_PAPERS, MARK_PENS, markLength, thinLine, type ErasedKind, type LiveMark, type MapMark, type MarkPoint } from '../shared/mapMark'
 import { fromSet, setsIn, tileOffset } from '../shared/mapSets'
 import { mapSheet, setSheet } from './mapImages'
-import { PersonnelPages, TheWall } from './PersonnelView'
+import { RosterTable } from './PersonnelView'
 
 // A team's board as a player reads it. The same component is the Player Access try-out in the app and the players'
 // web page (src/web), so the try-out shows exactly what the players get.
@@ -168,7 +168,11 @@ const legsOf = (points: MarkPoint[]) => points.slice(1).map((to, i) => ({ from: 
 
 // The board with the live marks drawn in (main.tsx reads them from the inbox): every mark not yet carried by the site
 // this page holds. Notes and strings show on every board, as published ones do; lines only on an overlay this board
-// shows. Live marks have no stored id, so they take negative ones.
+// shows. Live marks have no stored id, so they take negative ones and carry their inbox key. A live erase takes its
+// mark off at once, whether that mark is on the board or still live itself.
+// A string's key on the map: a live one by its inbox key, since live ids are renumbered as marks settle.
+const stringKey = (s: { id: number; live?: { key: string; index: number } }) => (s.live ? `l${s.live.key}:${s.live.index}` : `s${s.id}`)
+
 export function withLive(board: TeamBoard, live: LiveMark[]): TeamBoard {
   const shown = live.filter((m) => m.settled === undefined || board.version < m.settled)
   if (shown.length === 0) return board
@@ -178,7 +182,12 @@ export function withLive(board: TeamBoard, live: LiveMark[]): TeamBoard {
   const strokes = [...board.map.strokes]
   const strings = [...board.map.strings]
   let id = -1
+  const erased: Extract<MapMark, { op: 'erase' }>[] = []
   for (const { key, name, sentAt, mark } of shown) {
+    if (mark.op === 'erase') {
+      erased.push(mark)
+      continue
+    }
     if (!board.map.maps.some((m) => m.worldName === mark.map)) continue
     if (mark.op === 'pin') {
       const grid = gridText(mark.pos).replace(' ', '')
@@ -200,13 +209,35 @@ export function withLive(board: TeamBoard, live: LiveMark[]): TeamBoard {
       })
     } else if (mark.op === 'lines') {
       if (!sheets.has(mark.sheet)) continue
-      for (const s of mark.strokes) strokes.push({ id: id--, map: mark.map, sheet: mark.sheet, pen: s.pen as TeamBoard['map']['strokes'][number]['pen'], points: s.points, author: name, createdAt: sentAt })
+      mark.strokes.forEach((s, index) =>
+        strokes.push({ id: id--, map: mark.map, sheet: mark.sheet, pen: s.pen as TeamBoard['map']['strokes'][number]['pen'], points: s.points, author: name, by: 'player', createdAt: sentAt, live: { key, index } })
+      )
     } else if (mark.op === 'string') {
-      strings.push({ id: id--, map: mark.map, points: mark.points, author: name, createdAt: sentAt })
+      strings.push({ id: id--, map: mark.map, points: mark.points, author: name, by: 'player', createdAt: sentAt, live: { key, index: 0 } })
     }
   }
-  return { ...board, map: { ...board.map, notes, strokes, strings } }
+  const hit = (e: (typeof erased)[number], stored: number | undefined, live: { key: string; index: number } | undefined) =>
+    e.id !== undefined ? stored === e.id && live === undefined : live !== undefined && live.key === e.live && live.index === (e.index ?? 0)
+  const gone = (what: ErasedKind, stored: number | undefined, live: { key: string; index: number } | undefined) => erased.some((e) => e.what === what && hit(e, stored, live))
+  return {
+    ...board,
+    map: {
+      ...board.map,
+      // Only a player's mark: an erase naming one of the TOC's is the app's to refuse, and never hides it meanwhile.
+      notes: notes.filter((n) => !(pinErase(n) && gone('pin', n.pin?.id, n.key.startsWith('live:') ? { key: n.key.slice(5), index: 0 } : undefined))),
+      strokes: strokes.filter((s) => !(drawnErase('line', s) && gone('line', s.id, s.live))),
+      strings: strings.filter((s) => !(drawnErase('string', s) && gone('string', s.id, s.live)))
+    }
+  }
 }
+
+// What erasing a mark sends, or undefined when it may not be erased from the site: only a player's note, line or
+// string, never the TOC's or a note the app pins itself. A board from before `by` was kept on lines counts them the
+// TOC's until it is published again.
+const pinErase = (n: TeamBoard['map']['notes'][number]): MapMark | undefined =>
+  n.key.startsWith('live:') ? { op: 'erase', what: 'pin', live: n.key.slice(5) } : n.pin && n.pin.by === 'player' ? { op: 'erase', what: 'pin', id: n.pin.id } : undefined
+const drawnErase = (what: 'line' | 'string', s: { id: number; by?: string; live?: { key: string; index: number } }): MapMark | undefined =>
+  s.live ? { op: 'erase', what, live: s.live.key, index: s.live.index } : s.by === 'player' && s.id > 0 ? { op: 'erase', what, id: s.id } : undefined
 
 function BoardMap({ board, onMark, liveOn }: { board: TeamBoard; onMark?: SendMark; liveOn: boolean }) {
   const shows = liveOn ? 'What you send is on the map for everyone at once.' : 'What you send shows on the board once the Game Master’s app has taken it in and published.'
@@ -233,7 +264,8 @@ function BoardMap({ board, onMark, liveOn }: { board: TeamBoard; onMark?: SendMa
   // The string whose tag is open, showing its legs.
   const [openTag, setOpenTag] = useState<string>()
   // Who drew the line last tapped in Look, shown where it was tapped (a phone has no hover).
-  const [lineTag, setLineTag] = useState<{ at: MarkPoint; text: string }>()
+  const [lineTag, setLineTag] = useState<{ at: MarkPoint; text: string; stroke: TeamBoard['map']['strokes'][number] }>()
+  const [erasing, setErasing] = useState(false)
   const frameRef = useRef<HTMLDivElement>(null)
   const sheetRef = useRef<HTMLDivElement>(null)
   const fingers = useRef(new Map<number, { x: number; y: number }>())
@@ -399,13 +431,28 @@ function BoardMap({ board, onMark, liveOn }: { board: TeamBoard; onMark?: SendMa
       const box = sheetRef.current!.getBoundingClientRect()
       const reach = (12 * W) / (box.width * (frame.right - frame.left))
       const hit = board.map.strokes.filter((s) => onWall(s.map)).find((s) => offLine((s.points as MarkPoint[]).map((p) => shift(s.map, p)), at) <= reach)
-      return setLineTag(hit ? { at, text: madeBy('Drawn', hit.author ?? '') } : undefined)
+      return setLineTag(hit ? { at, text: madeBy('Drawn', hit.author ?? ''), stroke: hit } : undefined)
     }
     if (!onMark || !tapped) return
     const at = metresAt(e)
     if (!placeAt(at)) return
     if (tool === 'pin') setPinAt(at)
     else if (tool === 'string' && pins.length < MARK_LIMITS.stringPins) setPins([...pins, at])
+  }
+  // Erasing, from Look: asked first, since it goes for everyone. What the page sends is checked again by the app.
+  const openString = openTag ? board.map.strings.find((s) => stringKey(s) === openTag) : undefined
+  const erase = async (mark: MapMark | undefined, noun: string, done: () => void) => {
+    if (!onMark || !mark || erasing) return
+    if (!window.confirm(`Erase this ${noun} from the map? It goes for everyone.`)) return
+    setErasing(true)
+    const result = await onMark(mark)
+    setErasing(false)
+    setMarkMessage(
+      result.ok
+        ? { ok: true, text: liveOn ? `Erased. The ${noun} is gone from the map for everyone.` : `Sent. The ${noun} goes from the map once the Game Master’s app has taken it in and published.` }
+        : { ok: false, text: result.message }
+    )
+    if (result.ok) done()
   }
   const zoomBy = (factor: number) => {
     const box = sizeOf()
@@ -420,7 +467,7 @@ function BoardMap({ board, onMark, liveOn }: { board: TeamBoard; onMark?: SendMa
   const at = ([x, y]: MarkPoint) => ({ left: `${fx(x) * 100}%`, top: `${fy(y) * 100}%` })
   // The strings on this map: those up on the board, those waiting to be sent, and the one being run now.
   const shownStrings: { key: string; points: MarkPoint[]; draft: boolean; by?: string }[] = [
-    ...board.map.strings.filter((str) => onWall(str.map)).map((str) => ({ key: `s${str.id}`, points: (str.points as MarkPoint[]).map((p) => shift(str.map, p)), draft: false, by: madeBy('Run', str.author ?? '') })),
+    ...board.map.strings.filter((str) => onWall(str.map)).map((str) => ({ key: stringKey(str), points: (str.points as MarkPoint[]).map((p) => shift(str.map, p)), draft: false, by: madeBy('Run', str.author ?? '') })),
     ...strings.flatMap((str, i) => (onWall(str.map) ? [{ key: `d${i}`, points: str.points.map((p) => shift(str.map, p)), draft: true }] : [])),
     ...(pins.length > 0 ? [{ key: 'hand', points: pins, draft: true }] : [])
   ]
@@ -472,7 +519,7 @@ function BoardMap({ board, onMark, liveOn }: { board: TeamBoard; onMark?: SendMa
       sent++
       if (mark.op === 'pin') notesLeft.shift()
       else if (mark.op === 'string') stringsLeft.shift()
-      else {
+      else if (mark.op === 'lines') {
         // The lines just sent, known by their own points.
         const gone = new Set(mark.strokes.map((stroke) => stroke.points))
         for (let i = linesLeft.length - 1; i >= 0; i--) if (gone.has(linesLeft[i]!.points)) linesLeft.splice(i, 1)
@@ -763,6 +810,26 @@ function BoardMap({ board, onMark, liveOn }: { board: TeamBoard; onMark?: SendMa
         </div>
       )}
       {markMessage && <p className={markMessage.ok ? 'ok' : 'issues error'}>{markMessage.ok ? '✓' : '✗'} {markMessage.text}</p>}
+      {/* A player's line tapped, or string opened: signed in, it may be erased. */}
+      {onMark && lineTag && drawnErase('line', lineTag.stroke) && (
+        <div className="button-row">
+          <span>{lineTag.text}.</span>
+          <button className="danger" disabled={erasing} onClick={() => void erase(drawnErase('line', lineTag.stroke), 'line', () => setLineTag(undefined))}>
+            Erase Line
+          </button>
+          <button className="secondary" onClick={() => setLineTag(undefined)}>
+            Close
+          </button>
+        </div>
+      )}
+      {onMark && openString && drawnErase('string', openString) && (
+        <div className="button-row">
+          <span>{madeBy('Run', openString.author ?? '')}.</span>
+          <button className="danger" disabled={erasing} onClick={() => void erase(drawnErase('string', openString), 'string', () => setOpenTag(undefined))}>
+            Erase String
+          </button>
+        </div>
+      )}
       {note && (
         <div className="result">
           <h3>{note.title}</h3>
@@ -785,9 +852,16 @@ function BoardMap({ board, onMark, liveOn }: { board: TeamBoard; onMark?: SendMa
               ))}
             </ul>
           )}
-          <button className="secondary" onClick={() => setOpen(undefined)}>
-            Close
-          </button>
+          <div className="button-row">
+            {onMark && pinErase(note) && (
+              <button className="danger" disabled={erasing} onClick={() => void erase(pinErase(note), 'note', () => setOpen(undefined))}>
+                Erase Note
+              </button>
+            )}
+            <button className="secondary" onClick={() => setOpen(undefined)}>
+              Close
+            </button>
+          </div>
         </div>
       )}
     </section>
@@ -827,18 +901,12 @@ export function BoardView({ board: published, onMark, live }: { board: TeamBoard
           {board.team.name}: {board.campaign.name}
         </h1>
         <p className="muted">
-          Board as of {boardTime(board.publishedAt)}. It does not change until the Game Master publishes again. Game time {board.gameTimeText}.
+          Board as of {boardTime(board.publishedAt)}. It does not change until the Game Master publishes again{live !== undefined ? ', save the marks players put on the map, which show at once' : ''}. Game time {board.gameTimeText}.
         </p>
-        <h2>Roster</h2>
-        <ul>
-          {board.roster.map((p, i) => (
-            <li key={i}>
-              {[p.rank, p.name].filter(Boolean).join(' ')}
-              {p.role ? `, ${p.role}` : ''} ({p.status})
-            </li>
-          ))}
-        </ul>
       </section>
+
+      <BoardMap board={board} liveOn={live !== undefined} {...(onMark ? { onMark } : {})} />
+
 
       {/* Where the board opens when its address ends #order (the "Read the Order" link in Discord, src/web/main.tsx). */}
       {board.order && <div id="order" />}
@@ -869,7 +937,7 @@ export function BoardView({ board: published, onMark, live }: { board: TeamBoard
       )}
 
       <section className="panel">
-        <h2>Leads and taskings</h2>
+        <h2>Leads and Taskings</h2>
         {board.items.length === 0 ? (
           <p className="muted">None.</p>
         ) : (
@@ -930,8 +998,6 @@ export function BoardView({ board: published, onMark, live }: { board: TeamBoard
         )}
       </section>
 
-      <BoardMap board={board} liveOn={live !== undefined} {...(onMark ? { onMark } : {})} />
-
       {board.afterAction && (
         <section className="panel">
           <h2>
@@ -968,20 +1034,6 @@ export function BoardView({ board: published, onMark, live }: { board: TeamBoard
         </section>
       )}
 
-      {board.personnel && (
-        <section className="panel" id="people">
-          <h2>Personnel</h2>
-          <PersonnelPages pages={board.personnel} />
-        </section>
-      )}
-
-      {board.wall && (
-        <section className="panel" id="wall">
-          <h2>The Wall</h2>
-          <TheWall wall={board.wall} />
-        </section>
-      )}
-
       <section className="panel">
         <h2>Unit Journal</h2>
         {board.journal.background && (
@@ -997,6 +1049,10 @@ export function BoardView({ board: published, onMark, live }: { board: TeamBoard
           </div>
         ))}
         {!board.journal.background && board.journal.entries.length === 0 && <p className="muted">Nothing written yet.</p>}
+      </section>
+      <section className="panel" id="people">
+        <h2>Roster</h2>
+        <RosterTable team={board.team.name} roster={board.roster} {...(board.personnel ? { pages: board.personnel } : {})} {...(board.wall ? { wall: board.wall } : {})} />
       </section>
     </>
   )

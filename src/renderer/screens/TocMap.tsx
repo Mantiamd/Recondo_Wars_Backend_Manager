@@ -665,7 +665,7 @@ export function TocMap({ campaign, profile, mode, focus, onGo }: { campaign: Cam
     const had = new Set((view?.strokes ?? []).map((s) => s.id))
     if (hiddenSheets.includes(drawingSheet)) setHiddenSheets((h) => h.filter((s) => s !== drawingSheet))
     // Shown at once; the stored line takes its place when the call returns.
-    setStrokes([...(view?.strokes ?? []), { id: -Date.now(), map: kept.map, sheet: drawingSheet, pen, points: kept.points, author: loadAuthor(), createdAt: '' }])
+    setStrokes([...(view?.strokes ?? []), { id: -Date.now(), map: kept.map, sheet: drawingSheet, pen, points: kept.points, author: loadAuthor(), by: 'player', createdAt: '' }])
     const result = await window.rwbm.drawOnMap(campaign.id, [{ map: kept.map, sheet: drawingSheet, pen, points: kept.points, author: loadAuthor() }])
     say(result)
     if (!result.ok) return setStrokes((view?.strokes ?? []).filter((s) => s.id > 0))
