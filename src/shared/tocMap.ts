@@ -107,18 +107,26 @@ export interface Stroke {
   sheet: string
   pen: Pen
   points: Point[]
+  // Who drew it: a player's roster name for a line sent from the team boards, the name the user signs notes with
+  // in the app, or "The TOC". Empty for a line drawn before names were kept.
+  author: string
   createdAt: string
 }
-export type NewStroke = Pick<Stroke, 'map' | 'sheet' | 'pen' | 'points'>
+// A line as it is sent to be drawn (the name is optional), and as it is kept once checked.
+export type NewStroke = Pick<Stroke, 'map' | 'sheet' | 'pen' | 'points'> & { author?: string }
+export type KeptStroke = Pick<Stroke, 'map' | 'sheet' | 'pen' | 'points' | 'author'>
 
 // A string run from push pin to push pin to measure a distance or a route, in map metres. `points` are the pins.
 export interface MapString {
   id: number
   map: string
   points: Point[]
+  // Who ran it, as for a line.
+  author: string
   createdAt: string
 }
-export type NewMapString = Pick<MapString, 'map' | 'points'>
+export type NewMapString = Pick<MapString, 'map' | 'points'> & { author?: string }
+export type KeptMapString = Pick<MapString, 'map' | 'points' | 'author'>
 
 export interface TocSheet {
   id: string
@@ -514,9 +522,9 @@ export function cleanNoteChange(value: unknown, note: PinnedNote, maps: TocMapIn
   return { value: change }
 }
 
-export function cleanStrokes(value: unknown, maps: TocMapInfo[], sheets: TocSheet[]): Checked<NewStroke[]> {
+export function cleanStrokes(value: unknown, maps: TocMapInfo[], sheets: TocSheet[]): Checked<KeptStroke[]> {
   if (!Array.isArray(value) || value.length === 0 || value.length > LIMITS.strokesAtOnce) return { problem: 'No line was given.' }
-  const strokes: NewStroke[] = []
+  const strokes: KeptStroke[] = []
   for (const entry of value) {
     if (typeof entry !== 'object' || entry === null) return { problem: 'That line could not be read.' }
     const input = entry as Record<string, unknown>
@@ -526,12 +534,14 @@ export function cleanStrokes(value: unknown, maps: TocMapInfo[], sheets: TocShee
     if (!PENS.includes(input.pen as Pen)) return { problem: 'Choose one of the grease pencils.' }
     if (!Array.isArray(input.points) || input.points.length < 2 || input.points.length > LIMITS.strokePoints) return { problem: 'That line is too short or too long to keep.' }
     if (!input.points.every((p) => isReach(p, map))) return { problem: 'The line must stay inside the map.' }
-    strokes.push({ map: map.worldName, sheet: input.sheet as string, pen: input.pen as Pen, points: (input.points as Point[]).map(([x, y]) => [Math.round(x), Math.round(y)]) })
+    const author = words(input.author, 'The name', LIMITS.author, false)
+    if ('problem' in author) return author
+    strokes.push({ map: map.worldName, sheet: input.sheet as string, pen: input.pen as Pen, points: (input.points as Point[]).map(([x, y]) => [Math.round(x), Math.round(y)]), author: author.value })
   }
   return { value: strokes }
 }
 
-export function cleanString(value: unknown, maps: TocMapInfo[]): Checked<NewMapString> {
+export function cleanString(value: unknown, maps: TocMapInfo[]): Checked<KeptMapString> {
   if (typeof value !== 'object' || value === null) return { problem: 'No string was given.' }
   const input = value as Record<string, unknown>
   const map = mapIn(maps, input.map)
@@ -539,7 +549,9 @@ export function cleanString(value: unknown, maps: TocMapInfo[]): Checked<NewMapS
   if (!Array.isArray(input.points) || input.points.length < 2) return { problem: 'A string needs a pin at each end.' }
   if (input.points.length > LIMITS.stringPins) return { problem: `A string takes ${LIMITS.stringPins} pins at most.` }
   if (!input.points.every((p) => isReach(p, map))) return { problem: 'Every pin must be inside the map.' }
-  return { value: { map: map.worldName, points: (input.points as Point[]).map(([x, y]) => [Math.round(x), Math.round(y)]) } }
+  const author = words(input.author, 'The name', LIMITS.author, false)
+  if ('problem' in author) return author
+  return { value: { map: map.worldName, points: (input.points as Point[]).map(([x, y]) => [Math.round(x), Math.round(y)]), author: author.value } }
 }
 
 // A string measured leg by leg: each leg's length in metres and its bearing, pin to pin.

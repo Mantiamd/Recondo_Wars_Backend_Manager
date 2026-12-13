@@ -20,6 +20,7 @@ import {
   type TocMapView,
   type TocNote
 } from '../../shared/tocMap'
+import { madeBy } from '../../shared/mapMark'
 import { mapLabel } from '../../shared/maps'
 import { fromSet, setsIn, tileOffset, type MapSet } from '../../shared/mapSets'
 import { mapSheet, setSheet } from '../mapImages'
@@ -144,7 +145,7 @@ const NotesLayer = memo(function NotesLayer({ notes, geometry, selected, onOpen 
             type="button"
             className={['toc-note', `paper-${note.paper}`, note.old && 'old', note.key === selected && 'selected'].filter(Boolean).join(' ')}
             style={style}
-            title={`${note.title} · grid ${spaced(note.grid)}`}
+            title={`${note.title} · grid ${spaced(note.grid)}${note.source === 'pinned' || note.source === 'toc' ? ` · pinned by ${note.who}` : ''}`}
             onPointerDown={(e) => e.stopPropagation()}
             onClick={() => onOpen(note.key)}
           >
@@ -664,8 +665,8 @@ export function TocMap({ campaign, profile, mode, focus, onGo }: { campaign: Cam
     const had = new Set((view?.strokes ?? []).map((s) => s.id))
     if (hiddenSheets.includes(drawingSheet)) setHiddenSheets((h) => h.filter((s) => s !== drawingSheet))
     // Shown at once; the stored line takes its place when the call returns.
-    setStrokes([...(view?.strokes ?? []), { id: -Date.now(), map: kept.map, sheet: drawingSheet, pen, points: kept.points, createdAt: '' }])
-    const result = await window.rwbm.drawOnMap(campaign.id, [{ map: kept.map, sheet: drawingSheet, pen, points: kept.points }])
+    setStrokes([...(view?.strokes ?? []), { id: -Date.now(), map: kept.map, sheet: drawingSheet, pen, points: kept.points, author: loadAuthor(), createdAt: '' }])
+    const result = await window.rwbm.drawOnMap(campaign.id, [{ map: kept.map, sheet: drawingSheet, pen, points: kept.points, author: loadAuthor() }])
     say(result)
     if (!result.ok) return setStrokes((view?.strokes ?? []).filter((s) => s.id > 0))
     setStrokes(result.strokes)
@@ -684,7 +685,7 @@ export function TocMap({ campaign, profile, mode, focus, onGo }: { campaign: Cam
     dropString()
     if (!kept || kept.points.length < 2) return
     const had = new Set((view?.strings ?? []).map((s) => s.id))
-    const result = await window.rwbm.stringOnMap(campaign.id, { map: kept.map, points: kept.points })
+    const result = await window.rwbm.stringOnMap(campaign.id, { map: kept.map, points: kept.points, author: loadAuthor() })
     say(result)
     if (!result.ok) return
     setStrings(result.strings)
@@ -713,7 +714,7 @@ export function TocMap({ campaign, profile, mode, focus, onGo }: { campaign: Cam
     const last = undo[undo.length - 1]
     if (!last) return
     setUndo((u) => u.slice(0, -1))
-    const result = last.kind === 'drew' ? await window.rwbm.eraseFromMap(campaign.id, last.ids) : await window.rwbm.drawOnMap(campaign.id, last.strokes.map(({ map, sheet, pen: p, points }) => ({ map, sheet, pen: p, points })))
+    const result = last.kind === 'drew' ? await window.rwbm.eraseFromMap(campaign.id, last.ids) : await window.rwbm.drawOnMap(campaign.id, last.strokes.map(({ map, sheet, pen: p, points, author }) => ({ map, sheet, pen: p, points, author })))
     say(result)
     if (result.ok) setStrokes(result.strokes)
   }
@@ -797,7 +798,12 @@ export function TocMap({ campaign, profile, mode, focus, onGo }: { campaign: Cam
     if (!cam) return
     const { sx, sy } = pointOf(e)
     const world = toWorld(geometry, cam, sx, sy)
-    if (readout.current) readout.current.textContent = placeAt(world) ? `Grid ${gridText(world)}` : 'Off the map'
+    // With the hand, resting on a line says who drew it, in the readout and as the map's tooltip. Worked out from the
+    // pointer's place, so nothing lies over the notes to catch their clicks.
+    const over = tool === 'hand' && moving === undefined && !drag.current ? strokes.find((s) => distanceToLine(s.points, world) <= 6 / cam.k) : undefined
+    const by = over ? madeBy('Drawn', over.author) : ''
+    if (readout.current) readout.current.textContent = placeAt(world) ? `Grid ${gridText(world)}${by ? ` · ${by}` : ''}` : 'Off the map'
+    if (viewport.current && viewport.current.title !== by) viewport.current.title = by
     if (tool === 'ruler' && inHand.length > 0) setLoose(world)
     const d = drag.current
     if (!d) return
@@ -1027,7 +1033,7 @@ export function TocMap({ campaign, profile, mode, focus, onGo }: { campaign: Cam
                 return (
                   <div key={s.id} className={stringsOpen ? undefined : 'toc-string-fixed'}>
                     {s.points.map((p, i) => (
-                      <span key={i} className="toc-pin string-pin" style={at(p)} title="Measuring string" onPointerDown={(e) => e.stopPropagation()} onClick={() => setOpenString(isOpen ? undefined : s.id)} />
+                      <span key={i} className="toc-pin string-pin" style={at(p)} title={`Measuring string. ${madeBy('Run', s.author)}`} onPointerDown={(e) => e.stopPropagation()} onClick={() => setOpenString(isOpen ? undefined : s.id)} />
                     ))}
                     {isOpen && legs.length > 1 && legs.map((leg, i) => (
                       <span key={i} className="toc-leg" style={at(middle(leg.from, leg.to))}>
@@ -1050,12 +1056,13 @@ export function TocMap({ campaign, profile, mode, focus, onGo }: { campaign: Cam
                             from {gridText(s.points[0]!)} to {gridText(s.points[1]!)}
                           </small>
                         )}
+                        <small>{madeBy('Run', s.author)}</small>
                         <button type="button" className="link" onClick={() => void pullString(s.id)}>
                           Pull the Pins
                         </button>
                       </div>
                     ) : (
-                      <button type="button" className="toc-ruler-tag" style={end} onPointerDown={(e) => e.stopPropagation()} onClick={() => setOpenString(s.id)}>
+                      <button type="button" className="toc-ruler-tag" style={end} title={madeBy('Run', s.author)} onPointerDown={(e) => e.stopPropagation()} onClick={() => setOpenString(s.id)}>
                         {total}
                       </button>
                     )}

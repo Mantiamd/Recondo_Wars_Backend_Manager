@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type CSSProperties, type PointerEvent, type ReactNode } from 'react'
 import type { TeamBoard } from '../shared/board'
-import { MARK_LIMITS, MARK_PAPERS, MARK_PENS, markLength, thinLine, type MapMark, type MarkPoint } from '../shared/mapMark'
+import { madeBy, MARK_LIMITS, MARK_PAPERS, MARK_PENS, markLength, thinLine, type MapMark, type MarkPoint } from '../shared/mapMark'
 import { fromSet, setsIn, tileOffset } from '../shared/mapSets'
 import { mapSheet, setSheet } from './mapImages'
 import { PersonnelPages, TheWall } from './PersonnelView'
@@ -151,6 +151,19 @@ function PaperNote({ at, zoom, size, paper, tilt, className, title, children, on
   )
 }
 
+// How far a point lies from a line, in the line's own units.
+function offLine(points: MarkPoint[], [px, py]: MarkPoint): number {
+  let best = Infinity
+  for (let i = 1; i < points.length; i++) {
+    const [ax, ay] = points[i - 1]!
+    const [bx, by] = points[i]!
+    const len = (bx - ax) ** 2 + (by - ay) ** 2
+    const t = len === 0 ? 0 : Math.max(0, Math.min(1, ((px - ax) * (bx - ax) + (py - ay) * (by - ay)) / len))
+    best = Math.min(best, Math.hypot(px - (ax + t * (bx - ax)), py - (ay + t * (by - ay))))
+  }
+  return best
+}
+
 const legsOf = (points: MarkPoint[]) => points.slice(1).map((to, i) => ({ from: points[i]!, to, distance: Math.hypot(to[0] - points[i]![0], to[1] - points[i]![1]), bearing: bearingOf(points[i]!, to) }))
 
 function BoardMap({ board, onMark }: { board: TeamBoard; onMark?: SendMark }) {
@@ -176,6 +189,8 @@ function BoardMap({ board, onMark }: { board: TeamBoard; onMark?: SendMark }) {
   const [view, setView] = useState<View>({ zoom: 1, x: 0, y: 0 })
   // The string whose tag is open, showing its legs.
   const [openTag, setOpenTag] = useState<string>()
+  // Who drew the line last tapped in Look, shown where it was tapped (a phone has no hover).
+  const [lineTag, setLineTag] = useState<{ at: MarkPoint; text: string }>()
   const frameRef = useRef<HTMLDivElement>(null)
   const sheetRef = useRef<HTMLDivElement>(null)
   const fingers = useRef(new Map<number, { x: number; y: number }>())
@@ -196,7 +211,10 @@ function BoardMap({ board, onMark }: { board: TeamBoard; onMark?: SendMark }) {
     el.addEventListener('wheel', wheel, { passive: false })
     return () => el.removeEventListener('wheel', wheel)
   }, [mapName])
-  useEffect(() => setView({ zoom: 1, x: 0, y: 0 }), [mapName])
+  useEffect(() => {
+    setView({ zoom: 1, x: 0, y: 0 })
+    setLineTag(undefined)
+  }, [mapName])
   // What is shown: one map, or a map set's maps joined into one sheet. Everything is drawn in the shown sheet's
   // metres (on a set, each map's own metres moved by where that map lies in it); what the player adds is kept on
   // the map it lies on, in that map's metres, as the app keeps it.
@@ -331,6 +349,15 @@ function BoardMap({ board, onMark }: { board: TeamBoard; onMark?: SendMark }) {
       setDrawing(undefined)
       return
     }
+    if (tapped && (!onMark || tool === 'look')) {
+      // A tap on a note or a string opens that; a tap on a line says who drew it.
+      if ((e.target as HTMLElement).closest('button, .toc-pin')) return setLineTag(undefined)
+      const at = metresAt(e)
+      const box = sheetRef.current!.getBoundingClientRect()
+      const reach = (12 * W) / (box.width * (frame.right - frame.left))
+      const hit = board.map.strokes.filter((s) => onWall(s.map)).find((s) => offLine((s.points as MarkPoint[]).map((p) => shift(s.map, p)), at) <= reach)
+      return setLineTag(hit ? { at, text: madeBy('Drawn', hit.author ?? '') } : undefined)
+    }
     if (!onMark || !tapped) return
     const at = metresAt(e)
     if (!placeAt(at)) return
@@ -349,8 +376,8 @@ function BoardMap({ board, onMark }: { board: TeamBoard; onMark?: SendMark }) {
   // Where a point of the map sits on the sheet, as CSS.
   const at = ([x, y]: MarkPoint) => ({ left: `${fx(x) * 100}%`, top: `${fy(y) * 100}%` })
   // The strings on this map: those up on the board, those waiting to be sent, and the one being run now.
-  const shownStrings: { key: string; points: MarkPoint[]; draft: boolean }[] = [
-    ...board.map.strings.filter((str) => onWall(str.map)).map((str) => ({ key: `s${str.id}`, points: (str.points as MarkPoint[]).map((p) => shift(str.map, p)), draft: false })),
+  const shownStrings: { key: string; points: MarkPoint[]; draft: boolean; by?: string }[] = [
+    ...board.map.strings.filter((str) => onWall(str.map)).map((str) => ({ key: `s${str.id}`, points: (str.points as MarkPoint[]).map((p) => shift(str.map, p)), draft: false, by: madeBy('Run', str.author ?? '') })),
     ...strings.flatMap((str, i) => (onWall(str.map) ? [{ key: `d${i}`, points: str.points.map((p) => shift(str.map, p)), draft: true }] : [])),
     ...(pins.length > 0 ? [{ key: 'hand', points: pins, draft: true }] : [])
   ]
@@ -475,6 +502,14 @@ function BoardMap({ board, onMark }: { board: TeamBoard; onMark?: SendMark }) {
             .map((s) => (
               <polyline key={s.id} points={line((s.points as MarkPoint[]).map((p) => shift(s.map, p)))} fill="none" stroke={PEN_COLOURS[s.pen] ?? '#000'} strokeWidth={2} vectorEffect="non-scaling-stroke" />
             ))}
+          {/* A wide invisible band along each line: resting the pointer on it says who drew it. */}
+          {board.map.strokes
+            .filter((s) => onWall(s.map))
+            .map((s) => (
+              <polyline key={`hit${s.id}`} points={line((s.points as MarkPoint[]).map((p) => shift(s.map, p)))} fill="none" stroke="transparent" strokeWidth={12} vectorEffect="non-scaling-stroke" pointerEvents="stroke">
+                <title>{madeBy('Drawn', s.author ?? '')}</title>
+              </polyline>
+            ))}
           {/* What the player has drawn but not sent yet. */}
           {[...lines.filter((l) => onWall(l.map)).map((l) => ({ pen: l.pen, points: l.points.map((p) => shift(l.map, p)) })), ...(drawing ? [{ pen, points: drawing }] : [])].map((l, i) => (
             <polyline key={`new${i}`} points={line(l.points)} fill="none" stroke={PEN_COLOURS[l.pen] ?? '#000'} strokeWidth={2.5} strokeOpacity={0.75} vectorEffect="non-scaling-stroke" />
@@ -514,7 +549,7 @@ function BoardMap({ board, onMark }: { board: TeamBoard; onMark?: SendMark }) {
           return (
             <div key={str.key}>
               {str.points.map((pt, i) => (
-                <span key={i} className="toc-pin string-pin" style={{ ...at(pt), transform: `scale(${1 / view.zoom})` }} onClick={() => setOpenTag(isOpen ? undefined : str.key)} />
+                <span key={i} className="toc-pin string-pin" style={{ ...at(pt), transform: `scale(${1 / view.zoom})` }} {...(str.by ? { title: str.by } : {})} onClick={() => setOpenTag(isOpen ? undefined : str.key)} />
               ))}
               {isOpen &&
                 legs.length > 1 &&
@@ -528,6 +563,7 @@ function BoardMap({ board, onMark }: { board: TeamBoard; onMark?: SendMark }) {
                   type="button"
                   className={`toc-ruler-tag${isOpen ? ' open' : ''}`}
                   style={{ ...at(end), transformOrigin: '-12px -10px', transform: `scale(${1 / view.zoom})`, ...(str.draft ? { opacity: 0.85, borderStyle: 'dashed' } : {}) }}
+                  {...(str.by ? { title: str.by } : {})}
                   onClick={() => setOpenTag(isOpen ? undefined : str.key)}
                 >
                   {total}
@@ -544,6 +580,7 @@ function BoardMap({ board, onMark }: { board: TeamBoard; onMark?: SendMark }) {
                           from {wallGrid(legs[0]!.from)} to {wallGrid(legs[0]!.to)}
                         </span>
                       )}
+                      {str.by && <span>{str.by}</span>}
                       {str.draft && <span>Not sent yet</span>}
                     </small>
                   )}
@@ -552,6 +589,11 @@ function BoardMap({ board, onMark }: { board: TeamBoard; onMark?: SendMark }) {
             </div>
           )
         })}
+        {lineTag && (
+          <span className="toc-leg" style={{ ...at(lineTag.at), transformOrigin: '0 0', transform: `scale(${1 / view.zoom}) translate(-50%, -150%)` }}>
+            {lineTag.text}
+          </span>
+        )}
         {pinAt && <span className="toc-pin ghost" style={{ ...at(pinAt), transform: `scale(${1 / view.zoom})` }} />}
         {/* The notes: paper hanging from a push pin, as on the in-app map. Notes at one grid share the pin and fan out. */}
         {notes
@@ -568,7 +610,7 @@ function BoardMap({ board, onMark }: { board: TeamBoard; onMark?: SendMark }) {
                 paper={n.paper}
                 tilt={tiltOf(n.key) + fan}
                 className={[n.old && 'old', n.key === open && 'selected', onMark && tool !== 'look' && 'in-the-way'].filter(Boolean).join(' ')}
-                title={`${n.title} · grid ${spacedGrid(n.grid)}`}
+                title={`${n.title} · grid ${spacedGrid(n.grid)}${n.source === 'pinned' || n.source === 'toc' ? ` · pinned by ${n.who}` : ''}`}
                 onClick={() => setOpen(n.key)}
               >
                 <span className="toc-note-text">{n.title}</span>

@@ -34,7 +34,7 @@ describe('what a person may pin or draw', () => {
   it('takes a line of two or more points inside the map, on an overlay that is up', () => {
     const sheets = [{ id: 'standing', label: 'Standing overlay', old: false }]
     const line = { map: MAP, sheet: 'standing', pen: 'red', points: [[10.2, 10.7], [20, 30]] }
-    expect(cleanStrokes([line], maps, sheets)).toEqual({ value: [{ map: MAP, sheet: 'standing', pen: 'red', points: [[10, 11], [20, 30]] }] })
+    expect(cleanStrokes([line], maps, sheets)).toEqual({ value: [{ map: MAP, sheet: 'standing', pen: 'red', points: [[10, 11], [20, 30]], author: '' }] })
     expect(cleanStrokes([], maps, sheets)).toMatchObject({ problem: expect.any(String) })
     expect(cleanStrokes([{ ...line, points: [[1, 1]] }], maps, sheets)).toMatchObject({ problem: expect.any(String) })
     expect(cleanStrokes([{ ...line, points: [[1, 1], [5, 20000]] }], maps, sheets)).toMatchObject({ problem: expect.stringContaining('inside the map') })
@@ -43,7 +43,7 @@ describe('what a person may pin or draw', () => {
   })
 
   it('takes a string of two or more pins inside the map and measures it leg by leg', () => {
-    expect(cleanString({ map: MAP, points: [[10.2, 10.7], [20, 30]] }, maps)).toEqual({ value: { map: MAP, points: [[10, 11], [20, 30]] } })
+    expect(cleanString({ map: MAP, points: [[10.2, 10.7], [20, 30]] }, maps)).toEqual({ value: { map: MAP, points: [[10, 11], [20, 30]], author: '' } })
     expect(cleanString({ map: MAP, points: [[1, 1]] }, maps)).toMatchObject({ problem: expect.stringContaining('each end') })
     expect(cleanString({ map: MAP, points: [[1, 1], [5, 20000]] }, maps)).toMatchObject({ problem: expect.stringContaining('inside the map') })
     expect(cleanString({ map: 'altis', points: [[1, 1], [2, 2]] }, maps)).toMatchObject({ problem: expect.stringContaining('campaign maps') })

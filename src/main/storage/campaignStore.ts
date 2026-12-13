@@ -221,7 +221,11 @@ const MIGRATIONS: string[] = [
   `ALTER TABLE mission_item ADD COLUMN plan_step INTEGER`,
   // 16: a follow-on given to a team in the field during a night out (shared/briefing.ts), as JSON: its mission's first
   // cycle and the day it was given for.
-  `ALTER TABLE mission_item ADD COLUMN follow_on TEXT`
+  `ALTER TABLE mission_item ADD COLUMN follow_on TEXT`,
+  // 17: who drew each grease pencil line and ran each string on the Tactical Operations Map, shown when the pointer
+  // rests on it. Empty for those from before.
+  `ALTER TABLE map_stroke ADD COLUMN author TEXT NOT NULL DEFAULT '';
+   ALTER TABLE map_string ADD COLUMN author TEXT NOT NULL DEFAULT ''`
 ]
 
 function writeAssets(db: DatabaseSync, assets: CampaignAssets, stamp: string): void {

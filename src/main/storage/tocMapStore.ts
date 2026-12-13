@@ -1,6 +1,6 @@
 import type { DatabaseSync } from 'node:sqlite'
 import type { Point } from '../../shared/mapSearch'
-import type { MapString, NewMapString, NewStroke, Paper, Pen, PinnedNote, PinnedNoteChange, Stroke } from '../../shared/tocMap'
+import type { KeptMapString, KeptStroke, MapString, Paper, Pen, PinnedNote, PinnedNoteChange, Stroke } from '../../shared/tocMap'
 import type { CampaignStore } from './campaignStore'
 
 // Keeps what people put on the Tactical Operations Map in the campaign file (schema version 9): the notes they
@@ -28,6 +28,7 @@ interface StrokeRow {
   sheet: string
   pen: string
   points: string
+  author?: string
   created_at: string
 }
 
@@ -45,7 +46,7 @@ const toNote = (r: NoteRow): PinnedNote => ({
   updatedAt: r.updated_at
 })
 
-const toStroke = (r: StrokeRow): Stroke => ({ id: r.id, map: r.map, sheet: r.sheet, pen: r.pen as Pen, points: JSON.parse(r.points) as Point[], createdAt: r.created_at })
+const toStroke = (r: StrokeRow): Stroke => ({ id: r.id, map: r.map, sheet: r.sheet, pen: r.pen as Pen, points: JSON.parse(r.points) as Point[], author: r.author ?? '', createdAt: r.created_at })
 
 function inOne<T>(db: DatabaseSync, fn: () => T): T {
   db.exec('BEGIN')
@@ -91,11 +92,11 @@ export class TocMapStore {
     return this.campaigns.withDb(campaignId, (db) => (db.prepare('SELECT * FROM map_stroke ORDER BY id').all() as unknown as StrokeRow[]).map(toStroke))
   }
 
-  addStrokes(campaignId: string, strokes: NewStroke[], createdAt: string): void {
+  addStrokes(campaignId: string, strokes: KeptStroke[], createdAt: string): void {
     this.campaigns.withDb(campaignId, (db) =>
       inOne(db, () => {
-        const add = db.prepare('INSERT INTO map_stroke (map, sheet, pen, points, created_at) VALUES (?, ?, ?, ?, ?)')
-        for (const s of strokes) add.run(s.map, s.sheet, s.pen, JSON.stringify(s.points), createdAt)
+        const add = db.prepare('INSERT INTO map_stroke (map, sheet, pen, points, author, created_at) VALUES (?, ?, ?, ?, ?, ?)')
+        for (const s of strokes) add.run(s.map, s.sheet, s.pen, JSON.stringify(s.points), s.author, createdAt)
       })
     )
   }
@@ -115,12 +116,18 @@ export class TocMapStore {
 
   strings(campaignId: string): MapString[] {
     return this.campaigns.withDb(campaignId, (db) =>
-      (db.prepare('SELECT * FROM map_string ORDER BY id').all() as unknown as { id: number; map: string; points: string; created_at: string }[]).map((r) => ({ id: r.id, map: r.map, points: JSON.parse(r.points) as Point[], createdAt: r.created_at }))
+      (db.prepare('SELECT * FROM map_string ORDER BY id').all() as unknown as { id: number; map: string; points: string; author?: string; created_at: string }[]).map((r) => ({
+        id: r.id,
+        map: r.map,
+        points: JSON.parse(r.points) as Point[],
+        author: r.author ?? '',
+        createdAt: r.created_at
+      }))
     )
   }
 
-  addString(campaignId: string, string: NewMapString, createdAt: string): void {
-    this.campaigns.withDb(campaignId, (db) => db.prepare('INSERT INTO map_string (map, points, created_at) VALUES (?, ?, ?)').run(string.map, JSON.stringify(string.points), createdAt))
+  addString(campaignId: string, string: KeptMapString, createdAt: string): void {
+    this.campaigns.withDb(campaignId, (db) => db.prepare('INSERT INTO map_string (map, points, author, created_at) VALUES (?, ?, ?, ?)').run(string.map, JSON.stringify(string.points), string.author, createdAt))
   }
 
   removeString(campaignId: string, id: number): void {

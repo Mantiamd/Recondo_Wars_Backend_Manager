@@ -310,7 +310,7 @@ describe('spot reports from the team boards', () => {
     // Each line in its own colour, and the form a page from before sends: one pen for all its lines.
     await mark({ op: 'lines', map, sheet: 'standing', strokes: [{ pen: 'red', points: [[100, 100], [200, 200]] }, { pen: 'blue', points: [[300, 300], [400, 300], [500, 350]] }] })
     await mark({ op: 'lines', map, sheet: 'standing', pen: 'green', lines: [[[600, 600], [700, 700]]] })
-    await mark({ op: 'string', map, points: [[0, 0], [1000, 0]] })
+    await mark({ op: 'string', map, points: [[0, 0], [1000, 0]], author: 'Someone else' })
     // An overlay the board does not show, a note with no title, a point off the map, an unknown kind, a board that
     // is no team's.
     await mark({ op: 'lines', map, sheet: 'm99', pen: 'red', lines: [[[1, 1], [2, 2]]] })
@@ -327,13 +327,17 @@ describe('spot reports from the team boards', () => {
     })
     const toc = new TocMapStore(rig.h.campaigns)
     expect(toc.pins(id)).toEqual([expect.objectContaining({ map, pos: [4520, 8730], paper: 'pink', title: 'Fresh tracks', body: 'Heading east', author: 'PO2 Miller', by: 'player' })])
-    expect(toc.strokes(id).map((s) => [s.sheet, s.pen, s.points.length])).toEqual([['standing', 'red', 2], ['standing', 'blue', 3], ['standing', 'green', 2]])
-    expect(toc.strings(id).map((s) => s.points)).toEqual([[[0, 0], [1000, 0]]])
+    expect(toc.strokes(id).map((s) => [s.sheet, s.pen, s.points.length, s.author])).toEqual([['standing', 'red', 2, 'PO2 Miller'], ['standing', 'blue', 3, 'PO2 Miller'], ['standing', 'green', 2, 'PO2 Miller']])
+    // The name is the sender's, never one the page put in.
+    expect(toc.strings(id).map((s) => [s.points, s.author])).toEqual([[[[0, 0], [1000, 0]], 'PO2 Miller']])
     // They are on the next boards.
     await rig.h.service.publish()
     const next = rig.boards(id).find((b) => b.team.id === 1)!
     expect(next.map.notes.some((n) => n.title === 'Fresh tracks')).toBe(true)
     expect(next.map.strokes).toHaveLength(3)
     expect(next.map.strings).toHaveLength(1)
+    // Who made each goes on the board, for the tooltip.
+    expect(next.map.strokes.map((s) => s.author)).toEqual(['PO2 Miller', 'PO2 Miller', 'PO2 Miller'])
+    expect(next.map.strings[0]!.author).toBe('PO2 Miller')
   })
 })

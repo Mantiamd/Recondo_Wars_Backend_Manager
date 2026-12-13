@@ -678,7 +678,7 @@ export class PlayerAccessService {
           ? (input.lines as unknown[]).map((points) => ({ pen: input.pen, points }))
           : []
       const checked = cleanStrokes(
-        strokes.map((s) => ({ map: input.map, sheet: input.sheet, pen: s.pen, points: s.points })),
+        strokes.map((s) => ({ map: input.map, sheet: input.sheet, pen: s.pen, points: s.points, author: sender.name.slice(0, LIMITS.author) })),
         sources.maps,
         sheets
       )
@@ -688,7 +688,7 @@ export class PlayerAccessService {
       return undefined
     }
     if (input.op === 'string') {
-      const checked = cleanString({ map: input.map, points: input.points }, sources.maps)
+      const checked = cleanString({ map: input.map, points: input.points, author: sender.name.slice(0, LIMITS.author) }, sources.maps)
       if ('problem' in checked) return checked.problem
       if (this.toc.strings(id).length >= LIMITS.strings) return 'full'
       this.toc.addString(id, checked.value, stamp)

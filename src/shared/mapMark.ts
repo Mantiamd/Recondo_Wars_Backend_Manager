@@ -19,6 +19,10 @@ export const MARK_PAPERS = ['pink', 'lilac', 'white'] as const
 export const MARK_PENS = ['black', 'red', 'blue', 'green'] as const
 export const MARK_LIMITS = { title: 60, body: 2000, strokePoints: 1500, strokesAtOnce: 200, stringPins: 30 } as const
 
+// What a line or string on the map says of who made it (its `author`), shown when the pointer rests on it, on the
+// board and on the in-app map alike.
+export const madeBy = (verb: 'Drawn' | 'Run', author: string): string => (author ? `${verb} by ${author}` : `${verb} by: not recorded`)
+
 // A string's length in metres, pin to pin.
 export const markLength = (points: readonly MarkPoint[]): number =>
   points.slice(1).reduce((sum, [x, y], i) => sum + Math.hypot(x - points[i]![0], y - points[i]![1]), 0)

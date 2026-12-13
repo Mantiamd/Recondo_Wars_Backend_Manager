@@ -10,8 +10,8 @@ import {
   tocNotes,
   tocSheets,
   type MapString,
-  type NewMapString,
-  type NewStroke,
+  type KeptMapString,
+  type KeptStroke,
   type PinnedNote,
   type PinnedNoteChange,
   type Stroke,
@@ -40,11 +40,11 @@ export interface TocMapRepo {
   updatePin(campaignId: string, id: number, change: PinnedNoteChange, updatedAt: string): void
   removePin(campaignId: string, id: number): void
   strokes(campaignId: string): Stroke[]
-  addStrokes(campaignId: string, strokes: NewStroke[], createdAt: string): void
+  addStrokes(campaignId: string, strokes: KeptStroke[], createdAt: string): void
   removeStrokes(campaignId: string, ids: number[]): void
   wipe(campaignId: string, map: string, sheet: string): void
   strings(campaignId: string): MapString[]
-  addString(campaignId: string, string: NewMapString, createdAt: string): void
+  addString(campaignId: string, string: KeptMapString, createdAt: string): void
   removeString(campaignId: string, id: number): void
 }
 
@@ -93,6 +93,8 @@ export function tocMapApi(repo: TocMapRepo): TocMapApi {
     }
   }
   // A player may change or take down a player's note; the game master's notes are the game master's.
+  // A line or string drawn in the app with no name signed: the game master's, in Dev mode, is the TOC's.
+  const signed = <T extends { author: string }>(id: string, mark: T): T => (mark.author === '' && repo.isGm(id) ? { ...mark, author: 'The TOC' } : mark)
   const mine = (id: string, noteId: unknown): PinnedNote | string => {
     const note = repo.pins(id).find((p) => p.id === noteId)
     if (!note) return 'That note is no longer on the map.'
@@ -141,7 +143,7 @@ export function tocMapApi(repo: TocMapRepo): TocMapApi {
         const checked = cleanStrokes(strokes, repo.maps(campaignId), tocSheets(repo.sources(campaignId)!).sheets)
         if ('problem' in checked) return checked.problem
         if (repo.strokes(campaignId).length + checked.value.length > LIMITS.strokes) return 'The acetate is full. Wipe an overlay or rub some lines out first.'
-        repo.addStrokes(campaignId, checked.value, new Date().toISOString())
+        repo.addStrokes(campaignId, checked.value.map((s) => signed(campaignId, s)), new Date().toISOString())
       }),
 
     eraseFromMap: (id, strokeIds) =>
@@ -162,7 +164,7 @@ export function tocMapApi(repo: TocMapRepo): TocMapApi {
         const checked = cleanString(string, repo.maps(campaignId))
         if ('problem' in checked) return checked.problem
         if (repo.strings(campaignId).length >= LIMITS.strings) return 'The map is full of string. Pull some out first.'
-        repo.addString(campaignId, checked.value, new Date().toISOString())
+        repo.addString(campaignId, signed(campaignId, checked.value), new Date().toISOString())
       }),
 
     pullMapString: (id, stringId) =>
