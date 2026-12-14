@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { FRAME_COLOURS, MARK_COLOURS, MARK_FRAMES, MARK_LIMITS, MARK_PAPERS, MARK_PENS, MARK_UNITS, markLength, thinLine } from '../src/shared/mapMark'
+import { FRAME_COLOURS, MARK_COLOURS, MARK_ELEMENTS, MARK_FRAMES, MARK_LIMITS, MARK_PAPERS, MARK_PENS, MARK_UNITS, markLength, parseLiveRef, thinLine } from '../src/shared/mapMark'
 import { LIMITS, OWN_PAPERS, PENS } from '../src/shared/tocMap'
 import { marksOf } from '../src/renderer/BoardView'
 
@@ -23,6 +23,20 @@ describe('map marks from the team board', () => {
     expect(Object.keys(FRAME_COLOURS)).toEqual([...MARK_FRAMES])
   })
 
+  it('let through the same papers and elements as the page offers, never the app’s yellow or pink', () => {
+    const worker = readFileSync(join(__dirname, '../worker/index.js'), 'utf8')
+    const list = (name: string) => JSON.parse(worker.match(new RegExp(`const ${name} = (\\[[^\\]]*\\])`))![1]!.replace(/'/g, '"')) as string[]
+    expect(list('PAPERS')).toEqual([...MARK_PAPERS])
+    expect(list('ELEMENTS')).toEqual([...MARK_ELEMENTS])
+    expect(MARK_PAPERS.some((p) => (p as string) === 'yellow' || (p as string) === 'pink')).toBe(false)
+  })
+
+  it('name a live mark by its inbox key and index', () => {
+    expect(parseLiveRef('live:msg:2026:abc:3')).toEqual({ key: 'msg:2026:abc', index: 3 })
+    expect(parseLiveRef('pin:3')).toBeUndefined()
+    expect(parseLiveRef('live:x')).toBeUndefined()
+  })
+
   it('thin a hand-drawn line and keep where it ends, and measure a string', () => {
     expect(thinLine([[0, 0], [1, 0], [2, 0], [30, 0], [31.4, 0.4]], 10)).toEqual([[0, 0], [30, 0], [31, 0]])
     expect(thinLine([[5, 5]], 10)).toEqual([[5, 5]])
@@ -41,6 +55,9 @@ describe('map marks from the team board', () => {
     expect(marks[1]).toMatchObject({ sheet: 'standing', strokes: [{ pen: 'red' }, { pen: 'blue' }] })
     expect(marks[2]).toMatchObject({ sheet: 'm3', strokes: [{ pen: 'green' }] })
     expect(marks[3]).toMatchObject({ points: [[0, 0], [101, 0]] })
+    // Each carries the sender's element and the board's clock when given.
+    const stamped = marksOf([{ map: 'm', pos: [1, 1], paper: 'lilac', title: 'x', body: '' }], [line('standing', 'red')], [{ map: 'm', points: [[0, 0], [5, 5]] }], { element: 'boat', gameTime: '1966-02-18T14:20' })
+    expect(stamped.every((m) => 'element' in m && m.element === 'boat' && m.gameTime === '1966-02-18T14:20')).toBe(true)
     // Many long lines are split so that each message stays under the inbox's limit.
     const big = marksOf([], Array.from({ length: 40 }, () => line('standing', 'black', 60)), [])
     expect(big.length).toBeGreaterThan(1)

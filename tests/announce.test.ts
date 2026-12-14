@@ -369,7 +369,7 @@ describe('announcing on Publish', () => {
     if (!issued.ok || !issued.code) throw new Error('no code')
     await h.service.setWebhook(HOOK)
     const config = JSON.parse(kv.data.get('config:receipts')!) as { lookups: Record<string, { name: string; team?: string }>; hook?: string; campaigns: Record<string, string> }
-    expect(Object.values(config.lookups)).toEqual([{ name: 'Miller', team: 'Alpha Squad' }])
+    expect(Object.values(config.lookups)).toEqual([{ name: 'Miller', team: 'Alpha Squad', as: { [key(id)]: 'PO2 Miller' } }])
     expect(config.hook).toBe(HOOK)
     expect(config.campaigns).toEqual({ [key(id)]: 'Game Warden' })
     expect(h.service.view().discord.lastReceipts).toMatchObject({ ok: true, message: 'The inbox knows 1 code and posts receipts to the channel.' })

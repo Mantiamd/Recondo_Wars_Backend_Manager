@@ -8,7 +8,7 @@ import { dayOf, firstCycleOf, formatGameTime, type Mission } from './mission'
 import { orderPhotos, photoViews } from './photos'
 import type { Personnel, ServiceCounts } from './personnel'
 import type { CampaignProfile } from './profiles'
-import { missionIsKnown, missionSheet, STANDING_SHEET, tocNotes, tocSheets, type MapString, type PinnedNote, type Stroke, type TocMapInfo, type TocNote, type TocOperation, type TocSheet } from './tocMap'
+import { lineKey, missionIsKnown, missionSheet, STANDING_SHEET, stringKey, tocNotes, tocSheets, type MapLink, type MapReply, type MapString, type PinnedNote, type Stroke, type TocMapInfo, type TocNote, type TocOperation, type TocSheet } from './tocMap'
 import { BELIEF_STATUS_LABELS, nameOf, type FieldValue, type WorldState } from './world'
 
 // A team's board (docs/PLAYER_ACCESS_PROPOSAL.md section 4, docs/OPEN_BOARDS_PROPOSAL.md section 5): what players may
@@ -42,6 +42,11 @@ export interface BoardSources {
   pins: PinnedNote[]
   strokes: Stroke[]
   strings: MapString[]
+  // The Operations Map's replies and links, the campaign's first day and the days the game master archived.
+  replies?: MapReply[]
+  links?: MapLink[]
+  dayOne?: string
+  archivedDays?: number[]
   story: StoryEntry[]
   // Each team's patch from the roster (docs/ROSTER_PROPOSAL.md), by the campaign's team id.
   patches?: Record<number, string>
@@ -187,7 +192,9 @@ export interface TeamBoard {
   reports: BoardReport[]
   spotReports: BoardSpotReport[]
   order?: BoardOrder
-  map: { maps: TocMapInfo[]; notes: TocNote[]; sheets: TocSheet[]; strokes: Stroke[]; strings: MapString[] }
+  // The Operations Map. `replies` and `links` are those about marks on this board; `dayOne` is Day 1 of the Map Log and
+  // `archivedDays` the days the game master archived. A board from before has none of the four.
+  map: { maps: TocMapInfo[]; notes: TocNote[]; sheets: TocSheet[]; strokes: Stroke[]; strings: MapString[]; replies?: MapReply[]; links?: MapLink[]; dayOne?: string; archivedDays?: number[] }
   afterAction?: BoardAfterAction
   journal: BoardJournal
   debrief?: BoardDebrief
@@ -276,6 +283,9 @@ export function teamBoard(sources: BoardSources, team: number, stamp: BoardStamp
   const { sheets } = tocSheets({ operations, state })
   const sheetIds = new Set(sheets.map((s) => s.id))
   const ownSheets = new Set([STANDING_SHEET, ...operations.map(({ mission }) => missionSheet(firstCycleOf(mission)))])
+  const boardStrokes = sources.strokes.filter((s) => ownSheets.has(s.sheet) && sheetIds.has(s.sheet))
+  // The marks this board shows, by key: a reply or link about anything else is another team's.
+  const onBoard = new Set([...notes.map((n) => n.key), ...boardStrokes.map((s) => lineKey(s.id)), ...sources.strings.map((s) => stringKey(s.id))])
 
   // The newest mission the team came back from, by when it was closed (cycles are not in order across teams).
   const last = operations
@@ -348,8 +358,12 @@ export function teamBoard(sources: BoardSources, team: number, stamp: BoardStamp
       maps: sources.maps.map((m) => ({ worldName: m.worldName, label: m.label, worldSize: m.worldSize })),
       notes,
       sheets,
-      strokes: sources.strokes.filter((s) => ownSheets.has(s.sheet) && sheetIds.has(s.sheet)),
-      strings: sources.strings
+      strokes: boardStrokes,
+      strings: sources.strings,
+      replies: (sources.replies ?? []).filter((r) => onBoard.has(r.target)),
+      links: (sources.links ?? []).filter((l) => onBoard.has(l.a) && onBoard.has(l.b)),
+      ...(sources.dayOne ? { dayOne: sources.dayOne } : {}),
+      archivedDays: sources.archivedDays ?? []
     },
     ...(last?.report
       ? {

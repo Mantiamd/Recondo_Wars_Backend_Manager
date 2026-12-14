@@ -199,7 +199,7 @@ describe('the app’s side of Discord and the scheduled run', () => {
     // the channel for receipts.
     const key = h.site.shown().find((c) => c.id === id)!.key
     expect(config()).toMatchObject({ discordKey: KEY, site: SITE, campaigns: { [key]: 'Game Warden' }, hook: HOOK })
-    expect(Object.values(config().lookups as object)).toEqual([{ name: 'Miller', team: 'Alpha Squad' }])
+    expect(Object.values(config().lookups as object)).toEqual([{ name: 'Miller', team: 'Alpha Squad', as: { [key]: 'PO2 Miller' } }])
     const codes = JSON.parse(h.store.get('site:codes')!) as { keys: { lookup: string; signKey: string } }[]
     expect(Object.keys(config().lookups as object)).toEqual([codes[0]!.keys.lookup])
     expect(JSON.stringify(config())).not.toContain(codes[0]!.keys.signKey)

@@ -3,12 +3,15 @@ import { isCampaignId } from './campaign'
 import {
   cleanNewNote,
   cleanNoteChange,
+  cleanReply,
   cleanString,
   cleanStrokes,
   LIMITS,
   STANDING_SHEET,
   tocNotes,
   tocSheets,
+  type MapLink,
+  type MapReply,
   type MapString,
   type StoredMapString,
   type StoredStroke,
@@ -46,9 +49,20 @@ export interface TocMapRepo {
   strings(campaignId: string): MapString[]
   addString(campaignId: string, string: StoredMapString, createdAt: string): number | void
   removeString(campaignId: string, id: number): void
+  setDetail(campaignId: string, what: 'line' | 'string', id: number, detail: string): void
+  replies(campaignId: string): MapReply[]
+  addReply(campaignId: string, reply: Omit<MapReply, 'id' | 'live'>): number | void
+  removeReply(campaignId: string, id: number): void
+  links(campaignId: string): MapLink[]
+  addLink(campaignId: string, link: Omit<MapLink, 'id' | 'live'>): number | void
+  removeLink(campaignId: string, id: number): void
+  archivedDays(campaignId: string): number[]
+  setArchivedDays(campaignId: string, days: number[]): void
+  // The campaign's first day, kept once worked out (`clock` is the campaign's clock).
+  dayOne(campaignId: string, clock: string): string
 }
 
-export type TocMapApi = Pick<RwbmApi, 'tocMap' | 'pinMapNote' | 'changeMapNote' | 'removeMapNote' | 'drawOnMap' | 'eraseFromMap' | 'wipeMapSheet' | 'stringOnMap' | 'pullMapString'>
+export type TocMapApi = Pick<RwbmApi, 'tocMap' | 'pinMapNote' | 'changeMapNote' | 'removeMapNote' | 'drawOnMap' | 'eraseFromMap' | 'wipeMapSheet' | 'stringOnMap' | 'pullMapString' | 'replyOnMap' | 'archiveMapDays'>
 
 const fail = (message: string): { ok: false; message: string } => ({ ok: false, message })
 const NOT_FOUND = 'That campaign was not found.'
@@ -58,7 +72,18 @@ export function tocMapApi(repo: TocMapRepo): TocMapApi {
     const sources = repo.sources(id)
     if (!sources) return undefined
     const { notes, unplaced } = tocNotes({ ...sources, pins: repo.pins(id) })
-    return { maps: repo.maps(id), notes, strokes: repo.strokes(id), strings: repo.strings(id), ...tocSheets(sources), unplaced }
+    return {
+      maps: repo.maps(id),
+      notes,
+      strokes: repo.strokes(id),
+      strings: repo.strings(id),
+      ...tocSheets(sources),
+      unplaced,
+      replies: repo.replies(id),
+      links: repo.links(id),
+      dayOne: repo.dayOne(id, sources.campaign.gameTime),
+      archivedDays: repo.archivedDays(id)
+    }
   }
   // Runs a step on an existing campaign and answers with the map as it then stands; storage errors become a message.
   const withView = async (id: unknown, step: (id: string) => string | void): Promise<TocMapResult> => {
@@ -146,7 +171,8 @@ export function tocMapApi(repo: TocMapRepo): TocMapApi {
         const checked = cleanStrokes(strokes, repo.maps(campaignId), tocSheets(repo.sources(campaignId)!).sheets)
         if ('problem' in checked) return checked.problem
         if (repo.strokes(campaignId).length + checked.value.length > LIMITS.strokes) return 'The acetate is full. Wipe an overlay or rub some lines out first.'
-        repo.addStrokes(campaignId, checked.value.map((s) => signed(campaignId, s)), new Date().toISOString())
+        const gameTime = repo.sources(campaignId)!.campaign.gameTime
+        repo.addStrokes(campaignId, checked.value.map((s) => ({ ...signed(campaignId, s), gameTime })), new Date().toISOString())
       }),
 
     eraseFromMap: (id, strokeIds) =>
@@ -167,13 +193,31 @@ export function tocMapApi(repo: TocMapRepo): TocMapApi {
         const checked = cleanString(string, repo.maps(campaignId))
         if ('problem' in checked) return checked.problem
         if (repo.strings(campaignId).length >= LIMITS.strings) return 'The map is full of string. Pull some out first.'
-        repo.addString(campaignId, signed(campaignId, checked.value), new Date().toISOString())
+        repo.addString(campaignId, { ...signed(campaignId, checked.value), gameTime: repo.sources(campaignId)!.campaign.gameTime }, new Date().toISOString())
       }),
 
     pullMapString: (id, stringId) =>
       withStrings(id, (campaignId) => {
         if (!Number.isInteger(stringId)) return 'Nothing to pull out.'
         repo.removeString(campaignId, stringId as number)
+      }),
+
+    // A reply under a mark, written in the app: the TOC's in Dev mode, signed with the name the user gives.
+    replyOnMap: (id, reply) =>
+      withView(id, (campaignId) => {
+        const checked = cleanReply(reply)
+        if ('problem' in checked) return checked.problem
+        if (repo.replies(campaignId).length >= LIMITS.replies) return 'The map holds as many replies as it can. Take some marks down first.'
+        const gm = repo.isGm(campaignId)
+        repo.addReply(campaignId, { ...checked.value, author: checked.value.author || (gm ? 'The TOC' : ''), by: gm ? 'gm' : 'player', gameTime: repo.sources(campaignId)!.campaign.gameTime, createdAt: new Date().toISOString() })
+      }),
+
+    // The campaign days the game master archived (Dev mode only): their marks are shown only when asked for.
+    archiveMapDays: (id, days) =>
+      withView(id, (campaignId) => {
+        if (!repo.isGm(campaignId)) return 'Only the game master archives a day.'
+        if (!Array.isArray(days) || !days.every((d) => Number.isInteger(d) && d > 0 && d < 100_000)) return 'Those are not campaign days.'
+        repo.setArchivedDays(campaignId, [...new Set(days as number[])].sort((a, b) => a - b))
       })
   }
 }

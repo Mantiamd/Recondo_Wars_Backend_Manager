@@ -12,7 +12,7 @@
 //   POST /config  what the app tells it: each code's lookup id and who holds it (name and team), the channel for
 //                 receipts, each shown campaign's name, the site's address and when it was last published, the Discord
 //                 application's public key, and each paired Discord account's /me line.
-//   GET  /live    the live marks: each map mark (a note, lines, a string, or an erase) sent for a shown campaign, kept beside the
+//   GET  /live    the live marks: each map mark (a note, lines, a string, a reply, a link, a detail, or an erase) sent for a shown campaign, kept beside the
 //                 inbox so the page shows it to everyone at once, before the app has taken it in and published it. Read
 //                 by anyone, as the boards are: the sender's name, the board's team and the mark, nothing more.
 //   POST /live/settle  the app, after a Publish: the marks it has taken in went out in that version of the site (or
@@ -48,7 +48,8 @@ const SETTLED = 'live-settled'
 const LIVE_MOST = 300
 const SETTLED_KEEP_MS = 60 * 60 * 1000
 const PENS = ['black', 'red', 'blue', 'green']
-const PAPERS = ['pink', 'lilac', 'white']
+const PAPERS = ['lilac', 'white', 'blue', 'green', 'orange', 'tan']
+const ELEMENTS = ['ground', 'air', 'boat']
 // Map symbols (src/shared/mapMark.ts MARK_FRAMES, MARK_UNITS, MARK_COLOURS, FRAME_COLOURS; tests/mapMark.test.ts checks).
 const SYMBOL_FRAMES = { friendly: 'blue', enemy: 'red', neutral: 'green', unknown: 'yellow' }
 const SYMBOL_UNITS = ['none', 'infantry', 'armor', 'recon', 'airAssault', 'hq', 'commandPost', 'artillery', 'mortar', 'airDefense', 'antiTank', 'sensor', 'sbf', 'mark', 'query']
@@ -137,11 +138,28 @@ async function receipt(config, message, now, post) {
 // when it collects it. Answers the mark as it will be shown, or undefined.
 const isPoint = (p) => Array.isArray(p) && p.length === 2 && p.every((v) => typeof v === 'number' && Number.isFinite(v))
 const shortText = (v, most) => (typeof v === 'string' && v.length <= most ? v : undefined)
+// A mark named by its key on the board ("pin:3", "report:5") or while live ("live:<inbox key>:<index>").
+const isRef = (v) => typeof v === 'string' && v.length > 0 && v.length <= 200 && /^[a-z]+:[^\s]+$/.test(v)
+// The element a sender is with and the game time on their board, when sent and well formed.
+const stampOf = (payload) => ({
+  ...(ELEMENTS.includes(payload.element) ? { element: payload.element } : {}),
+  ...(typeof payload.gameTime === 'string' && /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(payload.gameTime) ? { gameTime: payload.gameTime } : {})
+})
 function liveMark(payload) {
   if (!payload || typeof payload !== 'object') return undefined
-  // An erase names a note, line or string by its id on the board, or by the inbox key it came in under while live. The
-  // page leaves the TOC's own alone, and the app refuses to erase them.
-  if (payload.op === 'erase' && ['pin', 'line', 'string'].includes(payload.what)) {
+  // Replies, links and a mark's detail name marks; the app checks each is on the board when it takes it in.
+  if (payload.op === 'reply' && isRef(payload.to)) {
+    const text = shortText(payload.text, 1000)
+    return text && text.trim() ? { op: 'reply', to: payload.to, text: text.trim(), ...stampOf(payload) } : undefined
+  }
+  if (payload.op === 'link' && isRef(payload.a) && isRef(payload.b) && payload.a !== payload.b) return { op: 'link', a: payload.a, b: payload.b }
+  if (payload.op === 'detail' && isRef(payload.to)) {
+    const text = shortText(payload.text, 2000)
+    return text === undefined ? undefined : { op: 'detail', to: payload.to, text: text.trim() }
+  }
+  // An erase names a note, line, string, reply or link by its id on the board, or by the inbox key it came in under
+  // while live. The page leaves the TOC's own alone, and the app refuses to erase them.
+  if (payload.op === 'erase' && ['pin', 'line', 'string', 'reply', 'link'].includes(payload.what)) {
     if (Number.isInteger(payload.id) && payload.id > 0) return { op: 'erase', what: payload.what, id: payload.id }
     if (typeof payload.live === 'string' && payload.live.startsWith('msg:') && payload.live.length <= 200)
       return { op: 'erase', what: payload.what, live: payload.live, index: Number.isInteger(payload.index) && payload.index >= 0 ? payload.index : 0 }
@@ -158,7 +176,7 @@ function liveMark(payload) {
       s && typeof s === 'object' && Object.hasOwn(SYMBOL_FRAMES, s.frame) && SYMBOL_UNITS.includes(s.unit)
         ? { frame: s.frame, unit: s.unit, colour: SYMBOL_COLOURS.includes(s.colour) ? s.colour : SYMBOL_FRAMES[s.frame] }
         : undefined
-    return { op: 'pin', map, pos: payload.pos, paper: PAPERS.includes(payload.paper) ? payload.paper : PAPERS[0], title: title.trim(), body: body.trim(), ...(symbol ? { symbol } : {}) }
+    return { op: 'pin', map, pos: payload.pos, paper: PAPERS.includes(payload.paper) ? payload.paper : PAPERS[0], title: title.trim(), body: body.trim(), ...(symbol ? { symbol } : {}), ...stampOf(payload) }
   }
   if (payload.op === 'lines' && typeof payload.sheet === 'string' && payload.sheet.length <= 40) {
     // Each line with its pencil; a page from before sent one pen for all its lines.
@@ -167,10 +185,10 @@ function liveMark(payload) {
       .slice(0, 200)
       .filter((s) => s && PENS.includes(s.pen) && Array.isArray(s.points) && s.points.length >= 2 && s.points.length <= 1500 && s.points.every(isPoint))
       .map((s) => ({ pen: s.pen, points: s.points }))
-    return strokes.length > 0 ? { op: 'lines', map, sheet: payload.sheet, strokes } : undefined
+    return strokes.length > 0 ? { op: 'lines', map, sheet: payload.sheet, strokes, ...stampOf(payload) } : undefined
   }
   if (payload.op === 'string' && Array.isArray(payload.points) && payload.points.length >= 2 && payload.points.length <= 30 && payload.points.every(isPoint)) {
-    return { op: 'string', map, points: payload.points }
+    return { op: 'string', map, points: payload.points, ...stampOf(payload) }
   }
   return undefined
 }
@@ -263,7 +281,9 @@ export default {
       await env.INBOX.put(key, text, { expirationTtl: KEEP_SECONDS, metadata: { lookup, kind: typeof m.kind === 'string' ? m.kind.slice(0, 20) : '' } })
       // A map mark for a shown campaign goes up live at once, under the same key the app will settle it by.
       const live = m.kind === 'map' && typeof m.campaign === 'string' && (config.campaigns || {})[m.campaign] ? liveMark(m.payload) : undefined
-      if (live) await addLive(env, m.campaign, { key, team: Number.isInteger(m.team) ? m.team : 0, name: config.lookups[lookup].name, sentAt: new Date().toISOString(), mark: live })
+      // Under the name the app signs the sender's marks with in that campaign, so a live mark reads as it will published.
+      const holder = config.lookups[lookup]
+      if (live) await addLive(env, m.campaign, { key, team: Number.isInteger(m.team) ? m.team : 0, name: (holder.as && holder.as[m.campaign]) || holder.name, sentAt: new Date().toISOString(), mark: live })
       const sent = receipt(config, m, Date.now(), post)
       if (ctx && typeof ctx.waitUntil === 'function') ctx.waitUntil(sent)
       else await sent
@@ -273,7 +293,7 @@ export default {
     if (url.pathname === '/known' && request.method === 'GET') {
       const config = await readConfig(env)
       const holder = (config.lookups || {})[(url.searchParams.get('lookup') || '').slice(0, 100)]
-      return json(holder ? { ok: true, name: holder.name, ...(holder.team ? { team: holder.team } : {}) } : { ok: false }, 200, cors)
+      return json(holder ? { ok: true, name: holder.name, ...(holder.team ? { team: holder.team } : {}), ...(holder.as ? { as: holder.as } : {}) } : { ok: false }, 200, cors)
     }
 
     if (url.pathname === '/live' && request.method === 'GET') {
@@ -354,7 +374,14 @@ export default {
       const given = body && typeof body.lookups === 'object' && body.lookups !== null ? body.lookups : {}
       for (const [lookup, holder] of Object.entries(given).slice(0, 1000)) {
         if (lookup.length <= 100 && holder && typeof holder.name === 'string')
-          lookups[lookup] = { name: holder.name.slice(0, 80), ...(typeof holder.team === 'string' ? { team: holder.team.slice(0, 80) } : {}) }
+          lookups[lookup] = {
+            name: holder.name.slice(0, 80),
+            ...(typeof holder.team === 'string' ? { team: holder.team.slice(0, 80) } : {}),
+            // The name their marks are signed with in each shown campaign, where it differs.
+            ...(holder.as && typeof holder.as === 'object'
+              ? { as: Object.fromEntries(Object.entries(holder.as).filter(([k, v]) => /^[a-z0-9]{1,40}$/.test(k) && typeof v === 'string').slice(0, 50).map(([k, v]) => [k, v.slice(0, 80)])) }
+              : {})
+          }
       }
       const names = (map, keyOk) => {
         const out = {}

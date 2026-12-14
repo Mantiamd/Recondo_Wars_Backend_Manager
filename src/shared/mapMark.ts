@@ -10,16 +10,69 @@ export type MarkPoint = [number, number]
 
 export type MapMark =
   // A note, or with `symbol` a military map symbol (its title then the label written beside it).
-  | { op: 'pin'; map: string; pos: MarkPoint; paper: string; title: string; body: string; symbol?: MarkSymbol }
+  | ({ op: 'pin'; map: string; pos: MarkPoint; paper: string; title: string; body: string; symbol?: MarkSymbol } & Stamp)
   // Each line keeps the pencil it was drawn with. (The first pages sent one `pen` for all their `lines`; the app still
   // takes that form from a page left open.)
-  | { op: 'lines'; map: string; sheet: string; strokes: { pen: string; points: MarkPoint[] }[] }
-  | { op: 'string'; map: string; points: MarkPoint[] }
+  | ({ op: 'lines'; map: string; sheet: string; strokes: { pen: string; points: MarkPoint[] }[] } & Stamp)
+  | ({ op: 'string'; map: string; points: MarkPoint[] } & Stamp)
   // Takes a player's note, line or string down: by its id on the board, or, for one still live on the site, by the
-  // inbox key it came in under (and which of a message's lines). Never one of the TOC's.
+  // inbox key it came in under (and which of a message's lines). Never one of the TOC's. A reply or a link is taken
+  // down by its id or, while live, its inbox key.
   | { op: 'erase'; what: ErasedKind; id?: number; live?: string; index?: number }
+  // The detail of a player's own note, line or string, written by whoever placed it (`to` names the mark, MarkRef).
+  | { op: 'detail'; to: string; text: string }
+  // A reply under any mark on the map, the app's own notes too.
+  | ({ op: 'reply'; to: string; text: string } & Stamp)
+  // Two marks tied together, shown on each.
+  | { op: 'link'; a: string; b: string }
 
-export type ErasedKind = 'pin' | 'line' | 'string'
+// What every new mark carries: the element its sender is with (Ground, Air or Boat, chosen on the page, never taken
+// from Task Organization: people change places right before a mission), and the game time on the board it was sent
+// from, which gives its campaign day. Both are optional, for a page left open from before.
+export interface Stamp {
+  element?: string
+  gameTime?: string
+}
+
+export type ErasedKind = 'pin' | 'line' | 'string' | 'reply' | 'link'
+
+// A mark named in a reply, a link or a detail: its key on the board ("pin:3", "line:12", "string:4", "report:5",
+// "task:7:obj_1"...) or, for one still live, "live:<inbox key>:<index>", which the app turns into the stored mark's key
+// when it takes the message in.
+export const MARK_REF_MOST = 200
+export const isMarkRef = (v: unknown): v is string => typeof v === 'string' && v.length > 0 && v.length <= MARK_REF_MOST && /^[a-z]+:[^\s]+$/.test(v)
+export const liveRef = (key: string, index = 0): string => `live:${key}:${index}`
+// A live ref split into its inbox key and index (the inbox key holds colons of its own).
+export function parseLiveRef(ref: string): { key: string; index: number } | undefined {
+  if (!ref.startsWith('live:')) return undefined
+  const cut = ref.lastIndexOf(':')
+  const index = Number(ref.slice(cut + 1))
+  return cut > 5 && Number.isInteger(index) && index >= 0 ? { key: ref.slice(5, cut), index } : undefined
+}
+
+// --- Who placed it and when ----------------------------------------------------------------------------------------
+// The element a player is with, chosen on the page (the user, 13 December 2026). The Worker keeps a copy (ELEMENTS).
+export const MARK_ELEMENTS = ['ground', 'air', 'boat'] as const
+export type MarkElement = (typeof MARK_ELEMENTS)[number]
+export const ELEMENT_LABELS: Record<MarkElement, string> = { ground: 'Ground', air: 'Air', boat: 'Boat' }
+export const cleanElement = (v: unknown): MarkElement | undefined => MARK_ELEMENTS.find((e) => e === v)
+// The push pin's colour for each element, and the TOC's own.
+export const ELEMENT_PINS: Record<MarkElement | 'toc', string> = { ground: '#3f7d3a', air: '#5aa9e6', boat: '#1d3f8f', toc: '#b3261e' }
+
+const GAME_TIME = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})$/
+export const isMarkTime = (v: unknown): v is string => typeof v === 'string' && GAME_TIME.test(v)
+const MONTH_CAPS = ['JAN', 'FEB', 'MAR', 'APR', 'MAY', 'JUN', 'JUL', 'AUG', 'SEP', 'OCT', 'NOV', 'DEC']
+const dayNumber = (time: string) => Date.UTC(Number(time.slice(0, 4)), Number(time.slice(5, 7)) - 1, Number(time.slice(8, 10))) / 86_400_000
+// The campaign day of a game time, counted from the campaign's first day (`dayOne`, a game time on it): day 1 is that
+// date. The label is "Day 5 (18 FEB 1966)" (the user's choice of 13 December 2026).
+export function campaignDay(gameTime: string | undefined, dayOne: string | undefined): { day: number; label: string; date: string } | undefined {
+  if (!isMarkTime(gameTime) || !isMarkTime(dayOne)) return undefined
+  const day = Math.max(1, Math.round(dayNumber(gameTime) - dayNumber(dayOne)) + 1)
+  const date = `${Number(gameTime.slice(8, 10))} ${MONTH_CAPS[Number(gameTime.slice(5, 7)) - 1]} ${gameTime.slice(0, 4)}`
+  return { day, label: `Day ${day} (${date})`, date }
+}
+// The clock time of a game time: "1420".
+export const clockOf = (gameTime: string | undefined): string => (isMarkTime(gameTime) ? `${gameTime.slice(11, 13)}${gameTime.slice(14, 16)}` : '')
 
 // A mark as the inbox shows it live (the Worker's GET /live), before the Game Master's app has taken it in and
 // published it: `key` is its place in the inbox, `name` whose code sent it, `team` the board it was sent from.
@@ -34,7 +87,9 @@ export interface LiveMark {
   settled?: number
 }
 
-export const MARK_PAPERS = ['pink', 'lilac', 'white'] as const
+// The papers a player may choose. Yellow (orders: tasks, the area of operations, leads and taskings, friendly bases and
+// the TOC's own notes) and pink (intel and spot reports) are the app's alone (the user, 13 December 2026).
+export const MARK_PAPERS = ['lilac', 'white', 'blue', 'green', 'orange', 'tan'] as const
 
 // --- Map symbols -----------------------------------------------------------------------------------------------------
 // A symbol is a pinned note drawn as a military map symbol, after APP-6: a frame for whose it is (friendly a
@@ -96,7 +151,7 @@ export function cleanSymbol(value: unknown): MarkSymbol | undefined {
   return { frame, unit, colour: MARK_COLOURS.find((c) => c === v.colour) ?? FRAME_COLOURS[frame] }
 }
 export const MARK_PENS = ['black', 'red', 'blue', 'green'] as const
-export const MARK_LIMITS = { title: 60, body: 2000, strokePoints: 1500, strokesAtOnce: 200, stringPins: 30 } as const
+export const MARK_LIMITS = { title: 60, body: 2000, strokePoints: 1500, strokesAtOnce: 200, stringPins: 30, reply: 1000 } as const
 
 // What a line or string on the map says of who made it (its `author`), shown when the pointer rests on it, on the
 // board and on the in-app map alike.

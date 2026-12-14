@@ -88,6 +88,8 @@ export function makeApi(invoke: Invoke): RwbmApi {
     wipeMapSheet: (campaignId, map, sheet) => invoke('tocmap:wipe', campaignId, map, sheet),
     stringOnMap: (campaignId, string) => invoke('tocmap:string', campaignId, string),
     pullMapString: (campaignId, stringId) => invoke('tocmap:pullString', campaignId, stringId),
+    replyOnMap: (campaignId, reply) => invoke('tocmap:reply', campaignId, reply),
+    archiveMapDays: (campaignId, days) => invoke('tocmap:archiveDays', campaignId, days),
     checkExport: (text, expect) => invoke('exchange:checkExport', text, expect),
     inspectImportFile: () => invoke('exchange:inspectImportFile'),
     listMaps: () => invoke('maps:list'),

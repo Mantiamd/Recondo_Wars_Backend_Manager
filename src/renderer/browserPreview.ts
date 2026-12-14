@@ -17,7 +17,7 @@ import { getGuidance } from '../shared/guidance'
 import { mapLabel } from '../shared/maps'
 import { knownSize } from '../shared/mapSets'
 import { takeHomeBases } from '../shared/homeBases'
-import { operationsOf, type MapString, type PinnedNote, type Stroke } from '../shared/tocMap'
+import { operationsOf, type MapLink, type MapReply, type MapString, type PinnedNote, type Stroke } from '../shared/tocMap'
 import { tocMapApi } from '../shared/tocMapService'
 
 // When the renderer is opened in a plain browser (the dev server URL) there is no Electron preload, so
@@ -160,6 +160,10 @@ export function installBrowserPreview(): void {
   const pins = new Map<string, PinnedNote[]>()
   const strokes = new Map<string, Stroke[]>()
   const strings = new Map<string, MapString[]>()
+  const replies = new Map<string, MapReply[]>()
+  const links = new Map<string, MapLink[]>()
+  const archived = new Map<string, number[]>()
+  const dayOnes = new Map<string, string>()
   let nextMapId = 1
   const tocMap = tocMapApi({
     sources: (id) => {
@@ -176,12 +180,28 @@ export function installBrowserPreview(): void {
     updatePin: (id, noteId, change, updatedAt) => void pins.set(id, (pins.get(id) ?? []).map((p) => (p.id === noteId ? { ...p, ...change, updatedAt } : p))),
     removePin: (id, noteId) => void pins.set(id, (pins.get(id) ?? []).filter((p) => p.id !== noteId)),
     strokes: (id) => [...(strokes.get(id) ?? [])],
-    addStrokes: (id, added, createdAt) => void strokes.set(id, [...(strokes.get(id) ?? []), ...added.map((s) => ({ ...s, id: nextMapId++, createdAt }))]),
+    addStrokes: (id, added, createdAt) => void strokes.set(id, [...(strokes.get(id) ?? []), ...added.map((s) => ({ gameTime: '', detail: '', ...s, id: nextMapId++, createdAt }))]),
     removeStrokes: (id, ids) => void strokes.set(id, (strokes.get(id) ?? []).filter((s) => !ids.includes(s.id))),
     wipe: (id, map, sheet) => void strokes.set(id, (strokes.get(id) ?? []).filter((s) => !(s.map.toLowerCase() === map.toLowerCase() && s.sheet === sheet))),
     strings: (id) => [...(strings.get(id) ?? [])],
-    addString: (id, added, createdAt) => void strings.set(id, [...(strings.get(id) ?? []), { ...added, id: nextMapId++, createdAt }]),
-    removeString: (id, stringId) => void strings.set(id, (strings.get(id) ?? []).filter((s) => s.id !== stringId))
+    addString: (id, added, createdAt) => void strings.set(id, [...(strings.get(id) ?? []), { gameTime: '', detail: '', ...added, id: nextMapId++, createdAt }]),
+    removeString: (id, stringId) => void strings.set(id, (strings.get(id) ?? []).filter((s) => s.id !== stringId)),
+    setDetail: (id, what, markId, detail) =>
+      what === 'line'
+        ? void strokes.set(id, (strokes.get(id) ?? []).map((s) => (s.id === markId ? { ...s, detail } : s)))
+        : void strings.set(id, (strings.get(id) ?? []).map((s) => (s.id === markId ? { ...s, detail } : s))),
+    replies: (id) => [...(replies.get(id) ?? [])],
+    addReply: (id, reply) => void replies.set(id, [...(replies.get(id) ?? []), { ...reply, id: nextMapId++ }]),
+    removeReply: (id, replyId) => void replies.set(id, (replies.get(id) ?? []).filter((r) => r.id !== replyId)),
+    links: (id) => [...(links.get(id) ?? [])],
+    addLink: (id, link) => void links.set(id, [...(links.get(id) ?? []), { ...link, id: nextMapId++ }]),
+    removeLink: (id, linkId) => void links.set(id, (links.get(id) ?? []).filter((l) => l.id !== linkId)),
+    archivedDays: (id) => archived.get(id) ?? [],
+    setArchivedDays: (id, days) => void archived.set(id, days),
+    dayOne: (id, clock) => {
+      if (!dayOnes.has(id)) dayOnes.set(id, clock)
+      return dayOnes.get(id)!
+    }
   })
 
   const api: RwbmApi = {

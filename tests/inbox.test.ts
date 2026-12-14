@@ -222,7 +222,8 @@ describe('spot reports from the team boards', () => {
     expect(rig.boards(id).map((b) => b.inbox)).toEqual([expect.stringMatching(/^https:\/\/rwbm-[a-z0-9]+\.mysub\.workers\.dev$/), expect.stringMatching(/workers\.dev$/)])
     // The inbox knows Miller's code, and whose it is, but no signing key.
     const known = (await (await worker.fetch(new Request(`https://x.workers.dev/known?lookup=${encodeURIComponent(keys[MILLER]!.lookup)}`), rig.env())).json()) as object
-    expect(known).toEqual({ ok: true, name: 'Miller', team: 'Alpha Squad' })
+    // And the name the app signs Miller's marks with in this campaign, so the page knows which are Miller's.
+    expect(known).toEqual({ ok: true, name: 'Miller', team: 'Alpha Squad', as: { [rig.key(id)]: 'PO2 Miller' } })
     expect(rig.kv.data.get('config:receipts')).not.toContain(keys[MILLER]!.signKey)
     expect((await send(keys[MILLER]!)).status).toBe(200)
     expect(await rig.h.service.collect()).toEqual({ ok: true, message: '1 report taken in. From PO2 Miller (1 report).', taken: 1, held: 0, dropped: 0 })
@@ -330,7 +331,7 @@ describe('spot reports from the team boards', () => {
     })
     const toc = new TocMapStore(rig.h.campaigns)
     expect(toc.pins(id)).toEqual([
-      expect.objectContaining({ map, pos: [4520, 8730], paper: 'pink', title: 'Fresh tracks', body: 'Heading east', author: 'PO2 Miller', by: 'player' }),
+      expect.objectContaining({ map, pos: [4520, 8730], paper: 'lilac', title: 'Fresh tracks', body: 'Heading east', author: 'PO2 Miller', by: 'player' }),
       // A symbol, kept as sent, with its own words for a label.
       expect.objectContaining({ pos: [5000, 5000], title: 'Enemy mortars', symbol: { frame: 'enemy', unit: 'mortar', colour: 'purple' } })
     ])
@@ -348,5 +349,57 @@ describe('spot reports from the team boards', () => {
     // Who made each goes on the board, for the tooltip.
     expect(next.map.strokes.map((s) => s.author)).toEqual(['PO2 Miller', 'PO2 Miller', 'PO2 Miller'])
     expect(next.map.strings[0]!.author).toBe('PO2 Miller')
+  })
+
+  it('takes each mark’s element and day, the detail its maker writes, replies and links, and erases them', async () => {
+    const { keys } = await rig.ready([MILLER])
+    const map = 'rtbf_tien_giang'
+    const board = rig.boards(id).find((b) => b.team.id === 1)!
+    const mark = (payload: unknown) => rig.send(keys[MILLER]!, 'map', payload, { team: 1 })
+    const clock = rig.h.campaigns.get(id)!.gameTime
+    // A game time past the campaign's clock is not believed: the board's own is taken.
+    await mark({ op: 'pin', map, pos: [4520, 8730], paper: 'green', title: 'Smoke', body: '', element: 'air', gameTime: '2999-01-01T00:00' })
+    await mark({ op: 'lines', map, sheet: 'standing', strokes: [{ pen: 'red', points: [[100, 100], [200, 200]] }], element: 'boat', gameTime: clock })
+    await mark({ op: 'string', map, points: [[0, 0], [1000, 0]], element: 'tank' })
+    await rig.h.service.collect()
+    const toc = new TocMapStore(rig.h.campaigns)
+    const [pin] = toc.pins(id)
+    const [line] = toc.strokes(id)
+    const [string] = toc.strings(id)
+    expect(pin).toMatchObject({ element: 'air', gameTime: board.gameTime, paper: 'green' })
+    expect(line).toMatchObject({ element: 'boat', gameTime: clock })
+    expect(string).not.toHaveProperty('element')
+    // The detail of a mark of their own; a reply under one of the app's own notes too; a link; one to nothing.
+    const report = board.map.notes.find((n) => n.source !== 'pinned')
+    await mark({ op: 'detail', to: `line:${line!.id}`, text: 'Route in, wading the canal.' })
+    await mark({ op: 'detail', to: `pin:${pin!.id}`, text: 'Two columns, cooking fires.' })
+    await mark({ op: 'reply', to: `pin:${pin!.id}`, text: 'Smelled wood smoke at 1500.', element: 'ground' })
+    if (report) await mark({ op: 'reply', to: report.key, text: 'Seen from the river too.', element: 'boat' })
+    await mark({ op: 'link', a: `pin:${pin!.id}`, b: `string:${string!.id}` })
+    await mark({ op: 'reply', to: 'pin:9999', text: 'Nothing there.' })
+    await mark({ op: 'link', a: `pin:${pin!.id}`, b: `pin:${pin!.id}` })
+    await rig.h.service.collect()
+    expect(toc.strokes(id)[0]!.detail).toBe('Route in, wading the canal.')
+    expect(toc.pins(id)[0]!.body).toBe('Two columns, cooking fires.')
+    const replies = toc.replies(id)
+    expect(replies.map((r) => [r.target, r.body, r.author, r.element])).toEqual([[`pin:${pin!.id}`, 'Smelled wood smoke at 1500.', 'PO2 Miller', 'ground'], ...(report ? [[report.key, 'Seen from the river too.', 'PO2 Miller', 'boat']] : [])])
+    expect(toc.links(id).map((l) => [l.a, l.b])).toEqual([[`pin:${pin!.id}`, `string:${string!.id}`]])
+    // They go on the board.
+    await rig.h.service.publish()
+    const next = rig.boards(id).find((b) => b.team.id === 1)!
+    expect(next.map.replies).toHaveLength(replies.length)
+    expect(next.map.links).toHaveLength(1)
+    expect(next.map.dayOne).toMatch(/^\d{4}-\d{2}-\d{2}T/)
+    expect(next.map.notes.find((n) => n.key === `pin:${pin!.id}`)).toMatchObject({ element: 'air', gameTime: board.gameTime })
+    // A reply erased; the note taken down takes its replies and links with it.
+    await mark({ op: 'erase', what: 'reply', id: replies[0]!.id })
+    await rig.h.service.collect()
+    expect(toc.replies(id).some((r) => r.id === replies[0]!.id)).toBe(false)
+    await mark({ op: 'reply', to: `pin:${pin!.id}`, text: 'Again.' })
+    await rig.h.service.collect()
+    await mark({ op: 'erase', what: 'pin', id: pin!.id })
+    await rig.h.service.collect()
+    expect(toc.replies(id).filter((r) => r.target === `pin:${pin!.id}`)).toEqual([])
+    expect(toc.links(id)).toEqual([])
   })
 })

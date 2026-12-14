@@ -1932,3 +1932,245 @@ input.short {
 .tool-ruler .map-symbol {
   pointer-events: none;
 }
+
+/* --- Organizing the Operations Map (the team boards): who placed a mark, the Map Log and the detail panel. --- */
+.element-row .element-choice {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.element-row .element-choice.chosen {
+  outline: 2px solid var(--warning);
+}
+.element-dot {
+  display: inline-block;
+  width: 11px;
+  height: 11px;
+  border-radius: 50%;
+  border: 1px solid rgba(255, 255, 255, 0.6);
+  vertical-align: middle;
+}
+.element-ground .element-dot {
+  background: #3f7d3a;
+}
+.element-air .element-dot {
+  background: #5aa9e6;
+}
+.element-boat .element-dot {
+  background: #1d3f8f;
+}
+.map-filters .map-filter {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+.board-map-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  align-items: flex-start;
+}
+.board-map-row > div:first-child {
+  flex: 1 1 560px;
+}
+.map-log {
+  flex: 1 1 280px;
+  max-width: 420px;
+  max-height: 760px;
+  overflow-y: auto;
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  background: var(--panel-raised);
+  padding: 6px;
+}
+.map-log-head {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  align-items: baseline;
+  margin-bottom: 6px;
+}
+.map-log-day-head {
+  display: block;
+  width: 100%;
+  text-align: left;
+  margin: 6px 0 2px;
+  padding: 3px 6px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  background: var(--panel);
+  color: var(--text);
+  border: none;
+}
+.map-log-entry {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  width: 100%;
+  text-align: left;
+  padding: 5px 6px;
+  margin: 0;
+  background: none;
+  color: var(--text);
+  border: none;
+  border-bottom: 1px solid var(--line);
+  border-radius: 0;
+  font-weight: 400;
+}
+.map-log-entry:hover,
+.map-log-entry.chosen {
+  background: var(--panel);
+}
+.map-log-entry.chosen {
+  box-shadow: inset 3px 0 0 var(--stamp);
+}
+.map-log-entry.old {
+  opacity: 0.6;
+}
+.map-log-dot {
+  flex: none;
+  width: 10px;
+  height: 10px;
+  margin-top: 4px;
+  border-radius: 50%;
+}
+.map-log-text {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+.map-log-title {
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+.map-log-sub {
+  font-size: 0.82em;
+  color: var(--muted);
+}
+.map-log-tag {
+  flex: none;
+  font: 700 0.72em/1.6 var(--font-data, monospace);
+  letter-spacing: 0.06em;
+}
+.map-log-new {
+  display: inline-block;
+  margin-right: 5px;
+  padding: 0 4px;
+  border-radius: 2px;
+  background: var(--stamp);
+  color: #fff;
+  font-size: 0.72em;
+  letter-spacing: 0.05em;
+}
+.mark-detail-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.mark-detail-head h3 {
+  margin: 0;
+}
+.mark-detail-badge {
+  padding: 1px 8px;
+  border-radius: 10px;
+  color: #fff;
+  font-size: 0.8em;
+  font-weight: 700;
+  letter-spacing: 0.05em;
+}
+.mark-detail h4 {
+  margin: 12px 0 4px;
+  font-size: 0.85em;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+.mark-detail textarea {
+  width: 100%;
+}
+.mark-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 1px 8px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+}
+.mark-reply {
+  margin: 6px 0;
+  padding: 4px 8px;
+  border-left: 4px solid #8a8a8a;
+  background: var(--panel);
+}
+/* The push pin in the colour of who placed the mark. */
+.toc-pin.pin-ground {
+  background: radial-gradient(circle at 35% 30%, #c8f0c0 0 12%, #4f9a48 38%, #2c5e27 78%, #1d3f1a);
+}
+.toc-pin.pin-air {
+  background: radial-gradient(circle at 35% 30%, #e6f4ff 0 12%, #6fb8ef 38%, #3a7fb8 78%, #285a85);
+}
+.toc-pin.pin-boat {
+  background: radial-gradient(circle at 35% 30%, #b8c8f0 0 12%, #2c55b0 38%, #1a3577 78%, #10224f);
+}
+.toc-pin.pin-unsaid {
+  background: radial-gradient(circle at 35% 30%, #f0f0f0 0 12%, #9a9a9a 38%, #626262 78%, #3c3c3c);
+}
+.toc-note-day {
+  font-weight: 800;
+  color: #1c2750;
+}
+.toc-note.is-new::after,
+.map-symbol.is-new::after {
+  content: '';
+  position: absolute;
+  right: -4px;
+  top: -4px;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: #e0302a;
+  border: 2px solid #fff;
+}
+.map-symbol.is-new {
+  position: relative;
+}
+.map-symbol-pin {
+  position: absolute;
+  left: -3px;
+  bottom: 14px;
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  border: 1.5px solid #fff;
+}
+.toc-card-replies {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin: 8px 0;
+}
+.toc-card-reply {
+  margin: 0;
+  padding: 3px 6px;
+  border-left: 3px solid var(--line);
+}
+.map-filters,
+.element-row,
+.mark-detail .button-row {
+  flex-wrap: wrap;
+}
+.map-filters .map-filter {
+  white-space: nowrap;
+}
+.element-row.warn {
+  outline: 2px solid var(--error);
+  outline-offset: 3px;
+  border-radius: 3px;
+}
+.map-log-tag {
+  padding: 0 5px;
+  border-radius: 8px;
+  color: #fff !important;
+}

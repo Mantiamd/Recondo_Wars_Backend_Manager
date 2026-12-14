@@ -3,7 +3,7 @@ import { followOnHeard, grade, isActive, isStale, statusLabel, type IntelReport,
 import type { CampaignSummary } from './campaign'
 import { choiceLabel, type BriefingGuidance } from './guidance'
 import { bearing, distance, gridOf, type Point } from './mapSearch'
-import { cleanSymbol, symbolLabel, type MarkSymbol } from './mapMark'
+import { cleanElement, cleanSymbol, isMarkRef, symbolLabel, type MarkElement, type MarkSymbol } from './mapMark'
 import { mapLabel } from './maps'
 import { reachOf } from './mapSets'
 import { dayOf, firstCycleOf, formatGameTime, operatingArea, type Mission } from './mission'
@@ -26,22 +26,26 @@ import { playerTask } from './tasks'
 
 // --- What is on the map --------------------------------------------------------------------------------------------
 
-// Where a note came from. Each has its own paper colour, so the wall can be read at a glance.
+// Where a note came from. The app's own notes are two papers only (the user, 13 December 2026): yellow for orders
+// (tasks, the area of operations, leads and taskings, friendly bases and the TOC's own notes) and pink for intel
+// (intel reports and spot reports). No player may choose either, so what the app pinned is known at a glance.
 export const NOTE_SOURCES = [
   { id: 'task', label: 'Mission tasks', paper: 'yellow' },
-  { id: 'tasking', label: 'Leads and taskings', paper: 'orange' },
-  { id: 'intel', label: 'Intel reports', paper: 'blue' },
-  { id: 'spot', label: 'Spot reports', paper: 'tan' },
-  { id: 'friendly', label: 'Friendly bases and assets', paper: 'green' },
-  { id: 'toc', label: 'From the TOC', paper: 'white' },
-  { id: 'pinned', label: 'Our own notes', paper: 'pink' }
+  { id: 'tasking', label: 'Leads and taskings', paper: 'yellow' },
+  { id: 'intel', label: 'Intel reports', paper: 'pink' },
+  { id: 'spot', label: 'Spot reports', paper: 'pink' },
+  { id: 'friendly', label: 'Friendly bases and assets', paper: 'yellow' },
+  { id: 'toc', label: 'From the TOC', paper: 'yellow' },
+  { id: 'pinned', label: 'Our own notes', paper: 'lilac' }
 ] as const
 export type NoteSource = (typeof NOTE_SOURCES)[number]['id']
 
 export const PAPERS = ['yellow', 'orange', 'blue', 'tan', 'green', 'white', 'pink', 'lilac'] as const
 export type Paper = (typeof PAPERS)[number]
-// The papers a person may choose for a note of their own. The others belong to the notes the app pins.
-export const OWN_PAPERS: readonly Paper[] = ['pink', 'lilac', 'white']
+// The papers a person may choose for a note of their own. Yellow and pink belong to the notes the app pins.
+export const OWN_PAPERS: readonly Paper[] = ['lilac', 'white', 'blue', 'green', 'orange', 'tan']
+// A player's note on a paper that is not theirs to choose (one pinned before, or sent from a page left open) is lilac.
+export const ownPaper = (paper: unknown): Paper => (OWN_PAPERS.includes(paper as Paper) ? (paper as Paper) : OWN_PAPERS[0]!)
 
 export interface TocNote {
   // Unique on the map and the same from one reading to the next: "task:12:destroy_1", "report:5", "pin:3".
@@ -74,6 +78,11 @@ export interface TocNote {
   area?: { sw: Point; ne: Point }
   // Drawn as a military map symbol at its point rather than a paper note (a pinned note's `symbol`).
   symbol?: MarkSymbol
+  // The game time it is dated by, which gives its campaign day: when it was pinned, the report's own clock, the
+  // mission's. Leads, spot reports and bases have none.
+  gameTime?: string
+  // A pinned note's element (Ground, Air, Boat), as its sender chose on the team board.
+  element?: MarkElement
 }
 
 // A note a person pinned. `by` says whether it was a player or the game master (in Dev mode); a game master's note
@@ -95,8 +104,10 @@ export interface PinnedNote {
   // Drawn as a military map symbol rather than a paper note (mapMark.ts MarkSymbol; schema step 19). The title is
   // then the label written beside it, the symbol's own words when nobody wrote one.
   symbol?: MarkSymbol
+  // The element its sender is with, chosen on the team board (schema step 20). None for the TOC's or the app's.
+  element?: MarkElement
 }
-export type NewPinnedNote = Pick<PinnedNote, 'map' | 'pos' | 'paper' | 'title' | 'body' | 'author' | 'symbol'> & { asGm?: boolean }
+export type NewPinnedNote = Pick<PinnedNote, 'map' | 'pos' | 'paper' | 'title' | 'body' | 'author' | 'symbol' | 'element'> & { asGm?: boolean }
 export type PinnedNoteChange = Partial<Pick<PinnedNote, 'pos' | 'paper' | 'title' | 'body' | 'author' | 'symbol'>>
 
 // A grease pencil line on the acetate, in map metres.
@@ -120,14 +131,19 @@ export interface Stroke {
   // the game master's stays until the game master rubs it out.
   by: 'player' | 'gm'
   createdAt: string
+  // The game time it was drawn at ("" for one drawn before it was kept), its element, and what its maker wrote of it
+  // (schema step 20).
+  gameTime: string
+  element?: MarkElement
+  detail: string
   // Only on the players' page: a line still live from the inbox (its message's key, and which of its lines).
   live?: { key: string; index: number }
 }
 // A line as it is sent to be drawn (the name is optional), and as it is kept once checked.
 export type NewStroke = Pick<Stroke, 'map' | 'sheet' | 'pen' | 'points'> & { author?: string }
 export type KeptStroke = Pick<Stroke, 'map' | 'sheet' | 'pen' | 'points' | 'author'>
-// As stored: with who drew it.
-export type StoredStroke = KeptStroke & Pick<Stroke, 'by'>
+// As stored: with who drew it, and when.
+export type StoredStroke = KeptStroke & Pick<Stroke, 'by'> & Partial<Pick<Stroke, 'gameTime' | 'element'>>
 
 // A string run from push pin to push pin to measure a distance or a route, in map metres. `points` are the pins.
 export interface MapString {
@@ -138,12 +154,45 @@ export interface MapString {
   author: string
   by: 'player' | 'gm'
   createdAt: string
+  // As for a line.
+  gameTime: string
+  element?: MarkElement
+  detail: string
   // Only on the players' page: a string still live from the inbox.
   live?: { key: string; index: number }
 }
 export type NewMapString = Pick<MapString, 'map' | 'points'> & { author?: string }
 export type KeptMapString = Pick<MapString, 'map' | 'points' | 'author'>
-export type StoredMapString = KeptMapString & Pick<MapString, 'by'>
+export type StoredMapString = KeptMapString & Pick<MapString, 'by'> & Partial<Pick<MapString, 'gameTime' | 'element'>>
+
+// The key a line or string is known by on the map, as a note is by its own: what a reply or a link names.
+export const lineKey = (id: number): string => `line:${id}`
+export const stringKey = (id: number): string => `string:${id}`
+
+// A reply under a mark on the map (the user, 13 December 2026), and a link tying two marks together. `target`, `a` and
+// `b` are marks' keys (a note's key, lineKey, stringKey). Kept in the campaign file (schema step 20); never given to an
+// AI job. A reply or link goes when its mark is taken down.
+export interface MapReply {
+  id: number
+  target: string
+  body: string
+  author: string
+  by: 'player' | 'gm'
+  element?: MarkElement
+  gameTime: string
+  createdAt: string
+  // Only on the players' page: a reply still live from the inbox.
+  live?: { key: string }
+}
+export interface MapLink {
+  id: number
+  a: string
+  b: string
+  author: string
+  by: 'player' | 'gm'
+  createdAt: string
+  live?: { key: string }
+}
 
 export interface TocSheet {
   id: string
@@ -169,13 +218,19 @@ export interface TocMapView {
   workingSheet: string
   // Records that name a grid but no map, in a campaign with several maps: they cannot be pinned.
   unplaced: number
+  replies: MapReply[]
+  links: MapLink[]
+  // The campaign's first day (a game time on it): Day 1 of the Map Log.
+  dayOne: string
+  // The campaign days the game master archived: their marks are shown only when asked for.
+  archivedDays: number[]
 }
 
 export type TocMapResult = ({ ok: true } & TocMapView) | { ok: false; message: string }
 export type TocStrokeResult = { ok: true; strokes: Stroke[] } | { ok: false; message: string }
 export type TocStringResult = { ok: true; strings: MapString[] } | { ok: false; message: string }
 
-export const LIMITS = { title: 60, body: 2000, author: 40, strokePoints: 1500, strokesAtOnce: 200, strokes: 4000, notes: 500, stringPins: 30, strings: 200 } as const
+export const LIMITS = { title: 60, body: 2000, author: 40, strokePoints: 1500, strokesAtOnce: 200, strokes: 4000, notes: 500, stringPins: 30, strings: 200, reply: 1000, replies: 3000, links: 1000 } as const
 
 // --- The notes the app pins ----------------------------------------------------------------------------------------
 
@@ -284,6 +339,7 @@ export function tocNotes(input: TocSources): { notes: TocNote[]; unplaced: numbe
         pos,
         area: { sw, ne },
         paper: 'yellow',
+        ...(mission.time ? { gameTime: mission.time } : {}),
         title: `AO: ${title}`,
         old: over,
         who: team ? `${team}${party.length > 0 ? `: ${party.join(', ')}` : ''}` : 'Team not yet named',
@@ -306,6 +362,7 @@ export function tocNotes(input: TocSources): { notes: TocNote[]; unplaced: numbe
         source: 'task',
         ...at,
         paper: 'yellow',
+        ...(mission.time ? { gameTime: mission.time } : {}),
         title: instruction.label || task,
         stamp: outcome ? outcome.outcomeText.replace(/\s*\(.*$/, '').toUpperCase() : undefined,
         old: over,
@@ -334,7 +391,7 @@ export function tocNotes(input: TocSources): { notes: TocNote[]; unplaced: numbe
       key: `item:${item.id}`,
       source: 'tasking',
       ...at,
-      paper: 'orange',
+      paper: 'yellow',
       title: item.target,
       stamp: stale ? 'STALE' : item.status === 'complete' ? 'COMPLETE' : item.status === 'cancelled' ? statusLabel(item, leadCycle).toUpperCase() : undefined,
       old: !isActive(item, leadCycle),
@@ -355,7 +412,8 @@ export function tocNotes(input: TocSources): { notes: TocNote[]; unplaced: numbe
       key: `report:${report.id}`,
       source: 'intel',
       ...at,
-      paper: 'blue',
+      paper: 'pink',
+      ...(report.gameTime ? { gameTime: report.gameTime } : {}),
       title: report.subject,
       old: false,
       who: `${choiceLabel(guidance.intelSources, report.source)}, graded ${grade(report)}`,
@@ -381,7 +439,7 @@ export function tocNotes(input: TocSources): { notes: TocNote[]; unplaced: numbe
       key: `belief:${belief.id}`,
       source: 'spot',
       ...at,
-      paper: 'tan',
+      paper: 'pink',
       title: words.length > 60 ? `${words.slice(0, 59)}…` : words,
       stamp: status === 'superseded' ? 'SUPERSEDED' : undefined,
       old: status === 'superseded',
@@ -409,7 +467,7 @@ export function tocNotes(input: TocSources): { notes: TocNote[]; unplaced: numbe
       key: `entity:${entity.id}`,
       source: 'friendly',
       ...at,
-      paper: 'green',
+      paper: 'yellow',
       title: nameOf('entity', entity.values),
       stamp: gone ? String(entity.values.status).toUpperCase() : undefined,
       old: gone,
@@ -434,7 +492,7 @@ export function tocNotes(input: TocSources): { notes: TocNote[]; unplaced: numbe
       map,
       grid: digits,
       pos: pin.pos,
-      paper: pin.paper,
+      paper: gm ? 'yellow' : ownPaper(pin.paper),
       title: pin.title,
       old: false,
       who: pin.author || (gm ? 'The TOC' : 'Not signed'),
@@ -444,6 +502,8 @@ export function tocNotes(input: TocSources): { notes: TocNote[]; unplaced: numbe
       text: pin.body || undefined,
       facts: [],
       pin,
+      ...(pin.gameTime ? { gameTime: pin.gameTime } : {}),
+      ...(pin.element ? { element: pin.element } : {}),
       ...(pin.symbol ? { symbol: pin.symbol } : {})
     })
   }
@@ -508,8 +568,8 @@ export function cleanNewNote(value: unknown, maps: TocMapInfo[]): Checked<Omit<N
   if ('problem' in body) return body
   const author = words(input.author, 'The name', LIMITS.author, false)
   if ('problem' in author) return author
-  const paper = OWN_PAPERS.includes(input.paper as Paper) ? (input.paper as Paper) : OWN_PAPERS[0]!
-  return { value: { map: map.worldName, pos: [Math.round(input.pos[0]), Math.round(input.pos[1])], paper, title: title.value, body: body.value, author: author.value, ...(symbol ? { symbol } : {}), asGm: input.asGm === true } }
+  const element = cleanElement(input.element)
+  return { value: { map: map.worldName, pos: [Math.round(input.pos[0]), Math.round(input.pos[1])], paper: ownPaper(input.paper), title: title.value, body: body.value, author: author.value, ...(symbol ? { symbol } : {}), ...(element ? { element } : {}), asGm: input.asGm === true } }
 }
 
 export function cleanNoteChange(value: unknown, note: PinnedNote, maps: TocMapInfo[]): Checked<PinnedNoteChange> {
@@ -543,10 +603,7 @@ export function cleanNoteChange(value: unknown, note: PinnedNote, maps: TocMapIn
     if ('problem' in author) return author
     change.author = author.value
   }
-  if (input.paper !== undefined) {
-    if (!OWN_PAPERS.includes(input.paper as Paper)) return { problem: 'Choose one of the note papers.' }
-    change.paper = input.paper as Paper
-  }
+  if (input.paper !== undefined) change.paper = ownPaper(input.paper)
   return { value: change }
 }
 
@@ -581,6 +638,22 @@ export function cleanString(value: unknown, maps: TocMapInfo[]): Checked<KeptMap
   if ('problem' in author) return author
   return { value: { map: map.worldName, points: (input.points as Point[]).map(([x, y]) => [Math.round(x), Math.round(y)]), author: author.value } }
 }
+
+// A reply as written: under the mark `target` names (a key: "pin:3", "line:12", "report:5"...), with what it says.
+export function cleanReply(value: unknown): Checked<{ target: string; body: string; author: string; element?: MarkElement }> {
+  if (typeof value !== 'object' || value === null) return { problem: 'No reply was given.' }
+  const input = value as Record<string, unknown>
+  if (!isMarkRef(input.target) || input.target.startsWith('live:')) return { problem: 'That mark is not on the map.' }
+  const body = words(input.body, 'The reply', LIMITS.reply, true)
+  if ('problem' in body) return body.problem === 'Write something on the note first.' ? { problem: 'Write the reply first.' } : body
+  const author = words(input.author, 'The name', LIMITS.author, false)
+  if ('problem' in author) return author
+  const element = cleanElement(input.element)
+  return { value: { target: input.target, body: body.value, author: author.value, ...(element ? { element } : {}) } }
+}
+
+// What the maker of a mark writes of it.
+export const cleanDetail = (value: unknown): Checked<string> => words(value, 'The detail', LIMITS.body, false)
 
 // A string measured leg by leg: each leg's length in metres and its bearing, pin to pin.
 export interface StringLeg {

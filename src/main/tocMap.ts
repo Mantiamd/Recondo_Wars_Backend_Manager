@@ -41,7 +41,17 @@ export function tocMapRepo(campaigns: CampaignStore, maps: Pick<MapStore, 'get'>
     wipe: (id, map, sheet) => store.wipe(id, map, sheet),
     strings: (id) => store.strings(id),
     addString: (id, string, at) => store.addString(id, string, at),
-    removeString: (id, stringId) => store.removeString(id, stringId)
+    removeString: (id, stringId) => store.removeString(id, stringId),
+    setDetail: (id, what, markId, detail) => store.setDetail(id, what, markId, detail),
+    replies: (id) => store.replies(id),
+    addReply: (id, reply) => store.addReply(id, reply),
+    removeReply: (id, replyId) => store.removeReply(id, replyId),
+    links: (id) => store.links(id),
+    addLink: (id, link) => store.addLink(id, link),
+    removeLink: (id, linkId) => store.removeLink(id, linkId),
+    archivedDays: (id) => store.archivedDays(id),
+    setArchivedDays: (id, days) => store.setArchivedDays(id, days),
+    dayOne: (id, clock) => store.dayOne(id, clock)
   }
 }
 
@@ -57,4 +67,6 @@ export function registerTocMapIpc(campaigns: CampaignStore, maps: MapStore, miss
   ipcMain.handle('tocmap:wipe', (_e, id, map, sheet) => api.wipeMapSheet(id, map, sheet))
   ipcMain.handle('tocmap:string', (_e, id, string) => api.stringOnMap(id, string))
   ipcMain.handle('tocmap:pullString', (_e, id, stringId) => api.pullMapString(id, stringId))
+  ipcMain.handle('tocmap:reply', (_e, id, reply) => api.replyOnMap(id, reply))
+  ipcMain.handle('tocmap:archiveDays', (_e, id, days) => api.archiveMapDays(id, days))
 }

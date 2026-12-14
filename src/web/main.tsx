@@ -81,6 +81,8 @@ interface Writer {
   keys: SignInKeys
   name: string
   team?: string
+  // The name their marks are signed with in each campaign (by its key) where it is not `name`.
+  as?: Record<string, string>
 }
 
 // Sign in to write: the code, the keys made from it with the site's salt, and the inbox's word that it is known.
@@ -101,13 +103,13 @@ function SignIn({ index, writer, onWriter }: { index: SiteIndex; writer: Writer 
     try {
       const keys = await deriveKeys(normal, index.salt, index.iterations)
       const response = await fetch(`${index.inbox}/known?lookup=${encodeURIComponent(keys.lookup)}`, { cache: 'no-store' })
-      const known = (await response.json()) as { ok: boolean; name?: string; team?: string }
+      const known = (await response.json()) as { ok: boolean; name?: string; team?: string; as?: Record<string, string> }
       if (!known.ok || !known.name) {
         if (!quiet) setMessage('That code is not known. Check it, or ask the Game Master for a new one.')
         return
       }
       remember(keep ? typed : undefined)
-      onWriter({ keys, name: known.name, ...(known.team ? { team: known.team } : {}) })
+      onWriter({ keys, name: known.name, ...(known.team ? { team: known.team } : {}), ...(known.as && typeof known.as === 'object' ? { as: known.as } : {}) })
       setOpen(false)
     } catch {
       if (!quiet) setMessage('The inbox could not be reached. Try again in a moment.')
@@ -330,6 +332,7 @@ function Page() {
           <BoardView
             board={board}
             {...(live ? { live } : {})}
+            {...(writer ? { me: (board.site && writer.as?.[board.site]) || writer.name } : {})}
             {...(writer && board.inbox
               ? {
                   onMark: async (mark: MapMark) => {

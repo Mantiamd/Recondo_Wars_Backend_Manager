@@ -5,7 +5,8 @@ import { ipcMain } from 'electron'
 import { announcement, ANNOUNCE_KINDS, boardMarks, FROM_THE_BOARD, headlines, ORDER_ANCHOR } from '../shared/announce'
 import { teamBoards, type TeamBoard } from '../shared/board'
 import type { Personnel } from '../shared/personnel'
-import { cleanNewNote, cleanStrokes, cleanString, LIMITS } from '../shared/tocMap'
+import { cleanElement, isMarkRef, isMarkTime, parseLiveRef } from '../shared/mapMark'
+import { cleanDetail, cleanNewNote, cleanReply, cleanStrokes, cleanString, lineKey, LIMITS, stringKey } from '../shared/tocMap'
 import { cleanAnswers, questionsFor } from '../shared/debrief'
 import { missionTypesBuiltTo } from '../shared/briefing'
 import { firstCycleOf } from '../shared/mission'
@@ -710,12 +711,67 @@ export class PlayerAccessService {
     const input = payload as Record<string, unknown>
     const stamp = now.toISOString()
     const author = sender.name.slice(0, LIMITS.author)
+    // The element the sender chose on the page, and the game time on the board it was sent from, which dates it: a
+    // time before the campaign's first day or past its clock is not believed, and the board's own clock is taken.
+    const element = cleanElement(input.element)
+    const dayOne = this.toc.dayOne(id, sources.campaign.gameTime)
+    const gameTime = isMarkTime(input.gameTime) && input.gameTime >= dayOne && input.gameTime <= sources.campaign.gameTime ? input.gameTime : board.gameTime
+    const stamped = { ...(element ? { element } : {}), gameTime }
+    // A mark named by its key on the board, or by the inbox key it came in under while live; only one this board shows.
+    const shown = new Set([...board.map.notes.map((n) => n.key), ...board.map.strokes.map((s) => lineKey(s.id)), ...board.map.strings.map((s) => stringKey(s.id))])
+    const markOf = (ref: unknown): string | undefined => {
+      if (!isMarkRef(ref)) return undefined
+      const live = parseLiveRef(ref)
+      let found: string | undefined = ref
+      if (live) {
+        const kept = parse<Record<string, { what: string; ids: number[] }>>(this.get(LIVE_ROWS), {})[live.key]
+        const row = kept?.ids[live.index]
+        found = kept && row !== undefined && ['pin', 'line', 'string'].includes(kept.what) ? `${kept.what}:${row}` : undefined
+      }
+      return found && shown.has(found) ? found : undefined
+    }
     if (input.op === 'pin') {
-      const checked = cleanNewNote({ map: input.map, pos: input.pos, paper: input.paper, title: input.title, body: input.body, symbol: input.symbol, author }, sources.maps)
+      const checked = cleanNewNote({ map: input.map, pos: input.pos, paper: input.paper, title: input.title, body: input.body, symbol: input.symbol, element: input.element, author }, sources.maps)
       if ('problem' in checked) return checked.problem
       if (this.toc.pins(id).length >= LIMITS.notes) return 'full'
       const { asGm: _asGm, ...pin } = checked.value
-      this.keepLiveRow(key, 'pin', [this.toc.addPin(id, { ...pin, by: 'player', gameTime: sources.campaign.gameTime, createdAt: stamp, updatedAt: stamp })])
+      this.keepLiveRow(key, 'pin', [this.toc.addPin(id, { ...pin, by: 'player', gameTime, createdAt: stamp, updatedAt: stamp })])
+      return undefined
+    }
+    // The detail of a mark, written by whoever placed it: a note's own detail, or what is written of a line or string.
+    if (input.op === 'detail') {
+      const target = markOf(input.to)
+      const text = cleanDetail(input.text)
+      if (!target || 'problem' in text) return 'unreadable'
+      const [what, n] = [target.slice(0, target.indexOf(':')), Number(target.slice(target.indexOf(':') + 1))]
+      if (what === 'pin') {
+        const pin = this.toc.pins(id).find((p) => p.id === n)
+        if (!pin || pin.by === 'gm' || pin.author !== author) return 'not theirs'
+        this.toc.updatePin(id, pin.id, { body: text.value }, stamp)
+      } else if (what === 'line' || what === 'string') {
+        const mark = what === 'line' ? this.toc.strokes(id).find((x) => x.id === n) : this.toc.strings(id).find((x) => x.id === n)
+        if (!mark || mark.by === 'gm' || mark.author !== author) return 'not theirs'
+        this.toc.setDetail(id, what, mark.id, text.value)
+      } else return 'not theirs'
+      return undefined
+    }
+    if (input.op === 'reply') {
+      const target = markOf(input.to)
+      if (!target) return 'not found'
+      const checked = cleanReply({ target, body: input.text, author, element: input.element })
+      if ('problem' in checked) return checked.problem
+      if (this.toc.replies(id).length >= LIMITS.replies) return 'full'
+      this.keepLiveRow(key, 'reply', [this.toc.addReply(id, { ...checked.value, by: 'player', gameTime, createdAt: stamp })])
+      return undefined
+    }
+    if (input.op === 'link') {
+      const a = markOf(input.a)
+      const b = markOf(input.b)
+      if (!a || !b || a === b) return 'not found'
+      const links = this.toc.links(id)
+      if (links.some((l) => (l.a === a && l.b === b) || (l.a === b && l.b === a))) return 'linked already'
+      if (links.length >= LIMITS.links) return 'full'
+      this.keepLiveRow(key, 'link', [this.toc.addLink(id, { a, b, author, by: 'player', createdAt: stamp })])
       return undefined
     }
     if (input.op === 'lines') {
@@ -733,19 +789,19 @@ export class PlayerAccessService {
       )
       if ('problem' in checked) return checked.problem
       if (this.toc.strokes(id).length + checked.value.length > LIMITS.strokes) return 'full'
-      this.keepLiveRow(key, 'line', this.toc.addStrokes(id, checked.value.map((s) => ({ ...s, by: 'player' as const })), stamp))
+      this.keepLiveRow(key, 'line', this.toc.addStrokes(id, checked.value.map((s) => ({ ...s, ...stamped, by: 'player' as const })), stamp))
       return undefined
     }
     if (input.op === 'string') {
       const checked = cleanString({ map: input.map, points: input.points, author }, sources.maps)
       if ('problem' in checked) return checked.problem
       if (this.toc.strings(id).length >= LIMITS.strings) return 'full'
-      this.keepLiveRow(key, 'string', [this.toc.addString(id, { ...checked.value, by: 'player' }, stamp)])
+      this.keepLiveRow(key, 'string', [this.toc.addString(id, { ...checked.value, ...stamped, by: 'player' }, stamp)])
       return undefined
     }
     if (input.op === 'erase') {
       const what = input.what
-      if (what !== 'pin' && what !== 'line' && what !== 'string') return 'unreadable'
+      if (what !== 'pin' && what !== 'line' && what !== 'string' && what !== 'reply' && what !== 'link') return 'unreadable'
       // The stored row: by its id, or the one a live mark became (a line message may hold several lines: `index`).
       let row: number | undefined
       if (Number.isInteger(input.id)) row = input.id as number
@@ -766,11 +822,22 @@ export class PlayerAccessService {
         // Only a line on an overlay that board shows.
         if (!board.map.sheets.some((s) => s.id === stroke.sheet)) return 'not on this board'
         this.toc.removeStrokes(id, [stroke.id])
-      } else {
+      } else if (what === 'string') {
         const string = this.toc.strings(id).find((s) => s.id === row)
         if (!string) return 'not found'
         if (string.by === 'gm') return 'the TOC’s'
         this.toc.removeString(id, string.id)
+      } else if (what === 'reply') {
+        // Only a reply under a mark this board shows.
+        const reply = this.toc.replies(id).find((r) => r.id === row)
+        if (!reply || !shown.has(reply.target)) return 'not found'
+        if (reply.by === 'gm') return 'the TOC’s'
+        this.toc.removeReply(id, reply.id)
+      } else {
+        const link = this.toc.links(id).find((l) => l.id === row)
+        if (!link || !shown.has(link.a) || !shown.has(link.b)) return 'not found'
+        if (link.by === 'gm') return 'the TOC’s'
+        this.toc.removeLink(id, link.id)
       }
       return undefined
     }
@@ -778,7 +845,7 @@ export class PlayerAccessService {
   }
 
   // What a live mark became once taken in, by its inbox key, so an erase sent while it was still live finds it.
-  private keepLiveRow(key: string, what: 'pin' | 'line' | 'string', ids: number[]): void {
+  private keepLiveRow(key: string, what: 'pin' | 'line' | 'string' | 'reply' | 'link', ids: number[]): void {
     const rows = parse<Record<string, { what: string; ids: number[] }>>(this.get(LIVE_ROWS), {})
     rows[key] = { what, ids }
     this.put(LIVE_ROWS, JSON.stringify(Object.fromEntries(Object.entries(rows).slice(-SEEN_KEPT))))
@@ -990,11 +1057,17 @@ export class PlayerAccessService {
     if (!inbox) return
     const people = this.people()
     const lookups: InboxConfig['lookups'] = {}
+    const shownNow = this.site.shown()
     for (const c of this.codes()) {
       const person = people.find((p) => p.id === c.member)
-      if (person) lookups[c.keys.lookup] = { name: person.name, ...(person.teamName ? { team: person.teamName } : {}) }
+      if (!person) continue
+      const as = Object.fromEntries(shownNow.flatMap((s) => {
+        const name = this.sender(c.member, s.id)?.name
+        return name && name !== person.name ? [[s.key, name]] : []
+      }))
+      lookups[c.keys.lookup] = { name: person.name, ...(person.teamName ? { team: person.teamName } : {}), ...(Object.keys(as).length > 0 ? { as } : {}) }
     }
-    const campaigns = Object.fromEntries(this.site.shown().map((c) => [c.key, c.name]))
+    const campaigns = Object.fromEntries(shownNow.map((c) => [c.key, c.name]))
     const publishedAt = this.get(PUBLISHED_AT)
     const config: InboxConfig = {
       lookups,

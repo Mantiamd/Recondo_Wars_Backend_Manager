@@ -291,6 +291,9 @@ export interface RwbmApi {
   // A string run from push pin to push pin to measure with; kept in the campaign file. Returns the strings.
   stringOnMap: (campaignId: string, string: NewMapString) => Promise<TocStringResult>
   pullMapString: (campaignId: string, stringId: number) => Promise<TocStringResult>
+  // A reply under a mark on the Operations Map (`target` its key), and the days the game master archived.
+  replyOnMap: (campaignId: string, reply: { target: string; body: string; author?: string }) => Promise<TocMapResult>
+  archiveMapDays: (campaignId: string, days: number[]) => Promise<TocMapResult>
   checkExport: (text: string, expect?: ExportExpectationInput) => Promise<ExportCheckResult>
   // Opens a file picker and validates an rw_import.txt. Only reads the file.
   inspectImportFile: () => Promise<ImportInspectResult>

@@ -35,6 +35,10 @@ export function boardSources(campaigns: CampaignStore, maps: Pick<MapStore, 'get
     pins: toc.pins(campaignId),
     strokes: toc.strokes(campaignId),
     strings: toc.strings(campaignId),
+    replies: toc.replies(campaignId),
+    links: toc.links(campaignId),
+    dayOne: toc.dayOne(campaignId, campaign.gameTime),
+    archivedDays: toc.archivedDays(campaignId),
     story: new StoryStore(campaigns).all(campaignId),
     portraits: portraitOf
   }

@@ -12,6 +12,7 @@ import {
   stringLegs,
   stringLength,
   thinLine,
+  type MapReply,
   type MapString,
   type NoteSource,
   type Paper,
@@ -20,7 +21,7 @@ import {
   type TocMapView,
   type TocNote
 } from '../../shared/tocMap'
-import { FRAME_COLOURS, FRAME_LABELS, madeBy, MARK_COLOURS, MARK_FRAMES, MARK_UNITS, SYMBOL_FILLS, symbolLabel, UNIT_LABELS, type MarkSymbol } from '../../shared/mapMark'
+import { campaignDay, clockOf, ELEMENT_LABELS, FRAME_COLOURS, FRAME_LABELS, madeBy, MARK_COLOURS, MARK_FRAMES, MARK_UNITS, SYMBOL_FILLS, symbolLabel, UNIT_LABELS, type MarkSymbol } from '../../shared/mapMark'
 import { mapLabel } from '../../shared/maps'
 import { fromSet, setsIn, tileOffset, type MapSet } from '../../shared/mapSets'
 import { SymbolIcon } from '../MapSymbol'
@@ -260,8 +261,14 @@ function NoteCard({
   onEdit,
   onMove,
   onRemove,
-  onClose
+  onClose,
+  replies,
+  dayOne,
+  onReply
 }: {
+  replies: MapReply[]
+  dayOne: string
+  onReply: (body: string) => Promise<boolean>
   note: TocNote
   others: TocNote[]
   probe?: MapProbe
@@ -276,6 +283,8 @@ function NoteCard({
 }) {
   const source = NOTE_SOURCES.find((s) => s.id === note.source)!
   const screen = note.screen ? SCREENS.find((s) => s.id === note.screen) : undefined
+  const [reply, setReply] = useState('')
+  const day = campaignDay(note.gameTime, dayOne)
   return (
     <aside className="toc-card" aria-label="Note details">
       <header>
@@ -312,6 +321,28 @@ function NoteCard({
         ))}
       </dl>
       {note.text && <p className="toc-card-text">{note.text}</p>}
+      {(day || note.element) && (
+        <p className="toc-card-small">
+          {[day ? `${day.label}${clockOf(note.gameTime) ? `, ${clockOf(note.gameTime)}` : ''}` : '', note.element ? `Placed as ${ELEMENT_LABELS[note.element]}` : ''].filter(Boolean).join(' · ')}
+        </p>
+      )}
+      {/* Replies from the team boards and the TOC. */}
+      <div className="toc-card-replies">
+        <strong>
+          {replies.length} {replies.length === 1 ? 'reply' : 'replies'}
+        </strong>
+        {replies.map((r) => (
+          <p key={r.id} className="toc-card-reply">
+            <span className="muted">{[r.author || (r.by === 'gm' ? 'The TOC' : 'Not signed'), r.element ? ELEMENT_LABELS[r.element] : '', campaignDay(r.gameTime, dayOne) ? `D${campaignDay(r.gameTime, dayOne)!.day} ${clockOf(r.gameTime)}` : ''].filter(Boolean).join(' · ')}</span>
+            <br />
+            {r.body}
+          </p>
+        ))}
+        <textarea rows={2} value={reply} maxLength={LIMITS.reply} placeholder="Add a reply" onChange={(e) => setReply(e.target.value)} />
+        <button type="button" className="secondary" disabled={reply.trim() === ''} onClick={() => void onReply(reply.trim()).then((ok) => ok && setReply(''))}>
+          Add Reply
+        </button>
+      </div>
       {screen && (
         <button type="button" className="link" onClick={() => onGo(screen.id)}>
           Read It in {screenLabel(screen, profile)} →
@@ -404,7 +435,8 @@ function DraftCard({ draft, mode, message, onChange, onSave, onCancel }: { draft
           Signed (optional)
           <input value={draft.author} maxLength={LIMITS.author} placeholder="Your name or call sign" onChange={(e) => onChange({ ...draft, author: e.target.value })} />
         </label>
-        {!draft.symbol && <div className="toc-papers" role="radiogroup" aria-label="Paper">
+        {!draft.symbol && draft.asGm && <p className="toc-card-small">The TOC’s notes are yellow, as the app’s own are.</p>}
+        {!draft.symbol && !draft.asGm && <div className="toc-papers" role="radiogroup" aria-label="Paper">
           {OWN_PAPERS.map((paper) => (
             <button
               key={paper}
@@ -476,6 +508,9 @@ export function TocMap({ campaign, profile, mode, focus, onGo }: { campaign: Cam
   const [loose, setLoose] = useState<Point>()
   const [openString, setOpenString] = useState<number>()
   const [showStrings, setShowStrings] = useState(true)
+  // The campaign days the game master archived are shown only when asked for; in Dev mode a day may be archived.
+  const [showArchived, setShowArchived] = useState(false)
+  const [archiveDay, setArchiveDay] = useState('')
   const [undo, setUndo] = useState<Undo[]>([])
   const [probe, setProbe] = useState<MapProbe>()
 
@@ -622,13 +657,21 @@ export function TocMap({ campaign, profile, mode, focus, onGo }: { campaign: Cam
 
   const zoomBy = (factor: number) => setCam((c) => (c ? settle({ k: c.k * factor, x: box.w / 2 - ((box.w / 2 - c.x) / c.k) * c.k * factor, y: box.h / 2 - ((box.h / 2 - c.y) / c.k) * c.k * factor }) : c))
 
+  // A mark dated on a day the game master archived, unless archived days are shown.
+  const hiddenDay = useCallback(
+    (gameTime: string | undefined) => {
+      const day = campaignDay(gameTime, view?.dayOne)?.day
+      return !showArchived && day !== undefined && (view?.archivedDays ?? []).includes(day)
+    },
+    [view, showArchived]
+  )
   // What is on this map and switched on.
   const notes = useMemo(
     () =>
       (view?.notes ?? [])
-        .filter((n) => onWall(n.map) && shown[n.source] && (showOld || !n.old))
+        .filter((n) => onWall(n.map) && shown[n.source] && (showOld || !n.old) && !hiddenDay(n.gameTime))
         .map((n) => (set ? { ...n, pos: shift(n.map, n.pos), ...(n.area ? { area: { sw: shift(n.map, n.area.sw), ne: shift(n.map, n.area.ne) } } : {}) } : n)),
-    [view, onWall, shift, set, shown, showOld]
+    [view, onWall, shift, set, shown, showOld, hiddenDay]
   )
   const sheets = useMemo(() => (view?.sheets ?? []).filter((s) => showOld || !s.old), [view, showOld])
   const drawingSheet = sheets.find((s) => s.id === chosenSheet)?.id ?? (sheets.some((s) => s.id === view?.workingSheet) ? view!.workingSheet : 'standing')
@@ -637,13 +680,13 @@ export function TocMap({ campaign, profile, mode, focus, onGo }: { campaign: Cam
     const known = new Set((view?.sheets ?? []).map((s) => s.id))
     // A line on a sheet that is no longer listed (its mission was abandoned) is finished business too.
     return (view?.strokes ?? [])
-      .filter((s) => onWall(s.map) && (visible.has(s.sheet) || (showOld && !known.has(s.sheet))))
+      .filter((s) => onWall(s.map) && (visible.has(s.sheet) || (showOld && !known.has(s.sheet))) && !hiddenDay(s.gameTime))
       .map((s) => (set ? { ...s, points: s.points.map((p) => shift(s.map, p)) } : s))
-  }, [view, onWall, shift, set, sheets, hiddenSheets, showOld])
+  }, [view, onWall, shift, set, sheets, hiddenSheets, showOld, hiddenDay])
 
   const strings = useMemo(
-    () => (showStrings ? (view?.strings ?? []).filter((s) => onWall(s.map)).map((s) => (set ? { ...s, points: s.points.map((p) => shift(s.map, p)) } : s)) : []),
-    [view, onWall, shift, set, showStrings]
+    () => (showStrings ? (view?.strings ?? []).filter((s) => onWall(s.map) && !hiddenDay(s.gameTime)).map((s) => (set ? { ...s, points: s.points.map((p) => shift(s.map, p)) } : s)) : []),
+    [view, onWall, shift, set, showStrings, hiddenDay]
   )
 
   const note = selected ? view?.notes.find((n) => n.key === selected) : undefined
@@ -693,6 +736,12 @@ export function TocMap({ campaign, profile, mode, focus, onGo }: { campaign: Cam
     setSelected(id !== undefined ? `pin:${id}` : result.notes.find((n) => n.pin && !before.has(n.key))?.key)
   }
 
+  const archive = async (days: number[]) => {
+    const result = await window.rwbm.archiveMapDays(campaign.id, days)
+    say(result)
+    if (result.ok) setView(result)
+  }
+
   const removeNote = async (id: number) => {
     if (!window.confirm('Take this note down? It cannot be put back.')) return
     const result = await window.rwbm.removeMapNote(campaign.id, id)
@@ -726,7 +775,7 @@ export function TocMap({ campaign, profile, mode, focus, onGo }: { campaign: Cam
     const had = new Set((view?.strokes ?? []).map((s) => s.id))
     if (hiddenSheets.includes(drawingSheet)) setHiddenSheets((h) => h.filter((s) => s !== drawingSheet))
     // Shown at once; the stored line takes its place when the call returns.
-    setStrokes([...(view?.strokes ?? []), { id: -Date.now(), map: kept.map, sheet: drawingSheet, pen, points: kept.points, author: loadAuthor(), by: 'player', createdAt: '' }])
+    setStrokes([...(view?.strokes ?? []), { id: -Date.now(), map: kept.map, sheet: drawingSheet, pen, points: kept.points, author: loadAuthor(), by: 'player', createdAt: '', gameTime: '', detail: '' }])
     const result = await window.rwbm.drawOnMap(campaign.id, [{ map: kept.map, sheet: drawingSheet, pen, points: kept.points, author: loadAuthor() }])
     say(result)
     if (!result.ok) return setStrokes((view?.strokes ?? []).filter((s) => s.id > 0))
@@ -911,7 +960,7 @@ export function TocMap({ campaign, profile, mode, focus, onGo }: { campaign: Cam
         if (!at) return
         setSelected(undefined)
         setMessage(undefined)
-        setDraft({ map: at.map, pos: [Math.round(at.pos[0]), Math.round(at.pos[1])], title: '', body: '', author: loadAuthor(), paper: mode === 'dev' ? 'white' : 'pink', asGm: mode === 'dev', ...(tool === 'symbol' ? { symbol: lastSymbol } : {}) })
+        setDraft({ map: at.map, pos: [Math.round(at.pos[0]), Math.round(at.pos[1])], title: '', body: '', author: loadAuthor(), paper: 'lilac', asGm: mode === 'dev', ...(tool === 'symbol' ? { symbol: lastSymbol } : {}) })
       } else if (!draft) {
         setSelected(undefined)
         setOpenString(undefined)
@@ -949,6 +998,8 @@ export function TocMap({ campaign, profile, mode, focus, onGo }: { campaign: Cam
   const count = (source: NoteSource) => view.notes.filter((n) => onWall(n.map) && n.source === source && (showOld || !n.old)).length
   const hint = moving !== undefined ? 'Click the map where the pin should go. Escape to leave it where it is.' : TOOLS.find((t) => t.id === tool)!.hint
   const oldCount = view.notes.filter((n) => onWall(n.map) && n.old).length
+  // The campaign days anything on the map is dated on, newest first.
+  const markDays = [...new Map([...view.notes.map((n) => n.gameTime), ...view.strokes.map((x) => x.gameTime), ...view.strings.map((x) => x.gameTime)].map((t) => campaignDay(t, view.dayOne)).filter((d) => d !== undefined).map((d) => [d!.day, d!])).values()].sort((a, b) => b.day - a.day)
 
   return (
     <div className="toc-map">
@@ -1034,7 +1085,38 @@ export function TocMap({ campaign, profile, mode, focus, onGo }: { campaign: Cam
         <label title="Closed missions, finished taskings and their overlays">
           <input type="checkbox" checked={showOld} onChange={(e) => setShowOld(e.target.checked)} /> Finished business{oldCount > 0 ? ` (${oldCount})` : ''}
         </label>
+        {view.archivedDays.length > 0 && (
+          <label title="The campaign days the game master archived">
+            <input type="checkbox" checked={showArchived} onChange={(e) => setShowArchived(e.target.checked)} /> Archived days ({view.archivedDays.length})
+          </label>
+        )}
       </div>
+      {/* Dev mode: archive a campaign day, so its marks are shown on the map and the team boards only when asked for. */}
+      {mode === 'dev' && markDays.length > 0 && (
+        <div className="toc-filters">
+          <label>
+            Archive a day{' '}
+            <select value={archiveDay} onChange={(e) => setArchiveDay(e.target.value)}>
+              <option value="">Choose a day</option>
+              {markDays
+                .filter((d) => !view.archivedDays.includes(d.day))
+                .map((d) => (
+                  <option key={d.day} value={d.day}>
+                    {d.label}
+                  </option>
+                ))}
+            </select>
+          </label>
+          <button type="button" className="secondary" disabled={archiveDay === ''} onClick={() => void archive([...view.archivedDays, Number(archiveDay)]).then(() => setArchiveDay(''))}>
+            Archive Day
+          </button>
+          {view.archivedDays.map((d) => (
+            <button key={d} type="button" className="secondary" title="Show this day's marks again" onClick={() => void archive(view.archivedDays.filter((x) => x !== d))}>
+              Restore Day {d}
+            </button>
+          ))}
+        </div>
+      )}
 
       {message && <p className="issues error">✗ {message}</p>}
       {view.unplaced > 0 && <p className="muted">{view.unplaced} {view.unplaced === 1 ? 'record names' : 'records name'} a grid but no map, so cannot be pinned. Give each its map where it was written.</p>}
@@ -1188,6 +1270,14 @@ export function TocMap({ campaign, profile, mode, focus, onGo }: { campaign: Cam
               onMove={() => note.pin && setMoving(note.pin.id)}
               onRemove={() => note.pin && void removeNote(note.pin.id)}
               onClose={() => setSelected(undefined)}
+              replies={view.replies.filter((r) => r.target === note.key)}
+              dayOne={view.dayOne}
+              onReply={async (body) => {
+                const result = await window.rwbm.replyOnMap(campaign.id, { target: note.key, body, author: loadAuthor() })
+                say(result)
+                if (result.ok) setView(result)
+                return result.ok
+              }}
             />
           )
         )}

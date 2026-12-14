@@ -142,7 +142,9 @@ export async function settleLive(inbox: InboxSettings, keys: string[], version: 
 // group's channel for receipts (when receipts are on), each shown campaign's name by its key, the site's address, when
 // it was last published, the Discord application's public key, and each paired Discord account's /me line.
 export interface InboxConfig {
-  lookups: Record<string, { name: string; team?: string }>
+  // `as`: the name the holder's marks are signed with in each shown campaign (by its key) where it is not `name`, so the
+  // page knows which marks are theirs and live marks carry the name the published ones will.
+  lookups: Record<string, { name: string; team?: string; as?: Record<string, string> }>
   hook?: string
   campaigns: Record<string, string>
   me: Record<string, string>

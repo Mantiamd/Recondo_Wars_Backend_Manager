@@ -3,6 +3,7 @@ import worker from '../worker/index.js'
 import { TocMapStore } from '../src/main/storage/tocMapStore'
 import type { LiveMark } from '../src/shared/mapMark'
 import { withLive } from '../src/renderer/BoardView'
+import { markEntries, seenKeyOf } from '../src/renderer/BoardMapLog'
 import { inboxRig, MILLER, type InboxRig } from './siteHarness'
 
 // Live marks: a map mark a player sends is on the site for everyone at once, read from the inbox, until a Publish
@@ -49,8 +50,8 @@ describe('live marks', () => {
     // A symbol goes up with only what it is; a colour not on the list is its frame's.
     expect(up[1]!.mark).toMatchObject({ symbol: { frame: 'enemy', unit: 'armor', colour: 'red' } })
     expect(JSON.stringify(up[1]!.mark)).not.toContain('extra')
-    // The sender's name as the inbox knows it, the board it came from; never the code's lookup or the signature.
-    expect(up.every((m) => m.name === 'Miller' && m.team === 1 && m.settled === undefined)).toBe(true)
+    // The name the app signs the sender's marks with in this campaign, the board it came from; never the code's lookup or the signature.
+    expect(up.every((m) => m.name === 'PO2 Miller' && m.team === 1 && m.settled === undefined)).toBe(true)
     expect(JSON.stringify(up)).not.toContain(keys[MILLER]!.lookup)
     expect(JSON.stringify(up)).not.toContain('"sig"')
     expect(await live('nothere')).toEqual([])
@@ -60,11 +61,11 @@ describe('live marks', () => {
     // board does not show is not.
     const shown = withLive(v1, up)
     expect(shown.map.notes.filter((n) => n.key.startsWith('live:'))).toEqual([
-      expect.objectContaining({ title: 'Fresh tracks', who: 'Miller', grid: '04000400', text: 'Heading east', source: 'pinned' }),
+      expect.objectContaining({ title: 'Fresh tracks', who: 'PO2 Miller', grid: '04000400', text: 'Heading east', source: 'pinned' }),
       expect.objectContaining({ title: 'Enemy armor', symbol: { frame: 'enemy', unit: 'armor', colour: 'red' } })
     ])
     expect(shown.map.strokes.length - v1.map.strokes.length).toBe(1)
-    expect(shown.map.strokes.at(-1)).toMatchObject({ pen: 'blue', author: 'Miller' })
+    expect(shown.map.strokes.at(-1)).toMatchObject({ pen: 'blue', author: 'PO2 Miller' })
     expect(shown.map.strings.length - v1.map.strings.length).toBe(1)
 
     // The app takes three in; the fourth it refuses, and that one leaves the site at once.
@@ -88,6 +89,46 @@ describe('live marks', () => {
     expect(withLive(v1, settled).map.notes.filter((n) => n.key.startsWith('live:'))).toHaveLength(2)
     expect(v2.map.notes.some((n) => n.title === 'Fresh tracks')).toBe(true)
     expect(v2.map.notes.find((n) => n.title === 'Enemy armor')?.symbol).toEqual({ frame: 'enemy', unit: 'armor', colour: 'red' })
+    // What was seen while live is still seen once published: "seen" goes by what a mark is, not its key.
+    const seenLive = markEntries(withLive(v1, settled).map).filter((e) => e.player).map(seenKeyOf).sort()
+    const seenPublished = markEntries(v2.map).filter((e) => e.player).map(seenKeyOf).sort()
+    expect(seenLive).toEqual(seenPublished)
+  })
+
+  it('carry the element and day, and show replies, links and a maker’s detail at once, which the app then takes in', async () => {
+    const { keys } = await rig.ready([MILLER])
+    const key = rig.key(id)
+    const v1 = board()
+    const mark = (payload: unknown) => rig.send(keys[MILLER]!, 'map', payload)
+    await mark({ op: 'pin', map: MAP, pos: [4000, 4000], paper: 'pink', title: 'Smoke', body: '', element: 'air', gameTime: v1.gameTime })
+    await mark({ op: 'string', map: MAP, points: [[0, 0], [1000, 0]], element: 'nope' })
+    const up = await live(key)
+    expect(up[0]!.mark).toMatchObject({ paper: 'lilac', element: 'air', gameTime: v1.gameTime })
+    expect(up[1]!.mark).not.toHaveProperty('element')
+    const pinRef = `live:${up[0]!.key}:0`
+    const stringRef = `live:${up[1]!.key}:0`
+    // Sent while both are still live, naming them by their inbox keys.
+    await mark({ op: 'reply', to: pinRef, text: 'Smelled wood smoke.', element: 'ground', gameTime: v1.gameTime })
+    await mark({ op: 'link', a: pinRef, b: stringRef })
+    await mark({ op: 'detail', to: pinRef, text: 'Two columns.' })
+    await mark({ op: 'reply', to: 'not a ref', text: 'x' })
+    const all = await live(key)
+    expect(all.map((m) => m.mark.op)).toEqual(['pin', 'string', 'reply', 'link', 'detail'])
+    const shown = withLive(v1, all)
+    expect(shown.map.notes.find((n) => n.key === pinRef)).toMatchObject({ element: 'air', gameTime: v1.gameTime, text: 'Two columns.' })
+    expect(shown.map.replies).toEqual([expect.objectContaining({ target: pinRef, body: 'Smelled wood smoke.', author: 'PO2 Miller', element: 'ground' })])
+    expect(shown.map.links).toEqual([expect.objectContaining({ a: pinRef, b: stringRef })])
+    // A live reply erased goes at once.
+    const replyKey = all[2]!.key
+    await mark({ op: 'erase', what: 'reply', live: replyKey })
+    expect(withLive(v1, await live(key)).map.replies).toEqual([])
+    // The app takes them in, in the order sent: the reply and link find the marks they were sent about.
+    await rig.h.service.collect()
+    const toc = new TocMapStore(rig.h.campaigns)
+    const pin = toc.pins(id)[0]!
+    expect(pin).toMatchObject({ element: 'air', body: 'Two columns.' })
+    expect(toc.replies(id)).toEqual([])
+    expect(toc.links(id).map((l) => [l.a, l.b])).toEqual([[`pin:${pin.id}`, `string:${toc.strings(id)[0]!.id}`]])
   })
 
   it('are settled again at the next collect when the inbox could not be reached, and stop showing an hour after', async () => {

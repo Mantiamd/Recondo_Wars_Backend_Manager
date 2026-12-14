@@ -9,10 +9,11 @@ import { CampaignStore } from '../src/main/storage/campaignStore'
 import { MapStore } from '../src/main/storage/mapStore'
 import { WorldStore } from '../src/main/storage/worldStore'
 import { tocMapRepo } from '../src/main/tocMap'
+import { campaignDay } from '../src/shared/mapMark'
 import { SCREENS } from '../src/renderer/navigation'
 import { prepareMission, prepareReport } from '../src/shared/briefing'
 import { newInstruction } from '../src/shared/mission'
-import { cleanNewNote, cleanString, cleanStrokes, distanceToLine, LIMITS, missionSheet, NOTE_SOURCES, operationsOf, stringLegs, stringLength, thinLine, tocSheets, type TocMapInfo, type TocMapView } from '../src/shared/tocMap'
+import { cleanNewNote, cleanString, cleanStrokes, distanceToLine, LIMITS, missionSheet, NOTE_SOURCES, operationsOf, OWN_PAPERS, stringLegs, stringLength, thinLine, tocSheets, type TocMapInfo, type TocMapView } from '../src/shared/tocMap'
 import { tocMapApi, type TocMapApi } from '../src/shared/tocMapService'
 
 const MAP = 'rtbf_tien_giang'
@@ -28,7 +29,10 @@ describe('what a person may pin or draw', () => {
     expect(cleanNewNote({ map: MAP, pos: [1, 1], title: '   ' }, maps)).toMatchObject({ problem: expect.stringContaining('Write something') })
     expect(cleanNewNote({ map: MAP, pos: [1, 1], title: 'x'.repeat(LIMITS.title + 1) }, maps)).toMatchObject({ problem: expect.stringContaining('too long') })
     // The papers of the notes the app pins are not a person's to use.
-    expect(cleanNewNote({ map: MAP, pos: [1, 1], title: 'x', paper: 'yellow' }, maps)).toMatchObject({ value: { paper: 'pink' } })
+    expect(cleanNewNote({ map: MAP, pos: [1, 1], title: 'x', paper: 'yellow' }, maps)).toMatchObject({ value: { paper: 'lilac' } })
+    expect(cleanNewNote({ map: MAP, pos: [1, 1], title: 'x', paper: 'pink' }, maps)).toMatchObject({ value: { paper: 'lilac' } })
+    expect(cleanNewNote({ map: MAP, pos: [1, 1], title: 'x', paper: 'tan', element: 'air' }, maps)).toMatchObject({ value: { paper: 'tan', element: 'air' } })
+    expect(cleanNewNote({ map: MAP, pos: [1, 1], title: 'x', element: 'tank' }, maps)).not.toHaveProperty('value.element')
   })
 
   it('takes a map symbol: its own words when no label is written, its frame’s colour when none is given', () => {
@@ -147,11 +151,12 @@ describe('the operations map of a campaign', () => {
     expect(task).toMatchObject({ paper: 'yellow', title: 'River landing', grid: '04520873', pos: [4525, 8735], old: false, who: 'Alfa Platoon: PO2 Miller', what: 'Find and photograph the target: River landing', where: 'Grid 0452 0873, Tien Giang', screen: 'blufor' })
     expect(task.facts).toContainEqual({ label: 'Order', value: 'Patrol order 1' })
 
-    expect(notes.find((n) => n.source === 'intel')).toMatchObject({ paper: 'blue', title: 'Sampans at night', who: 'Agent net, graded B-3', text: 'Three sampans seen unloading.', screen: 'intel-briefer' })
-    expect(notes.find((n) => n.source === 'tasking')).toMatchObject({ paper: 'orange', title: 'Canal junction', what: 'Ambush: Canal junction', text: 'Tax collectors use the junction.', old: false })
-    expect(notes.find((n) => n.source === 'friendly')).toMatchObject({ paper: 'green', title: 'Nha Be', text: 'Home base.' })
-    // Every source of note has a paper of its own.
-    expect(new Set(NOTE_SOURCES.map((s) => s.paper)).size).toBe(NOTE_SOURCES.length)
+    expect(notes.find((n) => n.source === 'intel')).toMatchObject({ paper: 'pink', title: 'Sampans at night', who: 'Agent net, graded B-3', text: 'Three sampans seen unloading.', screen: 'intel-briefer' })
+    expect(notes.find((n) => n.source === 'tasking')).toMatchObject({ paper: 'yellow', title: 'Canal junction', what: 'Ambush: Canal junction', text: 'Tax collectors use the junction.', old: false })
+    expect(notes.find((n) => n.source === 'friendly')).toMatchObject({ paper: 'yellow', title: 'Nha Be', text: 'Home base.' })
+    // The app's notes are yellow (orders) and pink (intel), and no player may choose either.
+    expect(NOTE_SOURCES.filter((s) => s.id !== 'pinned').every((s) => s.paper === 'yellow' || s.paper === 'pink')).toBe(true)
+    expect(OWN_PAPERS.some((p) => p === 'yellow' || p === 'pink')).toBe(false)
   })
 
   it('draws the area of operations the order gives, even for a mission with no task at one grid', async () => {
@@ -186,7 +191,7 @@ describe('the operations map of a campaign', () => {
     const view1 = await view()
     const spots = view1.notes.filter((n) => n.source === 'spot')
     expect(spots.map((n) => [n.grid, n.old, n.stamp])).toEqual([['01250045', false, undefined], ['01300050', true, 'SUPERSEDED']])
-    expect(spots[0]).toMatchObject({ paper: 'tan', who: 'Alfa Platoon', what: 'Probable enemy activity', text: 'S: 6 to 10 men. A: carrying loads east along the north bank.', screen: 'intel', title: 'S: 6 to 10 men. A: carrying loads east along the north bank.' })
+    expect(spots[0]).toMatchObject({ paper: 'pink', who: 'Alfa Platoon', what: 'Probable enemy activity', text: 'S: 6 to 10 men. A: carrying loads east along the north bank.', screen: 'intel', title: 'S: 6 to 10 men. A: carrying loads east along the north bank.' })
     expect(spots[0]!.facts).toEqual([{ label: 'Held as', value: 'Probable' }, { label: 'Grade', value: 'B-2' }])
     // It is about an enemy entity, whose name is not the players' to read.
     const text = JSON.stringify(view1)
@@ -244,7 +249,8 @@ describe('the operations map of a campaign', () => {
     expect(await api.pinMapNote(id, { map: MAP, pos: [2000, 2000], paper: 'white', title: 'Watch this ford', body: '', author: '', asGm: true })).toMatchObject({ ok: true })
     gm = false
     const both = await view()
-    expect(both.notes.find((n) => n.key === 'pin:2')).toMatchObject({ source: 'toc', who: 'The TOC', pin: { by: 'gm' } })
+    expect(both.notes.find((n) => n.key === 'pin:2')).toMatchObject({ source: 'toc', who: 'The TOC', pin: { by: 'gm' }, paper: 'yellow' })
+    expect(both.notes.find((n) => n.key === 'pin:1')).toMatchObject({ paper: 'lilac', gameTime: campaigns.get(id)!.gameTime })
 
     expect(await api.changeMapNote(id, 2, { title: 'Mine now' })).toMatchObject({ ok: false, message: expect.stringContaining('game master') })
     expect(await api.removeMapNote(id, 2)).toMatchObject({ ok: false })
@@ -285,6 +291,28 @@ describe('the operations map of a campaign', () => {
     expect(await api.pullMapString(id, 1)).toMatchObject({ ok: true, strings: [{ id: 2 }] })
     expect(await api.pullMapString(id, 'x' as unknown as number)).toMatchObject({ ok: false })
     expect(await api.stringOnMap('RW_NOPE_XYZ', { map: MAP, points: [[1, 1], [2, 2]] })).toMatchObject({ ok: false })
+  })
+
+  it('dates every mark by its campaign day, keeps replies under marks, and lets only the game master archive a day', async () => {
+    const clock = campaigns.get(id)!.gameTime
+    await api.drawOnMap(id, [{ map: MAP, sheet: 'standing', pen: 'red', points: [[1, 1], [50, 50]] }])
+    const first = await view()
+    expect(first.strokes[0]).toMatchObject({ gameTime: clock, detail: '' })
+    expect(first.dayOne).toBe(clock)
+    expect(campaignDay(clock, first.dayOne)).toEqual({ day: 1, label: expect.stringMatching(/^Day 1 \(\d{1,2} [A-Z]{3} \d{4}\)$/), date: expect.any(String) })
+    expect(campaignDay('1966-02-18T14:20', '1966-02-14T06:00')).toEqual({ day: 5, label: 'Day 5 (18 FEB 1966)', date: '18 FEB 1966' })
+    expect(await api.replyOnMap(id, { target: 'line:1', body: 'Our route in.' })).toMatchObject({ ok: true, replies: [{ target: 'line:1', body: 'Our route in.', by: 'player' }] })
+    expect(await api.replyOnMap(id, { target: 'line:1', body: '  ' })).toMatchObject({ ok: false })
+    expect(await api.replyOnMap(id, { target: 'live:msg:1:0', body: 'x' })).toMatchObject({ ok: false })
+    expect(await api.archiveMapDays(id, [1])).toMatchObject({ ok: false, message: expect.stringContaining('game master') })
+    gm = true
+    expect(await api.replyOnMap(id, { target: 'line:1', body: 'Passed to S-2.' })).toMatchObject({ ok: true, replies: [{}, { author: 'The TOC', by: 'gm' }] })
+    expect(await api.archiveMapDays(id, [2, 1, 2])).toMatchObject({ ok: true, archivedDays: [1, 2] })
+    expect(await api.archiveMapDays(id, [0])).toMatchObject({ ok: false })
+    gm = false
+    // Rubbing a line out takes its replies with it.
+    await api.eraseFromMap(id, [1])
+    expect((await view()).replies).toEqual([])
   })
 
   it('answers for a campaign that is not there without making one', async () => {

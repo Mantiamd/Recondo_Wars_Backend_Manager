@@ -1,9 +1,13 @@
 import { useEffect, useRef, useState, type CSSProperties, type PointerEvent, type ReactNode } from 'react'
 import type { TeamBoard } from '../shared/board'
 import {
+  cleanElement,
+  ELEMENT_LABELS,
   FRAME_COLOURS,
   FRAME_LABELS,
   madeBy,
+  MARK_ELEMENTS,
+  parseLiveRef,
   MARK_COLOURS,
   MARK_FRAMES,
   MARK_LIMITS,
@@ -18,9 +22,13 @@ import {
   type ErasedKind,
   type LiveMark,
   type MapMark,
+  type MarkElement,
   type MarkPoint,
-  type MarkSymbol
+  type MarkSymbol,
+  type Stamp
 } from '../shared/mapMark'
+import type { MapLink, MapReply } from '../shared/tocMap'
+import { dayOfEntry, groupColour, GROUPS, lineMarkKey, MapLog, MarkDetail, markEntries, readSeen, replyCounts, seenKeyOf, stringMarkKey, writeSeen, type MarkGroup, type Seen } from './BoardMapLog'
 import { fromSet, setsIn, tileOffset } from '../shared/mapSets'
 import { mapSheet, setSheet } from './mapImages'
 import { SymbolIcon } from './MapSymbol'
@@ -79,14 +87,14 @@ const count = (n: number, one: string) => `${n} ${n === 1 ? one : `${one}s`}`
 
 // Everything waiting, as the marks to send: each note and each string on its own, and the lines of one map and
 // overlay together, split so that no mark is too big for the inbox.
-export function marksOf(notes: DraftNote[], lines: DraftLine[], strings: DraftString[]): MapMark[] {
-  const marks: MapMark[] = notes.map((n) => ({ op: 'pin', map: n.map, pos: round(n.pos), paper: n.paper, title: n.title, body: n.body, ...(n.symbol ? { symbol: n.symbol } : {}) }))
+export function marksOf(notes: DraftNote[], lines: DraftLine[], strings: DraftString[], stamp: Stamp = {}): MapMark[] {
+  const marks: MapMark[] = notes.map((n) => ({ op: 'pin', map: n.map, pos: round(n.pos), paper: n.paper, title: n.title, body: n.body, ...(n.symbol ? { symbol: n.symbol } : {}), ...stamp }))
   const groups = new Map<string, DraftLine[]>()
   for (const l of lines) groups.set(`${l.map}|${l.sheet}`, [...(groups.get(`${l.map}|${l.sheet}`) ?? []), l])
   for (const group of groups.values()) {
     let batch: { pen: string; points: MarkPoint[] }[] = []
     const flush = () => {
-      if (batch.length > 0) marks.push({ op: 'lines', map: group[0]!.map, sheet: group[0]!.sheet, strokes: batch })
+      if (batch.length > 0) marks.push({ op: 'lines', map: group[0]!.map, sheet: group[0]!.sheet, strokes: batch, ...stamp })
       batch = []
     }
     for (const l of group) {
@@ -96,7 +104,7 @@ export function marksOf(notes: DraftNote[], lines: DraftLine[], strings: DraftSt
     }
     flush()
   }
-  for (const str of strings) marks.push({ op: 'string', map: str.map, points: str.points.map(round) })
+  for (const str of strings) marks.push({ op: 'string', map: str.map, points: str.points.map(round), ...stamp })
   return marks
 }
 // The most a mark may weigh when sent, under the inbox's limit with room for the signature.
@@ -151,12 +159,14 @@ const spacedGrid = (grid: string) => (/^\d{8}$/.test(grid) ? `${grid.slice(0, 4)
 
 // A paper note hanging from its push pin, as on the in-app map (the toc-note styles). It is drawn at screen size
 // whatever the zoom: the wrapper sits at the grid and undoes the map's zoom.
-function PaperNote({ at, zoom, size, paper, tilt, className, title, children, onClick }: {
+function PaperNote({ at, zoom, size, paper, tilt, className, title, children, onClick, pin }: {
   at: { left: string; top: string }
   zoom: number
   size: number
   paper: string
   tilt: number
+  // Who placed it, as the push pin's colour: an element, the TOC, or not said.
+  pin?: MarkGroup
   className?: string
   title: string
   children: ReactNode
@@ -167,7 +177,7 @@ function PaperNote({ at, zoom, size, paper, tilt, className, title, children, on
   return (
     <div style={wrap}>
       <button type="button" className={['toc-note', `paper-${paper}`, className].filter(Boolean).join(' ')} style={style} title={title} onClick={onClick}>
-        <span className="toc-pin" />
+        <span className={`toc-pin${pin ? ` pin-${pin}` : ''}`} />
         {children}
       </button>
     </div>
@@ -175,7 +185,7 @@ function PaperNote({ at, zoom, size, paper, tilt, className, title, children, on
 }
 
 // A map symbol standing at its point, with its label beneath: drawn at screen size whatever the zoom, like a note.
-function SymbolMarker({ at, zoom, size, symbol, label, className, title, onClick }: {
+function SymbolMarker({ at, zoom, size, symbol, label, className, title, onClick, pin }: {
   at: { left: string; top: string }
   zoom: number
   size: number
@@ -184,6 +194,7 @@ function SymbolMarker({ at, zoom, size, symbol, label, className, title, onClick
   className?: string
   title: string
   onClick?: () => void
+  pin?: MarkGroup
 }) {
   const wrap = { position: 'absolute', ...at, width: 0, height: 0, transformOrigin: '0 0', transform: `scale(${1 / zoom})` } as CSSProperties
   // The label is left off when it only repeats what the symbol shows.
@@ -192,6 +203,7 @@ function SymbolMarker({ at, zoom, size, symbol, label, className, title, onClick
     <div style={wrap}>
       <button type="button" className={['map-symbol', className].filter(Boolean).join(' ')} style={{ position: 'absolute', left: -size / 2, top: -size / 2, width: size }} title={title} onClick={onClick}>
         <SymbolIcon symbol={symbol} size={size} />
+        {pin && <span className="map-symbol-pin" style={{ background: groupColour(pin) }} />}
         {own && <span className="map-symbol-label">{label}</span>}
       </button>
     </div>
@@ -215,11 +227,10 @@ const legsOf = (points: MarkPoint[]) => points.slice(1).map((to, i) => ({ from: 
 
 // The board with the live marks drawn in (main.tsx reads them from the inbox): every mark not yet carried by the site
 // this page holds. Notes and strings show on every board, as published ones do; lines only on an overlay this board
-// shows. Live marks have no stored id, so they take negative ones and carry their inbox key. A live erase takes its
-// mark off at once, whether that mark is on the board or still live itself.
-// A string's key on the map: a live one by its inbox key, since live ids are renumbered as marks settle.
-const stringKey = (s: { id: number; live?: { key: string; index: number } }) => (s.live ? `l${s.live.key}:${s.live.index}` : `s${s.id}`)
-
+// shows. Live marks have no stored id, so they take negative ones and carry their inbox key; their key on the map is
+// "live:<inbox key>:<index>", which a reply or link sent while they are live names them by. A live erase takes its
+// mark off at once, whether that mark is on the board or still live itself. Replies and links show at once too, and
+// a detail once its mark's maker wrote it.
 export function withLive(board: TeamBoard, live: LiveMark[]): TeamBoard {
   const shown = live.filter((m) => m.settled === undefined || board.version < m.settled)
   if (shown.length === 0) return board
@@ -228,6 +239,9 @@ export function withLive(board: TeamBoard, live: LiveMark[]): TeamBoard {
   const notes = [...board.map.notes]
   const strokes = [...board.map.strokes]
   const strings = [...board.map.strings]
+  const replies: MapReply[] = [...(board.map.replies ?? [])]
+  const links: MapLink[] = [...(board.map.links ?? [])]
+  const details: { to: string; text: string; name: string }[] = []
   let id = -1
   const erased: Extract<MapMark, { op: 'erase' }>[] = []
   for (const { key, name, sentAt, mark } of shown) {
@@ -235,11 +249,25 @@ export function withLive(board: TeamBoard, live: LiveMark[]): TeamBoard {
       erased.push(mark)
       continue
     }
+    const element = cleanElement((mark as Stamp).element)
+    const stamp = { ...(element ? { element } : {}), gameTime: (mark as Stamp).gameTime ?? '' }
+    if (mark.op === 'reply') {
+      replies.push({ id: id--, target: mark.to, body: mark.text, author: name, by: 'player', ...stamp, createdAt: sentAt, live: { key } })
+      continue
+    }
+    if (mark.op === 'link') {
+      links.push({ id: id--, a: mark.a, b: mark.b, author: name, by: 'player', createdAt: sentAt, live: { key } })
+      continue
+    }
+    if (mark.op === 'detail') {
+      details.push({ to: mark.to, text: mark.text, name })
+      continue
+    }
     if (!board.map.maps.some((m) => m.worldName === mark.map)) continue
     if (mark.op === 'pin') {
       const grid = gridText(mark.pos).replace(' ', '')
       notes.push({
-        key: `live:${key}`,
+        key: `live:${key}:0`,
         source: 'pinned',
         map: mark.map,
         grid,
@@ -247,6 +275,8 @@ export function withLive(board: TeamBoard, live: LiveMark[]): TeamBoard {
         paper: mark.paper as TeamBoard['map']['notes'][number]['paper'],
         title: mark.title,
         ...(mark.symbol ? { symbol: mark.symbol } : {}),
+        ...(element ? { element } : {}),
+        ...(stamp.gameTime ? { gameTime: stamp.gameTime } : {}),
         old: false,
         who: name,
         what: mark.title,
@@ -258,23 +288,43 @@ export function withLive(board: TeamBoard, live: LiveMark[]): TeamBoard {
     } else if (mark.op === 'lines') {
       if (!sheets.has(mark.sheet)) continue
       mark.strokes.forEach((s, index) =>
-        strokes.push({ id: id--, map: mark.map, sheet: mark.sheet, pen: s.pen as TeamBoard['map']['strokes'][number]['pen'], points: s.points, author: name, by: 'player', createdAt: sentAt, live: { key, index } })
+        strokes.push({ id: id--, map: mark.map, sheet: mark.sheet, pen: s.pen as TeamBoard['map']['strokes'][number]['pen'], points: s.points, author: name, by: 'player', createdAt: sentAt, ...stamp, detail: '', live: { key, index } })
       )
     } else if (mark.op === 'string') {
-      strings.push({ id: id--, map: mark.map, points: mark.points, author: name, by: 'player', createdAt: sentAt, live: { key, index: 0 } })
+      strings.push({ id: id--, map: mark.map, points: mark.points, author: name, by: 'player', createdAt: sentAt, ...stamp, detail: '', live: { key, index: 0 } })
     }
   }
   const hit = (e: (typeof erased)[number], stored: number | undefined, live: { key: string; index: number } | undefined) =>
     e.id !== undefined ? stored === e.id && live === undefined : live !== undefined && live.key === e.live && live.index === (e.index ?? 0)
   const gone = (what: ErasedKind, stored: number | undefined, live: { key: string; index: number } | undefined) => erased.some((e) => e.what === what && hit(e, stored, live))
+  // A detail shows at once only on a mark its sender made.
+  const detailFor = (key: string, author: string | undefined) => details.filter((d) => d.to === key && author !== undefined && d.name === author).at(-1)?.text
+  const liveOf = (key: string) => (key.startsWith('live:') ? parseLiveRef(key) : undefined)
   return {
     ...board,
     map: {
       ...board.map,
       // Only a player's mark: an erase naming one of the TOC's is the app's to refuse, and never hides it meanwhile.
-      notes: notes.filter((n) => !(pinErase(n) && gone('pin', n.pin?.id, n.key.startsWith('live:') ? { key: n.key.slice(5), index: 0 } : undefined))),
-      strokes: strokes.filter((s) => !(drawnErase('line', s) && gone('line', s.id, s.live))),
-      strings: strings.filter((s) => !(drawnErase('string', s) && gone('string', s.id, s.live)))
+      notes: notes
+        .filter((n) => !(pinErase(n) && gone('pin', n.pin?.id, liveOf(n.key))))
+        .map((n) => {
+          const text = n.source === 'pinned' ? detailFor(n.key, n.key.startsWith('live:') ? n.who : n.pin?.author) : undefined
+          return text === undefined ? n : { ...n, text, ...(n.pin ? { pin: { ...n.pin, body: text } } : {}) }
+        }),
+      strokes: strokes
+        .filter((s) => !(drawnErase('line', s) && gone('line', s.id, s.live)))
+        .map((s) => {
+          const text = s.by === 'player' ? detailFor(lineMarkKey(s), s.author) : undefined
+          return text === undefined ? s : { ...s, detail: text }
+        }),
+      strings: strings
+        .filter((s) => !(drawnErase('string', s) && gone('string', s.id, s.live)))
+        .map((s) => {
+          const text = s.by === 'player' ? detailFor(stringMarkKey(s), s.author) : undefined
+          return text === undefined ? s : { ...s, detail: text }
+        }),
+      replies: replies.filter((r) => !(r.by === 'player' && gone('reply', r.id > 0 ? r.id : undefined, r.live ? { key: r.live.key, index: 0 } : undefined))),
+      links: links.filter((l) => !(l.by === 'player' && gone('link', l.id > 0 ? l.id : undefined, l.live ? { key: l.live.key, index: 0 } : undefined)))
     }
   }
 }
@@ -282,12 +332,25 @@ export function withLive(board: TeamBoard, live: LiveMark[]): TeamBoard {
 // What erasing a mark sends, or undefined when it may not be erased from the site: only a player's note, line or
 // string, never the TOC's or a note the app pins itself. A board from before `by` was kept on lines counts them the
 // TOC's until it is published again.
-const pinErase = (n: TeamBoard['map']['notes'][number]): MapMark | undefined =>
-  n.key.startsWith('live:') ? { op: 'erase', what: 'pin', live: n.key.slice(5) } : n.pin && n.pin.by === 'player' ? { op: 'erase', what: 'pin', id: n.pin.id } : undefined
+const pinErase = (n: TeamBoard['map']['notes'][number]): MapMark | undefined => {
+  const live = n.key.startsWith('live:') ? parseLiveRef(n.key) : undefined
+  return live ? { op: 'erase', what: 'pin', live: live.key } : n.pin && n.pin.by === 'player' ? { op: 'erase', what: 'pin', id: n.pin.id } : undefined
+}
 const drawnErase = (what: 'line' | 'string', s: { id: number; by?: string; live?: { key: string; index: number } }): MapMark | undefined =>
   s.live ? { op: 'erase', what, live: s.live.key, index: s.live.index } : s.by === 'player' && s.id > 0 ? { op: 'erase', what, id: s.id } : undefined
 
-function BoardMap({ board, onMark, liveOn }: { board: TeamBoard; onMark?: SendMark; liveOn: boolean }) {
+// The element this browser places as: Ground, Air or Boat, chosen on the page and kept in the browser (the user,
+// 13 December 2026: never taken from Task Organization, since people change places right before a mission).
+const ELEMENT_KEY = 'rwbm-element'
+const readElement = (): MarkElement | undefined => {
+  try {
+    return cleanElement(localStorage.getItem(ELEMENT_KEY))
+  } catch {
+    return undefined
+  }
+}
+
+function BoardMap({ board, onMark, liveOn, me }: { board: TeamBoard; onMark?: SendMark; liveOn: boolean; me?: string }) {
   const shows = liveOn ? 'What you send is on the map for everyone at once.' : 'What you send shows on the board once the Game Master’s app has taken it in and published.'
   // A map set the campaign has two or more maps of (mapSets.ts) is offered whole, joined into one sheet, first.
   const sets = setsIn(board.map.maps.map((m) => m.worldName))
@@ -316,6 +379,27 @@ function BoardMap({ board, onMark, liveOn }: { board: TeamBoard; onMark?: SendMa
   // Who drew the line last tapped in Look, shown where it was tapped (a phone has no hover).
   const [lineTag, setLineTag] = useState<{ at: MarkPoint; text: string; stroke: TeamBoard['map']['strokes'][number] }>()
   const [erasing, setErasing] = useState(false)
+  const [element, setElementState] = useState<MarkElement | undefined>(readElement)
+  // Set when a tool was chosen before the element: the element row is marked until one is chosen.
+  const [gateWarn, setGateWarn] = useState(false)
+  const chooseElement = (e: MarkElement) => {
+    setElementState(e)
+    setGateWarn(false)
+    try {
+      localStorage.setItem(ELEMENT_KEY, e)
+    } catch {
+      // Kept for this visit only.
+    }
+    setMarkMessage(undefined)
+  }
+  // The Map Log's choices, which the map follows too: whose marks, which day, and the days the game master archived.
+  const [groups, setGroups] = useState<Set<MarkGroup>>(new Set(GROUPS.map((g) => g.id)))
+  const [dayShown, setDayShown] = useState<number | 'all'>('all')
+  const [showArchived, setShowArchived] = useState(false)
+  const [logShown, setLogShown] = useState(true)
+  // The mark a link is being made from: the next mark opened is linked to it.
+  const [linking, setLinking] = useState<string>()
+  const [seen, setSeen] = useState<Seen | undefined>(() => readSeen(board))
   const frameRef = useRef<HTMLDivElement>(null)
   const sheetRef = useRef<HTMLDivElement>(null)
   const fingers = useRef(new Map<number, { x: number; y: number }>())
@@ -340,6 +424,31 @@ function BoardMap({ board, onMark, liveOn }: { board: TeamBoard; onMark?: SendMa
     setView({ zoom: 1, x: 0, y: 0 })
     setLineTag(undefined)
   }, [mapName])
+  // A board opened here for the first time counts as all seen.
+  const counts = replyCounts(board.map.replies ?? [])
+  const allEntries = markEntries(board.map)
+  // "Seen" is kept by what each mark is (seenKeyOf), so one seen live is still seen once it is published.
+  const seenKey = (key: string) => {
+    const e = allEntries.find((x) => x.key === key)
+    return e ? seenKeyOf(e) : key
+  }
+  const seenNow = (): Seen => ({ keys: allEntries.map(seenKeyOf), replies: Object.fromEntries(allEntries.map((e) => [seenKeyOf(e), counts[e.key] ?? 0])) })
+  // Each team's board has its own; a board opened here for the first time counts as all seen.
+  useEffect(() => {
+    const kept = readSeen(board)
+    if (kept) return setSeen(kept)
+    const first = seenNow()
+    writeSeen(board, first)
+    setSeen(first)
+  }, [board.team.id, board.site])
+  const markSeen = (key: string) => {
+    const base = seen ?? seenNow()
+    const sk = seenKey(key)
+    if (base.keys.includes(sk) && (base.replies[sk] ?? 0) >= (counts[key] ?? 0)) return
+    const next = { keys: [...base.keys.filter((k) => k !== sk), sk], replies: { ...base.replies, [sk]: counts[key] ?? 0 } }
+    writeSeen(board, next)
+    setSeen(next)
+  }
   // What is shown: one map, or a map set's maps joined into one sheet. Everything is drawn in the shown sheet's
   // metres (on a set, each map's own metres moved by where that map lies in it); what the player adds is kept on
   // the map it lies on, in that map's metres, as the app keeps it.
@@ -393,12 +502,71 @@ function BoardMap({ board, onMark, liveOn }: { board: TeamBoard; onMark?: SendMa
     const clamp = (n: number, most: number) => Math.min(most, Math.max(0, n))
     return [clamp(((u - frame.left) / (frame.right - frame.left)) * W, W), clamp((1 - (v - frame.top) / (frame.bottom - frame.top)) * H, H)]
   }
+  // What the choices let through: on this wall, not finished business unless asked, of the elements chosen, on the
+  // day chosen, and not on a day archived unless asked.
+  const dayOne = board.map.dayOne
+  const archived = new Set(board.map.archivedDays ?? [])
+  const entries = allEntries.filter((e) => {
+    if (!onWall(e.map) || (e.old && !showOld) || !groups.has(e.group)) return false
+    const d = dayOfEntry(e, dayOne)?.day
+    if (dayShown !== 'all' && d !== dayShown) return false
+    return d === undefined || !archived.has(d) || showArchived
+  })
+  const visible = new Set(entries.map((e) => e.key))
+  const isNew = (key: string) => {
+    if (!seen) return false
+    const e = allEntries.find((x) => x.key === key)
+    if (e && me !== undefined && e.author === me) return false
+    const sk = seenKey(key)
+    return !seen.keys.includes(sk) || (counts[key] ?? 0) > (seen.replies[sk] ?? 0)
+  }
+  const newCount = entries.filter((e) => isNew(e.key)).length
+  const days = [...new Set(allEntries.filter((e) => onWall(e.map)).map((e) => dayOfEntry(e, dayOne)?.day).filter((d): d is number => d !== undefined))].sort((a, b) => b - a)
+  const entry = allEntries.find((e) => e.key === open)
+  const dayLabels = new Map(allEntries.map((e) => dayOfEntry(e, dayOne)).filter((d) => d !== undefined).map((d) => [d!.day, d!.label]))
+  // What erasing a mark sends, when a player may erase it from the site.
+  const eraseOf = (e: NonNullable<typeof entry>): MapMark | undefined => (e.note ? pinErase(e.note) : e.stroke ? drawnErase('line', e.stroke) : e.string ? drawnErase('string', e.string) : undefined)
   const notes = board.map.notes
-    .filter((n) => onWall(n.map) && (showOld || !n.old))
+    .filter((n) => visible.has(n.key))
     .map((n) => (set ? { ...n, pos: shift(n.map, n.pos as MarkPoint), ...(n.area ? { area: { sw: shift(n.map, n.area.sw as MarkPoint), ne: shift(n.map, n.area.ne as MarkPoint) } } : {}) } : n))
-  const note = board.map.notes.find((n) => n.key === open)
+  const strokesShown = board.map.strokes.filter((s) => visible.has(lineMarkKey(s)))
+  const stringsShown = board.map.strings.filter((s) => visible.has(stringMarkKey(s)))
+  // Opening a mark, from the map or the Map Log. While a link is being made, the mark opened is linked to the first.
+  const openMark = (key: string | undefined) => {
+    if (key && linking && key !== linking && onMark) {
+      void sendOne({ op: 'link', a: linking, b: key })
+      setLinking(undefined)
+    }
+    setOpen(key)
+    if (key) markSeen(key)
+  }
+  // Sends a mark that is not a drawing (a detail, a reply, a link, an erase of either), with this browser's element and
+  // the board's clock on a reply.
+  const sendOne = async (mark: MapMark, done?: () => void) => {
+    if (!onMark || erasing) return
+    setErasing(true)
+    const result = await onMark(mark.op === 'reply' ? { ...mark, ...(element ? { element } : {}), gameTime: board.gameTime } : mark)
+    setErasing(false)
+    setMarkMessage(result.ok ? { ok: true, text: liveOn ? 'Sent. It shows for everyone now.' : 'Sent. It shows once the Game Master’s app has taken it in and published.' } : { ok: false, text: result.message })
+    if (result.ok) done?.()
+  }
+  // Show on Map: zoomed in on the mark, centred in the frame.
+  const showOnMap = (e: { map: string; pos: MarkPoint }) => {
+    if (!onWall(e.map)) {
+      const setOf = sets.find((x) => x.set.tiles.some((t) => t.map.toLowerCase() === e.map.toLowerCase()))
+      setMapName(setOf ? `set:${setOf.set.id}` : e.map)
+      return
+    }
+    const box = sizeOf()
+    const [x, y] = shift(e.map, e.pos)
+    const zoom = 3
+    setView(clampView({ zoom, x: box.w / 2 - fx(x) * box.w * zoom, y: box.h / 2 - fy(y) * box.h * zoom }, box))
+    frameRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' })
+  }
 
   const choose = (next: Tool) => {
+    // Every mark says who placed it: the element comes first.
+    if (next !== 'look' && !element) return setGateWarn(true)
     setTool(next)
     setMarkMessage(undefined)
   }
@@ -480,7 +648,8 @@ function BoardMap({ board, onMark, liveOn }: { board: TeamBoard; onMark?: SendMa
       const at = metresAt(e)
       const box = sheetRef.current!.getBoundingClientRect()
       const reach = (12 * W) / (box.width * (frame.right - frame.left))
-      const hit = board.map.strokes.filter((s) => onWall(s.map)).find((s) => offLine((s.points as MarkPoint[]).map((p) => shift(s.map, p)), at) <= reach)
+      const hit = strokesShown.filter((s) => onWall(s.map)).find((s) => offLine((s.points as MarkPoint[]).map((p) => shift(s.map, p)), at) <= reach)
+      if (hit) openMark(lineMarkKey(hit))
       return setLineTag(hit ? { at, text: madeBy('Drawn', hit.author ?? ''), stroke: hit } : undefined)
     }
     if (!onMark || !tapped) return
@@ -494,7 +663,6 @@ function BoardMap({ board, onMark, liveOn }: { board: TeamBoard; onMark?: SendMa
     } else if (tool === 'string' && pins.length < MARK_LIMITS.stringPins) setPins([...pins, at])
   }
   // Erasing, from Look: asked first, since it goes for everyone. What the page sends is checked again by the app.
-  const openString = openTag ? board.map.strings.find((s) => stringKey(s) === openTag) : undefined
   const erase = async (mark: MapMark | undefined, noun: string, done: () => void) => {
     if (!onMark || !mark || erasing) return
     if (!window.confirm(`Erase this ${noun} from the map? It goes for everyone.`)) return
@@ -522,7 +690,7 @@ function BoardMap({ board, onMark, liveOn }: { board: TeamBoard; onMark?: SendMa
   const at = ([x, y]: MarkPoint) => ({ left: `${fx(x) * 100}%`, top: `${fy(y) * 100}%` })
   // The strings on this map: those up on the board, those waiting to be sent, and the one being run now.
   const shownStrings: { key: string; points: MarkPoint[]; draft: boolean; by?: string }[] = [
-    ...board.map.strings.filter((str) => onWall(str.map)).map((str) => ({ key: stringKey(str), points: (str.points as MarkPoint[]).map((p) => shift(str.map, p)), draft: false, by: madeBy('Run', str.author ?? '') })),
+    ...stringsShown.filter((str) => onWall(str.map)).map((str) => ({ key: stringMarkKey(str), points: (str.points as MarkPoint[]).map((p) => shift(str.map, p)), draft: false, by: madeBy('Run', str.author ?? ''), group: str.by === 'gm' ? ('toc' as const) : (str.element ?? ('unsaid' as const)) })),
     ...strings.flatMap((str, i) => (onWall(str.map) ? [{ key: `d${i}`, points: str.points.map((p) => shift(str.map, p)), draft: true }] : [])),
     ...(pins.length > 0 ? [{ key: 'hand', points: pins, draft: true }] : [])
   ]
@@ -562,7 +730,7 @@ function BoardMap({ board, onMark, liveOn }: { board: TeamBoard; onMark?: SendMa
     const notesLeft = [...draftNotes]
     const linesLeft = [...lines]
     const stringsLeft = [...allStrings]
-    const marks = marksOf(notesLeft, linesLeft, stringsLeft)
+    const marks = marksOf(notesLeft, linesLeft, stringsLeft, { ...(element ? { element } : {}), gameTime: board.gameTime })
     setSending(true)
     setMarkMessage(undefined)
     let sent = 0
@@ -597,6 +765,17 @@ function BoardMap({ board, onMark, liveOn }: { board: TeamBoard; onMark?: SendMa
   return (
     <section className="panel">
       <h2>Operations Map</h2>
+      {onMark && (
+        <div className={`button-row element-row${gateWarn ? ' warn' : ''}`}>
+          <span>Placing as</span>
+          {MARK_ELEMENTS.map((e) => (
+            <button key={e} className={['element-choice', `element-${e}`, element === e ? 'chosen' : 'secondary'].join(' ')} aria-pressed={element === e} onClick={() => chooseElement(e)}>
+              <span className="element-dot" /> {ELEMENT_LABELS[e]}
+            </button>
+          ))}
+          {!element && <span className={gateWarn ? 'error-text' : 'muted'}>{gateWarn ? 'Choose Ground, Air or Boat first: every mark shows who placed it.' : 'Choose which you are with, today. It goes on every mark you place.'}</span>}
+        </div>
+      )}
       {onMark && (
         <div className="button-row">
           {TOOLS.map((t) => (
@@ -679,34 +858,70 @@ function BoardMap({ board, onMark, liveOn }: { board: TeamBoard; onMark?: SendMa
           <input type="checkbox" checked={showOld} onChange={(e) => setShowOld(e.target.checked)} /> Show finished business
         </label>
       </div>
-      {/* A player's note opened, line tapped or string opened: signed in, it may be erased. Above the map, to be in reach on a phone. */}
-      {onMark && lineTag && drawnErase('line', lineTag.stroke) && (
-        <div className="button-row">
-          <span>{lineTag.text}.</span>
-          <button className="danger" disabled={erasing} onClick={() => void erase(drawnErase('line', lineTag.stroke), 'line', () => setLineTag(undefined))}>
-            Erase Line
-          </button>
-          <button className="secondary" onClick={() => setLineTag(undefined)}>
-            Close
-          </button>
-        </div>
+      {/* Which marks: who placed them, which day, and the days the game master archived. The map and the Map Log follow. */}
+      <div className="button-row map-filters">
+        {GROUPS.map((g) => (
+          <label key={g.id} className="map-filter">
+            <input type="checkbox" checked={groups.has(g.id)} onChange={(e) => setGroups(new Set(e.target.checked ? [...groups, g.id] : [...groups].filter((x) => x !== g.id)))} />
+            <span className="element-dot" style={{ background: groupColour(g.id) }} /> {g.label}
+          </label>
+        ))}
+        <label>
+          Day{' '}
+          <select value={String(dayShown)} onChange={(e) => setDayShown(e.target.value === 'all' ? 'all' : Number(e.target.value))}>
+            <option value="all">Every day</option>
+            {days.map((d) => (
+              <option key={d} value={d}>
+                {dayLabels.get(d) ?? `Day ${d}`}
+                {archived.has(d) ? ' (archived)' : ''}
+              </option>
+            ))}
+          </select>
+        </label>
+        {archived.size > 0 && (
+          <label>
+            <input type="checkbox" checked={showArchived} onChange={(e) => setShowArchived(e.target.checked)} /> Show archived days
+          </label>
+        )}
+        <button className="secondary" onClick={() => setLogShown(!logShown)}>
+          {logShown ? 'Hide Map Log' : `Map Log${newCount > 0 ? ` (${newCount} new)` : ''}`}
+        </button>
+      </div>
+      {/* The mark opened, above the map to be in reach on a phone: who, when, its detail, links and replies. */}
+      {entry && (
+        <MarkDetail
+          key={entry.key}
+          entry={entry}
+          entries={allEntries}
+          replies={(board.map.replies ?? []).filter((r) => r.target === entry.key)}
+          links={(board.map.links ?? []).flatMap((l) => (l.a === entry.key ? [{ id: l.id, other: l.b, by: l.by, ...(l.live ? { live: l.live } : {}) }] : l.b === entry.key ? [{ id: l.id, other: l.a, by: l.by, ...(l.live ? { live: l.live } : {}) }] : []))}
+          dayOne={dayOne}
+          me={me}
+          signedIn={!!onMark}
+          element={element}
+          busy={erasing}
+          send={(mark, done) => void sendOne(mark, done)}
+          onOpen={(key) => openMark(key)}
+          onShow={() => showOnMap(entry)}
+          {...(onMark && eraseOf(entry) ? { onErase: () => void erase(eraseOf(entry), entry.kind === 'line' ? 'line' : entry.kind === 'string' ? 'string' : entry.kind === 'symbol' ? 'symbol' : 'note', () => { setOpen(undefined); setLineTag(undefined); setOpenTag(undefined) }) } : {})}
+          onLink={() => setLinking(linking ? undefined : entry.key)}
+          linking={linking === entry.key}
+          onClose={() => {
+            setOpen(undefined)
+            setLinking(undefined)
+            setLineTag(undefined)
+          }}
+        />
       )}
-      {onMark && openString && drawnErase('string', openString) && (
-        <div className="button-row">
-          <span>{madeBy('Run', openString.author ?? '')}.</span>
-          <button className="danger" disabled={erasing} onClick={() => void erase(drawnErase('string', openString), 'string', () => setOpenTag(undefined))}>
-            Erase String
+      {linking && linking !== open && (
+        <p className="muted">
+          Linking: open the mark to tie it to.{' '}
+          <button className="link" onClick={() => setLinking(undefined)}>
+            Cancel
           </button>
-        </div>
+        </p>
       )}
-      {onMark && note && pinErase(note) && (
-        <div className="button-row">
-          <span>{note.title}.</span>
-          <button className="danger" disabled={erasing} onClick={() => void erase(pinErase(note), note.symbol ? 'symbol' : 'note', () => setOpen(undefined))}>
-            {note.symbol ? 'Erase Symbol' : 'Erase Note'}
-          </button>
-        </div>
-      )}
+      <div className="board-map-row">
       <div
         ref={frameRef}
         onPointerDown={down}
@@ -728,16 +943,23 @@ function BoardMap({ board, onMark, liveOn }: { board: TeamBoard; onMark?: SendMa
         <div ref={sheetRef} style={{ position: 'absolute', inset: 0, transformOrigin: '0 0', transform: `translate(${view.x}px, ${view.y}px) scale(${view.zoom})` }}>
         {sheet && <img draggable={false} src={sheet.src} alt={`Map sheet of ${label}`} style={{ position: 'absolute', inset: 0, width: '100%', height: '100%' }} />}
         <svg viewBox="0 0 1 1" preserveAspectRatio="none" style={{ position: 'absolute', inset: 0, width: '100%', height: '100%' }}>
-          {board.map.strokes
+          {strokesShown
             .filter((s) => onWall(s.map))
             .map((s) => (
-              <polyline key={s.id} points={line((s.points as MarkPoint[]).map((p) => shift(s.map, p)))} fill="none" stroke={PEN_COLOURS[s.pen] ?? '#000'} strokeWidth={2} vectorEffect="non-scaling-stroke" />
+              <polyline key={lineMarkKey(s)} points={line((s.points as MarkPoint[]).map((p) => shift(s.map, p)))} fill="none" stroke={PEN_COLOURS[s.pen] ?? '#000'} strokeWidth={2} vectorEffect="non-scaling-stroke" />
             ))}
           {/* A wide invisible band along each line: resting the pointer on it says who drew it. */}
-          {board.map.strokes
+          {/* A dot at the start of each line in its maker's colour. */}
+          {strokesShown
+            .filter((s) => onWall(s.map) && s.points.length > 0)
+            .map((s) => {
+              const [x, y] = shift(s.map, s.points[0] as MarkPoint)
+              return <circle key={`start${lineMarkKey(s)}`} cx={fx(x)} cy={fy(y)} r={0.0035 / view.zoom} fill={groupColour(s.by === 'gm' ? 'toc' : (s.element ?? 'unsaid'))} stroke="#fff" strokeWidth={1} vectorEffect="non-scaling-stroke" />
+            })}
+          {strokesShown
             .filter((s) => onWall(s.map))
             .map((s) => (
-              <polyline key={`hit${s.id}`} points={line((s.points as MarkPoint[]).map((p) => shift(s.map, p)))} fill="none" stroke="transparent" strokeWidth={12} vectorEffect="non-scaling-stroke" pointerEvents="stroke">
+              <polyline key={`hit${lineMarkKey(s)}`} points={line((s.points as MarkPoint[]).map((p) => shift(s.map, p)))} fill="none" stroke="transparent" strokeWidth={12} vectorEffect="non-scaling-stroke" pointerEvents="stroke">
                 <title>{madeBy('Drawn', s.author ?? '')}</title>
               </polyline>
             ))}
@@ -780,7 +1002,16 @@ function BoardMap({ board, onMark, liveOn }: { board: TeamBoard; onMark?: SendMa
           return (
             <div key={str.key}>
               {str.points.map((pt, i) => (
-                <span key={i} className="toc-pin string-pin" style={{ ...at(pt), transform: `scale(${1 / view.zoom})` }} {...(str.by ? { title: str.by } : {})} onClick={() => setOpenTag(isOpen ? undefined : str.key)} />
+                <span
+                  key={i}
+                  className={`toc-pin string-pin${i === 0 && 'group' in str ? ` pin-${str.group}` : ''}`}
+                  style={{ ...at(pt), transform: `scale(${1 / view.zoom})` }}
+                  {...(str.by ? { title: str.by } : {})}
+                  onClick={() => {
+                    setOpenTag(isOpen ? undefined : str.key)
+                    if (!str.draft) openMark(str.key)
+                  }}
+                />
               ))}
               {isOpen &&
                 legs.length > 1 &&
@@ -795,7 +1026,10 @@ function BoardMap({ board, onMark, liveOn }: { board: TeamBoard; onMark?: SendMa
                   className={`toc-ruler-tag${isOpen ? ' open' : ''}`}
                   style={{ ...at(end), transformOrigin: '-12px -10px', transform: `scale(${1 / view.zoom})`, ...(str.draft ? { opacity: 0.85, borderStyle: 'dashed' } : {}) }}
                   {...(str.by ? { title: str.by } : {})}
-                  onClick={() => setOpenTag(isOpen ? undefined : str.key)}
+                  onClick={() => {
+                    setOpenTag(isOpen ? undefined : str.key)
+                    if (!str.draft) openMark(str.key)
+                  }}
                 >
                   {total}
                   {isOpen && (
@@ -840,12 +1074,16 @@ function BoardMap({ board, onMark, liveOn }: { board: TeamBoard; onMark?: SendMa
                 size={noteSize}
                 paper={n.paper}
                 tilt={tiltOf(n.key) + fan}
-                className={[n.old && 'old', n.key === open && 'selected', onMark && tool !== 'look' && 'in-the-way'].filter(Boolean).join(' ')}
+                className={[n.old && 'old', n.key === open && 'selected', onMark && tool !== 'look' && 'in-the-way', isNew(n.key) && 'is-new'].filter(Boolean).join(' ')}
                 title={`${n.title} · grid ${spacedGrid(n.grid)}${n.source === 'pinned' || n.source === 'toc' ? ` · pinned by ${n.who}` : ''}`}
-                onClick={() => setOpen(n.key)}
+                pin={n.source === 'pinned' ? (n.element ?? 'unsaid') : 'toc'}
+                onClick={() => openMark(n.key)}
               >
                 <span className="toc-note-text">{n.title}</span>
-                <span className="toc-note-grid">{spacedGrid(n.grid)}</span>
+                <span className="toc-note-grid">
+                  {spacedGrid(n.grid)}
+                  {dayOfEntry(n, dayOne) && <span className="toc-note-day"> D{dayOfEntry(n, dayOne)!.day}</span>}
+                </span>
                 {n.stamp && <span className="toc-stamp">{n.stamp}</span>}
               </PaperNote>
             )
@@ -861,9 +1099,10 @@ function BoardMap({ board, onMark, liveOn }: { board: TeamBoard; onMark?: SendMa
               size={symbolSize}
               symbol={n.symbol!}
               label={n.title}
-              className={[n.old && 'old', n.key === open && 'selected'].filter(Boolean).join(' ')}
+              className={[n.old && 'old', n.key === open && 'selected', isNew(n.key) && 'is-new'].filter(Boolean).join(' ')}
               title={`${n.title} · grid ${spacedGrid(n.grid)} · placed by ${n.who}`}
-              onClick={() => setOpen(n.key)}
+              pin={n.source === 'pinned' ? (n.element ?? 'unsaid') : 'toc'}
+              onClick={() => openMark(n.key)}
             />
           ))}
         {draftNotes
@@ -895,6 +1134,28 @@ function BoardMap({ board, onMark, liveOn }: { board: TeamBoard; onMark?: SendMa
             </button>
           )}
         </div>
+      </div>
+      {logShown && (
+        <MapLog
+          entries={entries}
+          dayOne={dayOne}
+          counts={counts}
+          isNew={isNew}
+          open={open}
+          onOpen={(key) => {
+            openMark(key)
+            const e = allEntries.find((x) => x.key === key)
+            if (e) showOnMap(e)
+          }}
+          total={allEntries.filter((e) => onWall(e.map)).length}
+          newCount={newCount}
+          onAllSeen={() => {
+            const all = seenNow()
+            writeSeen(board, all)
+            setSeen(all)
+          }}
+        />
+      )}
       </div>
       {onMark && tool === 'pin' && pinAt && (
         <div className="result">
@@ -947,35 +1208,6 @@ function BoardMap({ board, onMark, liveOn }: { board: TeamBoard; onMark?: SendMa
         </div>
       )}
       {markMessage && <p className={markMessage.ok ? 'ok' : 'issues error'}>{markMessage.ok ? '✓' : '✗'} {markMessage.text}</p>}
-      {note && (
-        <div className="result">
-          <h3>{note.title}</h3>
-          <p>
-            <strong>Who:</strong> {note.who}
-            <br />
-            <strong>What:</strong> {note.what}
-            <br />
-            <strong>When:</strong> {note.when}
-            <br />
-            <strong>Where:</strong> {note.where}
-          </p>
-          {note.text && <p style={{ whiteSpace: 'pre-wrap' }}>{note.text}</p>}
-          {note.facts.length > 0 && (
-            <ul>
-              {note.facts.map((f, i) => (
-                <li key={i}>
-                  {f.label}: {f.value}
-                </li>
-              ))}
-            </ul>
-          )}
-          <div className="button-row">
-            <button className="secondary" onClick={() => setOpen(undefined)}>
-              Close
-            </button>
-          </div>
-        </div>
-      )}
     </section>
   )
 }
@@ -1003,7 +1235,8 @@ export function OrderPhotos({ photos }: { photos: { name: string; role: string; 
   )
 }
 
-export function BoardView({ board: published, onMark, live }: { board: TeamBoard; onMark?: SendMark; live?: LiveMark[] }) {
+// `me` is the signed-in player's name: the detail of a mark and a reply may be changed by whoever wrote it.
+export function BoardView({ board: published, onMark, live, me }: { board: TeamBoard; onMark?: SendMark; live?: LiveMark[]; me?: string }) {
   const board = live ? withLive(published, live) : published
   return (
     <>
@@ -1017,7 +1250,7 @@ export function BoardView({ board: published, onMark, live }: { board: TeamBoard
         </p>
       </section>
 
-      <BoardMap board={board} liveOn={live !== undefined} {...(onMark ? { onMark } : {})} />
+      <BoardMap board={board} liveOn={live !== undefined} {...(onMark ? { onMark } : {})} {...(me ? { me } : {})} />
 
 
       {/* Where the board opens when its address ends #order (the "Read the Order" link in Discord, src/web/main.tsx). */}

@@ -234,7 +234,38 @@ const MIGRATIONS: string[] = [
    UPDATE map_stroke SET drawn_by = 'gm' WHERE author IN ('', 'The TOC');
    UPDATE map_string SET drawn_by = 'gm' WHERE author IN ('', 'The TOC')`,
   // 19: a pinned note may be a military map symbol (frame, unit and colour as JSON; empty for a paper note).
-  `ALTER TABLE map_note ADD COLUMN symbol TEXT NOT NULL DEFAULT ''`
+  `ALTER TABLE map_note ADD COLUMN symbol TEXT NOT NULL DEFAULT ''`,
+  // 20: organizing the Operations Map (the user, 13 December 2026). Each mark keeps the element its sender is with
+  // (Ground, Air, Boat) and lines and strings their game time and a detail; replies under marks and links between them
+  // have tables of their own, naming marks by key ("pin:3", "line:12", "report:5"). Yellow and pink are the app's
+  // papers now, so a player's note on pink becomes lilac.
+  `ALTER TABLE map_note ADD COLUMN element TEXT NOT NULL DEFAULT '';
+   ALTER TABLE map_stroke ADD COLUMN element TEXT NOT NULL DEFAULT '';
+   ALTER TABLE map_stroke ADD COLUMN game_time TEXT NOT NULL DEFAULT '';
+   ALTER TABLE map_stroke ADD COLUMN detail TEXT NOT NULL DEFAULT '';
+   ALTER TABLE map_string ADD COLUMN element TEXT NOT NULL DEFAULT '';
+   ALTER TABLE map_string ADD COLUMN game_time TEXT NOT NULL DEFAULT '';
+   ALTER TABLE map_string ADD COLUMN detail TEXT NOT NULL DEFAULT '';
+   UPDATE map_note SET paper = 'lilac' WHERE paper IN ('pink', 'yellow') AND pinned_by = 'player';
+   CREATE TABLE map_reply (
+     id INTEGER PRIMARY KEY AUTOINCREMENT,
+     target TEXT NOT NULL,
+     body TEXT NOT NULL,
+     author TEXT NOT NULL DEFAULT '',
+     made_by TEXT NOT NULL DEFAULT 'player',
+     element TEXT NOT NULL DEFAULT '',
+     game_time TEXT NOT NULL DEFAULT '',
+     created_at TEXT NOT NULL
+   );
+   CREATE INDEX map_reply_target ON map_reply (target);
+   CREATE TABLE map_link (
+     id INTEGER PRIMARY KEY AUTOINCREMENT,
+     a TEXT NOT NULL,
+     b TEXT NOT NULL,
+     author TEXT NOT NULL DEFAULT '',
+     made_by TEXT NOT NULL DEFAULT 'player',
+     created_at TEXT NOT NULL
+   )`
 ]
 
 function writeAssets(db: DatabaseSync, assets: CampaignAssets, stamp: string): void {
