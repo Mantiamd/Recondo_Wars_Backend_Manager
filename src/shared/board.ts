@@ -9,6 +9,7 @@ import { orderPhotos, photoViews } from './photos'
 import type { Personnel, ServiceCounts } from './personnel'
 import type { CampaignProfile } from './profiles'
 import { lineKey, missionIsKnown, missionSheet, STANDING_SHEET, stringKey, tocNotes, tocSheets, type MapLink, type MapReply, type MapString, type PinnedNote, type Stroke, type TocMapInfo, type TocNote, type TocOperation, type TocSheet } from './tocMap'
+import { blurGrids, itemGrid, playersGrid, reportIsOwn, squaredReport } from './squares'
 import { BELIEF_STATUS_LABELS, nameOf, type FieldValue, type WorldState } from './world'
 
 // A team's board (docs/PLAYER_ACCESS_PROPOSAL.md section 4, docs/OPEN_BOARDS_PROPOSAL.md section 5): what players may
@@ -313,28 +314,33 @@ export function teamBoard(sources: BoardSources, team: number, stamp: BoardStamp
       id: item.id,
       kind: item.kind,
       type: choiceLabel(guidance.missionTypes, item.missionType),
-      target: item.target,
+      // Given to its 1 km square only: finding the place is the team's work (squares.ts).
+      target: blurGrids(item.target),
       ...optional('map', item.map),
-      ...optional('grid', item.grid),
-      summary: item.summary,
+      ...optional('grid', itemGrid(item, guidance) || undefined),
+      summary: blurGrids(item.summary),
       status: statusLabel(item, leadCycle),
       active: isActive(item, leadCycle),
       issuedCycle: item.cycle,
       ...(item.expiresCycle !== undefined ? { expiresCycle: item.expiresCycle } : {}),
-      ...optional('response', item.response),
+      ...optional('response', item.response ? blurGrids(item.response) : undefined),
       ...(item.callOut ? { callOut: true as const } : {}),
-      ...(intelLines(item, sources.reports, { gameTime: inHand?.time ?? campaign.gameTime, cycle: leadCycle }).length > 0 ? { intel: intelLines(item, sources.reports, { gameTime: inHand?.time ?? campaign.gameTime, cycle: leadCycle }) } : {})
+      ...(intelLines(item, sources.reports, { gameTime: inHand?.time ?? campaign.gameTime, cycle: leadCycle }).length > 0 ? { intel: intelLines(item, sources.reports, { gameTime: inHand?.time ?? campaign.gameTime, cycle: leadCycle }).map(blurGrids) } : {})
     })),
-    reports: sources.reports.map((r) => ({
-      id: r.id,
-      source: choiceLabel(guidance.intelSources, r.source),
-      grade: grade(r),
-      subject: r.subject,
-      body: r.body,
-      cycle: r.cycle,
-      ...optional('map', r.map),
-      ...optional('grid', r.grid)
-    })),
+    // A report gives its 1 km square, save a sensor reading or an enabler's report, the unit's own (squares.ts).
+    reports: sources.reports.map((r) => {
+      const own = reportIsOwn(r.source, guidance.enablers)
+      return {
+        id: r.id,
+        source: choiceLabel(guidance.intelSources, r.source),
+        grade: grade(r),
+        subject: own ? r.subject : blurGrids(r.subject),
+        body: own ? r.body : blurGrids(r.body),
+        cycle: r.cycle,
+        ...optional('map', r.map),
+        ...optional('grid', own ? r.grid : playersGrid(r.grid) || undefined)
+      }
+    }),
     // The S-2's own picture. Only the players' side's beliefs; what a belief is about is not named here.
     spotReports: state.knowledge
       .filter((k) => k.values.side === 'blufor')
@@ -379,7 +385,7 @@ export function teamBoard(sources: BoardSources, team: number, stamp: BoardStamp
               const p = person(id)
               return p ? [{ name: personName(p.values), status: text(p.values.status), role: text(p.values.role) }] : []
             }),
-            report: last.report
+            report: squaredReport(last.report)
           }
         }
       : {}),

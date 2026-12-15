@@ -10,6 +10,7 @@ import { dayOf, firstCycleOf, formatGameTime, operatingArea, type Mission } from
 import type { CampaignProfile } from './profiles'
 import { normalizeGrid } from './rw2/contract'
 import { BELIEF_STATUS_LABELS, find, nameOf, type WorldState } from './world'
+import { blockOf, blurGrids, isMortarHunt, reportIsOwn, squareBox, squareOf } from './squares'
 import { playerTask } from './tasks'
 
 // The Tactical Operations Map: the map on the wall of the TOC. The topographic sheet is the base; every grid the
@@ -76,6 +77,9 @@ export interface TocNote {
   pin?: PinnedNote
   // A box the note stands for, in map metres (south-west and north-east corners): a mission's area of operations.
   area?: { sw: Point; ne: Point }
+  // The 1 km square the players are given the place to (squares.ts): the note is pinned at its south-west corner and
+  // the square is drawn. Its grid is then the square's 4 digits, or for a mortar hunt's 2 x 2 block "0317-0418".
+  square?: { sw: Point; ne: Point }
   // Drawn as a military map symbol at its point rather than a paper note (a pinned note's `symbol`).
   symbol?: MarkSymbol
   // The game time it is dated by, which gives its campaign day: when it was pinned, the report's own clock, the
@@ -303,6 +307,18 @@ export function tocNotes(input: TocSources): { notes: TocNote[]; unplaced: numbe
     const digits = gridOf(pos)
     return { map: found, grid: digits, pos, where: `Grid ${spaced(digits)}, ${mapLabel(found)}` }
   }
+  // The same place given to its 1 km square only (squares.ts): pinned at the square's south-west corner.
+  type Placed = NonNullable<ReturnType<typeof place>> & { square?: { sw: Point; ne: Point } }
+  const toSquare = (at: Placed): Placed => {
+    const square = squareOf(at.grid)!
+    const box = squareBox(square)
+    return { map: at.map, grid: square, pos: box.sw, where: `Grid square ${square}, ${mapLabel(at.map)}`, square: box }
+  }
+  // A mortar hunt's 2 x 2 block (blockOf), pinned at its south-west corner.
+  const toBlock = (at: Placed): Placed => {
+    const block = blockOf(at.grid)!
+    return { map: at.map, grid: block.text, pos: block.box.sw, where: `Grid squares ${block.sw} to ${block.ne}, ${mapLabel(at.map)}`, square: block.box }
+  }
   const teamName = (id: number | undefined): string => {
     const team = id === undefined ? undefined : find(state, 'team', id)
     return team ? nameOf('team', team.values) : ''
@@ -354,9 +370,11 @@ export function tocNotes(input: TocSources): { notes: TocNote[]; unplaced: numbe
       const task = playerTask(instruction)
       // A hunted target's own grid is the enemy's: the call-out is pinned at the area it is suspected in.
       if (!task || instruction.hunted) continue
-      const at = place(mission.map, instruction.grid)
-      if (!at) continue
-      const outcome = report?.tasks.find((t) => t.name === instruction.label && t.task === task && (t.grid === at.grid || t.grid === ''))
+      const exact = place(mission.map, instruction.grid)
+      if (!exact) continue
+      const outcome = report?.tasks.find((t) => t.name === instruction.label && t.task === task && (t.grid === exact.grid || t.grid === ''))
+      // The team is given the square to search; once the game confirmed the task done, the team has been there.
+      const at = outcome?.outcome === 'done' ? exact : toSquare(exact)
       notes.push({
         key: `task:${firstCycleOf(mission)}:${instruction.id}`,
         source: 'task',
@@ -382,8 +400,9 @@ export function tocNotes(input: TocSources): { notes: TocNote[]; unplaced: numbe
   // Leads or taskings from the briefing officer, judged at the lead cycle (see isStale in briefing.ts).
   const leadCycle = input.leadCycle ?? campaign.cycle
   for (const item of input.items.filter((i) => followOnHeard(i, input.operations.map((o) => o.mission)))) {
-    const at = place(item.map, item.grid)
-    if (!at) continue
+    const exact = place(item.map, item.grid)
+    if (!exact) continue
+    const at = isMortarHunt(item, guidance) ? toBlock(exact) : toSquare(exact)
     const type = choiceLabel(guidance.missionTypes, item.missionType)
     const stale = isStale(item, leadCycle)
     const team = teamName(item.team)
@@ -392,34 +411,38 @@ export function tocNotes(input: TocSources): { notes: TocNote[]; unplaced: numbe
       source: 'tasking',
       ...at,
       paper: 'yellow',
-      title: item.target,
+      title: blurGrids(item.target),
       stamp: stale ? 'STALE' : item.status === 'complete' ? 'COMPLETE' : item.status === 'cancelled' ? statusLabel(item, leadCycle).toUpperCase() : undefined,
       old: !isActive(item, leadCycle),
       who: `${profile.briefer.fullTitle}${team ? `, for ${team}` : ''}`,
-      what: `${type}: ${item.target}`,
+      what: `${type}: ${blurGrids(item.target)}`,
       when: `Issued cycle ${item.cycle}${item.expiresCycle !== undefined ? `, good until cycle ${item.expiresCycle}` : ''}`,
-      text: item.summary,
-      facts: [{ label: 'Status', value: statusLabel(item, leadCycle) }, ...(item.response ? [{ label: 'Response', value: item.response }] : [])],
+      text: blurGrids(item.summary),
+      facts: [{ label: 'Status', value: statusLabel(item, leadCycle) }, ...(item.response ? [{ label: 'Response', value: blurGrids(item.response) }] : [])],
       screen: 'blufor-briefer'
     })
   }
 
   // Every intel report that names a grid.
   for (const report of input.reports) {
-    const at = place(report.map, report.grid)
-    if (!at) continue
+    const exact = place(report.map, report.grid)
+    if (!exact) continue
+    // A sensor reading or an enabler's report is the unit's own and stays exact; any other report gives its square.
+    const own = reportIsOwn(report.source, guidance.enablers)
+    const at = own ? exact : toSquare(exact)
+    const words = (t: string) => (own ? t : blurGrids(t))
     notes.push({
       key: `report:${report.id}`,
       source: 'intel',
       ...at,
       paper: 'pink',
       ...(report.gameTime ? { gameTime: report.gameTime } : {}),
-      title: report.subject,
+      title: words(report.subject),
       old: false,
       who: `${choiceLabel(guidance.intelSources, report.source)}, graded ${grade(report)}`,
-      what: report.subject,
+      what: words(report.subject),
       when: `Reported cycle ${report.cycle}`,
-      text: report.body,
+      text: words(report.body),
       facts: [{ label: 'Age', value: campaign.cycle - report.cycle <= 0 ? 'This cycle' : `${campaign.cycle - report.cycle} ${campaign.cycle - report.cycle === 1 ? 'cycle' : 'cycles'} old` }],
       screen: 'intel-briefer'
     })

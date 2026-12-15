@@ -190,6 +190,10 @@ describe('a team board', () => {
     fill()
     for (const board of [boardOf(1), boardOf(2)]) {
       expect(board.reports).toEqual([expect.objectContaining({ subject: 'Sampans at night', source: 'Agent net', grade: 'B-3' })])
+      // A report and a lead give their 1 km square only; the team's own spot report stays exact (squares.ts).
+      expect(board.reports[0]!.grid).toBe('0506')
+      expect(board.items.every((i) => i.grid === undefined || /^\d{4}$/.test(i.grid))).toBe(true)
+      for (const exact of ['05000600', '05100610']) expect(JSON.stringify(board), exact).not.toContain(exact)
       expect(board.spotReports).toEqual([{ id: 2, belief: 'Bunkers along the canal', status: 'Probable', old: false, grade: 'C-3', source: 'Alpha patrol', map: MAP, grid: '03050405' }])
       expect(board.journal).toEqual({ background: { title: 'Background', text: 'The unit arrived in the delta.' }, entries: [expect.objectContaining({ title: 'First patrol', text: 'The squad came home.' })] })
       expect(board.map.notes.map((n) => n.title)).toEqual(expect.arrayContaining(['Rally point', 'Nha Be', 'Sampans at night']))

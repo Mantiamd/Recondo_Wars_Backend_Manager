@@ -148,7 +148,8 @@ describe('the operations map of a campaign', () => {
     expect(notes.map((n) => n.key).sort()).toEqual(['ao:1', 'entity:1', 'item:1', 'report:1', 'task:1:photograph_1_1'])
 
     const task = notes.find((n) => n.source === 'task' && !n.area)!
-    expect(task).toMatchObject({ paper: 'yellow', title: 'River landing', grid: '04520873', pos: [4525, 8735], old: false, who: 'Alfa Platoon: PO2 Miller', what: 'Find and photograph the target: River landing', where: 'Grid 0452 0873, Tien Giang', screen: 'blufor' })
+    // Given to its 1 km square, pinned at the square's south-west corner with the square drawn (squares.ts).
+    expect(task).toMatchObject({ paper: 'yellow', title: 'River landing', grid: '0408', pos: [4000, 8000], square: { sw: [4000, 8000], ne: [5000, 9000] }, old: false, who: 'Alfa Platoon: PO2 Miller', what: 'Find and photograph the target: River landing', where: 'Grid square 0408, Tien Giang', screen: 'blufor' })
     expect(task.facts).toContainEqual({ label: 'Order', value: 'Patrol order 1' })
 
     expect(notes.find((n) => n.source === 'intel')).toMatchObject({ paper: 'pink', title: 'Sampans at night', who: 'Agent net, graded B-3', text: 'Three sampans seen unloading.', screen: 'intel-briefer' })
@@ -199,6 +200,48 @@ describe('the operations map of a campaign', () => {
     expect(text).not.toContain('01400060')
   })
 
+  it('gives the team a task, a lead and a report by its 1 km square only, and its own records exactly (the user, 2026-12-14)', async () => {
+    fill()
+    order()
+    const { notes } = await view()
+    // Every one pinned at the south-west corner of its square, the square drawn.
+    expect(notes.find((n) => n.key === 'task:1:photograph_1_1')).toMatchObject({ grid: '0408', pos: [4000, 8000], square: { sw: [4000, 8000], ne: [5000, 9000] } })
+    expect(notes.find((n) => n.source === 'tasking')).toMatchObject({ grid: '0506', pos: [5000, 6000], where: 'Grid square 0506, Tien Giang', square: { sw: [5000, 6000], ne: [6000, 7000] } })
+    expect(notes.find((n) => n.source === 'intel')).toMatchObject({ grid: '0506', pos: [5000, 6000] })
+    // A friendly base is the unit's own: exact, with no square.
+    expect(notes.find((n) => n.source === 'friendly')).toMatchObject({ grid: '01000200' })
+    expect(notes.find((n) => n.source === 'friendly')!.square).toBeUndefined()
+    // No exact grid of a task, lead or report reaches the map.
+    const text = JSON.stringify(notes)
+    for (const exact of ['04520873', '0452 0873', '05100610', '05000600', '4525', '5105']) expect(text).not.toContain(exact)
+  })
+
+  it('pins a mortar hunt at the 2 x 2 block its suspected grid lies in the middle of', async () => {
+    fill()
+    briefing.addMission(id, { kind: 'leads', cycle: 1, status: 'open', createdAt: '', updatedAt: '', missionType: 'counter-mortar', target: 'Mortars on the base', map: MAP, grid: '04700900', summary: 'The base was shelled.', callOut: {} })
+    const note = (await view()).notes.find((n) => n.source === 'tasking' && n.title === 'Mortars on the base')!
+    expect(note).toMatchObject({ grid: '0408-0509', pos: [4000, 8000], square: { sw: [4000, 8000], ne: [6000, 10000] }, where: 'Grid squares 0408 to 0509, Tien Giang' })
+    expect(JSON.stringify(note)).not.toContain('04700900')
+  })
+
+  it('keeps a task left unfinished to its square, on the map and in the lead’s response', async () => {
+    fill()
+    briefing.updateMission(id, 1, { status: 'accepted', updatedAt: new Date().toISOString() })
+    order()
+    expect(missions.issue(id, new Date(), join(dir, 'rw_import.txt'))).toMatchObject({ ok: true })
+    const results =
+      `[["header",[["type","export"],["campaignId","${id}"],["map","${MAP}"],["cycle",1],["formatVersion",1]]],["results",[` +
+      '["photograph_1_1",[["type","photograph"],["status","active"],["grid","04520873"],["photoTaken",false]]]]]]'
+    expect(missions.acceptExport(id, results)).toMatchObject({ ok: true })
+    expect(missions.close(id, { notes: '', hours: 24, people: [], entities: [] })).toMatchObject({ ok: true })
+    const after = await view()
+    expect(after.notes.find((n) => n.key === 'task:1:photograph_1_1')).toMatchObject({ grid: '0408', old: true })
+    const lead = after.notes.find((n) => n.source === 'tasking')!
+    expect(lead.facts.find((f) => f.label === 'Response')?.value).toContain('grid square 0408')
+    expect(JSON.stringify(after)).not.toContain('04520873')
+    expect(missions.lastUnfinished(id)?.unfinished.join(' ')).toContain('in grid square 0408')
+  })
+
   it('keeps a mission off the wall until the team has its order', async () => {
     fill()
     expect((await view()).notes.some((n) => n.source === 'task' && !n.area)).toBe(false)
@@ -224,6 +267,9 @@ describe('the operations map of a campaign', () => {
     expect(missions.close(id, { notes: '', hours: 24, people: [], entities: [] })).toMatchObject({ ok: true })
     const after = await view()
     expect(after.notes.find((n) => n.source === 'task' && !n.area)).toMatchObject({ stamp: 'DONE', old: true, screen: 'after' })
+    // The team has been there: a task the game confirmed done is pinned at its exact grid, with no square.
+    expect(after.notes.find((n) => n.source === 'task' && !n.area)).toMatchObject({ grid: '04520873', pos: [4525, 8735] })
+    expect(after.notes.find((n) => n.source === 'task' && !n.area)!.square).toBeUndefined()
     expect(after.sheets.find((s) => s.id === missionSheet(1))).toMatchObject({ old: true })
     expect(after.workingSheet).toBe('standing')
     expect(JSON.stringify(after)).not.toContain('SECRET')

@@ -62,7 +62,9 @@ describe('a hunted mortar is the team’s task only in a mortar hunt', () => {
     const callOut = item({ id: 4, missionType: 'counter-mortar', target: 'Mortars on the base', grid: '04700900', callOut: {}, status: 'accepted' })
     const hunted = { ...mission, callOut: 4, missionType: 'counter-mortar', instructions: [{ ...mortar, hunted: true }], brief: { title: 'x', sections: [], directorNotes: '', writtenAt: stamp } }
     const request = writeOpordRequest({ campaign: { name: 'x', cycle: 3, gameTime: '1968-02-10T06:00' }, profile: getProfile('seal'), guidance: getGuidance('seal'), mission: hunted, state: emptyWorld(), reports: [], items: [callOut, item({ id: 9, status: 'open' })], places: [] })
-    expect(request.user).toContain('04700900')
+    // The suspected area, as the 2 x 2 block of squares it lies in the middle of (squares.ts).
+    expect(request.user).toContain('"grid": "0408-0509"')
+    expect(request.user).not.toContain('04700900')
     expect(request.user).not.toContain('04600880')
     expect(request.user).toContain('Find and destroy the mortar team')
     // The call-out alone, not the other lead on offer.

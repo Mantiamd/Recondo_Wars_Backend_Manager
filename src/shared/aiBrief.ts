@@ -12,8 +12,8 @@ export { operatingArea }
 import type { CampaignProfile } from './profiles'
 import { ideasView } from './ideas'
 import prompts from './prompts.json'
-import { normalizeGrid } from './rw2/contract'
 import { systemFor } from './rw2/registry'
+import { blurGrids, itemGrid, playersGrid, reportIsOwn } from './squares'
 import { find, nameOf, type WorldState } from './world'
 import { playerTask, isPlayerTask, PLAYER_TASKS } from './tasks'
 export { PLAYER_TASKS }
@@ -75,6 +75,13 @@ function whoOf(i: MissionInstruction): { who?: { name: string; role: string; age
   return who.length > 0 ? { who } : {}
 }
 
+// An intel report as the order is given it: its 1 km square and words cut to squares, save a sensor reading or an
+// enabler's report, the unit's own, which keep their exact grid (squares.ts).
+function reportPlace(r: IntelReport, guidance: BriefingGuidance): { grid: string; subject: string; body: string } {
+  if (reportIsOwn(r.source, guidance.enablers)) return { grid: r.grid ?? '', subject: r.subject, body: r.body }
+  return { grid: playersGrid(r.grid), subject: blurGrids(r.subject), body: blurGrids(r.body) }
+}
+
 export function writeOpordRequest(input: BriefInput): AiRequest {
   const { mission, state, profile, guidance } = input
   const onMap = (map: unknown) => typeof map === 'string' && (map === '' || map.toLowerCase() === mission.map.toLowerCase())
@@ -105,8 +112,8 @@ export function writeOpordRequest(input: BriefInput): AiRequest {
     whatTheTeamIsSentToDo: mission.instructions
       .filter(isPlayerTask)
       // A hunted target (a call-out's mortar) is known only by the area it is suspected in, never its own grid.
-      .map((i) => ({ task: playerTask(i)!, what: systemFor('instruction', i.type)?.label ?? i.type, name: i.label, grid: i.hunted ? (callOut?.grid ?? '') : (normalizeGrid(i.grid) ?? ''), ...(i.hunted ? { gridIs: 'the suspected area only: the team must find it' } : {}), ...whoOf(i) })),
-    [profile.briefer.itemPlural]: open.map((m) => ({ type: choiceLabel(guidance.missionTypes, m.missionType), target: m.target, grid: m.grid, summary: m.summary, status: m.status })),
+      .map((i) => ({ task: playerTask(i)!, what: systemFor('instruction', i.type)?.label ?? i.type, name: i.label, grid: i.hunted ? (callOut ? itemGrid(callOut, guidance) : '') : playersGrid(i.grid), ...(i.hunted ? { gridIs: 'the suspected area only: the team must find it' } : {}), ...whoOf(i) })),
+    [profile.briefer.itemPlural]: open.map((m) => ({ type: choiceLabel(guidance.missionTypes, m.missionType), target: blurGrids(m.target), grid: itemGrid(m, guidance), summary: blurGrids(m.summary), status: m.status })),
     weatherAndTimeOfDay: weather ? { weather: weather.defaultWeather, timeOfDay: starts ? starts.slice(11) : weather.defaultTime } : 'not set',
     ...(starts ? { theTeamSetsOutFromBase: formatGameTime(starts) } : {}),
     ...(mission.forecast ? { weatherForecast: mission.forecast.map((f, i) => ({ day: i + 1, weather: WEATHER_LABELS[f.weather] ?? f.weather, forecasterAdds: f.note })) } : {}),
@@ -134,7 +141,7 @@ export function writeOpordRequest(input: BriefInput): AiRequest {
     whatWeBelieve: state.knowledge
       .filter((k) => k.values.side === 'blufor' && k.values.status !== 'superseded')
       .map((k) => ({ belief: k.values.belief, status: k.values.status, source: k.values.source })),
-    intelReports: reports.map((r) => ({ ...(behind.has(r.id) ? { behindTheMission: true } : {}), cycle: r.cycle, ...(r.gameTime ? { filed: formatGameTime(r.gameTime) } : {}), source: choiceLabel(guidance.intelSources, r.source), grade: `${r.reliability}-${r.credibility}`, grid: r.grid, subject: r.subject, body: r.body })),
+    intelReports: reports.map((r) => ({ ...(behind.has(r.id) ? { behindTheMission: true } : {}), cycle: r.cycle, ...(r.gameTime ? { filed: formatGameTime(r.gameTime) } : {}), source: choiceLabel(guidance.intelSources, r.source), grade: `${r.reliability}-${r.credibility}`, ...reportPlace(r, guidance) })),
     rulesFromTheCampaignAuthor: [...guidance.guidance, ...(input.rules ?? [])],
     ...ideasView(input.ideas)
   }
@@ -162,10 +169,10 @@ export function writeFragoRequest(input: BriefInput & { followOn: MissionItem })
     operatingArea: operatingArea(mission) ?? 'not set',
     theOrderItWentOutWith: mission.brief ? { title: mission.brief.title, sections: mission.brief.sections } : 'not written',
     ...(mission.fragos?.some((f) => f.item !== followOn.id) ? { fragosSentBefore: mission.fragos.filter((f) => f.item !== followOn.id).map((f) => ({ title: f.brief.title, sections: f.brief.sections })) } : {}),
-    theFollowOn: { type: choiceLabel(guidance.missionTypes, followOn.missionType), target: followOn.target, grid: followOn.grid, summary: followOn.summary },
+    theFollowOn: { type: choiceLabel(guidance.missionTypes, followOn.missionType), target: blurGrids(followOn.target), grid: playersGrid(followOn.grid), summary: blurGrids(followOn.summary) },
     whatTheTeamIsSentToDo: mission.instructions
       .filter((i) => i.followOn === followOn.id && isPlayerTask(i))
-      .map((i) => ({ task: playerTask(i)!, what: systemFor('instruction', i.type)?.label ?? i.type, name: i.label, grid: i.hunted ? '' : (normalizeGrid(i.grid) ?? ''), ...whoOf(i) })),
+      .map((i) => ({ task: playerTask(i)!, what: systemFor('instruction', i.type)?.label ?? i.type, name: i.label, grid: i.hunted ? '' : playersGrid(i.grid), ...whoOf(i) })),
     friendly: {
       ...(mission.team !== undefined && find(state, 'team', mission.team) ? { theTeamInTheField: nameOf('team', find(state, 'team', mission.team)!.values) } : {}),
       people: state.person.filter((p) => mission.party?.includes(p.id)).map((p) => ({ name: p.values.name, rank: p.values.rank, role: p.values.role })),
@@ -174,7 +181,7 @@ export function writeFragoRequest(input: BriefInput & { followOn: MissionItem })
     whatWeBelieve: state.knowledge
       .filter((k) => k.values.side === 'blufor' && k.values.status !== 'superseded')
       .map((k) => ({ belief: k.values.belief, status: k.values.status, source: k.values.source })),
-    intelReports: reports.map((r) => ({ ...(behind.has(r.id) ? { behindTheFollowOn: true } : {}), ...(r.gameTime ? { filed: formatGameTime(r.gameTime) } : {}), source: choiceLabel(guidance.intelSources, r.source), grade: `${r.reliability}-${r.credibility}`, grid: r.grid, subject: r.subject, body: r.body })),
+    intelReports: reports.map((r) => ({ ...(behind.has(r.id) ? { behindTheFollowOn: true } : {}), ...(r.gameTime ? { filed: formatGameTime(r.gameTime) } : {}), source: choiceLabel(guidance.intelSources, r.source), grade: `${r.reliability}-${r.credibility}`, ...reportPlace(r, guidance) })),
     rulesFromTheCampaignAuthor: [...guidance.guidance, ...(input.rules ?? [])],
     ...ideasView(input.ideas)
   }

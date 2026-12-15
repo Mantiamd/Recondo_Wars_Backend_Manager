@@ -1,4 +1,5 @@
 import type { AfterActionReport } from './afterAction'
+import { blurGrids, reportIsOwn, squaredReport } from './squares'
 import type { AiRequest, GmStory, OpforStory, PlayerStory, ProposalChange } from './aiJobs'
 import { assetsFor } from './assets'
 import type { CampaignAssets } from './assets/campaign'
@@ -396,13 +397,14 @@ export function writeJournalRequest(input: JournalInput): AiRequest {
       whoWent: state.person.filter((p) => mission.party?.includes(p.id)).map((p) => ({ name: nameOf('person', p.values), rank: p.values.rank, role: p.values.role, statusAfterTheMission: p.values.status })),
       ...(mission.support?.length ? { inSupport: state.person.filter((p) => mission.support!.includes(p.id)).map((p) => ({ name: nameOf('person', p.values), rank: p.values.rank, role: p.values.role, statusAfterTheMission: p.values.status })) } : {}),
       theOrderTheTeamWasGiven: order ? { title: order.title, paragraphs: order.sections } : 'No written order.',
-      [profile.briefer.itemPlural]: input.items.filter((m) => mine(m) && m.cycle <= mission.cycle && (m.status === 'accepted' || m.status === 'complete' || m.status === 'cancelled')).slice(0, 4).map((m) => ({ type: choiceLabel(guidance.missionTypes, m.missionType), target: m.target, summary: m.summary, status: m.status, ...(m.response ? { outcome: m.response } : {}) })),
-      whatTheGameConfirmed: operation.report ?? 'Nothing was confirmed: no results came back.',
-      ...(mission.unfinished && mission.unfinished.length > 0 ? { leftUnfinished: mission.unfinished } : {}),
+      [profile.briefer.itemPlural]: input.items.filter((m) => mine(m) && m.cycle <= mission.cycle && (m.status === 'accepted' || m.status === 'complete' || m.status === 'cancelled')).slice(0, 4).map((m) => ({ type: choiceLabel(guidance.missionTypes, m.missionType), target: blurGrids(m.target), summary: blurGrids(m.summary), status: m.status, ...(m.response ? { outcome: blurGrids(m.response) } : {}) })),
+      // Given as the players have it: a task not done by its 1 km square (squares.ts).
+      whatTheGameConfirmed: operation.report ? squaredReport(operation.report) : 'Nothing was confirmed: no results came back.',
+      ...(mission.unfinished && mission.unfinished.length > 0 ? { leftUnfinished: mission.unfinished.map(blurGrids) } : {}),
       theTeamsOwnDebrief: notesOf(operation),
       ...(answersOf(operation, true).length > 0 ? { theTeamsDebriefAnswers: answersOf(operation, true) } : {})
     },
-    reportsThatCameInDuringIt: input.reports.filter((r) => cycles.has(r.cycle)).map((r) => ({ source: choiceLabel(guidance.intelSources, r.source), grade: `${r.reliability}-${r.credibility}`, subject: r.subject, body: r.body }))
+    reportsThatCameInDuringIt: input.reports.filter((r) => cycles.has(r.cycle)).map((r) => ({ source: choiceLabel(guidance.intelSources, r.source), grade: `${r.reliability}-${r.credibility}`, ...(reportIsOwn(r.source, guidance.enablers) ? { subject: r.subject, body: r.body } : { subject: blurGrids(r.subject), body: blurGrids(r.body) }) }))
   }
   return { job: 'writeJournal', system: prompts.writeJournal.system.join('\n'), user: `Write the unit journal entry for the mission of cycle ${firstCycleOf(mission)}.\n\n${JSON.stringify(view, null, 1)}`, schema: JOURNAL_SCHEMA }
 }

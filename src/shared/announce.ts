@@ -1,5 +1,5 @@
 import type { TeamBoard } from './board'
-import { normalizeGrid } from './rw2/contract'
+import { squareOf } from './squares'
 
 // Headlines for the group's Discord channel (docs/OPEN_BOARDS_PROPOSAL.md section 8). The site is open, so a headline
 // says in words what is new, but only from the board's own fields after it is filtered: never more than the board
@@ -28,13 +28,10 @@ export interface BoardMark {
   line: string
 }
 
-// The 1 km square of a grid, as the map tools write it ("0512"), or nothing.
-export function squareOf(grid: string | undefined): string | undefined {
-  const g = grid === undefined ? undefined : normalizeGrid(grid)
-  return g ? `${g.slice(0, 2)}${g.slice(4, 6)}` : undefined
-}
+export { squareOf }
 
 const near = (grid: string | undefined): string => {
+  if (grid && /^\d{4}-\d{4}$/.test(grid)) return ` (grid squares ${grid.replace('-', ' to ')})`
   const square = squareOf(grid)
   return square ? ` (grid square ${square})` : ''
 }

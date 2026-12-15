@@ -1721,6 +1721,16 @@ button.toc-ruler-tag,
 .toc-area.old {
   opacity: 0.4;
 }
+/* A 1 km square the team is given a task, lead or report to (squares.ts): the notes are pinned at its south-west corner. */
+.toc-square {
+  position: absolute;
+  border: 1.5px dashed rgba(60, 60, 60, 0.75);
+  background: rgba(255, 255, 255, 0.06);
+  pointer-events: none;
+}
+.toc-square.old {
+  opacity: 0.4;
+}
 
 /* The team's debrief on After Action: questions grouped in sections, every one optional. */
 .debrief-form details {

@@ -170,7 +170,7 @@ describe('a follow-on through the mission loop', () => {
     const closed = service.close(id, { notes: '', hours: 24, people: [], entities: [] }, at(7))
     expect(closed).toMatchObject({ ok: true, message: expect.stringMatching(/complete\. The follow-on was not finished/) })
     expect(statusOf(own).status).toBe('complete')
-    expect(statusOf(follow.id)).toMatchObject({ status: 'cancelled', response: expect.stringMatching(/at 06120911: not done/) })
+    expect(statusOf(follow.id)).toMatchObject({ status: 'cancelled', response: expect.stringMatching(/in grid square 0609: not done/) })
     const last = closed.ok ? closed.mission : undefined
     expect(last?.status).toBe('draft')
   })

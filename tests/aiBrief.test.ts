@@ -83,9 +83,10 @@ describe('what the briefing officer is given', () => {
     for (const known of ['MACV-SOG', 'FOB Operations Officer (S-3)', '25 Jan 1964, 0600', 'Oscar Eight', 'RT Python', 'Shriver', 'One-Zero', 'FOB Kontum launch site', 'Launch Site', 'NVA foot patrols of about four men', 'Covey (FAC) overflight', 'B-3', 'Smoke in the valley']) {
       expect(request.user, known).toContain(known)
     }
-    // The one task, with its grid.
+    // The one task, with its 1 km square only: finding the place is the team's work (squares.ts).
     expect(request.user).toContain('Find the enemy telephone line and tap it')
-    expect(request.user).toContain('11020811')
+    expect(request.user).toContain('"grid": "1108"')
+    expect(request.user).not.toContain('11020811')
     // Men who are not going are not on it.
     expect(request.user).not.toContain('Brown')
   })

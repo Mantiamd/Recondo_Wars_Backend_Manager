@@ -156,6 +156,9 @@ function tiltOf(key: string): number {
   return ((Math.abs(h) % 90) - 45) / 10
 }
 const spacedGrid = (grid: string) => (/^\d{8}$/.test(grid) ? `${grid.slice(0, 4)} ${grid.slice(4)}` : grid)
+// A place as the players are given it (squares.ts, which the page may not import): a 1 km square, a mortar hunt's 2 x 2
+// block written "0317-0418", or an exact grid.
+const gridWords = (grid: string) => (/^\d{4}$/.test(grid) ? `grid square ${grid}` : /^\d{4}-\d{4}$/.test(grid) ? `grid squares ${grid.replace('-', ' to ')}` : `grid ${spacedGrid(grid)}`)
 
 // A paper note hanging from its push pin, as on the in-app map (the toc-note styles). It is drawn at screen size
 // whatever the zoom: the wrapper sits at the grid and undoes the map's zoom.
@@ -528,7 +531,7 @@ function BoardMap({ board, onMark, liveOn, me }: { board: TeamBoard; onMark?: Se
   const eraseOf = (e: NonNullable<typeof entry>): MapMark | undefined => (e.note ? pinErase(e.note) : e.stroke ? drawnErase('line', e.stroke) : e.string ? drawnErase('string', e.string) : undefined)
   const notes = board.map.notes
     .filter((n) => visible.has(n.key))
-    .map((n) => (set ? { ...n, pos: shift(n.map, n.pos as MarkPoint), ...(n.area ? { area: { sw: shift(n.map, n.area.sw as MarkPoint), ne: shift(n.map, n.area.ne as MarkPoint) } } : {}) } : n))
+    .map((n) => (set ? { ...n, pos: shift(n.map, n.pos as MarkPoint), ...(n.area ? { area: { sw: shift(n.map, n.area.sw as MarkPoint), ne: shift(n.map, n.area.ne as MarkPoint) } } : {}), ...(n.square ? { square: { sw: shift(n.map, n.square.sw as MarkPoint), ne: shift(n.map, n.square.ne as MarkPoint) } } : {}) } : n))
   const strokesShown = board.map.strokes.filter((s) => visible.has(lineMarkKey(s)))
   const stringsShown = board.map.strings.filter((s) => visible.has(stringMarkKey(s)))
   // Opening a mark, from the map or the Map Log. While a link is being made, the mark opened is linked to the first.
@@ -968,6 +971,20 @@ function BoardMap({ board, onMark, liveOn, me }: { board: TeamBoard; onMark?: Se
             <polyline key={`new${i}`} points={line(l.points)} fill="none" stroke={PEN_COLOURS[l.pen] ?? '#000'} strokeWidth={2.5} strokeOpacity={0.75} vectorEffect="non-scaling-stroke" />
           ))}
         </svg>
+        {/* The 1 km squares the team is given places to: one box a square, its notes pinned at its south-west corner. */}
+        {[...new Map(notes.filter((n) => n.square).map((n) => [`${n.map}:${n.grid}`, { key: `square-${n.map}:${n.grid}`, square: n.square!, old: notes.every((o) => o.map !== n.map || o.grid !== n.grid || o.old) }])).values()].map(({ key, square, old }) => (
+          <div
+            key={key}
+            className={['toc-square', old && 'old'].filter(Boolean).join(' ')}
+            style={{
+              left: `${fx(square.sw[0]) * 100}%`,
+              top: `${fy(square.ne[1]) * 100}%`,
+              width: `${(fx(square.ne[0]) - fx(square.sw[0])) * 100}%`,
+              height: `${(fy(square.sw[1]) - fy(square.ne[1])) * 100}%`,
+              borderWidth: 1.5 / view.zoom
+            }}
+          />
+        ))}
         {notes
           .filter((n) => n.area)
           .map((n) => (
@@ -1294,7 +1311,7 @@ export function BoardView({ board: published, onMark, live, me }: { board: TeamB
               </h3>
               <p className="muted">
                 {item.status}
-                {item.grid ? `, grid ${item.grid}` : ''}
+                {item.grid ? `, ${gridWords(item.grid)}` : ''}
                 {item.expiresCycle !== undefined ? `, good until cycle ${item.expiresCycle}` : ''}
               </p>
               <p style={{ whiteSpace: 'pre-wrap' }}>{item.summary}</p>
@@ -1322,7 +1339,7 @@ export function BoardView({ board: published, onMark, live, me }: { board: TeamB
             <h3>{r.subject}</h3>
             <p className="muted">
               {r.source}, graded {r.grade}, cycle {r.cycle}
-              {r.grid ? `, grid ${r.grid}` : ''}
+              {r.grid ? `, ${gridWords(r.grid)}` : ''}
             </p>
             <p style={{ whiteSpace: 'pre-wrap' }}>{r.body}</p>
           </div>

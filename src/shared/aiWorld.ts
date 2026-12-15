@@ -20,7 +20,9 @@ import type { gmPlanView, staffPlanView } from './campaignPlan'
 
 // The sources the briefing officer's staff may cite. A sensor's reports are filed by the app from what it picked up
 // (sensors.ts), never written by the staff.
-const staffSources = (guidance: BriefingGuidance): GuidanceChoice[] => guidance.intelSources.filter((s) => s.id !== SENSOR_SOURCE)
+// Never a sensor reading (the app's) or an enabler's report (written by a person on After Action): both are the unit's
+// own and keep their exact grid for the players (squares.ts), so the staff may not file one.
+const staffSources = (guidance: BriefingGuidance): GuidanceChoice[] => guidance.intelSources.filter((s) => s.id !== SENSOR_SOURCE && !guidance.enablers.includes(s.id))
 
 // The living world: what happens between missions. Three jobs, each given a different view of the campaign.
 //

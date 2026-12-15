@@ -4,6 +4,7 @@ import type { Mission } from './mission'
 import { normalizeGrid } from './rw2/contract'
 import type { ExportDocument } from './rw2/exportDocument'
 import type { SqfValue } from './sqf/codec'
+import { squareOf } from './squares'
 import { playerTask, isPlayerTask } from './tasks'
 
 // The after action report: what the team did and brought back, taken from the game's results for the player to
@@ -342,7 +343,8 @@ export function taskingOutcome(mission: Mission, report: AfterActionReport | und
   const unfinished = given.flatMap((i) => {
     const task = report?.tasks.find((t) => t.name === i.label && t.grid === (i.hunted ? '' : gridOf(i.grid)))
     if (task?.outcome === 'done') return []
-    return [`${playerTask(i)}${i.grid && !i.hunted ? ` at ${gridOf(i.grid)}` : ''}: ${task ? task.outcomeText.toLowerCase() : 'no result from the game'}.`]
+    // Read by the players (the lead's response, the journal): the task's 1 km square, never its grid (squares.ts).
+    return [`${playerTask(i)}${squareOf(i.grid) && !i.hunted ? ` in grid square ${squareOf(i.grid)}` : ''}: ${task ? task.outcomeText.toLowerCase() : 'no result from the game'}.`]
   })
   if (given.length === 0) return { complete: false, unfinished: [judged.roadWatch ? 'Road watch: the team’s debrief reported no traffic on the route it watched.' : 'The game confirmed no task done.'] }
   return { complete: unfinished.length === 0, unfinished }

@@ -22,6 +22,7 @@ import type { CampaignSummary } from '../../shared/campaign'
 import type { Mission } from '../../shared/mission'
 import { titleCase } from '../../shared/titleCase'
 import { choiceLabel, getGuidance, type BriefingGuidance } from '../../shared/guidance'
+import { blurGrids, gridWords, itemGrid, playersGrid, reportIsOwn } from '../../shared/squares'
 import { mapLabel } from '../../shared/maps'
 import type { CampaignProfile } from '../../shared/profiles'
 import type { Mode } from '../navigation'
@@ -69,7 +70,11 @@ function useBriefing(campaignId: string) {
 }
 
 const place = (map?: string, grid?: string) =>
-  [map && mapLabel(map), grid && `${grid.slice(0, 4)} ${grid.slice(4)}`].filter(Boolean).join(' · ')
+  [map && mapLabel(map), grid && gridWords(grid)].filter(Boolean).join(' · ')
+
+// In Player mode a report, lead or tasking gives its place to the 1 km square only (squares.ts): finding it is the
+// team's work. A sensor reading or an enabler's report is the unit's own and stays exact; Dev mode shows every grid.
+const coarse = (mode: Mode) => mode !== 'dev'
 
 function MapGridFields({ campaign, map, grid, onMap, onGrid }: { campaign: CampaignSummary; map: string; grid: string; onMap: (v: string) => void; onGrid: (v: string) => void }) {
   return (
@@ -152,16 +157,16 @@ export function BriefingReports({ campaign, profile, mode, onShowOnMap }: Screen
               <span className="grade" title={`${RELIABILITY.find((x) => x.id === r.reliability)?.label}; ${CREDIBILITY.find((x) => x.id === r.credibility)?.label}`}>
                 {grade(r)}
               </span>
-              <strong>{r.subject}</strong>
+              <strong>{coarse(mode) && !reportIsOwn(r.source, guidance.enablers) ? blurGrids(r.subject) : r.subject}</strong>
               <span className="spacer" />
               <span className="muted">Cycle {r.cycle}</span>
             </header>
             <p className="muted">
               {choiceLabel(guidance.intelSources, r.source)}
-              {place(r.map, r.grid) && ` · ${place(r.map, r.grid)}`}
+              {place(r.map, coarse(mode) && !reportIsOwn(r.source, guidance.enablers) ? playersGrid(r.grid) : r.grid) && ` · ${place(r.map, coarse(mode) && !reportIsOwn(r.source, guidance.enablers) ? playersGrid(r.grid) : r.grid)}`}
               <OnMap grid={r.grid} noteKey={`report:${r.id}`} onShowOnMap={onShowOnMap} />
             </p>
-            <p className="brief-body">{r.body}</p>
+            <p className="brief-body">{coarse(mode) && !reportIsOwn(r.source, guidance.enablers) ? blurGrids(r.body) : r.body}</p>
             {mode === 'dev' && (
               <button className="link" onClick={() => remove(r.id)}>
                 Delete
@@ -276,22 +281,22 @@ function MissionCard({ item, leadCycle, guidance, mode, teamName, mine, intel, c
         <span className={`tag status-${status.toLowerCase()}`}>{status}</span>
         {teamName && <span className="tag">{teamName}</span>}
         <strong>{choiceLabel(guidance.missionTypes, item.missionType)}</strong>
-        <span>· {item.target}</span>
+        <span>· {coarse(mode) ? blurGrids(item.target) : item.target}</span>
         <span className="spacer" />
         <span className="muted">
           Cycle {item.cycle}
           {item.expiresCycle !== undefined && ` · open to cycle ${item.expiresCycle}`}
         </span>
       </header>
-      {place(item.map, item.grid) && (
+      {place(item.map, coarse(mode) ? itemGrid(item, guidance) : item.grid) && (
         <p className="muted">
-          {place(item.map, item.grid)}
+          {place(item.map, coarse(mode) ? itemGrid(item, guidance) : item.grid)}
           <OnMap grid={item.grid} noteKey={`item:${item.id}`} onShowOnMap={onShowOnMap} />
         </p>
       )}
-      <p className="brief-body">{item.summary}</p>
-      <IntelBehind lines={intel} />
-      {item.response && <p className="brief-response">Team: {item.response}</p>}
+      <p className="brief-body">{coarse(mode) ? blurGrids(item.summary) : item.summary}</p>
+      <IntelBehind lines={coarse(mode) ? intel.map(blurGrids) : intel} />
+      {item.response && <p className="brief-response">Team: {coarse(mode) ? blurGrids(item.response) : item.response}</p>}
       {noteFor && (
         <label className="field">
           {item.kind === 'leads' ? 'Why pass on this lead?' : 'Reason for pushback'}

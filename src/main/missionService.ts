@@ -1,4 +1,5 @@
 import { isPatrolTeam, nameOf } from '../shared/world'
+import { squaredReport } from '../shared/squares'
 import { baseZones } from '../shared/homeBases'
 import { operationsOf } from '../shared/tocMap'
 import { playersDetectedIn, type RuleHistory, ruleContext } from '../shared/rules'
@@ -838,7 +839,8 @@ export class MissionService {
     const listed = (ids: number[] | undefined) =>
       state ? state.person.filter((p) => ids?.includes(p.id)).map((p) => ({ name: [p.values.rank, nameOf('person', p.values)].filter(Boolean).join(' '), status: String(p.values.status), role: String(p.values.role ?? '') })) : []
     const party = listed(mission.party).map(({ name, status }) => ({ name, status }))
-    return { cycle: row.cycle, days: dayOf(mission), report, ...(team ? { team: nameOf('team', team.values), teamId: team.id } : {}), party, support: listed(mission.support) }
+    // The players' copy: a task not done is given by its 1 km square (squares.ts).
+    return { cycle: row.cycle, days: dayOf(mission), report: squaredReport(report), ...(team ? { team: nameOf('team', team.values), teamId: team.id } : {}), party, support: listed(mission.support) }
   }
 
   private viewOf(db: DatabaseSync, campaign: CampaignSummary, mission: Mission): MissionView {

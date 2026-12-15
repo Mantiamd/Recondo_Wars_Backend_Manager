@@ -84,7 +84,8 @@ const toScreen = (g: Geometry, cam: Cam, [wx, wy]: Point): Point => [cam.x + (wx
 const inside = (g: Geometry, [x, y]: Point) => x >= 0 && y >= 0 && x <= g.size && y <= g.height
 const clampTo = (g: Geometry, [x, y]: Point): Point => [Math.max(0, Math.min(g.size, x)), Math.max(0, Math.min(g.height, y))]
 
-const spaced = (grid: string) => `${grid.slice(0, 4)} ${grid.slice(4)}`
+// An exact grid spaced, a 1 km square (squares.ts) as it is.
+const spaced = (grid: string) => (/^\d{8}$/.test(grid) ? `${grid.slice(0, 4)} ${grid.slice(4)}` : grid)
 const metres = (m: number) => (m >= 1000 ? `${(m / 1000).toFixed(m >= 10000 ? 1 : 2)} km` : `${Math.round(m)} m`)
 const degrees = (d: number) => `${String(d).padStart(3, '0')}°`
 const nearby = (n: Nearby) => `${metres(n.distance)} at ${degrees(n.bearing)}`
@@ -113,6 +114,18 @@ function pathOf(points: Point[]): string {
 
 // --- The notes on the wall -----------------------------------------------------------------------------------------
 
+// One box for each 1 km square notes are given to, old only when every note in it is.
+const squaresOf = (notes: TocNote[]) => {
+  const boxes = new Map<string, { key: string; square: NonNullable<TocNote['square']>; old: boolean }>()
+  for (const n of notes) {
+    if (!n.square) continue
+    const key = `square-${n.map}:${n.square.sw.join(',')}:${n.square.ne.join(',')}`
+    const have = boxes.get(key)
+    boxes.set(key, { key, square: n.square, old: (have ? have.old : true) && n.old })
+  }
+  return [...boxes.values()]
+}
+
 const SYMBOL_PX = 34
 
 const NotesLayer = memo(function NotesLayer({ notes, geometry, selected, onOpen }: { notes: TocNote[]; geometry: Geometry; selected?: string; onOpen: (key: string) => void }) {
@@ -136,6 +149,14 @@ const NotesLayer = memo(function NotesLayer({ notes, geometry, selected, onOpen 
             ]
           : []
       )}
+      {/* The 1 km squares the team is given places to (squares.ts), one box a square, its notes pinned at its corner. */}
+      {squaresOf(notes).map(({ key, square, old }) => (
+        <div
+          key={key}
+          className={['toc-square', old && 'old'].filter(Boolean).join(' ')}
+          style={{ left: across(square.sw[0]), top: down(square.ne[1]), right: `calc(100% - ${across(square.ne[0])})`, bottom: `calc(100% - ${down(square.sw[1])})` }}
+        />
+      ))}
       {/* A symbol stands at its own point, with its label beneath when it says more than the symbol does. */}
       {notes
         .filter((note) => note.symbol)
@@ -670,7 +691,7 @@ export function TocMap({ campaign, profile, mode, focus, onGo }: { campaign: Cam
     () =>
       (view?.notes ?? [])
         .filter((n) => onWall(n.map) && shown[n.source] && (showOld || !n.old) && !hiddenDay(n.gameTime))
-        .map((n) => (set ? { ...n, pos: shift(n.map, n.pos), ...(n.area ? { area: { sw: shift(n.map, n.area.sw), ne: shift(n.map, n.area.ne) } } : {}) } : n)),
+        .map((n) => (set ? { ...n, pos: shift(n.map, n.pos), ...(n.area ? { area: { sw: shift(n.map, n.area.sw), ne: shift(n.map, n.area.ne) } } : {}), ...(n.square ? { square: { sw: shift(n.map, n.square.sw), ne: shift(n.map, n.square.ne) } } : {}) } : n)),
     [view, onWall, shift, set, shown, showOld, hiddenDay]
   )
   const sheets = useMemo(() => (view?.sheets ?? []).filter((s) => showOld || !s.old), [view, showOld])

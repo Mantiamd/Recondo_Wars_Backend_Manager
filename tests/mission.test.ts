@@ -372,8 +372,8 @@ describe('the manual loop', () => {
       service.acceptExport(id, exportText(1, destroyResult('spawned', '[0,1]')), at(3))
       expect(service.close(id, debrief, at(4))).toMatchObject({ ok: true, message: 'The lead was not finished, so the NILO will follow up with the next mission.' })
       // Closed, so it no longer takes up the briefing officer's room for a new one.
-      expect(item()).toMatchObject({ status: 'cancelled', response: 'Not finished in cycle 1: Find and destroy the target at 04600880: not done. The NILO will follow up.' })
-      expect(service.lastUnfinished(id)).toEqual({ cycle: 1, unfinished: ['Find and destroy the target at 04600880: not done.'] })
+      expect(item()).toMatchObject({ status: 'cancelled', response: 'Not finished in cycle 1: Find and destroy the target in grid square 0408: not done. The NILO will follow up.' })
+      expect(service.lastUnfinished(id)).toEqual({ cycle: 1, unfinished: ['Find and destroy the target in grid square 0408: not done.'] })
     })
 
     it('a patrol with no lead behind it leaves the lead alone, needs no task of its own and is followed up by nothing (the user, 2026-12-04)', () => {
@@ -470,7 +470,7 @@ describe('the manual loop', () => {
       withTask()
       service.close(id, debrief, at(4))
       expect(item().status).toBe('cancelled')
-      expect(service.lastUnfinished(id)!.unfinished).toEqual(['Find and destroy the target at 04600880: no result from the game.'])
+      expect(service.lastUnfinished(id)!.unfinished).toEqual(['Find and destroy the target in grid square 0408: no result from the game.'])
     })
   })
 
@@ -824,7 +824,7 @@ describe('the manual loop', () => {
       service.acceptExport(id, exportText(2, [cache('destroy_1_1', 'destroyed', '[1,1]'), tap('engaged', false)].join(',')), at(6))
       service.close(id, { notes: '', hours: 24, people: [], entities: [] }, at(7))
       expect(item().status).toBe('cancelled')
-      expect(service.lastUnfinished(id)).toEqual({ cycle: 2, unfinished: ['Find the enemy telephone line and tap it at 04700890: not done.'] })
+      expect(service.lastUnfinished(id)).toEqual({ cycle: 2, unfinished: ['Find the enemy telephone line and tap it in grid square 0408: not done.'] })
     })
   })
 

@@ -7,6 +7,7 @@ import type { MissionView, WorldView } from '../../shared/api'
 import type { CampaignSummary } from '../../shared/campaign'
 import { BUTTONS } from '../../shared/guide'
 import { choiceLabel, getGuidance, isPatrol, PATROL } from '../../shared/guidance'
+import { blurGrids, gridWords, itemGrid, playersGrid } from '../../shared/squares'
 import { mapLabel } from '../../shared/maps'
 import { dayOf, DEFAULT_HOURS, firstCycleOf, formatGameTime, partyOf, RON_HOURS, supportOf, WEATHER_LABELS, weatherOn } from '../../shared/mission'
 import { getProfile, type CampaignProfile } from '../../shared/profiles'
@@ -519,11 +520,11 @@ function LeadChoice({ campaign, mission, onChanged }: { campaign: CampaignSummar
           <header>
             {item.status === 'accepted' && <span className="tag status-selected">Selected</span>}
             <strong>{choiceLabel(guidance.missionTypes, item.missionType)}</strong>
-            <span>· {item.target}</span>
-            {item.grid && <span className="muted">· {item.grid.slice(0, 4)} {item.grid.slice(4)}</span>}
+            <span>· {blurGrids(item.target)}</span>
+            {playersGrid(item.grid) && <span className="muted">· grid square {playersGrid(item.grid)}</span>}
           </header>
-          <p className="brief-body">{item.summary}</p>
-          <IntelBehind lines={intelLines(item, briefing.reports, { gameTime: mission.time, cycle: briefing.leadCycle })} />
+          <p className="brief-body">{blurGrids(item.summary)}</p>
+          <IntelBehind lines={intelLines(item, briefing.reports, { gameTime: mission.time, cycle: briefing.leadCycle }).map(blurGrids)} />
           {!planned && (
             <div className="button-row">
               {item.status === 'open' && !mission.choice?.selected && <button onClick={() => void answer(item.id, 'accepted')}>{BUTTONS.accept('leads')}</button>}
@@ -683,11 +684,11 @@ export function MissionRoom({ campaign, profile, onCampaign, onGo }: Props) {
               <div className="callout-card">
                 <h2>{mission.callOut.answered ? 'Answering a call-out' : 'Call-out'}</h2>
                 <p>
-                  <strong>{choiceLabel(getGuidance(campaign.profileId).missionTypes, mission.callOut.missionType)}: {mission.callOut.target}</strong>
-                  {mission.callOut.grid ? ` at ${mission.callOut.grid.slice(0, 4)} ${mission.callOut.grid.slice(4)}` : ''}
+                  <strong>{choiceLabel(getGuidance(campaign.profileId).missionTypes, mission.callOut.missionType)}: {blurGrids(mission.callOut.target)}</strong>
+                  {itemGrid({ ...mission.callOut, callOut: true }, getGuidance(campaign.profileId)) ? ` in ${gridWords(itemGrid({ ...mission.callOut, callOut: true }, getGuidance(campaign.profileId)))}` : ''}
                   {mission.callOut.map && campaign.maps.length > 1 ? `, ${mapLabel(mission.callOut.map)}` : ''}
                 </p>
-                <p>{mission.callOut.summary}</p>
+                <p>{blurGrids(mission.callOut.summary)}</p>
                 {callOutWaiting ? (
                   <>
                     <p className="muted">It takes the place of the mission you were going to get. Answer it, or say not tonight and another unit goes; either way the campaign will show what came of it.</p>
