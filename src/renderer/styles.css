@@ -2184,3 +2184,99 @@ input.short {
   border-radius: 8px;
   color: #fff !important;
 }
+
+/* The map protractor (Protractor.tsx): a clear plate on the map, the same on the in-app map and the boards. */
+.protractor {
+  position: absolute;
+  inset: 0;
+  z-index: 8;
+  pointer-events: none;
+  overflow: hidden;
+  font-family: var(--font-data, monospace);
+}
+.protractor .prot-plate {
+  fill: rgba(250, 252, 248, 0.16);
+  stroke: rgba(20, 40, 60, 0.75);
+  stroke-width: 1.2;
+}
+.protractor.grabbable .prot-plate {
+  pointer-events: all;
+  cursor: move;
+}
+.protractor .prot-ring {
+  fill: none;
+  stroke: rgba(15, 30, 50, 0.85);
+  stroke-width: 1.1;
+}
+.protractor .prot-base {
+  stroke: rgba(15, 30, 50, 0.7);
+  stroke-width: 0.8;
+}
+.protractor .prot-tick {
+  stroke: #0f1e32;
+  stroke-width: 0.9;
+}
+.protractor .prot-tick.mil {
+  stroke: #8a1c14;
+}
+.protractor .prot-tick.arm {
+  stroke: #8a1c14;
+  stroke-width: 1.2;
+}
+.protractor text {
+  font-size: 10px;
+  font-weight: 700;
+  dominant-baseline: middle;
+  text-anchor: middle;
+  fill: #0f1e32;
+  paint-order: stroke;
+  stroke: rgba(255, 255, 255, 0.85);
+  stroke-width: 2.5px;
+}
+.protractor text.prot-mil {
+  fill: #8a1c14;
+  font-size: 9px;
+}
+.protractor text.start {
+  text-anchor: start;
+}
+.protractor text.end {
+  text-anchor: end;
+}
+.protractor .prot-hole {
+  fill: #fff;
+  stroke: #0f1e32;
+  stroke-width: 1.2;
+}
+.protractor .prot-arm {
+  stroke: #8a1c14;
+  stroke-width: 1.6;
+}
+.protractor .prot-handle {
+  fill: rgba(255, 255, 255, 0.85);
+  stroke: #8a1c14;
+  stroke-width: 2;
+}
+.protractor.grabbable .prot-handle {
+  pointer-events: all;
+  cursor: grab;
+}
+.protractor text.prot-reading {
+  font-size: 12px;
+  fill: #5c120c;
+}
+.prot-controls {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+.protractor .prot-grid line {
+  stroke: rgba(15, 30, 50, 0.35);
+  stroke-width: 0.8;
+  stroke-dasharray: 6 4;
+}
+.protractor .prot-grid text {
+  font-size: 9px;
+  fill: rgba(15, 30, 50, 0.85);
+}

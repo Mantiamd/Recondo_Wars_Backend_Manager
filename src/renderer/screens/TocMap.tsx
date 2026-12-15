@@ -25,6 +25,7 @@ import { campaignDay, clockOf, ELEMENT_LABELS, FRAME_COLOURS, FRAME_LABELS, made
 import { mapLabel } from '../../shared/maps'
 import { fromSet, setsIn, tileOffset, type MapSet } from '../../shared/mapSets'
 import { SymbolIcon } from '../MapSymbol'
+import { Protractor, protractorAt, ProtractorControls, PROTRACTOR_HINT, snapToGrid, gridLines, type MPoint, type ProtractorState } from '../Protractor'
 import { mapSheet, setSheet } from '../mapImages'
 import { SCREENS, screenLabel, type Mode } from '../navigation'
 
@@ -534,6 +535,8 @@ export function TocMap({ campaign, profile, mode, focus, onGo }: { campaign: Cam
   const [archiveDay, setArchiveDay] = useState('')
   const [undo, setUndo] = useState<Undo[]>([])
   const [probe, setProbe] = useState<MapProbe>()
+  // The protractor on the map, on this screen only: never sent or saved (Protractor.tsx).
+  const [prot, setProt] = useState<ProtractorState>()
 
   const viewport = useRef<HTMLDivElement>(null)
   const readout = useRef<HTMLSpanElement>(null)
@@ -989,6 +992,15 @@ export function TocMap({ campaign, profile, mode, focus, onGo }: { campaign: Cam
     }
   }
 
+  // The protractor's centre catches on the grid lines of the map it lies on (on a map set each map has its own grid).
+  const snapCentre = (p: MPoint, reach: number): MPoint => {
+    if (!set) return snapToGrid(p, reach)
+    const here = placeAt(p)
+    if (!here) return p
+    const [x, y] = snapToGrid(here.pos, reach)
+    return shift(here.map, [x, y])
+  }
+
   if (failed) return <div className="panel"><h1>Tactical Operations Map</h1><p className="issues error">✗ The map could not be read from the campaign.</p></div>
   if (!view) return <div className="panel"><h1>Tactical Operations Map</h1><p className="muted">Unrolling the map…</p></div>
   if (view.maps.length === 0) return <div className="panel"><h1>Tactical Operations Map</h1><p>This campaign has no maps yet. Add one in Campaign Setup.</p></div>
@@ -1080,6 +1092,16 @@ export function TocMap({ campaign, profile, mode, focus, onGo }: { campaign: Cam
         </button>
         <span className="spacer" />
         <span className="toc-hint">{hint}</span>
+      </div>
+
+      <div className="toc-bar">
+        <ProtractorControls
+          state={prot}
+          onPlace={() => cam && setProt(protractorAt(toWorld(geometry, cam, box.w / 2, box.h / 2)))}
+          onAway={() => setProt(undefined)}
+          onArm={(arm) => prot && setProt({ ...prot, arm })}
+        />
+        {prot && <span className="toc-hint">{tool === 'hand' && moving === undefined ? PROTRACTOR_HINT : 'Choose Move to shift the protractor or swing its arm.'}</span>}
       </div>
 
       <div className="toc-bar toc-legend">
@@ -1259,6 +1281,19 @@ export function TocMap({ campaign, profile, mode, focus, onGo }: { campaign: Cam
               )}
               {draftAt && <span className="toc-pin ghost" style={{ left: draftAt[0], top: draftAt[1] }} />}
             </>
+          )}
+          {cam && prot && (
+            <Protractor
+              state={prot}
+              width={box.w}
+              height={box.h}
+              toPx={(p) => toScreen(geometry, cam, p)}
+              toMetres={([x, y]) => toWorld(geometry, cam, x, y)}
+              snap={snapCentre}
+              grabbable={tool === 'hand' && moving === undefined}
+              grid={gridLines(set ? setMaps.map((m) => ({ offset: tileOffset(m.worldName, tile) as MPoint, size: tile })) : [{ offset: [0, 0], size: geometry.size }])}
+              onChange={setProt}
+            />
           )}
           <div className="toc-sheen" />
           <span ref={readout} className="toc-readout" />

@@ -32,6 +32,7 @@ import { dayOfEntry, groupColour, GROUPS, lineMarkKey, MapLog, MarkDetail, markE
 import { fromSet, setsIn, tileOffset } from '../shared/mapSets'
 import { mapSheet, setSheet } from './mapImages'
 import { SymbolIcon } from './MapSymbol'
+import { Protractor, protractorAt, ProtractorControls, PROTRACTOR_HINT, snapToGrid, gridLines, type MPoint, type ProtractorState } from './Protractor'
 import { RosterTable } from './PersonnelView'
 
 // A team's board as a player reads it. The same component is the Player Access try-out in the app and the players'
@@ -426,6 +427,20 @@ function BoardMap({ board, onMark, liveOn, me }: { board: TeamBoard; onMark?: Se
   useEffect(() => {
     setView({ zoom: 1, x: 0, y: 0 })
     setLineTag(undefined)
+    setProt(undefined)
+  }, [mapName])
+  // The protractor, on this screen only: never sent or saved (Protractor.tsx). It is drawn over the frame, so it
+  // needs the frame's size.
+  const [prot, setProt] = useState<ProtractorState>()
+  const [frameBox, setFrameBox] = useState<Box>({ w: 0, h: 0 })
+  useEffect(() => {
+    const el = frameRef.current
+    if (!el) return
+    const measure = () => setFrameBox({ w: el.clientWidth, h: el.clientHeight })
+    measure()
+    const observer = new ResizeObserver(measure)
+    observer.observe(el)
+    return () => observer.disconnect()
   }, [mapName])
   // A board opened here for the first time counts as all seen.
   const counts = replyCounts(board.map.replies ?? [])
@@ -504,6 +519,19 @@ function BoardMap({ board, onMark, liveOn, me }: { board: TeamBoard; onMark?: Se
     const v = (e.clientY - box.top) / box.height
     const clamp = (n: number, most: number) => Math.min(most, Math.max(0, n))
     return [clamp(((u - frame.left) / (frame.right - frame.left)) * W, W), clamp((1 - (v - frame.top) / (frame.bottom - frame.top)) * H, H)]
+  }
+  // The protractor's way between the shown sheet's metres and the frame's pixels, and its centre caught on the grid
+  // lines of the map it lies on (on a map set each map has its own grid).
+  const protPx = ([x, y]: MPoint): MPoint => [view.x + fx(x) * frameBox.w * view.zoom, view.y + fy(y) * frameBox.h * view.zoom]
+  const protMetres = ([px, py]: MPoint): MPoint => {
+    const u = (px - view.x) / (frameBox.w * view.zoom)
+    const v = (py - view.y) / (frameBox.h * view.zoom)
+    return [((u - frame.left) / (frame.right - frame.left)) * W, (1 - (v - frame.top) / (frame.bottom - frame.top)) * H]
+  }
+  const protSnap = (p: MPoint, reach: number): MPoint => {
+    if (!set) return snapToGrid(p, reach)
+    const here = placeAt(p)
+    return here ? shift(here.map, snapToGrid(here.pos, reach)) : p
   }
   // What the choices let through: on this wall, not finished business unless asked, of the elements chosen, on the
   // day chosen, and not on a day archived unless asked.
@@ -789,6 +817,15 @@ function BoardMap({ board, onMark, liveOn, me }: { board: TeamBoard; onMark?: Se
         </div>
       )}
       {onMark && tool !== 'look' && <p className="muted">{TOOLS.find((t) => t.id === tool)!.hint} {shows}</p>}
+      <div className="button-row">
+        <ProtractorControls
+          state={prot}
+          onPlace={() => frameBox.w > 0 && setProt(protractorAt(protMetres([frameBox.w / 2, frameBox.h / 2])))}
+          onAway={() => setProt(undefined)}
+          onArm={(arm) => prot && setProt({ ...prot, arm })}
+        />
+      </div>
+      {prot && <p className="muted">{!onMark || tool === 'look' ? PROTRACTOR_HINT : 'Choose Look to shift the protractor or swing its arm.'}</p>}
       {/* The pencils above the map, as on the in-app map, so the colour is chosen before drawing. */}
       {onMark && tool === 'pencil' && (
         <div className="button-row">
@@ -939,7 +976,7 @@ function BoardMap({ board, onMark, liveOn, me }: { board: TeamBoard; onMark?: Se
           background: '#efe9d8',
           overflow: 'hidden',
           // Unzoomed in Look, a finger on the map still scrolls the page; otherwise the map takes the gestures.
-          touchAction: (!onMark || tool === 'look') && view.zoom === 1 ? 'pan-y' : 'none',
+          touchAction: (!onMark || tool === 'look') && view.zoom === 1 && !prot ? 'pan-y' : 'none',
           cursor: onMark && tool !== 'look' ? 'crosshair' : view.zoom > 1 ? 'grab' : 'default'
         }}
       >
@@ -1138,7 +1175,20 @@ function BoardMap({ board, onMark, liveOn, me }: { board: TeamBoard; onMark?: Se
         {/* With a tool in hand, the notes on the map are not buttons: a tap on one places a pin there instead. */}
         {onMark && tool !== 'look' && <div style={{ position: 'absolute', inset: 0 }} />}
         </div>
-        <div className="button-row" onPointerDown={(e) => e.stopPropagation()} style={{ position: 'absolute', top: 6, right: 6, margin: 0, gap: 4 }}>
+        {prot && frameBox.w > 0 && (
+          <Protractor
+            state={prot}
+            width={frameBox.w}
+            height={frameBox.h}
+            toPx={protPx}
+            toMetres={protMetres}
+            snap={protSnap}
+            grabbable={!onMark || tool === 'look'}
+            grid={gridLines(set ? setMaps.map((m) => ({ offset: tileOffset(m.worldName, tile) as MPoint, size: tile })) : [{ offset: [0, 0], size: W }])}
+            onChange={setProt}
+          />
+        )}
+        <div className="button-row" onPointerDown={(e) => e.stopPropagation()} style={{ position: 'absolute', top: 6, right: 6, margin: 0, gap: 4, zIndex: 9 }}>
           <button aria-label="Zoom in" onClick={() => zoomBy(1.6)} disabled={view.zoom >= MAX_ZOOM} style={{ minWidth: 36, padding: '4px 8px' }}>
             +
           </button>
