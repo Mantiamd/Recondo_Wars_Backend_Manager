@@ -614,6 +614,18 @@
       "text": "An Eldest Son lead or tasking sends the team to find an enemy cache and plant rigged rounds in its ammunition without being seen, so the enemy goes on using it. The team must not destroy the cache or leave sign it was there. Its order says so, and that rounds can also be left on enemy dead."
     },
     {
+      "id": "seal-cache-search-planner",
+      "scope": "seal",
+      "role": "gameMaster",
+      "text": "A cache search sends the team to find an enemy weapons cache and destroy it. Put the cache where the lead or tasking says as a Destroy objective (system destroy) standing on a cache composition from the library, with its ammunition box or main stores as the target, and with the few guards or keepers such a cache would have. Never make it a Generic objective, which the team could never be judged to have destroyed."
+    },
+    {
+      "id": "seal-cache-search-toc",
+      "scope": "seal",
+      "role": "bluforToc",
+      "text": "A cache search lead or tasking sends the team to find an enemy weapons or munitions cache and destroy it, usually in a sweep of the area the intel points to. Its order says to find and destroy the cache, bring back what can be carried as intelligence, and report what was there."
+    },
+    {
       "id": "sog-eldest-son",
       "scope": "sog",
       "role": "bluforToc",

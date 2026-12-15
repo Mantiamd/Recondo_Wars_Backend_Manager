@@ -89,7 +89,8 @@
     },
     {
       "id": "cache-search",
-      "label": "Cache search"
+      "label": "Cache search",
+      "needsSystems": ["destroy"]
     },
     {
       "id": "eldest-son",
