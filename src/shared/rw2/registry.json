@@ -6273,7 +6273,7 @@
       "label": "Intel Turn-In",
       "category": "Systems",
       "module": "RW_Core_IntelTurnIn",
-      "description": "A place to turn in intel. Sync objects such as a table or an officer to this module; with none synced it spawns the object classname here. Players use the ACE interaction Turn in intel on it to hand over every intel item and magazine they carry. Intel is any class listed in the Intel items of a module that spawns enemy AI. Reports in the export each turn-in with the player and group and the items. Turn-in points can also be created from rw_import.txt with intelTurnIn instructions.",
+      "description": "A place to turn in intel. Sync objects such as a table or an officer to this module; with none synced it spawns the object classname here. Players use the ACE interaction Turn in intel on it to hand over every intel item and magazine they carry. Intel is any class listed in the Intel items of a module that spawns enemy AI. Reports in the export each turn-in with the player and group and the items. While any turn-in point exists, photos taken with the SOG Prairie Fire camera of enemy troops, vehicles, static weapons, bodies and wrecks go on the photographer's film roll; handing the roll in here reports them as recon photos. Turn-in points can also be created from rw_import.txt with intelTurnIn instructions.",
       "importNotes": "Import instruction handler for type \"intelTurnIn\". Requires \"id\" and an 8-digit \"grid\" where the turn-in object spawns; every other Intel Turn-In setting is optional and falls back to its default.",
       "fields": [
         "grid",
@@ -6286,7 +6286,7 @@
           "type": "bool",
           "default": false,
           "label": "Debug",
-          "help": "Log the setup and each turn-in to the server RPT and draw its debug map markers. Admins show the markers with the rwdebug chat command or the ACE menu."
+          "help": "Log the setup and each turn-in and recon photo to the server RPT and draw its debug map markers. Admins show the markers with the rwdebug chat command or the ACE menu."
         },
         {
           "key": "objectClass",
@@ -7722,7 +7722,7 @@
       "label": "Photograph",
       "category": "Objectives",
       "module": "RW_Core_Photograph",
-      "description": "Objective. Spawns a site at this module with a target object players must photograph with the SOG Prairie Fire camera, guarded by sentries and patrols. Players nearing it may smell it first. The first good photo gives that player a film roll; handing the roll in at an Intel Turn-In completes the objective, whoever carries it there. Reports in the export who took the photo and when, who turned it in and when, and the defenders' detections, losses and kills. A site completed in an earlier cycle spawns without defenders. Objectives can also be created from rw_import.txt with photograph instructions.",
+      "description": "Objective. Spawns a site at this module with a target object players must photograph with the SOG Prairie Fire camera, guarded by sentries and patrols. Players nearing it may smell it first. The first good photo goes on that player's film roll, a new roll when the player carries none; handing the roll in at an Intel Turn-In completes the objective, whoever carries it there. Reports in the export who took the photo and when, who turned it in and when, and the defenders' detections, losses and kills. A site completed in an earlier cycle spawns without defenders. Objectives can also be created from rw_import.txt with photograph instructions.",
       "importNotes": "Import instruction handler for type \"photograph\". Requires \"id\" and an 8-digit \"grid\"; every other Photograph setting, including the composition, is optional and falls back to its default.",
       "fields": [
         "composition",
@@ -7799,7 +7799,7 @@
           "type": "text",
           "default": "rw_inv_film_roll",
           "label": "Film classname",
-          "help": "Magazine given for the photo. Players hand it in at an Intel Turn-In to complete the objective. Film dropped on the ground no longer counts."
+          "help": "Magazine given when the photo starts a new roll. A player already carrying a film roll gets the photo on that roll. Players hand it in at an Intel Turn-In to complete the objective. Film dropped on the ground no longer counts."
         },
         {
           "key": "spawnMode",
