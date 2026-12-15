@@ -250,6 +250,12 @@ function attributesIn(config: string, into = new Map<string, Described>()): Map<
     const args = splitTopLevel(config.slice(open + 1, closing(config, open)), ',')
     if (args.length >= 3 && !into.has(args[0]!.trim())) into.set(args[0]!.trim(), { label: args[1]!.trim(), help: configString(args[2]) })
   }
+  // RW_A_AIR(TIP): the air trigger radius, a number attribute whose help each module writes itself.
+  for (const match of config.matchAll(/RW_A_AIR\(/g)) {
+    const open = match.index + match[0].length - 1
+    const tip = config.slice(open + 1, closing(config, open))
+    if (tip.trim() !== 'TIP' && !into.has('AirTriggerRadius')) into.set('AirTriggerRadius', { label: 'Air trigger radius', help: configString(tip) })
+  }
   for (const match of config.matchAll(/class\s+(\w+)\s*:\s*\w+\s*\{/g)) {
     const open = match.index + match[0].length - 1
     const body = config.slice(open, closing(config, open))

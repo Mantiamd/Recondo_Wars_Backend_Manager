@@ -545,7 +545,15 @@
           "type": "number",
           "default": 20,
           "label": "Trigger height",
-          "help": "Meters. Keeps aircraft from triggering the spawn."
+          "help": "Meters. Players higher than this do not count as on the ground. Aircraft use the air trigger radius instead."
+        },
+        {
+          "key": "airRadius",
+          "eden": "AirTriggerRadius",
+          "type": "number",
+          "default": 4000,
+          "label": "Air trigger radius",
+          "help": "Meters. A player of the trigger side in a flying helicopter or plane this close spawns it at any height. 0 leaves aircraft out."
         },
         {
           "key": "detectionThreshold",
@@ -1016,7 +1024,15 @@
           "type": "number",
           "default": 20,
           "label": "Trigger height",
-          "help": "Meters. Keeps aircraft from triggering the spawn."
+          "help": "Meters. Players higher than this do not count as on the ground. Aircraft use the air trigger radius instead."
+        },
+        {
+          "key": "airRadius",
+          "eden": "AirTriggerRadius",
+          "type": "number",
+          "default": 4000,
+          "label": "Air trigger radius",
+          "help": "Meters. A player of the trigger side in a flying helicopter or plane this close spawns it at any height and keeps it on the map until 200 meters further out. 0 leaves aircraft out."
         },
         {
           "key": "spawnDelay",
@@ -1455,7 +1471,15 @@
           "type": "number",
           "default": 20,
           "label": "Trigger height",
-          "help": "Meters. Keeps aircraft from triggering the spawn."
+          "help": "Meters. Players higher than this do not count as on the ground. Aircraft use the air trigger radius instead."
+        },
+        {
+          "key": "airRadius",
+          "eden": "AirTriggerRadius",
+          "type": "number",
+          "default": 4000,
+          "label": "Air trigger radius",
+          "help": "Meters. A player of the trigger side in a flying helicopter or plane this close spawns it at any height. 0 leaves aircraft out."
         },
         {
           "key": "spawnDelay",
@@ -1835,7 +1859,15 @@
           "type": "number",
           "default": 20,
           "label": "Trigger height",
-          "help": "Meters. Keeps aircraft from triggering the spawn or smelling the camp."
+          "help": "Meters. Players higher than this do not count as on the ground and cannot smell the camp. Aircraft use the air trigger radius instead."
+        },
+        {
+          "key": "airRadius",
+          "eden": "AirTriggerRadius",
+          "type": "number",
+          "default": 4000,
+          "label": "Air trigger radius",
+          "help": "Meters. A player of the trigger side in a flying helicopter or plane this close spawns it at any height. 0 leaves aircraft out."
         },
         {
           "key": "spawnDelay",
@@ -2435,7 +2467,15 @@
           "type": "number",
           "default": 30,
           "label": "Trigger height",
-          "help": "Meters. Keeps aircraft from bringing the village alive."
+          "help": "Meters. Players higher than this do not count as on the ground. Aircraft use the air trigger radius instead."
+        },
+        {
+          "key": "airRadius",
+          "eden": "AirTriggerRadius",
+          "type": "number",
+          "default": 4000,
+          "label": "Air trigger radius",
+          "help": "Meters. A player of the trigger side in a flying helicopter or plane this close wakes the village at any height and keeps it awake until 200 meters further out. 0 leaves aircraft out."
         },
         {
           "key": "talkEnabled",
@@ -2711,7 +2751,15 @@
           "type": "number",
           "default": 30,
           "label": "Trigger height",
-          "help": "Meters. Keeps aircraft from triggering the spawn."
+          "help": "Meters. Players higher than this do not count as on the ground. Aircraft use the air trigger radius instead."
+        },
+        {
+          "key": "airRadius",
+          "eden": "AirTriggerRadius",
+          "type": "number",
+          "default": 4000,
+          "label": "Air trigger radius",
+          "help": "Meters. A player of the trigger side in a flying helicopter or plane this close spawns it at any height. 0 leaves aircraft out."
         },
         {
           "key": "spawnDelay",
@@ -3050,7 +3098,15 @@
           "type": "number",
           "default": 20,
           "label": "Trigger height",
-          "help": "Meters. Keeps aircraft from triggering the spawn."
+          "help": "Meters. Players higher than this do not count as on the ground. Aircraft use the air trigger radius instead."
+        },
+        {
+          "key": "airRadius",
+          "eden": "AirTriggerRadius",
+          "type": "number",
+          "default": 4000,
+          "label": "Air trigger radius",
+          "help": "Meters. A player of the trigger side in a flying helicopter or plane this close spawns it at any height and keeps it on the map until 200 meters further out. 0 leaves aircraft out."
         },
         {
           "key": "spawnDelay",
@@ -3364,7 +3420,15 @@
           "type": "number",
           "default": 20,
           "label": "Trigger height",
-          "help": "Meters. Keeps aircraft from triggering the spawn."
+          "help": "Meters. Players higher than this do not count as on the ground. Aircraft use the air trigger radius instead."
+        },
+        {
+          "key": "airRadius",
+          "eden": "AirTriggerRadius",
+          "type": "number",
+          "default": 4000,
+          "label": "Air trigger radius",
+          "help": "Meters. A player of the trigger side in a flying helicopter or plane this close spawns it at any height and keeps it on the map until 200 meters further out. 0 leaves aircraft out."
         },
         {
           "key": "spawnDelay",
@@ -3597,7 +3661,15 @@
           "type": "number",
           "default": 20,
           "label": "Trigger height",
-          "help": "Meters. Keeps aircraft from triggering the spawn."
+          "help": "Meters. Players higher than this do not count as on the ground. Aircraft use the air trigger radius instead."
+        },
+        {
+          "key": "airRadius",
+          "eden": "AirTriggerRadius",
+          "type": "number",
+          "default": 4000,
+          "label": "Air trigger radius",
+          "help": "Meters. A player of the trigger side in a flying helicopter or plane this close spawns it at any height. 0 leaves aircraft out."
         },
         {
           "key": "spawnDelay",
@@ -4144,7 +4216,15 @@
           "type": "number",
           "default": 20,
           "label": "Trigger height",
-          "help": "Meters. Keeps aircraft from triggering the spawn."
+          "help": "Meters. Players higher than this do not count as on the ground. Aircraft use the air trigger radius instead."
+        },
+        {
+          "key": "airRadius",
+          "eden": "AirTriggerRadius",
+          "type": "number",
+          "default": 4000,
+          "label": "Air trigger radius",
+          "help": "Meters. A player of the trigger side in a flying helicopter or plane this close spawns it at any height. 0 leaves aircraft out."
         },
         {
           "key": "spawnDelay",
@@ -4880,7 +4960,15 @@
           "type": "number",
           "default": 20,
           "label": "Trigger height",
-          "help": "Meters. Keeps aircraft from triggering the spawn."
+          "help": "Meters. Players higher than this do not count as on the ground. Aircraft use the air trigger radius instead."
+        },
+        {
+          "key": "airRadius",
+          "eden": "AirTriggerRadius",
+          "type": "number",
+          "default": 4000,
+          "label": "Air trigger radius",
+          "help": "Meters. A player of the trigger side in a flying helicopter or plane this close spawns it at any height and keeps it on the map until 200 meters further out. 0 leaves aircraft out."
         },
         {
           "key": "spawnDelay",
@@ -5185,7 +5273,15 @@
           "type": "number",
           "default": 20,
           "label": "Trigger height",
-          "help": "Meters. Keeps aircraft from triggering the spawn."
+          "help": "Meters. Players higher than this do not count as on the ground. Aircraft use the air trigger radius instead."
+        },
+        {
+          "key": "airRadius",
+          "eden": "AirTriggerRadius",
+          "type": "number",
+          "default": 4000,
+          "label": "Air trigger radius",
+          "help": "Meters. A player of the trigger side in a flying helicopter or plane this close spawns it at any height. 0 leaves aircraft out."
         },
         {
           "key": "spawnDelay",
@@ -5545,7 +5641,7 @@
       "label": "Home Base",
       "category": "Core",
       "module": "RW_Core_HomeBase",
-      "description": "A base centred on this module. A handcuffed HVT or prisoner inside the turn-in radius is extracted. A radio call inside the exclusion radius still drains the battery and does not send a patrol or hunters, and nobody leaves footprints there for trackers. Sync an object so players can turn intel in there with ACE. Bases can also be created from rw_import.txt with homeBase instructions, which name that object with referenceObject.",
+      "description": "A base centred on this module. A handcuffed HVT or prisoner inside the turn-in radius is extracted. A radio call inside the exclusion radius still drains the battery and does not send a patrol or hunters, and nobody leaves footprints there for trackers. RW systems pick no spawn spots of their own inside the exclusion radius: no civilians, traps, animals or reinforcements appear there. An objective, camp, patrol area or similar instruction placed inside it is moved just outside with a warning. Routes go round it and RW units found inside are sent back out except Mounted QRF and Reinforcements and prisoners. Sync an object so players can turn intel in there with ACE. Bases can also be created from rw_import.txt with homeBase instructions, which name that object with referenceObject.",
       "importNotes": "Import instruction handler for type \"homeBase\". Requires \"id\" and an 8-digit \"grid\". Every other setting is optional and falls back to its default. referenceObject names the Eden object used as the intel turn-in.",
       "fields": [
         "grid",
@@ -5574,7 +5670,7 @@
           "type": "number",
           "default": 500,
           "label": "Exclusion radius",
-          "help": "Meters around the module where a radio call sends no patrol or hunters and nobody leaves footprints. Minimum 0."
+          "help": "Meters around the module where RW systems pick no spawn spots and a radio call sends no patrol or hunters and nobody leaves footprints. Minimum 0."
         },
         {
           "key": "height",
@@ -5743,7 +5839,15 @@
           "type": "number",
           "default": 20,
           "label": "Trigger height",
-          "help": "Meters. Keeps aircraft from triggering the spawn."
+          "help": "Meters. Players higher than this do not count as on the ground. Aircraft use the air trigger radius instead."
+        },
+        {
+          "key": "airRadius",
+          "eden": "AirTriggerRadius",
+          "type": "number",
+          "default": 4000,
+          "label": "Air trigger radius",
+          "help": "Meters. A player of the trigger side in a flying helicopter or plane this close spawns it at any height. 0 leaves aircraft out."
         },
         {
           "key": "spawnDelay",
@@ -6604,6 +6708,14 @@
           "default": 1000,
           "label": "Presence radius",
           "help": "Meters. A stage spawns its men and vehicles while a player of the trigger side is this close to its load and goes back to data 200 meters further out."
+        },
+        {
+          "key": "airRadius",
+          "eden": "AirTriggerRadius",
+          "type": "number",
+          "default": 4000,
+          "label": "Air trigger radius",
+          "help": "Meters. A player of the trigger side in a flying helicopter or plane this close to a load spawns its stage at any height and holds it until 200 meters further out. 0 leaves aircraft out."
         },
         {
           "key": "deleteSafeDistance",
@@ -7729,7 +7841,15 @@
           "type": "number",
           "default": 20,
           "label": "Trigger height",
-          "help": "Meters. Keeps aircraft from triggering the spawn."
+          "help": "Meters. Players higher than this do not count as on the ground. Aircraft use the air trigger radius instead."
+        },
+        {
+          "key": "airRadius",
+          "eden": "AirTriggerRadius",
+          "type": "number",
+          "default": 4000,
+          "label": "Air trigger radius",
+          "help": "Meters. A player of the trigger side in a flying helicopter or plane this close spawns it at any height. 0 leaves aircraft out."
         },
         {
           "key": "spawnDelay",
@@ -8188,7 +8308,15 @@
           "type": "number",
           "default": 20,
           "label": "Trigger height",
-          "help": "Meters. Keeps aircraft from triggering the spawn."
+          "help": "Meters. Players higher than this do not count as on the ground. Aircraft use the air trigger radius instead."
+        },
+        {
+          "key": "airRadius",
+          "eden": "AirTriggerRadius",
+          "type": "number",
+          "default": 4000,
+          "label": "Air trigger radius",
+          "help": "Meters. A player of the trigger side in a flying helicopter or plane this close spawns it at any height. 0 leaves aircraft out."
         },
         {
           "key": "spawnDelay",
@@ -8572,7 +8700,15 @@
           "type": "number",
           "default": 20,
           "label": "Trigger height",
-          "help": "Meters. Keeps aircraft from triggering the spawn."
+          "help": "Meters. Players higher than this do not count as on the ground. Aircraft use the air trigger radius instead."
+        },
+        {
+          "key": "airRadius",
+          "eden": "AirTriggerRadius",
+          "type": "number",
+          "default": 4000,
+          "label": "Air trigger radius",
+          "help": "Meters. A player of the trigger side in a flying helicopter or plane this close spawns it at any height. 0 leaves aircraft out."
         },
         {
           "key": "spawnDelay",
@@ -9705,7 +9841,15 @@
           "type": "number",
           "default": 20,
           "label": "Trigger height",
-          "help": "Meters. Keeps aircraft from triggering the spawn."
+          "help": "Meters. Players higher than this do not count as on the ground. Aircraft use the air trigger radius instead."
+        },
+        {
+          "key": "airRadius",
+          "eden": "AirTriggerRadius",
+          "type": "number",
+          "default": 4000,
+          "label": "Air trigger radius",
+          "help": "Meters. A player of the trigger side in a flying helicopter or plane this close spawns it at any height. 0 leaves aircraft out."
         },
         {
           "key": "spawnDelay",
@@ -10255,7 +10399,15 @@
           "type": "number",
           "default": 20,
           "label": "Trigger height",
-          "help": "Meters. Raise it to let aircraft spawn AA guns. In detected mode only units below this height are watched."
+          "help": "Meters. Players higher than this do not count as on the ground. In detected mode only units below this height are watched."
+        },
+        {
+          "key": "airRadius",
+          "eden": "AirTriggerRadius",
+          "type": "number",
+          "default": 4000,
+          "label": "Air trigger radius",
+          "help": "Trigger mode only. Meters. A player of the trigger side in a flying helicopter or plane this close to a gun spawns it at any height. Detected mode still watches only units below the trigger height. 0 leaves aircraft out."
         },
         {
           "key": "spawnDelay",
@@ -10858,7 +11010,15 @@
           "type": "number",
           "default": 20,
           "label": "Trigger height",
-          "help": "Meters. Keeps aircraft from triggering the spawn."
+          "help": "Meters. Players higher than this do not count as on the ground. Aircraft use the air trigger radius instead."
+        },
+        {
+          "key": "airRadius",
+          "eden": "AirTriggerRadius",
+          "type": "number",
+          "default": 4000,
+          "label": "Air trigger radius",
+          "help": "Meters. A player of the trigger side in a flying helicopter or plane this close spawns it at any height. 0 leaves aircraft out."
         },
         {
           "key": "spawnDelay",
