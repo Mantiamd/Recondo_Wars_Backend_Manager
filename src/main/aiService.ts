@@ -868,6 +868,7 @@ export class AiService {
       rules: this.gmRules(campaign, ruleContext(latest.mission.time ?? campaign.gameTime, [latest.mission.map])),
       ideas: ideaTexts(campaign.profileId, 'gameMaster', { job: 'evaluateResults', when: ruleContext(latest.mission.time ?? campaign.gameTime, [latest.mission.map]) }),
       teamHabits: this.missions.habitsFor(campaignId, this.worldWhen(campaignId, campaign, latest.mission.time ?? campaign.gameTime, latest.mission.map).maps),
+      recon: this.missions.reconFor(campaignId, latest.mission),
       story: gmStoryOf(this.story.all(campaignId))
     })
     const base = { at: now.toISOString(), cycle: latest.mission.cycle, job: request.job, effort: settings.effort, prompt: `${request.system}\n\n---\n\n${request.user}` }
@@ -1286,7 +1287,8 @@ export class AiService {
           evaluations: before.runs.filter((r) => r.job === 'evaluateResults' && r.status === 'ok' && cycles.has(r.cycle)).map((r) => r.summary).reverse(),
           changes: before.proposals.filter((p) => p.status === 'approved' && p.job === 'evaluateResults' && cycles.has(p.cycle)).map((p) => ({ summary: p.summary, reason: p.reason })),
           story: gmStoryOf(entries),
-          rules: this.gmRules(campaign, ruleContext(gameTime, campaign.maps))
+          rules: this.gmRules(campaign, ruleContext(gameTime, campaign.maps)),
+          recon: this.missions.reconFor(campaignId, last)
         })
         const asked = await this.ask(campaign, request, readDigest, (v) => v.missionDigest, now)
         if (!asked.ok) return fail(asked.message)

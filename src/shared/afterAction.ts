@@ -1,3 +1,4 @@
+import { reconLines, reconPhotosFrom } from './reconPhotos'
 import { remainsCounts, remainsFrom } from './remains'
 import { countOf, thingOfClass, UNKNOWN } from './aftermath'
 import type { Mission } from './mission'
@@ -52,6 +53,9 @@ export interface AfterActionReport {
   // remains.ts): a line a day, and how many. Never where they lay.
   remainsHome?: string[]
   remainsRecovered?: number
+  // What the recon photos the team turned in show (RW_2 0.9.29, reconPhotos; reconPhotos.ts): kinds and counts only,
+  // never a class, faction or grid. Over a mission of several days it is worked out again from every day's photos.
+  recon?: string[]
 }
 
 
@@ -225,6 +229,9 @@ export function afterActionReport(mission: Mission, doc: ExportDocument): AfterA
     report.remainsHome = [`The team brought home the remains of ${home === 1 ? 'one of its fallen' : `${home} of its fallen`}.`]
   }
 
+  const recon = reconLines(reconPhotosFrom([doc]))
+  if (recon.length > 0) report.recon = recon
+
   for (const [id, fields] of doc.results) {
     const instruction = mission.instructions.find((i) => i.id === id)
     const type = text(fields.get('type')) || instruction?.type || ''
@@ -240,7 +247,8 @@ export function afterActionReport(mission: Mission, doc: ExportDocument): AfterA
     for (const entry of list(fields.get('turnIns'))) {
       const visit = record(entry)
       const parts = [
-        ...(list(visit.get('photographs')).length > 0 ? [plural(list(visit.get('photographs')).length, 'roll of film', 'rolls of film')] : []),
+        ...(list(visit.get('photographs')).length > 0 ? [`photos of ${plural(list(visit.get('photographs')).length, 'objective')}`] : []),
+        ...(list(visit.get('reconPhotos')).length > 0 ? [plural(list(visit.get('reconPhotos')).length, 'recon photo')] : []),
         ...(list(visit.get('soilSamples')).length > 0 ? [plural(list(visit.get('soilSamples')).length, 'soil sample')] : []),
         ...(list(visit.get('blackboxes')).length > 0 ? [plural(list(visit.get('blackboxes')).length, 'black box', 'black boxes')] : [])
       ]
@@ -297,6 +305,7 @@ export function mergeReports(days: AfterActionReport[]): AfterActionReport {
     if (day.riggedRounds) merged.riggedRounds = (merged.riggedRounds ?? 0) + day.riggedRounds
     if (day.remainsHome?.length) merged.remainsHome = [...(merged.remainsHome ?? []), ...day.remainsHome]
     if (day.remainsRecovered) merged.remainsRecovered = (merged.remainsRecovered ?? 0) + day.remainsRecovered
+    if (day.recon?.length) merged.recon = [...(merged.recon ?? []), ...day.recon]
   }
   // A task finished on a later day no longer needs the reminder that its film or samples had yet to be turned in.
   for (const task of merged.tasks) if (task.outcome === 'done') task.details = task.details.map((d) => d.replace(/ (The film counts|They count|It counts) once .*$/, ''))

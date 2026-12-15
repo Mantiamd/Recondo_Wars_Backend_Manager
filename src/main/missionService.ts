@@ -1,4 +1,5 @@
-import { isPatrolTeam, nameOf } from '../shared/world'
+import { isPatrolTeam, nameOf, type WorldRecord } from '../shared/world'
+import { claimOfReport, CONFIRMED_BY_PHOTO, photoMatches, reconLines, reconPhotosFrom, reconView, type PhotoRoll, type ReconView } from '../shared/reconPhotos'
 import { squaredReport } from '../shared/squares'
 import { baseZones } from '../shared/homeBases'
 import { operationsOf } from '../shared/tocMap'
@@ -813,7 +814,66 @@ export class MissionService {
       const doc = this.exportOf(db, m.cycle)
       return doc ? [afterActionReport(m.cycle === last.cycle ? last : m, doc)] : []
     })
-    return days.length > 0 ? mergeReports(days) : undefined
+    if (days.length === 0) return undefined
+    const merged = mergeReports(days)
+    // What the recon photos show, over every day: a man photographed on two days is one man.
+    const recon = reconLines(this.photosOf(db, last))
+    if (recon.length > 0) merged.recon = recon
+    else delete merged.recon
+    return merged
+  }
+
+  // The recon photos turned in over a mission's days up to this one (reconPhotos.ts).
+  private photosOf(db: DatabaseSync, last: Mission): PhotoRoll {
+    return reconPhotosFrom(this.daysOf(db, last).map((m) => this.exportOf(db, m.cycle)))
+  }
+
+  // The game master's view of the mission's recon photos (evaluateResults, writeDigest): which of the team's reports
+  // they bore out (marked so when the mission closed, confirmReports), and what they showed that no report covered.
+  // Never in a player view. None when no photo came back.
+  reconFor(campaignId: string, mission: Mission): ReconView | undefined {
+    return this.campaigns.withDb(campaignId, (db) => {
+      const roll = this.photosOf(db, mission)
+      if (roll.photos === 0) return undefined
+      // Marked at close; before that (a night out, or an evaluation run by hand before the debrief) the team's spot
+      // reports are matched as they stand, and the view says the debrief is still to come.
+      const reports = this.teamReportsOf(campaignId, db, mission, true)
+      const marked = reports.filter((k) => String(k.values.source ?? '').includes(CONFIRMED_BY_PHOTO))
+      const back = mission.status === 'closed' && !mission.ron
+      const live = back ? [] : reports.filter((k) => !marked.includes(k) && !String(k.values.source ?? '').startsWith('Team debrief'))
+      const view = reconView(roll, [...marked, ...live].map((k) => ({ text: String(k.values.belief), claim: claimOfReport(String(k.values.belief), String(k.values.grid)) })))
+      return view && !back ? { ...view, theTeamsDebriefIsStillToCome: true } : view
+    })
+  }
+
+  // The team's own reports (BLUFOR beliefs with a grid on the mission's map) filed since the mission first went out:
+  // spot reports, and with debrief true the debrief's too.
+  private teamReportsOf(campaignId: string, db: DatabaseSync, mission: Mission, debrief: boolean): WorldRecord[] {
+    const since = (this.daysOf(db, mission)[0] ?? mission).issuedAt
+    const state = this.world.state(campaignId)
+    if (!state || !since) return []
+    const maps = this.campaigns.get(campaignId)?.maps ?? []
+    // Only what the team itself wrote: made by a player (the team boards) or the user (the S-2 Shop, the debrief),
+    // never a belief the AI or the agent proposed, and never the report of its own fallen.
+    const byTeam = new Set(this.world.events(campaignId).filter((e) => e.kind === 'create' && e.table === 'knowledge' && (e.actor === 'player' || e.actor === 'human')).map((e) => e.recordId))
+    return state.knowledge.filter((k) =>
+      byTeam.has(k.id) && k.values.side === 'blufor' && typeof k.values.grid === 'string' && k.values.grid !== '' && k.values.status !== 'superseded' &&
+      !String(k.values.belief ?? '').startsWith('Remains left in the field') &&
+      (k.values.map === mission.map || (!k.values.map && maps.length <= 1)) &&
+      k.createdAt >= since && (debrief || !String(k.values.source ?? '').startsWith('Team debrief')))
+  }
+
+  // At close: a spot report the team sent during the mission that a recon photo bears out is confirmed. The app
+  // does it (actor app); the report keeps its words and grid. The debrief's own reports are made confirmed as they are
+  // kept (keepDebrief).
+  private confirmReports(campaignId: string, mission: Mission, photos: PhotoRoll, now: Date): void {
+    if (photos.subjects.length === 0) return
+    const spots = this.campaigns.withDb(campaignId, (db) => this.teamReportsOf(campaignId, db, mission, false))
+    for (const k of spots) {
+      if (k.values.status === 'confirmed' || photoMatches({ grid: String(k.values.grid), claim: 'seen' }, photos.subjects).length === 0) continue
+      const source = [String(k.values.source ?? '').trim(), CONFIRMED_BY_PHOTO].filter(Boolean).join('; ')
+      this.world.apply(campaignId, { op: 'update', table: 'knowledge', id: k.id, values: { status: 'confirmed', source } }, { actor: 'app', reason: `Recon photos turned in, cycle ${mission.cycle}.` }, now)
+    }
   }
 
   // The after action report of the last mission that ended with the team back at base. While the team is still
@@ -923,7 +983,8 @@ export class MissionService {
   private keepDebrief(campaignId: string, mission: Mission, answers: DebriefAnswers, profileId: CampaignSummary['profileId'], time: string, now: Date): void {
     const questions = questionsFor(profileId, this.typesBuiltTo(campaignId, mission))
     const reason = `The team's debrief, cycle ${mission.cycle}.`
-    for (const values of debriefBeliefs(questions, answers, mission, { cycle: mission.cycle })) this.world.apply(campaignId, { op: 'create', table: 'knowledge', values }, { actor: 'human', reason }, now)
+    const photos = this.campaigns.withDb(campaignId, (db) => this.photosOf(db, mission))
+    for (const values of debriefBeliefs(questions, answers, mission, { cycle: mission.cycle, photos: photos.subjects })) this.world.apply(campaignId, { op: 'create', table: 'knowledge', values }, { actor: 'human', reason }, now)
     const state = this.world.state(campaignId, now)
     if (!state) return
     const wrecks = debriefWrecks(answers, questions, mission, { state, time, cycle: mission.cycle })
@@ -1263,6 +1324,7 @@ export class MissionService {
     const questions = questionsFor(campaign.profileId, this.typesBuiltTo(campaignId, mission))
     const answers = cleanAnswers(debrief.answers, questions)
     this.keepDebrief(campaignId, mission, answers, campaign.profileId, this.timeOf(campaign, mission), now)
+    this.confirmReports(campaignId, mission, this.campaigns.withDb(campaignId, (db) => this.photosOf(db, mission)), now)
     const answered = answeredQuestions(questions, answers)
 
     // The tasking the mission was built to is complete only when the game confirmed every task done. Otherwise it is

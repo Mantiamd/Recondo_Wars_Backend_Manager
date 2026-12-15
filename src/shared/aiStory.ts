@@ -1,3 +1,4 @@
+import type { ReconView } from './reconPhotos'
 import type { AfterActionReport } from './afterAction'
 import { blurGrids, reportIsOwn, squaredReport } from './squares'
 import type { AiRequest, GmStory, OpforStory, PlayerStory, ProposalChange } from './aiJobs'
@@ -280,6 +281,8 @@ export interface DigestInput {
   changes: { summary: string; reason: string }[]
   story?: GmStory
   rules?: string[]
+  // What the team's recon photos showed and which of its reports they confirmed (reconPhotos.ts).
+  recon?: ReconView
 }
 
 export interface DigestReply {
@@ -321,6 +324,7 @@ export function writeDigestRequest(input: DigestInput): AiRequest {
       debriefNotesFromTheUser: notesOf(operation),
       ...(answersOf(operation).length > 0 ? { theTeamsDebrief: answersOf(operation) } : {}),
       whatTheGameConfirmed: operation.report ?? 'No results were pasted.',
+      ...(input.recon ? { reconPhotos: input.recon } : {}),
       ...(mission.unfinished && mission.unfinished.length > 0 ? { leftUnfinished: mission.unfinished } : {}),
       yourEvaluationOfEachDay: input.evaluations,
       whatChangedInTheWorld: input.changes

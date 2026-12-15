@@ -927,6 +927,14 @@ function ReportPanel({
           ))}
         </>
       )}
+      {(report.recon ?? []).length > 0 && (
+        <>
+          <h3>Recon photos</h3>
+          {report.recon!.map((line, i) => (
+            <div key={i}>{line}</div>
+          ))}
+        </>
+      )}
       {(report.planted ?? []).length > 0 && (
         <>
           <h3>Rigged rounds</h3>

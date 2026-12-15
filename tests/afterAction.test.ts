@@ -53,7 +53,7 @@ describe('the after action report', () => {
 
   it('lists what was brought back and turned in, and what residents told the team', () => {
     const r = report()
-    expect(r.broughtBack).toEqual(['GoonSix (Alpha 1-1) turned in 1 roll of film, 2 captured documents or items at 10:15.'])
+    expect(r.broughtBack).toEqual(['GoonSix (Alpha 1-1) turned in photos of 1 objective, 2 captured documents or items at 10:15.'])
     expect(r.told).toEqual(['A resident told GoonSix about enemy activity at 08:50.'])
   })
 

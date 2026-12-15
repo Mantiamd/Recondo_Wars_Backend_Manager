@@ -1,3 +1,4 @@
+import type { ReconView } from './reconPhotos'
 import { habitsView, type TeamHabits } from './habits'
 import type { AiModelId } from './ai'
 import type { Autonomy } from './autonomy'
@@ -291,6 +292,8 @@ export interface EvaluationInput {
   story?: GmStory
   // The players' habits over the unit's last missions (habits.ts), to decide what the enemy noticed.
   teamHabits?: TeamHabits
+  // What the team's recon photos showed and which of its reports they confirmed (reconPhotos.ts).
+  recon?: ReconView
 }
 
 // The enemy's goals as an AI job is shown them (world.ts GOAL): the game master's and the enemy commander's only.
@@ -353,6 +356,7 @@ export function evaluateResultsRequest(input: EvaluationInput): AiRequest {
       ...((mission.debriefAnswers ?? []).length > 0 ? { theTeamsDebrief: mission.debriefAnswers!.map(({ section, question, answer }) => ({ section, question, answer })) } : {}),
       ...(mission.ron ? { theTeamRemainsInTheField: true, dayOfTheMission: mission.day ?? 1 } : {}),
       ...((input.enablerReports ?? []).length > 0 ? { reportsFromEnablers: input.enablerReports } : {}),
+      ...(input.recon ? { reconPhotos: input.recon } : {}),
       // The players' own people as the debrief left them: who came back in what state.
       ...(mission.team !== undefined && find(state, 'team', mission.team) ? { theTeamThatWentOut: nameOf('team', find(state, 'team', mission.team)!.values) } : {}),
       rosterAfterTheDebrief: state.person.map((p) => ({ name: nameOf('person', p.values), rank: p.values.rank, status: p.values.status, ...(mission.party ? { wentOnTheMission: mission.party.includes(p.id) } : {}), ...(mission.support?.includes(p.id) ? { inSupportOfTheMission: true } : {}) })),

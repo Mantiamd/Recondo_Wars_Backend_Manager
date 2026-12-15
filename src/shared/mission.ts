@@ -860,6 +860,16 @@ export interface ResultRow {
 
 const WHOLE_RESULTS = new Set(['air', 'prisoners'])
 
+// A player's Steam UID never leaves the results for a view (an AI request, the Mission Builder). RW_2 puts one on
+// every Intel Turn-In visit (turnIns, as a uid pair) and in the players' own rows (RON saves, sensors, emplaced
+// munitions, by position). Any [key, value] pair named uid is left out, and any Steam ID left is blanked, at any depth.
+const STEAM_ID = /7656119\d{10}/g
+export function withoutUids(value: SqfValue): SqfValue {
+  if (typeof value === 'string') return value.replace(STEAM_ID, '')
+  if (!Array.isArray(value)) return value
+  return value.filter((x) => !(Array.isArray(x) && x.length === 2 && typeof x[0] === 'string' && x[0].toLowerCase() === 'uid')).map(withoutUids)
+}
+
 export function resultRows(mission: Mission, doc: ExportDocument, state?: WorldState): ResultRow[] {
   return [...doc.results].map(([id, fields]) => {
     const instruction = mission.instructions.find((i) => i.id === id)
@@ -881,7 +891,7 @@ export function resultRows(mission: Mission, doc: ExportDocument, state?: WorldS
       enemyKilled: number('enemyKilled'),
       contacts: Array.isArray(contacts) ? contacts.length : 0,
       // The air and prisoners results hold every row of the session, so they are given whole (to a limit).
-      fields: [...fields].map(([key, v]): [string, string] => [key, writeSqf(v).slice(0, WHOLE_RESULTS.has(id) ? 4000 : 300)])
+      fields: [...fields].filter(([key]) => key.toLowerCase() !== 'uid').map(([key, v]): [string, string] => [key, writeSqf(withoutUids(v)).slice(0, WHOLE_RESULTS.has(id) ? 4000 : 300)])
     }
   })
 }

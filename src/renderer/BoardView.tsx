@@ -1427,7 +1427,7 @@ export function BoardView({ board: published, onMark, live, me }: { board: TeamB
                 {t.details.length > 0 && <ul>{t.details.map((d, j) => <li key={j}>{d}</li>)}</ul>}
               </li>
             ))}
-            {[...(board.afterAction.report.prisoners ?? []), ...(board.afterAction.report.air ?? []), ...(board.afterAction.report.planted ?? []), ...(board.afterAction.report.remainsHome ?? [])].map((line, i) => (
+            {[...(board.afterAction.report.prisoners ?? []), ...(board.afterAction.report.air ?? []), ...(board.afterAction.report.planted ?? []), ...(board.afterAction.report.remainsHome ?? []), ...(board.afterAction.report.recon ?? [])].map((line, i) => (
               <li key={`x${i}`}>{line}</li>
             ))}
           </ul>

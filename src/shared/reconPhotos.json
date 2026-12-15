@@ -1,0 +1,5 @@
+{
+  "_about": "Recon photos (RW_2 0.9.29, reconPhotos in each Intel Turn-In visit): how the app matches what the photos show to what the team reported. A report is confirmed by a photographed subject whose own grid is within confirmWithinMetres of the report's grid. The game master is shown at most unreportedShown things photographed that no report covered.",
+  "confirmWithinMetres": 150,
+  "unreportedShown": 40
+}
