@@ -12,7 +12,7 @@ import { afterActionReport, mergeReports } from '../src/shared/afterAction'
 import { evaluateResultsRequest } from '../src/shared/aiJobs'
 import { debriefBeliefs, debriefClaims, questionsFor, type DebriefAnswers } from '../src/shared/debrief'
 import { emptyMission, resultRows, type Mission } from '../src/shared/mission'
-import { claimOfReport, CONFIRMED_BY_PHOTO, photoMatches, reconLines, reconPhotosFrom, reconView } from '../src/shared/reconPhotos'
+import { claimOfReport, CONFIRMED_BY_PHOTO, photoMatches, photosConfirm, reconLines, reconPhotosFrom, reconView } from '../src/shared/reconPhotos'
 import { readExport } from '../src/shared/rw2/exportDocument'
 import { emptyWorld } from '../src/shared/world'
 
@@ -44,7 +44,7 @@ describe('reading the recon photos', () => {
 
   it('finds none in an export from before RW_2 0.9.29', () => {
     const old = readExport(TEXT.replace(/\["reconPhotos",\[/g, '["oldPhotos",[')).doc!
-    expect(reconPhotosFrom([old, undefined])).toEqual({ photos: 0, subjects: [] })
+    expect(reconPhotosFrom([old, undefined])).toEqual({ photos: 0, subjects: [], spots: [] })
     expect(afterActionReport(mission, old).recon).toBeUndefined()
   })
 })
@@ -72,7 +72,7 @@ describe('the after action report', () => {
 })
 
 describe('confirming what the team reported', () => {
-  const { subjects } = reconPhotosFrom([doc])
+  const { subjects, spots } = reconPhotosFrom([doc])
   const questions = questionsFor('sog')
   const answers: DebriefAnswers = {
     enemySeen: { rows: [{ size: '4', activity: 'resting by a truck', grid: '03690540', time: '0900' }, { size: '2', activity: 'walking', grid: '06000600' }] },
@@ -81,13 +81,14 @@ describe('confirming what the team reported', () => {
   }
 
   it('makes a sighting a photo bears out confirmed, and leaves the rest the team’s word', () => {
-    const beliefs = debriefBeliefs(questions, answers, mission, { cycle: 1, photos: subjects })
+    const beliefs = debriefBeliefs(questions, answers, mission, { cycle: 1, photos: { subjects, spots } })
     const by = (start: string) => beliefs.find((b) => String(b.belief).startsWith(start) && String(b.belief).includes('resting') === start.includes('resting'))
     const near = beliefs.find((b) => String(b.belief).includes('resting'))!
     expect(near).toMatchObject({ status: 'confirmed', grid: '03690540', source: `Team debrief, cycle 1; ${CONFIRMED_BY_PHOTO}` })
     expect(beliefs.find((b) => String(b.belief).includes('walking'))).toMatchObject({ status: 'reported', source: 'Team debrief, cycle 1' })
-    // A place is not borne out by a photo of men, and a truck photographed whole was not destroyed.
-    expect(beliefs.find((b) => String(b.belief).startsWith('Installations'))).toMatchObject({ status: 'reported' })
+    // A place is borne out by a photo taken of it (the user, 15 December 2026); a truck photographed whole was not
+    // destroyed.
+    expect(beliefs.find((b) => String(b.belief).startsWith('Installations'))).toMatchObject({ status: 'confirmed', source: `Team debrief, cycle 1; ${CONFIRMED_BY_PHOTO}` })
     expect(beliefs.find((b) => String(b.belief).startsWith('The team destroyed'))).toMatchObject({ status: 'reported' })
     // The confirmed report keeps the team's own words and grid: nothing of the photo goes into it.
     expect(JSON.stringify(near)).not.toMatch(/O_hssn|2:2|03670540/)
@@ -107,12 +108,27 @@ describe('confirming what the team reported', () => {
     expect(photoMatches({ grid: '09000900', claim: 'seen' }, subjects)).toEqual([])
   })
 
+  it('confirms a place photographed from within 300 m with the camera towards it, enemy or none', () => {
+    // Every photo of the sample was taken at 0369 0536 facing north.
+    expect(spots).toHaveLength(3)
+    expect(spots![0]).toEqual({ grid: '03690536', facing: 0 })
+    const bare = { subjects: [], spots }
+    expect(photosConfirm({ grid: '03690560', claim: 'place' }, bare)).toBe(true) // 240 m ahead
+    expect(photosConfirm({ grid: '03690510', claim: 'place' }, bare)).toBe(false) // 260 m behind
+    expect(photosConfirm({ grid: '03710536', claim: 'place' }, bare)).toBe(true) // 20 m aside: close enough either way
+    expect(photosConfirm({ grid: '03990536', claim: 'place' }, bare)).toBe(false) // 300 m due east: off to the side
+    expect(photosConfirm({ grid: '03690570', claim: 'place' }, bare)).toBe(false) // 340 m: too far
+    // A sighting needs the enemy in the photo, not just a photo taken there.
+    expect(photosConfirm({ grid: '03690560', claim: 'seen' }, bare)).toBe(false)
+    expect(photosConfirm({ grid: '03690560', claim: 'place' }, { subjects: [] })).toBe(false)
+  })
+
   it('tells the game master which reports the photos bore out and what nobody reported', () => {
     const roll = reconPhotosFrom([doc])
     const view = reconView(roll, [{ text: 'Enemy seen: 2 men at 0367 0540', claim: claimOfReport('Enemy seen: 2 men', '03670540') }])!
     expect(view.photosTurnedIn).toBe(3)
     expect(view.theTeamsReportsThePhotosConfirm).toEqual(['Enemy seen: 2 men at 0367 0540'])
-    // Every subject within 150 m of the report is covered by it; here all five stand within it.
+    // Every subject within 300 m of the report is covered by it; here all five stand within it.
     expect(view.photographedButNotReported).toEqual([])
     const none = reconView(roll, [])!
     expect(none.photographedButNotReported.reduce((n, x) => n + x.count, 0)).toBe(5)

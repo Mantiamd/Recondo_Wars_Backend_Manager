@@ -15,7 +15,7 @@ import settings from './reconPhotos.json'
 // What the photos hold is the enemy's truth (classnames, factions, ids, exact grids). The players are given only
 // counts and kinds of thing (recon lines in the after action report), never a subject's class, faction, id or grid.
 
-export const RECON = settings as { confirmWithinMetres: number; unreportedShown: number }
+export const RECON = settings as { confirmWithinMetres: number; placeArcDegrees: number; placeAnyWayMetres: number; unreportedShown: number }
 
 // The source of a report a photo confirmed ends with this, so the app can tell which ones it raised.
 export const CONFIRMED_BY_PHOTO = 'confirmed by recon photo'
@@ -38,10 +38,19 @@ export interface PhotoSubject {
   photos: number
 }
 
+// Where a photo was taken from and the way the camera faced (degrees from north): a place is borne out by a photo
+// taken of it, enemy or none.
+export interface PhotoSpot {
+  grid: string
+  facing: number
+}
+
 export interface PhotoRoll {
   // How many photos were turned in, over every visit.
   photos: number
   subjects: PhotoSubject[]
+  // Where each photo was taken (one with no grid is left out). Missing in a roll built by hand: no place is confirmed.
+  spots?: PhotoSpot[]
 }
 
 const record = (value: SqfValue | undefined): Map<string, SqfValue> => {
@@ -59,13 +68,18 @@ const text = (value: SqfValue | undefined): string => (typeof value === 'string'
 export function reconPhotosFrom(docs: (ExportDocument | undefined)[]): PhotoRoll {
   const byId = new Map<string, PhotoSubject>()
   let photos = 0
+  const spots: PhotoSpot[] = []
   for (const doc of docs) {
     if (!doc) continue
     for (const fields of doc.results.values()) {
       for (const visit of list(fields.get('turnIns'))) {
         for (const photo of list(record(visit).get('reconPhotos'))) {
           photos++
-          for (const entry of list(record(photo).get('subjects'))) {
+          const taken = record(photo)
+          const at = normalizeGrid(text(taken.get('grid')))
+          const facing = taken.get('facing')
+          if (at) spots.push({ grid: at, facing: typeof facing === 'number' ? facing : 0 })
+          for (const entry of list(taken.get('subjects'))) {
             const s = record(entry)
             const id = text(s.get('id'))
             const grid = normalizeGrid(text(s.get('grid')))
@@ -90,7 +104,7 @@ export function reconPhotosFrom(docs: (ExportDocument | undefined)[]): PhotoRoll
       }
     }
   }
-  return { photos, subjects: [...byId.values()] }
+  return { photos, subjects: [...byId.values()], spots }
 }
 
 const pointOf = (grid: string): Point | undefined => {
@@ -100,16 +114,15 @@ const pointOf = (grid: string): Point | undefined => {
 
 const destroyed = (s: PhotoSubject): boolean => s.state !== 'alive'
 
-// What a report says was there, for matching: seen (a sighting, a place, a spot report) or destroyed (a thing the
-// debrief says the team destroyed, with its wreck table key when given).
-// A place (a trail, a landing zone) is never borne out by a photo of the enemy.
+// What a report says was there, for matching: seen (a sighting, a spot report), a place (a trail, a landing zone, a
+// bunker) or destroyed (a thing the debrief says the team destroyed, with its wreck table key when given).
 export type ReportClaim = { grid: string; claim: 'seen' | 'place' } | { grid: string; claim: 'destroyed'; thing?: string }
 
-// The subjects that bear a report out: near its grid, and for a thing destroyed, a vehicle or structure no longer
-// alive (of the same kind when both are known). A man is never a thing destroyed.
+// The subjects that bear a report out: near its grid (a sighting or a place), and for a thing destroyed, a vehicle
+// or structure no longer alive (of the same kind when both are known). A man is never a thing destroyed.
 export function photoMatches(report: ReportClaim, subjects: PhotoSubject[], within = RECON.confirmWithinMetres): PhotoSubject[] {
   const at = pointOf(report.grid)
-  if (!at || report.claim === 'place') return []
+  if (!at) return []
   return subjects.filter((s) => {
     const p = pointOf(s.grid)
     if (!p || distance(p, at) > within) return false
@@ -117,6 +130,29 @@ export function photoMatches(report: ReportClaim, subjects: PhotoSubject[], with
     if (s.kind === 'man' || !destroyed(s)) return false
     return !report.thing || report.thing === 'unknown' || !s.thing || s.thing === report.thing
   })
+}
+
+// A photo taken of a place: from within range, with the place in front of the camera (within placeArcDegrees of
+// its facing), or so close the facing does not matter.
+export function photoOfPlace(grid: string, spots: PhotoSpot[] = [], within = RECON.confirmWithinMetres): boolean {
+  const at = pointOf(grid)
+  if (!at) return false
+  return spots.some((spot) => {
+    const from = pointOf(spot.grid)
+    if (!from) return false
+    const far = distance(from, at)
+    if (far > within) return false
+    if (far <= RECON.placeAnyWayMetres) return true
+    const bearing = (Math.atan2(at[0] - from[0], at[1] - from[1]) * 180) / Math.PI
+    const off = Math.abs(((bearing - spot.facing + 540) % 360) - 180)
+    return off <= RECON.placeArcDegrees
+  })
+}
+
+// Whether the photos bear a report out: a subject that matches it, or for a place a photo taken of it.
+export function photosConfirm(report: ReportClaim, roll: Pick<PhotoRoll, 'subjects' | 'spots'>): boolean {
+  if (photoMatches(report, roll.subjects).length > 0) return true
+  return report.claim === 'place' && photoOfPlace(report.grid, roll.spots)
 }
 
 // "a truck", "an enemy soldier": kinds and counts only, never a class or faction.
@@ -155,13 +191,15 @@ export interface ReconView {
   theTeamsDebriefIsStillToCome?: boolean
 }
 
-export function reconView(roll: PhotoRoll, reports: { text: string; claim: ReportClaim }[]): ReconView | undefined {
+// A report already marked confirmed (confirmed true: kept so at close) counts whatever the subjects show now, since
+// a place may have been borne out by a photo with no enemy in it.
+export function reconView(roll: PhotoRoll, reports: { text: string; claim: ReportClaim; confirmed?: boolean }[]): ReconView | undefined {
   if (roll.photos === 0) return undefined
   const used = new Set<string>()
   const confirmed: string[] = []
   for (const r of reports) {
-    const hits = photoMatches(r.claim, roll.subjects)
-    if (hits.length === 0) continue
+    const hits = r.claim.claim === 'destroyed' ? photoMatches(r.claim, roll.subjects) : photoMatches({ grid: r.claim.grid, claim: 'seen' }, roll.subjects)
+    if (!r.confirmed && !photosConfirm(r.claim, roll)) continue
     confirmed.push(r.text)
     for (const h of hits) used.add(h.id)
   }

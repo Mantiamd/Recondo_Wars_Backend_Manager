@@ -1,5 +1,7 @@
 {
-  "_about": "Recon photos (RW_2 0.9.29, reconPhotos in each Intel Turn-In visit): how the app matches what the photos show to what the team reported. A report is confirmed by a photographed subject whose own grid is within confirmWithinMetres of the report's grid. The game master is shown at most unreportedShown things photographed that no report covered.",
-  "confirmWithinMetres": 150,
+  "_about": "Recon photos (RW_2 0.9.29, reconPhotos in each Intel Turn-In visit): how the app matches what the photos show to what the team reported. A sighting or thing destroyed is confirmed by a photographed subject whose own grid is within confirmWithinMetres of the report's grid. A place (a trail, a landing zone, a bunker) is confirmed by such a subject, or by a photo taken within confirmWithinMetres of it with the place within placeArcDegrees either side of the way the camera faced, or within placeAnyWayMetres whatever the facing (the user, 15 December 2026: photographing a place is one of the reasons to take a photo). The game master is shown at most unreportedShown things photographed that no report covered.",
+  "confirmWithinMetres": 300,
+  "placeArcDegrees": 45,
+  "placeAnyWayMetres": 50,
   "unreportedShown": 40
 }

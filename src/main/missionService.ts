@@ -1,5 +1,5 @@
 import { isPatrolTeam, nameOf, type WorldRecord } from '../shared/world'
-import { claimOfReport, CONFIRMED_BY_PHOTO, photoMatches, reconLines, reconPhotosFrom, reconView, type PhotoRoll, type ReconView } from '../shared/reconPhotos'
+import { claimOfReport, CONFIRMED_BY_PHOTO, photosConfirm, reconLines, reconPhotosFrom, reconView, type PhotoRoll, type ReconView } from '../shared/reconPhotos'
 import { squaredReport } from '../shared/squares'
 import { baseZones } from '../shared/homeBases'
 import { operationsOf } from '../shared/tocMap'
@@ -841,7 +841,7 @@ export class MissionService {
       const marked = reports.filter((k) => String(k.values.source ?? '').includes(CONFIRMED_BY_PHOTO))
       const back = mission.status === 'closed' && !mission.ron
       const live = back ? [] : reports.filter((k) => !marked.includes(k) && !String(k.values.source ?? '').startsWith('Team debrief'))
-      const view = reconView(roll, [...marked, ...live].map((k) => ({ text: String(k.values.belief), claim: claimOfReport(String(k.values.belief), String(k.values.grid)) })))
+      const view = reconView(roll, [...marked.map((k) => ({ k, confirmed: true })), ...live.map((k) => ({ k, confirmed: false }))].map(({ k, confirmed }) => ({ text: String(k.values.belief), claim: claimOfReport(String(k.values.belief), String(k.values.grid)), confirmed })))
       return view && !back ? { ...view, theTeamsDebriefIsStillToCome: true } : view
     })
   }
@@ -870,7 +870,7 @@ export class MissionService {
     if (photos.subjects.length === 0) return
     const spots = this.campaigns.withDb(campaignId, (db) => this.teamReportsOf(campaignId, db, mission, false))
     for (const k of spots) {
-      if (k.values.status === 'confirmed' || photoMatches({ grid: String(k.values.grid), claim: 'seen' }, photos.subjects).length === 0) continue
+      if (k.values.status === 'confirmed' || !photosConfirm({ grid: String(k.values.grid), claim: 'seen' }, photos)) continue
       const source = [String(k.values.source ?? '').trim(), CONFIRMED_BY_PHOTO].filter(Boolean).join('; ')
       this.world.apply(campaignId, { op: 'update', table: 'knowledge', id: k.id, values: { status: 'confirmed', source } }, { actor: 'app', reason: `Recon photos turned in, cycle ${mission.cycle}.` }, now)
     }
@@ -984,7 +984,7 @@ export class MissionService {
     const questions = questionsFor(profileId, this.typesBuiltTo(campaignId, mission))
     const reason = `The team's debrief, cycle ${mission.cycle}.`
     const photos = this.campaigns.withDb(campaignId, (db) => this.photosOf(db, mission))
-    for (const values of debriefBeliefs(questions, answers, mission, { cycle: mission.cycle, photos: photos.subjects })) this.world.apply(campaignId, { op: 'create', table: 'knowledge', values }, { actor: 'human', reason }, now)
+    for (const values of debriefBeliefs(questions, answers, mission, { cycle: mission.cycle, photos })) this.world.apply(campaignId, { op: 'create', table: 'knowledge', values }, { actor: 'human', reason }, now)
     const state = this.world.state(campaignId, now)
     if (!state) return
     const wrecks = debriefWrecks(answers, questions, mission, { state, time, cycle: mission.cycle })

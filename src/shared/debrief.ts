@@ -12,7 +12,7 @@ import { systemFor } from './rw2/registry'
 import { HOWS, theaterOfMap, type WorldRecord, type WorldState } from './world'
 import { isRowKind, ROW_FIELDS, type DebriefAnswer, type DebriefAnswers, type DebriefQuestion, type DebriefRow, type QuestionKind } from './debriefForm'
 import { isPlayerTask } from './tasks'
-import { CONFIRMED_BY_PHOTO, photoMatches, type PhotoSubject, type ReportClaim } from './reconPhotos'
+import { CONFIRMED_BY_PHOTO, photosConfirm, type PhotoRoll, type ReportClaim } from './reconPhotos'
 
 // The team's debrief on return (docs/AFTERMATH_AND_DEBRIEF.md section 6): a short structured interview, the kind a
 // recon team or SEAL platoon gave the S-2, followed by free notes. The questions are data (guidance/debrief.json and
@@ -189,9 +189,9 @@ export interface DebriefContext {
 // What the team reported seeing: one spot report (a BLUFOR belief with a grid) for each sighting, place and thing
 // destroyed. The team's own account, so 'reported'; one a recon photo turned in bears out is 'confirmed'
 // (reconPhotos.ts), keeping the team's own words and grid.
-export function debriefBeliefs(questions: DebriefQuestion[], answers: DebriefAnswers, mission: Mission, { cycle, photos }: Pick<DebriefContext, 'cycle'> & { photos?: PhotoSubject[] }): Record<string, unknown>[] {
+export function debriefBeliefs(questions: DebriefQuestion[], answers: DebriefAnswers, mission: Mission, { cycle, photos }: Pick<DebriefContext, 'cycle'> & { photos?: Pick<PhotoRoll, 'subjects' | 'spots'> }): Record<string, unknown>[] {
   return debriefClaims(questions, answers).map(({ text, claim }) => {
-    const confirmed = claim.grid !== '' && photos !== undefined && photoMatches(claim, photos).length > 0
+    const confirmed = claim.grid !== '' && photos !== undefined && photosConfirm(claim, photos)
     return {
       side: 'blufor',
       belief: text,
@@ -203,7 +203,7 @@ export function debriefBeliefs(questions: DebriefQuestion[], answers: DebriefAns
 }
 
 // Each sighting, place and thing destroyed in the debrief: its spot report's words and what it claims was where. A
-// place (a trail, a landing zone, a bunker) is not something a photo of the enemy bears out.
+// place (a trail, a landing zone, a bunker) is borne out by a photo taken of it (photosConfirm).
 export function debriefClaims(questions: DebriefQuestion[], answers: DebriefAnswers): { text: string; claim: ReportClaim }[] {
   const out: { text: string; claim: ReportClaim }[] = []
   for (const q of questions) {
