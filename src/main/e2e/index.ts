@@ -141,6 +141,8 @@ interface Options {
   kind?: string
   followOn?: { missionType: string; targetKind: string }
   startDate?: string
+  planRule?: string
+  planStep?: { missionType: string; session: number; about: string }
   // --single: the team going out and its people (comma-separated); a test team when not given.
   team?: string
   members?: string[]
@@ -228,6 +230,13 @@ function options(argv: string[]): Options {
     followOn: /^[a-z0-9-]+[:/][A-Za-z0-9]+$/.test(arg('follow-on') ?? '') ? { missionType: arg('follow-on')!.split(/[:/]/)[0]!, targetKind: arg('follow-on')!.split(/[:/]/)[1]! } : undefined,
     // --start-date YYYY-MM-DD: the game's first day instead of the profile's (SR-71 recovery needs 1968 or later).
     startDate: /^\d{4}-\d{2}-\d{2}$/.test(arg('start-date') ?? '') ? arg('start-date') : undefined,
+    // --plan-rule "<text>": a campaign plan holding that one direction for the game master, set when the campaign is
+    // made (plan:set), as the Game Master would on the Campaign Plan screen. Tests a path the AI seldom takes on its own
+    // (an air strike between missions, which only an approved proposal files a Covey report for).
+    planRule: arg('plan-rule')?.trim() || undefined,
+    // --plan-step <type>@<session> [--plan-step-about "<words>"]: one step in that plan, a mission of that type due from
+    // that session (the staff are asked for it when it comes due), so a type the staff seldom choose is offered.
+    planStep: /^[a-z0-9-]+@\d+$/.test(arg('plan-step') ?? '') ? { missionType: arg('plan-step')!.split('@')[0]!, session: Number(arg('plan-step')!.split('@')[1]), about: arg('plan-step-about')?.trim() || `A ${arg('plan-step')!.split('@')[0]} mission (E2E test step).` } : undefined,
     team: arg('team'),
     members: arg('members')?.split(',').map((m) => m.trim()).filter(Boolean),
     // npm on Windows passes a name with spaces as ^E2E^ SINGLE^ ...: the carets are dropped.
@@ -691,6 +700,13 @@ async function main(): Promise<number> {
     report.campaignId = created.campaign.id
     report.campaignName = name
     report.setup.push({ level: 'pass', what: `Campaign created: ${name} (${created.campaign.id}).` })
+    if (opt.planRule || opt.planStep) {
+      const steps = opt.planStep ? [{ id: 1, missionType: opt.planStep.missionType, about: opt.planStep.about, session: opt.planStep.session }] : []
+      const rules = opt.planRule ? [{ id: 1, text: opt.planRule }] : []
+      const planned = await api.setCampaignPlan(created.campaign.id, { steps, rules, settings: {}, world: '' })
+      const parts = [...(opt.planRule ? [`direction "${opt.planRule}"`] : []), ...(opt.planStep ? [`step ${opt.planStep.missionType} from session ${opt.planStep.session}`] : [])].join(', ')
+      report.setup.push({ level: planned.ok ? 'pass' : 'fail', what: `Campaign plan: ${planned.ok ? parts : planned.message}.` })
+    }
     save()
   }
   id = report.campaignId
