@@ -87,7 +87,8 @@ describe('a call-out on the briefing screens', () => {
     expect('problem' in prepareMission({ missionType: 'raid', target: 'x', summary: 'y', grid: '04600880' }, seal, full, 2)).toBe(true)
     // ...yet a call-out still comes in, of the profile's own type, one at a time.
     const ok = prepareCallOut({ missionType: 'counter-mortar', target: 'Mortars on the base', summary: 'Six rounds at 0200.', map: MAP, grid: '0470 0900', team: 1 }, seal, full)
-    expect(ok).toMatchObject({ value: { callOut: {}, status: 'open', missionType: 'counter-mortar', grid: '04700900', team: 1 } })
+    // The app gives it its type's target kind (recipes.ts).
+    expect(ok).toMatchObject({ value: { callOut: {}, status: 'open', missionType: 'counter-mortar', targetKind: 'mortar', grid: '04700900', team: 1 } })
     expect(prepareCallOut({ missionType: 'raid', target: 'x', summary: 'y', grid: '04700900' }, seal, [])).toMatchObject({ problem: expect.stringContaining('counter-mortar') })
     expect(prepareCallOut({ missionType: 'counter-mortar', target: 'x', summary: 'y', grid: '04700900', team: 1 }, seal, [item({ callOut: {}, team: 1 })])).toMatchObject({ problem: 'The team already has a call-out waiting.' })
     expect(isLiveItem(item({ callOut: {} }), 1)).toBe(false)

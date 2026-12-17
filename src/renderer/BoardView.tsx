@@ -1359,6 +1359,7 @@ export function BoardView({ board: published, onMark, live, me }: { board: TeamB
                 {item.callOut ? 'Call-out, ' : ''}
                 {item.type}: {item.target}
               </h3>
+              {item.about && <p>{item.about.charAt(0).toUpperCase() + item.about.slice(1)}</p>}
               <p className="muted">
                 {item.status}
                 {item.grid ? `, ${gridWords(item.grid)}` : ''}

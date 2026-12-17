@@ -45,7 +45,7 @@ describe('target kinds', () => {
     // "Destroy" or "Camp" alone are words a player may read.
     const names = REGISTRY.systems.flatMap((s) => [s.id, s.label]).filter((n) => /[a-z][A-Z]/.test(n) || /\s/.test(n.trim())).map((n) => n.toLowerCase())
     for (const [id, kind] of Object.entries(TARGET_KINDS)) {
-      for (const words of [kind.forPlayers, kind.orderNever]) {
+      for (const words of [kind.forStaff, kind.forPlayers, kind.orderNever]) {
         for (const name of names) expect(words.toLowerCase().includes(name), `${id}: "${words}" names ${name}`).toBe(false)
       }
     }
@@ -56,9 +56,13 @@ describe.each(PROFILES)('the %s staff', (profileId) => {
   it('are never given a recipe’s systems, settings or judges', () => {
     const campaign = { name: 'x', cycle: 2, gameTime: '1968-01-26T06:00', blufor: getProfile(profileId).label, enemy: 'NVA / Viet Cong' }
     const request = findOpportunitiesRequest({ campaign, hours: 24, assets: startingCampaignAssets('nva_vc'), state: emptyWorld(), profileId, guidance: getGuidance(profileId), briefer: getProfile(profileId).briefer, reports: [], items: [], room: 1 })
-    const view = JSON.parse(request.user.slice(request.user.indexOf('{'))) as { missionTypes: Record<string, unknown>[] }
+    const view = JSON.parse(request.user.slice(request.user.indexOf('{'))) as { missionTypes: { id: string; targetKinds?: { kind: string; about: string }[] }[] }
     expect(view.missionTypes.length).toBeGreaterThan(0)
-    for (const type of view.missionTypes) expect(Object.keys(type).sort(), String(type.id)).toEqual(['id', 'label'])
+    for (const type of view.missionTypes) {
+      // Its id, its name, and each kind it may be about with the staff's words for it: nothing of what builds it.
+      expect(Object.keys(type).sort(), type.id).toEqual(type.targetKinds ? ['id', 'label', 'targetKinds'] : ['id', 'label'])
+      for (const k of type.targetKinds ?? []) expect(k, type.id).toEqual({ kind: k.kind, about: TARGET_KINDS[k.kind]!.forStaff })
+    }
     for (const word of ['"systems"', '"judges"', '"settings"', '"documents"']) expect(request.user.includes(word), word).toBe(false)
   })
 })

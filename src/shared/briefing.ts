@@ -3,6 +3,7 @@ import { getGuidance, type BriefingGuidance } from './guidance'
 import { getProfile, type BrieferRole } from './profiles'
 import { formatGameTime, hoursBetween, isGameTime } from './mission'
 import { normalizeGrid } from './rw2/contract'
+import { kindOf } from './recipes'
 
 // Intel reports and missions from the briefing officer (NILO for SEAL Teams, Ops Officer for MACV-SOG; decision
 // D17). Everything here is shared by the main process and the browser preview, so both apply the same checks.
@@ -82,13 +83,16 @@ export interface MissionItem {
   // order, issued accepted; it is never chosen among leads, counted against room, or judged with the mission's own
   // tasking: it is judged on the tasks drafted for it (MissionInstruction.followOn).
   followOn?: { mission: number; day: number }
+  // The target kind it is about (recipes.ts, schema step 21): one of its mission type's `targets`. None on a lead from
+  // before kinds were asked for, or of a type with no recipe.
+  targetKind?: string
   status: MissionStatus
   // The team's reason for passing or pushing back, or a closing note.
   response?: string
   createdAt: string
   updatedAt: string
 }
-export type NewMissionItem = Pick<MissionItem, 'missionType' | 'target' | 'map' | 'grid' | 'summary' | 'expiresCycle' | 'team' | 'basis' | 'callOut' | 'planStep' | 'followOn'>
+export type NewMissionItem = Pick<MissionItem, 'missionType' | 'target' | 'map' | 'grid' | 'summary' | 'expiresCycle' | 'team' | 'basis' | 'callOut' | 'planStep' | 'followOn' | 'targetKind'>
 
 // An ordinary lead or tasking: anything but a call-out or a follow-on, which are never chosen among leads or counted
 // against room.
@@ -304,6 +308,19 @@ function fallenProblem(campaign: CampaignSummary, missionType: unknown, map: str
   return on !== undefined && fallenOn.some((m) => m.toLowerCase() === on.toLowerCase()) ? undefined : 'None of the unit’s fallen lie in the field on that map.'
 }
 
+// The target kind given for a lead, tasking or follow-on of this type: none when none was given, else one of the type's
+// recipe (by id or label). A type with one kind takes it whatever was said.
+function kindGiven(campaign: CampaignSummary, missionType: unknown, given: unknown): Checked<string | undefined> {
+  if (given === undefined || given === null || given === '') return { value: undefined }
+  const targets = getGuidance(campaign.profileId).missionTypes.find((t) => t.id === missionType)?.targets ?? []
+  const kind = kindOf(given, targets)
+  return kind ? { value: kind } : { problem: targets.length === 0 ? 'That type of mission has no target kinds.' : 'Choose a target kind of that type of mission.' }
+}
+
+// The target kind the app gives a call-out: its type's first.
+const firstKind = (campaign: CampaignSummary, missionType: string): string | undefined =>
+  getGuidance(campaign.profileId).missionTypes.find((t) => t.id === missionType)?.targets?.[0]?.kind
+
 // A call-out the game master sent (the user, 2026-12-04): checked like a lead or tasking, but it needs no room, never
 // goes stale and must be of the profile's call-out type. One team has one open call-out at most.
 export function prepareCallOut(value: unknown, campaign: CampaignSummary, existing: MissionItem[], now = new Date(), fallenOn?: readonly string[]): Checked<Omit<MissionItem, 'id'>> {
@@ -327,15 +344,18 @@ export function prepareCallOut(value: unknown, campaign: CampaignSummary, existi
   const fallen = recovery ? fallenProblem(campaign, input.missionType, where.value.map, fallenOn ?? []) : undefined
   if (fallen) return { problem: fallen }
   const stamp = now.toISOString()
+  const missionType = recovery ? callOut.recoveryType! : callOut.missionType
+  const targetKind = firstKind(campaign, missionType)
   return {
     value: {
       kind: briefer.flow,
       cycle: campaign.cycle,
       ...(team !== undefined ? { team } : {}),
-      missionType: recovery ? callOut.recoveryType! : callOut.missionType,
+      missionType,
       target: target.value!,
       ...where.value,
       summary: summary.value!,
+      ...(targetKind ? { targetKind } : {}),
       callOut: {},
       status: 'open',
       createdAt: stamp,
@@ -374,6 +394,8 @@ export function prepareFollowOn(value: unknown, campaign: CampaignSummary, exist
   if (input.map !== undefined && input.map !== '' && (typeof input.map !== 'string' || input.map.toLowerCase() !== mission.map.toLowerCase())) return { problem: 'A follow-on is on the map the team is on.' }
   const where = place(campaign, mission.map, input.grid)
   if ('problem' in where) return where
+  const targetKind = kindGiven(campaign, input.missionType, input.targetKind)
+  if ('problem' in targetKind) return targetKind
   const planStep = Number.isInteger(input.planStep) && (input.planStep as number) > 0 ? (input.planStep as number) : undefined
   const basis = cleanBasis(input.basis)
   const stamp = now.toISOString()
@@ -386,6 +408,7 @@ export function prepareFollowOn(value: unknown, campaign: CampaignSummary, exist
       target: target.value!,
       ...where.value,
       summary: summary.value!,
+      ...(targetKind.value ? { targetKind: targetKind.value } : {}),
       ...(basis && basis.length > 0 ? { basis } : {}),
       ...(planStep !== undefined ? { planStep } : {}),
       followOn: { mission: mission.firstCycle ?? mission.cycle, day },
@@ -422,6 +445,8 @@ export function prepareMission(
   if ('problem' in where) return where
   const fallen = fallenProblem(campaign, input.missionType, where.value?.map, fallenOn)
   if (fallen) return { problem: fallen }
+  const targetKind = kindGiven(campaign, input.missionType, input.targetKind)
+  if ('problem' in targetKind) return targetKind
   let expiresCycle: number | undefined
   if (briefer.flow === 'leads') {
     // A lead must at least be live for the mission in hand, so it is never stale the moment it is offered.
@@ -447,6 +472,7 @@ export function prepareMission(
       summary: summary.value!,
       ...(cleanBasis(input.basis) ? { basis: cleanBasis(input.basis) } : {}),
       ...(typeof input.planStep === 'number' && Number.isInteger(input.planStep) && input.planStep > 0 ? { planStep: input.planStep } : {}),
+      ...(targetKind.value ? { targetKind: targetKind.value } : {}),
       expiresCycle,
       status: 'open',
       createdAt: stamp,

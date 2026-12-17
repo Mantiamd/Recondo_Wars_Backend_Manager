@@ -7,6 +7,7 @@ import type { MissionView, WorldView } from '../../shared/api'
 import type { CampaignSummary } from '../../shared/campaign'
 import { BUTTONS } from '../../shared/guide'
 import { choiceLabel, getGuidance, isPatrol, PATROL } from '../../shared/guidance'
+import { kindWords } from '../../shared/recipes'
 import { blurGrids, gridWords, itemGrid, playersGrid } from '../../shared/squares'
 import { mapLabel } from '../../shared/maps'
 import { dayOf, DEFAULT_HOURS, firstCycleOf, formatGameTime, partyOf, RON_HOURS, supportOf, WEATHER_LABELS, weatherOn } from '../../shared/mission'
@@ -520,6 +521,7 @@ function LeadChoice({ campaign, mission, onChanged }: { campaign: CampaignSummar
           <header>
             {item.status === 'accepted' && <span className="tag status-selected">Selected</span>}
             <strong>{choiceLabel(guidance.missionTypes, item.missionType)}</strong>
+            {kindWords(item.targetKind) && <span>: {kindWords(item.targetKind)}</span>}
             <span>· {blurGrids(item.target)}</span>
             {playersGrid(item.grid) && <span className="muted">· grid square {playersGrid(item.grid)}</span>}
           </header>

@@ -22,6 +22,7 @@ import type { CampaignSummary } from '../../shared/campaign'
 import type { Mission } from '../../shared/mission'
 import { titleCase } from '../../shared/titleCase'
 import { choiceLabel, getGuidance, type BriefingGuidance } from '../../shared/guidance'
+import { kindWords, targetKind } from '../../shared/recipes'
 import { blurGrids, gridWords, itemGrid, playersGrid, reportIsOwn } from '../../shared/squares'
 import { mapLabel } from '../../shared/maps'
 import type { CampaignProfile } from '../../shared/profiles'
@@ -281,6 +282,7 @@ function MissionCard({ item, leadCycle, guidance, mode, teamName, mine, intel, c
         <span className={`tag status-${status.toLowerCase()}`}>{status}</span>
         {teamName && <span className="tag">{teamName}</span>}
         <strong>{choiceLabel(guidance.missionTypes, item.missionType)}</strong>
+        {kindWords(item.targetKind) && <span>: {kindWords(item.targetKind)}</span>}
         <span>· {coarse(mode) ? blurGrids(item.target) : item.target}</span>
         <span className="spacer" />
         <span className="muted">
@@ -345,6 +347,10 @@ export function BriefingMissions({ campaign, profile, mode, title, onShowOnMap }
   const guidance = getGuidance(campaign.profileId)
   const { briefing, message, apply } = useBriefing(campaign.id)
   const [missionType, setMissionType] = useState(guidance.missionTypes.filter((t) => !t.noLead)[0]?.id ?? '')
+  // What it is about: one of the type's target kinds (recipes.ts), the first until another is chosen.
+  const kindsOfType = guidance.missionTypes.find((t) => t.id === missionType)?.targets ?? []
+  const [chosenKind, setChosenKind] = useState('')
+  const targetKindChosen = kindsOfType.some((k) => k.kind === chosenKind) ? chosenKind : kindsOfType[0]?.kind
   const [target, setTarget] = useState('')
   const [map, setMap] = useState(campaign.maps[0] ?? '')
   const [grid, setGrid] = useState('')
@@ -373,7 +379,7 @@ export function BriefingMissions({ campaign, profile, mode, title, onShowOnMap }
 
   const issue = async () => {
     const expiresCycle = briefer.flow === 'leads' && expires !== '' ? Number(expires) : undefined
-    if (apply(await window.rwbm.addMissionItem(campaign.id, { missionType, target, map, grid, summary, expiresCycle }))) {
+    if (apply(await window.rwbm.addMissionItem(campaign.id, { missionType, ...(targetKindChosen ? { targetKind: targetKindChosen } : {}), target, map, grid, summary, expiresCycle }))) {
       setTarget('')
       setGrid('')
       setSummary('')
@@ -428,6 +434,18 @@ export function BriefingMissions({ campaign, profile, mode, title, onShowOnMap }
                 ))}
               </select>
             </label>
+            {kindsOfType.length > 0 && (
+              <label className="field">
+                About
+                <select value={targetKindChosen} onChange={(e) => setChosenKind(e.target.value)}>
+                  {kindsOfType.map((k) => (
+                    <option key={k.kind} value={k.kind}>
+                      {targetKind(k.kind)?.label ?? k.kind}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            )}
             <label className="field">
               Target area
               <input value={target} onChange={(e) => setTarget(e.target.value)} maxLength={LIMITS.target} placeholder="e.g. Target Juliet-9" />

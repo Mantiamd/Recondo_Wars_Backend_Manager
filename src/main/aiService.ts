@@ -8,7 +8,9 @@ import { firstCycleOf } from '../shared/mission'
 import { StoryStore } from './storage/storyStore'
 import { checkSetup, readSetup, resolveAreaName, setupCampaignRequest } from '../shared/aiSetup'
 import { mapLabel } from '../shared/maps'
-import { draftMissionRequest, draftToMission, readDraft, runJoinedMapTool, runMapTool, type MapLookups } from '../shared/aiDraft'
+import { draftMissionRequest, draftToMission, gridToPoint, readDraft, roadKindsOf, runJoinedMapTool, runMapTool, type MapLookups } from '../shared/aiDraft'
+import { KIND_REACH, kindFrom, kindMapProblem, offerableTargets, targetKind, type KindLookups } from '../shared/recipes'
+import { systemFor } from '../shared/rw2/registry'
 import { joinedMapsView } from '../shared/mapLayout'
 import { joined } from '../shared/mapSets'
 import {
@@ -183,6 +185,30 @@ export class AiService {
       offRoad: (pos, metres, radius, gap) => this.mapTools.offRoad(mapName, pos, metres, radius, gap),
       clearSpot: (pos, radius, gap, avoid, awayBy, flatOnly, ring) => this.mapTools.clearSpot(mapName, pos, radius, gap, avoid, awayBy, flatOnly, ring),
       places: () => placesForAi(mapName, this.maps.get(mapName)?.places ?? [])
+    }
+  }
+
+  // What the map shows near a lead's grid, for its target kind's needs (recipes.ts): a trail of the kinds a Foot Patrol
+  // walks by default, and water a Boat Route can reach from the map's edge. Undefined (never refusing) when the map is
+  // not in the library.
+  private kindLookups(mapName: string): KindLookups {
+    const known = () => this.mapTools.terrain(mapName) !== undefined
+    const at = (grid: string) => gridToPoint(grid)
+    const routeTypes = systemFor('instruction', 'footPatrol')?.settings.find((s) => s.key === 'routeTypes')?.default
+    const trailKinds = roadKindsOf(Array.isArray(routeTypes) ? routeTypes : ['trail', 'track', 'hidden'])
+    return {
+      trail: (grid) => {
+        const p = at(grid)
+        return p && known() ? this.mapTools.nearRoad(mapName, p, trailKinds, KIND_REACH) !== undefined : undefined
+      },
+      waterway: (grid) => {
+        const p = at(grid)
+        if (!p || !known()) return undefined
+        // From the grid itself: the way out starts on the nearest water a boat can use, which must be within reach.
+        const out = this.mapTools.edgeWater(mapName, p)
+        const start = out?.path[0]
+        return start !== undefined && Math.hypot(start[0] - p[0], start[1] - p[1]) <= KIND_REACH
+      }
     }
   }
 
@@ -491,12 +517,29 @@ export class AiService {
       // The staff offered nothing to work to when the team has nothing, or too few leads to choose from: asked once
       // more, saying so. If that fails, or does no better, the first answer stands.
       // A lead that replaces an open one adds nothing to the choice.
-      const offeredHere = (v: OpportunitiesReply) => v.items.filter((i) => !replacedItem(i, theirs, leadCycle)).slice(0, room).filter((i) => toItem(i, mapName, campaign.maps).map === undefined || toItem(i, mapName, campaign.maps).map === mapName).length
-      if (nothingToWorkTo && asked.value.items.length === 0) {
-        const again = await this.ask(campaign, askAgainForWork(request), readOpportunities, summaryOf, now)
-        if (again.ok) asked = again
+      // Each lead's target kind (recipes.ts): one of its type's the enemy can be given now, read leniently, and one the map
+      // near its grid allows. A lead that fails is set aside, so it adds nothing to the choice either.
+      const kindFor = (i: OpportunitiesReply['items'][number]): { targetKind?: string; problem?: string } => {
+        const type = guidance.missionTypes.find((t) => t.id === i.missionType)
+        if (!type?.targets) return {}
+        const offer = offerableTargets(type, input.assets)
+        // Read against every kind of the type, so one the enemy cannot be given now is refused, never taken for another.
+        const kind = kindFrom(type.targets, offer, i.targetKind)
+        if (!kind || !offer.some((k) => k.kind === kind)) return { problem: `A ${type.label} lead can be about only: ${offer.map((k) => targetKind(k.kind)?.label ?? k.kind).join('; ')}.` }
+        const item = toItem(i, mapName, campaign.maps)
+        const problem = kindMapProblem(kind, item.grid, this.kindLookups(item.map ?? mapName))
+        return { targetKind: kind, ...(problem ? { problem } : {}) }
+      }
+      const offeredHere = (v: OpportunitiesReply) => v.items.filter((i) => !replacedItem(i, theirs, leadCycle) && !kindFor(i).problem).slice(0, room).filter((i) => toItem(i, mapName, campaign.maps).map === undefined || toItem(i, mapName, campaign.maps).map === mapName).length
+      // None that can be offered here counts as none: a lead set aside for its target kind leaves the team with nothing.
+      // The staff are told which of their leads were set aside and why, so they do not offer them so again.
+      const setAside = (v: OpportunitiesReply) => v.items.flatMap((i) => { const p = kindFor(i).problem; return p ? [`${i.target}: ${p}`] : [] })
+      if (nothingToWorkTo && offeredHere(asked.value) === 0) {
+        const again = await this.ask(campaign, askAgainForWork(request, setAside(asked.value)), readOpportunities, summaryOf, now)
+        // An empty first answer gives way to the second; one with leads only to a second that offers more here.
+        if (again.ok && (asked.value.items.length === 0 || offeredHere(again.value) > offeredHere(asked.value))) asked = again
       } else if (wantChoice && offeredHere(asked.value) < wantChoice.wanted) {
-        const again = await this.ask(campaign, askAgainForChoice(request), readOpportunities, summaryOf, now)
+        const again = await this.ask(campaign, askAgainForChoice(request, setAside(asked.value)), readOpportunities, summaryOf, now)
         if (again.ok && offeredHere(again.value) > offeredHere(asked.value)) asked = again
       }
 
@@ -515,20 +558,26 @@ export class AiService {
             const old = replacedItem(i, theirs, leadCycle)
             const replaces = old && !replacing.has(old.id) ? old.id : undefined
             if (replaces !== undefined) replacing.add(replaces)
-            const index = replaces === undefined ? fresh++ : -1
+            // A lead set aside for its target kind takes no room from the rest.
+            const index = replaces === undefined && !kindFor(i).problem ? fresh++ : -1
             return { i, index, replaces }
           })
         })().map(({ i, index, replaces }) => {
           // A step's lead keeps its step when a sharper one replaces it.
           const planStep = planStepOf(i, staffPlan) ?? (replaces !== undefined ? theirs.find((m) => m.id === replaces)?.planStep : undefined)
-          const item = { ...toItem(i, mapName, campaign.maps, have.reports), ...(team !== undefined ? { team } : {}), ...(planStep !== undefined ? { planStep } : {}) }
+          const kind = kindFor(i)
+          // The kind as the app read it (kindFor), never the words the staff gave.
+          const { targetKind: _given, ...base } = toItem(i, mapName, campaign.maps, have.reports)
+          const item = { ...base, ...(kind.targetKind ? { targetKind: kind.targetKind } : {}), ...(team !== undefined ? { team } : {}), ...(planStep !== undefined ? { planStep } : {}) }
           const newBasis = newBasisOf(i, asked.value.reports)
           const checked = prepareMission(item, campaign, have.missions.filter((m) => m.id !== replaces), leadCycle, now, this.missions.fallenOn(campaignId))
           const close = tooCloseToOtherTeams(item.grid, otherGrids, campaign.profileId, 'bluforToc', this.worldWhen(campaignId, campaign, this.clock(campaignId, campaign), item.map))
           const problem =
             'problem' in checked
               ? checked.problem
-              : index >= room
+              : kind.problem
+                ? kind.problem
+                : index >= room
                 ? `There is room for only ${room} more ${briefer.itemPlural}.`
                 : close
                   ? `It is ${close.metres} m from where another team is working; teams are kept at least ${close.rule.enforce!.apart!.minMetres / 1000} km apart.`
@@ -648,6 +697,7 @@ export class AiService {
         reports: shown,
         items: have.missions.filter((m) => forTeam(m, mission.team)),
         offered,
+        assets: this.campaigns.assets(campaignId),
         ...(due.soFar ? { yesterday: due.soFar } : {}),
         nights: due.nights,
         given: due.given,
@@ -665,19 +715,29 @@ export class AiService {
       // A plan step keeps its own type, and its own grid when it has one: the game master chose it, so it is not
       // measured. Any other grid is measured from the team's tasks (or its own tasking's grid).
       const anchors = have.missions.filter((m) => isOrdinary(m) && forTeam(m, mission.team) && (m.status === 'accepted' || isLiveItem(m, firstCycleOf(mission))) && m.grid).map((m) => m.grid!)
-      const problemOf = (candidate: typeof item): string | undefined => {
+      // The type's target kinds the enemy can be given now (recipes.ts): what a follow-on of it may be about.
+      const targetsOf = (missionType: string) => { const t = offered.find((x) => x.id === missionType); return t ? offerableTargets(t, this.campaigns.assets(campaignId)) : [] }
+      // The kind as the app reads it (kindFrom), against every kind of the type; problemOf refuses one not offerable now.
+      const withKind = <T extends { missionType: string; targetKind: string }>(r: T): T => ({ ...r, targetKind: kindFrom(guidance.missionTypes.find((x) => x.id === r.missionType)?.targets ?? [], targetsOf(r.missionType), r.targetKind) ?? r.targetKind })
+      // A plan step given as it stands is the game master's, and a step due must be given: its grid (or none) and the
+      // map near it are not checked against its kind, as its grid is not measured from the team.
+      const problemOf = (candidate: typeof item, asPlanned = false): string | undefined => {
         const far = candidate.grid && !step?.grid ? metresFromTheTeam(candidate.grid, mission, anchors) : undefined
         const checked = this.missions.giveFollowOn(campaignId, candidate, now, true)
         if (!checked.ok) return checked.message
+        if (candidate.targetKind && !targetsOf(candidate.missionType).some((k) => k.kind === candidate.targetKind)) return 'That target kind cannot be given for that type of mission now.'
+        const kind = candidate.targetKind && !asPlanned ? kindMapProblem(candidate.targetKind, candidate.grid || undefined, this.kindLookups(mission.map)) : undefined
+        if (kind) return kind
         return far !== undefined && far > guidance.followOn!.withinKm * 1000 ? `It is ${(far / 1000).toFixed(1)} km from the team's nearest task, more than the ${guidance.followOn!.withinKm} km a team in the field can be sent.` : undefined
       }
-      let item = toFollowOn(step && !asked.value.give ? answer : { ...answer, missionType: step?.missionType ?? answer.missionType, grid: step?.grid ?? answer.grid }, mission, shown, step)
-      let problem = problemOf(item)
+      const proposed = step && !asked.value.give ? answer : { ...answer, missionType: step?.missionType ?? answer.missionType, grid: step?.grid ?? answer.grid }
+      let item = toFollowOn(withKind(proposed), mission, shown, step)
+      let problem = problemOf(item, step !== undefined && !asked.value.give)
       let reason = asked.value.reason
       // A plan step due tonight must be given: when the staff's own version of it cannot be, the step goes as it stands.
       if (problem && step && asked.value.give) {
-        const asPlanned = toFollowOn(stepAsFollowOn(step), mission, shown, step)
-        const plannedProblem = problemOf(asPlanned)
+        const asPlanned = toFollowOn(withKind(stepAsFollowOn(step)), mission, shown, step)
+        const plannedProblem = problemOf(asPlanned, true)
         if (!plannedProblem) {
           reason = `The campaign plan's step, as it stands (the staff's version could not be given: ${problem})`.slice(0, 500)
           item = asPlanned

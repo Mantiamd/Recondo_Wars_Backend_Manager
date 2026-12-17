@@ -10,6 +10,7 @@ import { mapLabel } from './maps'
 import { formatGameTime, operatingArea, type Mission } from './mission'
 import type { CampaignProfile } from './profiles'
 import prompts from './prompts.json'
+import { offerableTargets, targetKind } from './recipes'
 import { normalizeGrid } from './rw2/contract'
 import { isPlayerTask, playerTask } from './tasks'
 import { find, nameOf, type WorldState } from './world'
@@ -32,8 +33,10 @@ export interface FollowOnInput {
   reports: IntelReport[]
   // The team's leads and taskings.
   items: MissionItem[]
-  // The mission types the enemy can be given (missionTypesFor).
+  // The mission types the enemy can be given (missionTypesFor), and the factions' assets their target kinds are
+  // offered from (offerableTargets).
   offered: GuidanceChoice[]
+  assets?: readonly { unusedSystems: string[] }[]
   // What the game confirmed of the team's tasks so far (the after action report of the day before).
   yesterday?: Pick<AfterActionReport, 'tasks'>
   nights: number
@@ -49,6 +52,8 @@ export interface FollowOnInput {
 export interface FollowOnReply {
   give: boolean
   missionType: string
+  // One of the type's target kinds (recipes.ts), read by the app; empty in answers recorded before.
+  targetKind: string
   target: string
   grid: string
   summary: string
@@ -62,8 +67,8 @@ export function followOnSchema(): Record<string, unknown> {
   return {
     type: 'object',
     additionalProperties: false,
-    required: ['give', 'missionType', 'target', 'grid', 'summary', 'basedOn', 'reason'],
-    properties: { give: { type: 'boolean' }, missionType: str, target: str, grid: str, summary: str, basedOn: { type: 'array', items: str }, reason: str }
+    required: ['give', 'missionType', 'targetKind', 'target', 'grid', 'summary', 'basedOn', 'reason'],
+    properties: { give: { type: 'boolean' }, missionType: str, targetKind: { type: 'string', description: 'What it is about: the kind of one of the targetKinds listed under its type in missionTypesYouMayGive. Empty only with give false.' }, target: str, grid: str, summary: str, basedOn: { type: 'array', items: str }, reason: str }
   }
 }
 
@@ -102,7 +107,8 @@ export function followOnRequest(input: FollowOnInput): AiRequest {
       }),
       [profile.briefer.itemPlural]: input.items.filter((m) => m.status === 'accepted').map((m) => ({ type: choiceLabel(guidance.missionTypes, m.missionType), target: m.target, grid: m.grid, summary: m.summary, ...(m.followOn ? { aFollowOnGivenOnDay: m.followOn.day } : {}) }))
     },
-    missionTypesYouMayGive: input.offered.map((t) => ({ missionType: t.id, label: t.label })),
+    // Each with the target kinds it may be about, in the staff's words: never what builds them.
+    missionTypesYouMayGive: input.offered.map((t) => ({ missionType: t.id, label: t.label, ...(t.targets ? { targetKinds: offerableTargets(t, input.assets).map((k) => ({ kind: k.kind, about: targetKind(k.kind)?.forStaff ?? k.kind })) } : {}) })),
     ...fallenView(input.fallen, undefined, false),
     whatWeBelieve: state.knowledge
       .filter((k) => k.values.side === 'blufor' && k.values.status !== 'superseded' && onMap(k.values.map))
@@ -126,15 +132,16 @@ export function readFollowOn(text: string): FollowOnReply | undefined {
     if (typeof v?.give !== 'boolean' || typeof v.reason !== 'string') return undefined
     const s = (x: unknown) => (typeof x === 'string' ? x.trim() : '')
     if (v.give && [v.missionType, v.target, v.summary].some((x) => s(x) === '')) return undefined
-    return { give: v.give, missionType: s(v.missionType), target: s(v.target), grid: s(v.grid), summary: s(v.summary), basedOn: Array.isArray(v.basedOn) ? v.basedOn.filter((x): x is string => typeof x === 'string') : [], reason: v.reason }
+    return { give: v.give, missionType: s(v.missionType), targetKind: s(v.targetKind), target: s(v.target), grid: s(v.grid), summary: s(v.summary), basedOn: Array.isArray(v.basedOn) ? v.basedOn.filter((x): x is string => typeof x === 'string') : [], reason: v.reason }
   } catch {
     return undefined
   }
 }
 
 // The follow-on as a briefing item for the team's mission, checked by prepareFollowOn when it is given. Only report
-// refs it was shown are kept as the intel behind it.
-export function toFollowOn(reply: Pick<FollowOnReply, 'missionType' | 'target' | 'grid' | 'summary' | 'basedOn'>, mission: Mission, shown: readonly IntelReport[], step?: PlanStep): NewMissionItem {
+// refs it was shown are kept as the intel behind it. Its target kind is kept as given: AiService reads it first
+// (kindFrom) and prepareFollowOn checks it.
+export function toFollowOn(reply: Pick<FollowOnReply, 'missionType' | 'targetKind' | 'target' | 'grid' | 'summary' | 'basedOn'>, mission: Mission, shown: readonly IntelReport[], step?: PlanStep): NewMissionItem {
   const ids = new Set(shown.map((r) => r.id))
   const basis = reply.basedOn.flatMap((ref) => {
     const n = /^R(\d+)$/.exec(ref.trim())
@@ -142,6 +149,7 @@ export function toFollowOn(reply: Pick<FollowOnReply, 'missionType' | 'target' |
   })
   return {
     missionType: reply.missionType,
+    ...(reply.targetKind ? { targetKind: reply.targetKind } : {}),
     target: reply.target.slice(0, 200),
     map: mission.map,
     grid: normalizeGrid(reply.grid) ?? '',
@@ -154,8 +162,9 @@ export function toFollowOn(reply: Pick<FollowOnReply, 'missionType' | 'target' |
 }
 
 // The plan's step given as it stands, when the staff would not give it: its words are the target and the summary.
-export const stepAsFollowOn = (step: PlanStep): Pick<FollowOnReply, 'missionType' | 'target' | 'grid' | 'summary' | 'basedOn'> => ({
+export const stepAsFollowOn = (step: PlanStep): Pick<FollowOnReply, 'missionType' | 'targetKind' | 'target' | 'grid' | 'summary' | 'basedOn'> => ({
   missionType: step.missionType,
+  targetKind: '',
   target: step.about.slice(0, 120),
   grid: step.grid ?? '',
   summary: step.about,

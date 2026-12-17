@@ -265,7 +265,10 @@ const MIGRATIONS: string[] = [
      author TEXT NOT NULL DEFAULT '',
      made_by TEXT NOT NULL DEFAULT 'player',
      created_at TEXT NOT NULL
-   )`
+   )`,
+  // 21: the target kind a lead, tasking, call-out or follow-on is about (shared/recipes.ts, mission recipes step 2).
+  // Empty on those from before.
+  `ALTER TABLE mission_item ADD COLUMN target_kind TEXT`
 ]
 
 function writeAssets(db: DatabaseSync, assets: CampaignAssets, stamp: string): void {

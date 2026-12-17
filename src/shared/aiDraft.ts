@@ -190,6 +190,8 @@ export type NearRoadLookup = (pos: Point, kinds: readonly string[], within: numb
 
 // RW_2's road type words (RW_fnc_rnParseTypes) as the Map Index's kinds.
 const ROAD_KINDS: Record<string, string> = { trail: 'TRAIL', track: 'TRACK', road: 'ROAD', mainroad: 'MAIN ROAD', hidden: 'HIDE' }
+// The Map Index's road kinds for RW_2's route type words (a Foot Patrol's routeTypes: trail, track, hidden).
+export const roadKindsOf = (words: readonly string[]): string[] => kindsOf(words)
 const kindsOf = (words: readonly string[]) => [...new Set(words.flatMap((w) => ROAD_KINDS[w.toLowerCase().replace(/\s/g, '')] ?? []))]
 const snapOf = (settings: Record<string, unknown>) => (typeof settings.snapRadius === 'number' ? Math.max(10, settings.snapRadius) : catalog.roadChain.defaultSnapRadius)
 const ONTO = 'onto the stretch of road its route runs on'

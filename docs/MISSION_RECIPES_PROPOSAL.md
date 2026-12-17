@@ -1,6 +1,6 @@
 # Proposal: mission recipes
 
-Not built. From the mission type worksheet (`docs/MISSION_TYPE_WORKSHEET.md`, the user's decisions of 16 December
+Being built: steps 1 and 2 of 7 (section 11). From the mission type worksheet (`docs/MISSION_TYPE_WORKSHEET.md`, the user's decisions of 16 December
 2026). It says how the app would hold those decisions as data and check them, so that a lead, a plan and an order can
 no longer promise what the game cannot build or judge.
 
@@ -67,8 +67,9 @@ builds. A Foot Patrol, for example, is the faction's riflemen walking a trail (`
 }
 ```
 
-**`needs`** lists what must be true on the mission's map before the kind is offered. Without these, the mission could
-never be completed:
+**`needs`** lists what the kind relies on. Without these, the mission could never be completed. A Home Base and an Intel
+Turn-In are always assumed (the user, 16 December 2026: any base counts), so `homeBase` and `turnIn` never hold a kind
+back; `trail` and `waterway` are checked near the lead's grid (step 2), `wreck` from step 6:
 
 | Need | Why | Checked from |
 |---|---|---|
@@ -339,4 +340,21 @@ No questions are open.
 - **Step 1 built 16 December 2026:** `src/shared/targetKinds.json`, `targets` on every mission type of both profiles
   (River patrol support has none, as it goes in step 7), `src/shared/recipes.ts` (the types, `NEEDS`, `JUDGES`), and
   `tests/recipes.test.ts`. The test lists what is still to come (`RETIRING`, `TYPE_TO_COME`, `SIDE_TASKS_ONLY`), so
-  each later step empties those lists. Source meet or extraction is renamed Source meet. Nothing reads a recipe yet.
+  each later step empties those lists. Source meet or extraction is renamed Source meet.
+- **Step 2 built 16 December 2026 (the staff):** the staff are given each type with its target kinds in their words
+  (`forStaff`, only kinds whose systems the enemy fields), never what builds them. The answer's `targetKind` is read
+  leniently (`kindFrom`: by id or label against every kind of the type, so one the enemy cannot field now is refused
+  as itself; a type with one kind takes it; an older answer with none takes the first offerable). The app sets aside a
+  lead whose kind is not its type's or not offerable now, that has no grid when its kind needs one, or whose `trail` or
+  `waterway` is not within 1 km of its grid (`kindMapProblem`, `AiService.kindLookups`: a trail of the Foot Patrol's
+  route types; from the grid, water a boat can use that reaches the map's edge). Such a lead takes no room. When the
+  team is left with nothing on its map, or too few to choose from, the staff are asked once more and told which leads
+  were set aside and why; the second answer is kept only when it offers more. A plan step given as written is never
+  refused for its kind's map needs. `MissionItem.targetKind` is schema step 21. Call-outs get their type's first kind from the
+  app; follow-ons ask the staff for one, and a plan step given as written takes the first. The Briefing form and the
+  Follow-on panel have an **About** choice; the agent's `get_briefing` lists the kinds and `give_follow_on` takes one.
+  The S-3 Shop's lead card, the Briefing screen and the board (`BoardItem.about`) show `forPlayers` beside the type.
+  A step 1 leak was fixed first (2eccb6e): the staff had been given each type's whole recipe.
+  **Not yet:** the planner, the order and the close still work as before (steps 3 to 5), so a lead card may promise
+  what is judged only from step 5 (a killed HVT on a "capture or kill" lead still fails until then). The single mission
+  wizard has no kind until step 3.

@@ -441,8 +441,8 @@ describe('the living world, run by the AI service', () => {
     expect(proposals.map((p) => [p.summary, p.problem])).toEqual([
       ['Intel report: Movement on the trail', ''],
       ['New tasking: Trail east of the river', ''],
-      // The Ops Officer gives one tasking at a time.
-      ['New tasking: Trail junction', 'There is room for only 1 more taskings.']
+      // A phone line to tap has to be somewhere (recipes.ts); and the Ops Officer gives one tasking at a time anyway.
+      ['New tasking: Trail junction', 'A phone line needs a grid.']
     ])
     const briefing = new BriefingStore(campaigns)
     expect(briefing.get(id)).toEqual({ reports: [], missions: [] })
@@ -494,6 +494,72 @@ describe('the living world, run by the AI service', () => {
     expect(hamlet.basis).toEqual([briefing.get(seal).reports[0]!.id])
     briefing.updateMission(seal, hamlet.id, { status: 'accepted', updatedAt: at(3).toISOString() })
     expect(missions.view(seal)!.choice).toEqual({ live: 1, selected: true, wanted: 0 })
+  })
+
+  it('keeps each lead to a target kind of its type that the map near its grid allows (mission recipes, step 2)', async () => {
+    const seal = campaigns.create({ name: 'Reed', profileId: 'seal', aggressorId: 'vc', maps: ['rtbf_tien_giang'] }).id
+    const lead = (missionType: string, target: string, grid: string | null, targetKind?: string) => ({ missionType, ...(targetKind !== undefined ? { targetKind } : {}), target, grid, summary: 'Go.', basedOn: [], reason: 'r' })
+    answers.findOpportunities = () =>
+      JSON.stringify({
+        reports: [],
+        items: [
+          lead('raid', 'Hamlet chief', '04000400', 'A named man, taken alive'),
+          lead('raid', 'Ferry', '04000400', 'boats'),
+          // Recorded before kinds were asked for: a type with one kind takes it, one with several its first.
+          lead('ambush', 'Trail party', '04000400'),
+          lead('raid', 'Bunker', '05000500'),
+          // The two squares in the east where no water reaches the map's edge, and a lead with no grid at all.
+          lead('river-interdiction', 'Sampans', '09500350', 'boats'),
+          lead('ambush', 'Somewhere', null, 'party')
+        ]
+      })
+    await service.findOpportunities(seal, at(1))
+    const proposals = service.view(seal)!.proposals
+    expect(calls[0]!.request.user).toContain('"targetKinds"')
+    expect(proposals.map((p) => [p.summary, p.problem])).toEqual([
+      ['New lead: Hamlet chief', ''],
+      ['New lead: Ferry', expect.stringContaining('A Raid lead can be about only: ')],
+      ['New lead: Trail party', ''],
+      ['New lead: Bunker', ''],
+      ['New lead: Sampans', 'Boats on a waterway needs water near its grid that boats can reach from the map\'s edge, and none is within 1000 m.'],
+      ['New lead: Somewhere', 'A party on the move needs a grid.']
+    ])
+    service.approveAll(seal, at(2))
+    const kinds = Object.fromEntries(new BriefingStore(campaigns).get(seal).missions.map((m) => [m.target, m.targetKind]))
+    expect(kinds).toEqual({ 'Hamlet chief': 'namedManAlive', 'Trail party': 'party', Bunker: 'site' })
+
+    // A kind the enemy cannot be given now (no HVT fielded) is refused as itself, never taken for the raid's other kind.
+    calls.length = 0
+    const noHvt = campaigns.create({ name: 'No HVT', profileId: 'seal', aggressorId: 'vc', maps: ['rtbf_tien_giang'] }).id
+    campaigns.setAssets(noHvt, campaigns.assets(noHvt)!.map((f) => ({ ...f, unusedSystems: [...f.unusedSystems, 'hvt'] })))
+    answers.findOpportunities = () => JSON.stringify({ reports: [], items: [lead('raid', 'Hamlet chief', '04000400', 'namedManAlive')] })
+    await service.findOpportunities(noHvt, at(1))
+    expect(calls[0]!.request.user).not.toContain('namedManAlive')
+    expect(service.view(noHvt)!.proposals.map((p) => p.problem)).toEqual(['A Raid lead can be about only: A target to destroy.'])
+
+    // No trail within a kilometre (November Seven's south-west corner): no party walks there.
+    calls.length = 0
+    const dry = campaigns.create({ name: 'Dry', profileId: 'seal', aggressorId: 'vc', maps: ['rtbf_november_seven'] }).id
+    answers.findOpportunities = () => JSON.stringify({ reports: [], items: [lead('ambush', 'Nowhere', '00500050', 'party')] })
+    await service.findOpportunities(dry, at(1))
+    expect(service.view(dry)!.proposals.map((p) => p.problem)).toEqual(['A party on the move needs a trail near its grid, and none is within 1000 m.'])
+  })
+
+  it('asks once more, saying why, when every tasking offered is set aside and the team has nothing to work to', async () => {
+    const tasking = (grid: string | null) => ({ missionType: 'wiretap', targetKind: 'phoneLine', target: 'The line by the ford', grid, summary: 'Tap it.', basedOn: [], replaces: 0, reason: 'r' })
+    answers.findOpportunities = (call) => JSON.stringify({ reports: [], items: [tasking(call.request.user.includes('could not be offered') ? '0470 0880' : null)] })
+    await service.findOpportunities(id, at(1))
+    expect(calls).toHaveLength(2)
+    expect(calls[1]!.request.user).toContain('- The line by the ford: A phone line needs a grid.')
+    expect(service.view(id)!.proposals.map((p) => [p.summary, p.problem])).toEqual([['New tasking: The line by the ford', '']])
+
+    // A second answer no better than the first leaves the first standing.
+    calls.length = 0
+    const other = campaigns.create({ name: 'Other', profileId: 'sog', aggressorId: 'nva_vc', maps: ['rtbf_oscar_eight'] }).id
+    answers.findOpportunities = () => JSON.stringify({ reports: [], items: [tasking(null)] })
+    await service.findOpportunities(other, at(1))
+    expect(calls).toHaveLength(2)
+    expect(service.view(other)!.proposals.map((p) => p.problem)).toEqual(['A phone line needs a grid.'])
   })
 
   it('withdraws a lead when a newer one on the same target replaces it, and needs no room for it', async () => {

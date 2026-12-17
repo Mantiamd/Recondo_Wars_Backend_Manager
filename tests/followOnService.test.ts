@@ -113,7 +113,10 @@ describe('a follow-on from the staff, through the AI service', () => {
     expect(pending()[0]!.problem).toBeFalsy()
     expect(service.settle(id, at(4))).toMatchObject({ ok: true })
     const follow = items().find((m) => m.followOn)
-    expect(follow).toMatchObject({ missionType: 'wiretap', planStep: 2, status: 'accepted', followOn: { mission: 1, day: 2 } })
+    // A plan step given as it stands takes its type's first target kind.
+    expect(follow).toMatchObject({ missionType: 'wiretap', targetKind: 'phoneLine', planStep: 2, status: 'accepted', followOn: { mission: 1, day: 2 } })
+    // The staff are told what each type may be about, never what builds it.
+    expect(calls[0]!.request.user).toContain('"targetKinds"')
     expect(follow?.grid?.replace(/\s/g, '')).toBe('06120911')
     // Asked once a night, given or not.
     expect(service.view(id)).toMatchObject({ followOnDue: false })
@@ -131,6 +134,22 @@ describe('a follow-on from the staff, through the AI service', () => {
     const follow = items().find((m) => m.followOn)
     expect(follow).toMatchObject({ missionType: 'wiretap', planStep: 2, status: 'accepted' })
     expect(follow?.grid ?? '').not.toContain('0950')
+  })
+
+  it('keeps a follow-on to a target kind of its type', async () => {
+    dayOne()
+    replies.followOn = staff({ targetKind: 'A phone line' })
+    expect(await service.followOn(id, at(4))).toMatchObject({ ok: true })
+    expect(pending()[0]!.problem).toBeFalsy()
+    service.settle(id, at(4))
+    expect(items().find((m) => m.followOn)).toMatchObject({ missionType: 'wiretap', targetKind: 'phoneLine' })
+  })
+
+  it('refuses a follow-on the staff gave with no grid when its target kind needs one', async () => {
+    dayOne()
+    replies.followOn = staff({ grid: '' })
+    expect(await service.followOn(id, at(4))).toMatchObject({ ok: true })
+    expect(pending()[0]!.problem).toBe('A phone line needs a grid.')
   })
 
   it('refuses a task further from the team than a team in the field can be sent', async () => {

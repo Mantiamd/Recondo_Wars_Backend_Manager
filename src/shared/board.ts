@@ -1,6 +1,7 @@
 import type { AfterActionReport } from './afterAction'
 import { journalOf, type StoryEntry } from './aiStory'
 import { followOnHeard, forTeam, grade, intelLines, isActive, missionTypesBuiltTo, statusLabel, type IntelReport, type MissionItem } from './briefing'
+import { kindWords } from './recipes'
 import type { CampaignSummary } from './campaign'
 import { DESTROYED_THINGS, HOW_WORDS, questionsFor, type DebriefQuestion } from './debrief'
 import { choiceLabel, type BriefingGuidance } from './guidance'
@@ -79,6 +80,8 @@ export interface BoardItem {
   id: number
   kind: MissionItem['kind']
   type: string
+  // What it is about, in the team's words (recipes.ts kindWords): "an enemy party moving on foot along a trail".
+  about?: string
   target: string
   map?: string
   grid?: string
@@ -314,6 +317,7 @@ export function teamBoard(sources: BoardSources, team: number, stamp: BoardStamp
       id: item.id,
       kind: item.kind,
       type: choiceLabel(guidance.missionTypes, item.missionType),
+      ...optional('about', kindWords(item.targetKind) || undefined),
       // Given to its 1 km square only: finding the place is the team's work (squares.ts).
       target: blurGrids(item.target),
       ...optional('map', item.map),

@@ -3,6 +3,7 @@ import { AGGRESSOR_IDS } from '../../shared/aggressors'
 import { costSummary } from '../../shared/aiJobs'
 import { RESPONSIBILITIES } from '../../shared/autonomy'
 import { getGuidance } from '../../shared/guidance'
+import { targetKind } from '../../shared/recipes'
 import { MAPS } from '../../shared/maps'
 import { EMPLACED_RESULT_ID, RON_RESULT_ID, type Mission } from '../../shared/mission'
 import { SENSOR_RESULT_ID } from '../../shared/sensors'
@@ -140,7 +141,7 @@ export function agentTools(api: RwbmApi): AgentTool[] {
     },
     {
       name: 'give_follow_on',
-      description: 'Gives the team in the field a follow-on for the next day of its mission, as the game master may by hand: a new task sent with a FRAGO during a night out. Only while that day is a draft, one a day, on the map the team is on. Then place its task in the draft (save_mission_draft: every task new that day is the follow-on’s) and run writeFrago. followOn: { missionType, target, grid, summary }.',
+      description: 'Gives the team in the field a follow-on for the next day of its mission, as the game master may by hand: a new task sent with a FRAGO during a night out. Only while that day is a draft, one a day, on the map the team is on. Then place its task in the draft (save_mission_draft: every task new that day is the follow-on’s) and run writeFrago. followOn: { missionType, targetKind, target, grid, summary }; targetKind is one of the type’s target kinds (its id, from get_briefing’s types, or its label), or left out.',
       inputSchema: schema({ followOn: { type: 'object' } }, ['followOn']),
       run: async (a) => {
         const r = await api.giveFollowOn(str(a.campaignId), a.followOn)
@@ -190,11 +191,14 @@ export function agentTools(api: RwbmApi): AgentTool[] {
     },
     {
       name: 'get_briefing',
-      description: 'The intel reports and the leads or taskings, with their status.',
+      description: 'The intel reports and the leads or taskings, with their status, and the mission types of the campaign with the target kinds each may be about (a lead’s or follow-on’s targetKind).',
       inputSchema: schema(),
       run: async (a) => {
         const r = await api.getBriefing(str(a.campaignId))
-        return r.ok ? text(r.briefing) : { error: r.message }
+        if (!r.ok) return { error: r.message }
+        const campaign = await campaignOf(a.campaignId)
+        const types = campaign ? getGuidance(campaign.profileId).missionTypes.map((t) => ({ id: t.id, label: t.label, targetKinds: (t.targets ?? []).map((k) => ({ kind: k.kind, label: targetKind(k.kind)?.label ?? k.kind })) })) : []
+        return text({ ...r.briefing, missionTypes: types })
       }
     },
     {

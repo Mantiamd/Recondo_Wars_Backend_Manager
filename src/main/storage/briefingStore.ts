@@ -37,6 +37,8 @@ interface MissionRow {
   plan_step?: number | null
   // Missing before schema step 16.
   follow_on?: string | null
+  // Missing before schema step 21.
+  target_kind?: string | null
   status: string
   response: string | null
   created_at: string
@@ -106,6 +108,7 @@ function toMission(r: MissionRow): MissionItem {
     ...(callOutOf(r.call_out) ? { callOut: callOutOf(r.call_out) } : {}),
     ...(typeof r.plan_step === 'number' ? { planStep: r.plan_step } : {}),
     ...(followOnOf(r.follow_on) ? { followOn: followOnOf(r.follow_on) } : {}),
+    ...(r.target_kind ? { targetKind: r.target_kind } : {}),
     status: r.status as MissionItem['status'],
     response: orUndefined(r.response),
     createdAt: r.created_at,
@@ -140,8 +143,8 @@ export class BriefingStore {
   addMission(campaignId: string, m: Omit<MissionItem, 'id'>): BriefingData {
     return this.campaigns.withDb(campaignId, (db) => {
       db.prepare(
-        `INSERT INTO mission_item (kind, cycle, team, mission_type, target, map, grid, summary, expires_cycle, basis, call_out, plan_step, follow_on, status, response, created_at, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+        `INSERT INTO mission_item (kind, cycle, team, mission_type, target, map, grid, summary, expires_cycle, basis, call_out, plan_step, follow_on, target_kind, status, response, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
       ).run(
         m.kind,
         m.cycle,
@@ -156,6 +159,7 @@ export class BriefingStore {
         m.callOut ? JSON.stringify(m.callOut) : null,
         m.planStep ?? null,
         m.followOn ? JSON.stringify(m.followOn) : null,
+        m.targetKind ?? null,
         m.status,
         m.response ?? null,
         m.createdAt,

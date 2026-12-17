@@ -3,6 +3,7 @@ import { briefText, orderLines } from '../../shared/aiBrief'
 import type { CampaignSummary } from '../../shared/campaign'
 import { titleCase } from '../../shared/titleCase'
 import { getGuidance } from '../../shared/guidance'
+import { kindWords, targetKind } from '../../shared/recipes'
 import { dayOf, MAX_BRIEF_TITLE, type Frago, type Mission, type MissionBrief } from '../../shared/mission'
 import { followOnFor, type MissionItem } from '../../shared/briefing'
 import { getProfile, type CampaignProfile } from '../../shared/profiles'
@@ -190,7 +191,10 @@ export function FollowOnPanel({ campaign, mission, beforeWriting, reload }: { ca
   const [message, setMessage] = useState<{ ok: boolean; text: string }>()
   const guidance = getGuidance(campaign.profileId)
   const types = guidance.missionTypes.filter((t) => !t.noLead && !t.callOutOnly)
-  const [form, setForm] = useState({ missionType: types[0]?.id ?? '', target: '', grid: '', summary: '' })
+  const [form, setForm] = useState({ missionType: types[0]?.id ?? '', targetKind: '', target: '', grid: '', summary: '' })
+  // What it is about: one of the type's target kinds (recipes.ts), the first until another is chosen.
+  const kindsOfType = types.find((t) => t.id === form.missionType)?.targets ?? []
+  const kindChosen = kindsOfType.some((k) => k.kind === form.targetKind) ? form.targetKind : (kindsOfType[0]?.kind ?? '')
   const load = async () => {
     const result = await window.rwbm.getBriefing(campaign.id)
     if (result.ok) setItems(result.briefing.missions)
@@ -222,7 +226,7 @@ export function FollowOnPanel({ campaign, mission, beforeWriting, reload }: { ca
       {followOn ? (
         <div className="brief-card">
           <strong>
-            {typeLabel(followOn.missionType)}: {followOn.target}
+            {typeLabel(followOn.missionType)}{kindWords(followOn.targetKind) ? ` (${kindWords(followOn.targetKind)})` : ''}: {followOn.target}
             {followOn.grid ? ` at ${followOn.grid}` : ''}
           </strong>
           <p>{followOn.summary}</p>
@@ -257,6 +261,18 @@ export function FollowOnPanel({ campaign, mission, beforeWriting, reload }: { ca
                 ))}
               </select>
             </label>
+            {kindsOfType.length > 0 && (
+              <label className="field">
+                <span>About</span>
+                <select value={kindChosen} onChange={(e) => setForm({ ...form, targetKind: e.target.value })}>
+                  {kindsOfType.map((k) => (
+                    <option key={k.kind} value={k.kind}>
+                      {targetKind(k.kind)?.label ?? k.kind}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            )}
             <label className="field">
               <span>Target</span>
               <input value={form.target} maxLength={200} onChange={(e) => setForm({ ...form, target: e.target.value })} />
@@ -271,7 +287,7 @@ export function FollowOnPanel({ campaign, mission, beforeWriting, reload }: { ca
             <textarea rows={2} value={form.summary} maxLength={2000} onChange={(e) => setForm({ ...form, summary: e.target.value })} />
           </label>
           <div className="button-row">
-            <button disabled={!form.target.trim() || !form.summary.trim()} onClick={async () => (await beforeWriting()) && after(await window.rwbm.giveFollowOn(campaign.id, form), 'The follow-on is given.')}>
+            <button disabled={!form.target.trim() || !form.summary.trim()} onClick={async () => (await beforeWriting()) && after(await window.rwbm.giveFollowOn(campaign.id, { ...form, targetKind: kindChosen }), 'The follow-on is given.')}>
               Give the Team This Follow-on
             </button>
           </div>

@@ -201,7 +201,18 @@ describe('briefing storage and API', () => {
   afterEach(() => rmSync(dir, { recursive: true, force: true }))
 
   it('is at the newest schema version', () => {
-    expect(schemaVersion()).toBe(20)
+    expect(schemaVersion()).toBe(21)
+  })
+
+  it('keeps the target kind a lead is about, by id or label, and refuses one not of its type', async () => {
+    const byId = await api.addMissionItem(id, { ...mission({ missionType: 'raid', map: 'rtbf_tien_giang' }), targetKind: 'namedManAlive' })
+    expect(byId.ok && byId.briefing.missions[0]!.targetKind).toBe('namedManAlive')
+    const byLabel = await api.addMissionItem(id, { ...mission({ missionType: 'raid', target: 'Hut', map: 'rtbf_tien_giang' }), targetKind: 'a target to destroy' })
+    expect(byLabel.ok && byLabel.briefing.missions.find((m) => m.target === 'Hut')!.targetKind).toBe('site')
+    expect(await api.addMissionItem(id, { ...mission({ missionType: 'raid', map: 'rtbf_tien_giang' }), targetKind: 'boats' })).toMatchObject({ ok: false, message: 'Choose a target kind of that type of mission.' })
+    // None given: none kept (a lead from before kinds, or typed by hand with none).
+    const none = await api.addMissionItem(id, mission({ missionType: 'raid', target: 'Plain', map: 'rtbf_tien_giang' }))
+    expect(none.ok && none.briefing.missions.find((m) => m.target === 'Plain')!.targetKind).toBeUndefined()
   })
 
   it('saves, answers and deletes leads and reports in the campaign file', async () => {

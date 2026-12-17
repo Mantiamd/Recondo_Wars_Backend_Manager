@@ -16,6 +16,7 @@ import { isGoal, type WorldState } from './world'
 import { SENSOR_SOURCE } from './sensors'
 import { remainsView, type FallenSaid, type RemainsTruth } from './remains'
 import { mapLabel } from './maps'
+import { offerableTargets, targetKind } from './recipes'
 import type { gmPlanView, staffPlanView } from './campaignPlan'
 
 // The sources the briefing officer's staff may cite. A sensor's reports are filed by the app from what it picked up
@@ -235,7 +236,8 @@ export interface OpportunitiesReply {
   // replaces: the id of an open lead or tasking of the players' this one takes the place of (a sharper offer on the same
   // target, resting on newer intel), or 0. The app withdraws that one when this is approved.
   // planStep: only when the campaign plan has a step for the staff: the step's number this one is given for, or 0.
-  items: { missionType: string; target: string; map?: string; grid: string | null; summary: string; basedOn: string[]; replaces?: number; planStep?: number; reason: string }[]
+  // targetKind: what it is about, one of its type's target kinds (recipes.ts); missing in answers recorded before.
+  items: { missionType: string; targetKind?: string; target: string; map?: string; grid: string | null; summary: string; basedOn: string[]; replaces?: number; planStep?: number; reason: string }[]
 }
 
 // How many reports the staff are shown, newest first, and so how many a lead can name.
@@ -321,12 +323,13 @@ function opportunitiesSchema(guidance: BriefingGuidance, missionTypes: GuidanceC
         items: {
           type: 'object',
           additionalProperties: false,
-          required: ['missionType', 'target', ...(several ? ['map'] : []), 'grid', 'summary', 'basedOn', 'replaces', ...(plan ? ['planStep'] : []), 'reason'],
+          required: ['missionType', 'targetKind', 'target', ...(several ? ['map'] : []), 'grid', 'summary', 'basedOn', 'replaces', ...(plan ? ['planStep'] : []), 'reason'],
           properties: {
             missionType: { type: 'string', enum: missionTypes.map((t) => t.id) },
+            targetKind: { type: 'string', description: 'What it is about: one of the target kinds listed under its type in missionTypes, by its kind.' },
             target: { type: 'string', description: 'The target or area, in a few words.' },
             ...(several ? { map } : {}),
-            grid: nullable({ type: 'string', description: '8-digit grid, if it has one.' }),
+            grid: nullable({ type: 'string', description: '8-digit grid of the target. Every target kind needs one but the unit’s fallen; a lead without one where its kind needs it is set aside.' }),
             summary: { type: 'string', description: 'What is wanted and why, as the briefing officer would put it, two to four sentences.' },
             basedOn: {
               type: 'array',
@@ -349,7 +352,12 @@ export function findOpportunitiesRequest(input: OpportunitiesInput): AiRequest {
   // without saying why: the reason is the enemy's side.
   // Each by its id and name only: a type's recipe (`targets`) names the RW_2 systems that build it, which the staff never
   // learn (docs/MISSION_RECIPES_PROPOSAL.md).
-  const missionTypes = missionTypesFor(guidance, input.assets, (input.fallen ?? []).map((f) => f.map)).map((t) => ({ id: t.id, label: t.label }))
+  // A type's target kinds come with the staff's words for each (forStaff), only those the enemy can be given now.
+  const missionTypes = missionTypesFor(guidance, input.assets, (input.fallen ?? []).map((f) => f.map)).map((t) => ({
+    id: t.id,
+    label: t.label,
+    ...(t.targets ? { targetKinds: offerableTargets(t, input.assets).map((k) => ({ kind: k.kind, about: targetKind(k.kind)?.forStaff ?? k.kind })) } : {})
+  }))
   const view = {
     campaign: input.campaign,
     briefingOfficer: { title: briefer.fullTitle, gives: briefer.itemPlural, howItWorks: briefer.flow === 'leads' ? 'Offers leads; the team chooses which to take.' : 'Assigns a tasking; the team accepts it or pushes back.' },
@@ -402,11 +410,15 @@ export function findOpportunitiesRequest(input: OpportunitiesInput): AiRequest {
 }
 
 // The same request again, for an answer that offered no lead or tasking when the team has nothing to work to.
-export function askAgainForWork(request: AiRequest): AiRequest {
+// `setAside` names each lead of the first answer the app could not offer, with why, so it is not offered so again.
+export function askAgainForWork(request: AiRequest, setAside: readonly string[] = []): AiRequest {
   return { ...request, user: `${request.user}
 
-${prompts.findOpportunities.nothingToWorkToAgain}` }
+${prompts.findOpportunities.nothingToWorkToAgain}${setAsideText(setAside)}` }
 }
+
+const setAsideText = (setAside: readonly string[]): string =>
+  setAside.length === 0 ? '' : `\n\n${prompts.findOpportunities.setAside}\n${setAside.map((s) => `- ${s}`).join('\n')}`
 
 // The open lead or tasking of the team's a new one replaces (its `replaces`), when that is one the staff were shown
 // and it is still open there; anything else is ignored. `items` are the team's own.
@@ -424,10 +436,10 @@ export function planStepOf(i: Pick<OpportunitiesReply['items'][number], 'planSte
 }
 
 // The same request again, for an answer that left the team too few leads to choose from (theTeamWantsAChoice).
-export function askAgainForChoice(request: AiRequest): AiRequest {
+export function askAgainForChoice(request: AiRequest, setAside: readonly string[] = []): AiRequest {
   return { ...request, user: `${request.user}
 
-${prompts.findOpportunities.fewChoicesAgain}` }
+${prompts.findOpportunities.fewChoicesAgain}${setAsideText(setAside)}` }
 }
 
 export function readOpportunities(text: string): OpportunitiesReply | undefined {
@@ -462,6 +474,8 @@ export const toItem = (i: OpportunitiesReply['items'][number], map: string, maps
   const basis = [...new Set(refsOf(i, 'R').filter((id) => shown.has(id)))]
   return {
     missionType: i.missionType,
+    // Read as given; prepareMission reads it as the type's kind (kindOf), by id or label.
+    ...(typeof i.targetKind === 'string' && i.targetKind.trim() !== '' ? { targetKind: i.targetKind.trim() } : {}),
     target: i.target,
     map: i.grid ? mapOf(i.map, map, maps) : undefined,
     grid: i.grid ?? undefined,

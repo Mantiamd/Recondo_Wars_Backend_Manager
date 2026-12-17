@@ -1,7 +1,7 @@
 import seal from './seal.json'
 import sog from './sog.json'
 import type { ProfileId } from '../profiles'
-import type { MissionTarget } from '../recipes'
+import { offerableTargets, type MissionTarget } from '../recipes'
 
 // Briefing guidance: the rules for how a profile's briefing officer (NILO or Ops Officer) develops intel and hands
 // out missions. Kept as data, not code, so the rules can be rewritten without touching the app. The same files will
@@ -32,7 +32,8 @@ export interface GuidanceChoice {
   // and the follow-on types check the map.
   needsFallen?: boolean
   // A mission type only: its recipe (recipes.ts, docs/MISSION_RECIPES_PROPOSAL.md), the target kinds it may be about
-  // and what builds and judges each. Not read by the app yet (build step 1).
+  // and what builds and judges each. The staff choose one for each lead (step 2); the rest of the chain follows in
+  // later steps.
   targets?: MissionTarget[]
 }
 
@@ -74,7 +75,8 @@ export const RECOVERY = 'recover-remains'
 // campaign fields. With no assets known, every type. Never a type with no lead behind it (a patrol), and the recovery
 // of the fallen only when `fallenOn` names a map where the unit's fallen lie in the field.
 export function missionTypesFor(guidance: BriefingGuidance, assets: readonly { unusedSystems: string[] }[] | undefined, fallenOn: readonly string[] = []): GuidanceChoice[] {
-  const offered = guidance.missionTypes.filter((t) => !t.noLead && !t.callOutOnly && (!t.needsFallen || fallenOn.length > 0))
+  // A type with a recipe needs one target kind that can be offered now (offerableTargets).
+  const offered = guidance.missionTypes.filter((t) => !t.noLead && !t.callOutOnly && (!t.needsFallen || fallenOn.length > 0) && (!t.targets || offerableTargets(t, assets).length > 0))
   if (!assets || assets.length === 0) return offered
   const fielded = (system: string) => assets.some((f) => !f.unusedSystems.includes(system))
   return offered.filter((t) => !t.needsSystems || t.needsSystems.length === 0 || t.needsSystems.some(fielded))
