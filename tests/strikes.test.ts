@@ -16,6 +16,7 @@ import type { CheckedProposal, ProposedChange } from '../src/shared/aiJobs'
 import { cleanAutonomy, responsibilityOf } from '../src/shared/autonomy'
 import { getGuidance } from '../src/shared/guidance'
 import { kindMapProblem } from '../src/shared/recipes'
+import { ruleTexts } from '../src/shared/rules'
 import { anyStruck, isStrike, onlyOnAStrike, strikeLimits, strikeReport, wreckNear } from '../src/shared/strikes'
 import { emptyWorld, type WorldRecord, type WorldState } from '../src/shared/world'
 
@@ -191,5 +192,13 @@ describe('a strike, through the AI service', { timeout: 30_000 }, () => {
     // What a site never in a mission leaves: burned ground and a crater, the crater the photograph's target.
     expect(photo!.extra.composition).toContain('crater')
     expect(photo!.overrides.targetClass).toMatch(/crater/)
+  })
+})
+
+describe('the staff and a strike', () => {
+  it('MACV-SOG staff are told to leave a struck site\'s damage to a BDA; SEAL staff are not', () => {
+    const said = (texts: string[]) => texts.some((t) => t.includes('Struck from the air') && t.includes('bomb damage assessment'))
+    expect(said(ruleTexts('sog', 'bluforToc'))).toBe(true)
+    expect(said(ruleTexts('seal', 'bluforToc'))).toBe(false)
   })
 })

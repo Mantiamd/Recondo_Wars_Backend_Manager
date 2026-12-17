@@ -639,6 +639,12 @@
       "text": "Between missions, in a full world turn, you may strike one enemy site or force from the air where the war would: a bivouac, a truck park, a supply point or a gun position that the Americans have reason to know of. Propose it destroyed, with a reason that begins \"Struck from the air\" and says why it was struck. At most one strike a turn, never on the night after a team's day, and never on a site a mission still in play is built on. A strike is how a site comes to be destroyed between missions; the team hears of it from a Covey report and may be sent to assess the damage."
     },
     {
+      "id": "sog-strike-damage-unknown",
+      "scope": "sog",
+      "role": "bluforToc",
+      "text": "An enemy site struck from the air between missions (its reason begins \"Struck from the air\"): the unit knows only what Covey reported, that an air strike went in on that square. Write no report of what was struck, what is left of it or the damage done, from any source: that is for a bomb damage assessment, which you may offer as a lead or tasking resting on the Covey report."
+    },
+    {
       "id": "target-acquisition-planner",
       "scope": "sog",
       "role": "gameMaster",

@@ -181,6 +181,8 @@ export interface AnswerContext {
   random: () => number
   composition: (id: string | null | undefined) => Composition | undefined
   fields?: (pos: Point, within: number) => FieldRow[]
+  // The nearest waterway of the Map Index within so many metres (MapTools.nearWater), for Civilian Activity's fishermen.
+  nearWater?: (pos: Point, within: number) => unknown
   // The campaign's cast (cast.ts), and the faces already in this mission, so each face stays one person.
   cast?: Map<string, CastEntry>
   taken?: Set<string>
@@ -317,8 +319,21 @@ export function applyAnswers(system: string, answers: DraftedAnswers, ctx: Answe
       if (has(system, 'spawnFieldObjects')) out.overrides.spawnFieldObjects = false
     }
   }
+  if (system === 'civilianActivity' && ctx.nearWater) {
+    // RW_2 finds its fishermen's spots on the shore within 500 m (RW_fnc_caShore), by the same test the Map Index's
+    // water uses (wet and at least 0.3 m below sea level). A village with no waterway of the index that near sends
+    // nobody fishing and puts out no boats: RW_2 would warn that it "has no fishing spots" (Oscar Eight, 17 December 2026).
+    const at = gridPoint(ctx.grid)
+    if (at && !ctx.nearWater(at, SHORE_REACH)) {
+      if (has(system, 'fishermanShare')) out.overrides.fishermanShare = 0
+      if (has(system, 'spawnFishingObjects')) out.overrides.spawnFishingObjects = false
+    }
+  }
   return out
 }
+
+// How far from a Civilian Activity village RW_2 looks for shore (RW_fnc_caCreate: `[_pos, 500, ...] call RW_fnc_caShore`).
+const SHORE_REACH = 500
 
 // How far from a Civilian Activity village RW_2 looks for farmland (RW_fnc_caCreate: `[_pos, 1000] call RW_fnc_caFields`).
 const FARMLAND_REACH = 1000

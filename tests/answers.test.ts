@@ -350,6 +350,28 @@ describe('POO, Civilian Activity and Static Defense pairs', () => {
     expect(errors(mission)).toEqual([])
   })
 
+  it('Civilian Activity: a village with no waterway within 500 m sends nobody fishing; one near water keeps its fishermen', () => {
+    const wet = (near: boolean) => {
+      let asked = 0
+      const { mission } = draftToMission(reply([{ system: 'civilianActivity', faction: null, grid: '06020417' }]), current, assets, state, 'seal', undefined, {
+        random: () => 0,
+        nearWater: (pos, within) => {
+          asked = within
+          return near ? { pos, distance: 120, least: 10, average: 20 } : undefined
+        }
+      })
+      return { asked, overrides: mission.instructions[0]!.overrides, mission }
+    }
+    const dry = wet(false)
+    expect(dry.asked).toBe(500)
+    expect(dry.overrides.fishermanShare).toBe(0)
+    expect(dry.overrides.spawnFishingObjects).toBe(false)
+    expect(errors(dry.mission)).toEqual([])
+    const river = wet(true)
+    expect(river.overrides.fishermanShare).toBeUndefined()
+    expect(river.overrides.spawnFishingObjects).toBeUndefined()
+  })
+
   it('pairs guns within 200 m, nearest first; a lone gun stands alone', () => {
     expect(pairsOf(['10001000', '10101000', '10051000', '20002000'])).toEqual([[0, 2], [1], [3]])
   })

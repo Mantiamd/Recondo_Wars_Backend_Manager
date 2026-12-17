@@ -1248,7 +1248,7 @@ export function draftToMission(reply: DraftReply, current: Mission, assets: Camp
       continue
     }
     const answers = steered ? { ...route, waypoints: steered.waypoints, haltAt: steered.haltAt } : roads ? { ...drafted, ...roads.answers } : trucks ? { ...drafted, stages: trucks.stages } : wet ? { ...drafted, stages: wet.stages } : route
-    const answered = applyAnswers(type, answers, { profileId, grid, overrides: made.overrides, random, composition: compositionById, fields: options.fields, cast, taken })
+    const answered = applyAnswers(type, answers, { profileId, grid, overrides: made.overrides, random, composition: compositionById, fields: options.fields, nearWater: options.nearWater, cast, taken })
     if (answered.fatal) {
       dropped.push(`${name}: ${answered.fatal}.`)
       continue
