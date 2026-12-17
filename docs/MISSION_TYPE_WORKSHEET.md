@@ -198,6 +198,8 @@ Settled 16 December 2026 (questions 11 and 12):
 | Today | Label only, with nothing behind it [code] |
 
 Settled 16 December 2026 (question 13): **dropped.** River interdiction and area recon cover river work.
+**Removed** from SEAL's types 16 December 2026 (recipes step 7) [code]. An old lead of this type in a campaign file
+still reads, as "River patrol support", and is judged the old way, on its player tasks [code].
 
 ### Listening post
 | | |
@@ -216,6 +218,26 @@ Settled 16 December 2026 (questions 14 and 15):
   fail it: Foot Patrol, Area Patrol, Logistics Route [code: their reports]. Boat Route and Convoy do not report it
   [code: fn_brReport.sqf, fn_cvReport.sqf], so traffic of those kinds cannot fail the team by seeing it. **[guess]**
   Any of the mission's patrols that detected the team counts, not only the traffic watched.
+
+### POW rescue (new)
+| | |
+|---|---|
+| Lead may claim | Prisoners held by the enemy at a camp, to be freed and brought home (kind `prisonersHeld`) [code: targetKinds.json] |
+| Built from | POW [code: SEAL only; forbidden in MACV-SOG by `sog-not-used`]. Needs a Home Base, which the app always assumes [decided] |
+| Team's task | Free the prisoners and bring them home [code] |
+| Judged by | J1: RW_2 marks the camp `rescued` once no prisoner is left held and at least one is out, so **every prisoner still alive brought home** [decided; code: fn_pwSpawn.sqf]. If none comes out alive it is `failed` |
+| Order may promise | The camp's square. Never how many are held, or that any is alive [code] |
+| Today | **Built** 16 December 2026 (recipes step 6) [code]. Rare, resting on good intelligence (rule `pow-rescue-toc`); the planner places a POW camp with its guards (rule `pow-rescue-planner`) |
+
+### SR-71 recovery (new, both profiles)
+| | |
+|---|---|
+| Lead may claim | A downed SR-71, its black box to be recovered (kind `blackBox`) [code: targetKinds.json] |
+| Built from | SR-71 crash site [code: both profiles allow it]. Needs an Intel Turn-In, which the app always assumes [decided] |
+| Team's task | Find the crash site and turn in the black box [code] |
+| Judged by | J1: RW_2 sets the objective `recovered` when the box is turned in at an Intel Turn-In [code: fn_srCreate.sqf, fn_srTurnIn.sqf] |
+| Order may promise | The crash's square. Never the exact place, never that the recorder survived [code] |
+| Today | **Built** 16 December 2026 (recipes step 6) [code]. Rare, by rule `sr71-recovery-toc`. **Only from 1968**, when SR-71s began flying over Vietnam [decided]: rule `sr71-not-before-1968` forbids the system before then, so the type is never offered or planned earlier [code] |
 
 ### Mortar hunt (call-out)
 | | |
@@ -292,8 +314,31 @@ The same as SEAL's, without the HVT [code: HVT not used by SOG]. **Works.**
 Settled 16 December 2026 (question 18): **always offered; the game master may invent the strike** [decided].
 When a BDA lead rests on nothing destroyed, the game master records the strike first by marking an enemy site
 destroyed. The app then makes its wreck from the site's last composition (`wreckageFor`) [code]. The AI never makes a
-wreck site itself [code: APP_ENTITY_KINDS]. **[gap]** Nothing yet makes the game master do this before the lead goes
-out. The recipe must tie the two together.
+wreck site itself [code: APP_ENTITY_KINDS].
+
+**Built** 16 December 2026 (recipes step 6, `strikes.ts`) [code]:
+- **The strike.** In a full world turn the game master may strike one enemy site from the air (rule
+  `sog-air-strikes`). Never on the night after a team's day, and never on a site a mission still in play is built on.
+- **The report.** When the strike is applied, the app files a Covey report, B-2, "Air strike", with the site's
+  square and never what was struck.
+- **When BDA is offered.** Not at all while nothing has been struck. A BDA lead is kept only within 300 m of a struck
+  site.
+- **What the team photographs.** A site that was never in a mission leaves burned ground and a crater, and the
+  Photograph targets the crater.
+- **Approvals.** Strikes have their own heading, "Enemy sites destroyed between missions".
+
+### Target Acquisition (new)
+| | |
+|---|---|
+| Lead may claim | A suspected bivouac or logistic hide, to be located and destroyed (kind `strikeTarget`) [code: targetKinds.json] |
+| Built from | Destroy, on a bivouac, truck park or supply composition from the library, guarded and hidden as such a place would be [code: rule `target-acquisition-planner`] |
+| Team's task | Locate the target and see it destroyed: by air or artillery the team brings onto it, or by its own hand [decided] |
+| Judged by | J1: RW_2's Destroy target is destroyed by any cause (its `Killed` handler), so air, artillery or the team on foot all count [decided; code: fn_dsSpawn.sqf] |
+| Order may promise | The suspected square. Never that air or artillery will be on hand, never the target's exact place [code] |
+| Today | **Built** 16 December 2026 (recipes step 6) [code]. Named **Target Acquisition** by you, 16 December 2026 [decided] |
+
+### SR-71 recovery (new)
+The same as SEAL's (above).
 
 ### Bright Light
 **Works** [code]: Bright Light, judged by the crew brought back (J1); the aircraft is limited to those RW_2 has wrecks for.
@@ -325,8 +370,11 @@ These would apply to all types once the recipes are in place [guess]:
 | Cache search | Works, kept separate | none |
 | River interdiction | Settled: every boat destroyed | none |
 | Source meet | Settled: meet only, Kit Carson | none |
-| River patrol support | Dropped | none |
+| River patrol support | Removed (step 7) | none |
+| POW rescue (SEAL, new) | Built: every surviving prisoner home | none |
+| SR-71 recovery (both, new) | Built: black box turned in, from 1968 | none |
+| Target Acquisition (SOG, new) | Built: destroyed by any means | none |
 | Listening post | Settled: photos, detection fails it | none |
 | Road watch | Settled: photos, detection fails it | none |
-| BDA | Settled: always offered, GM records the strike | none |
+| BDA | Built: offered once the GM has struck a site, within 300 m of it | none |
 | Snatch, Eldest Son, Wiretap, Mortar hunt, Bright Light, Recovery, Patrol | Work | none |
