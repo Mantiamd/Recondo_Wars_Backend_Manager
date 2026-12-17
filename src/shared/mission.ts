@@ -123,6 +123,10 @@ export interface Mission {
   // Set when the cycle closed with the team's tasks not all done: what is left, for the briefing officer's
   // follow-up.
   unfinished?: string[]
+  // Set when the mission closed: how each target it was built to was judged (judges.ts), as lines of the after action
+  // report. A target that is a player task changes that task's outcome (`replaces`: its name and grid in the report);
+  // one that is not is a line of its own, named by the lead's words at the lead's square. Players read them.
+  judged?: JudgedLine[]
   // The campaign plan's steps (campaignPlan.ts) the leads or taskings this mission was judged on were issued for, set
   // when it closed, so a step a mission went out to and did not finish is known to be settled.
   planSteps?: number[]
@@ -315,9 +319,7 @@ export function nextDay(mission: Mission, doc: ExportDocument | undefined, cycle
   const instructions = mission.instructions.flatMap((ins) => {
     const result = doc?.results.get(ins.id)
     if (!result) return [ins]
-    const size = result.get('groupSize')
-    const lost = result.get('kia')
-    if (result.get('status') === 'wiped' || (typeof size === 'number' && size > 0 && typeof lost === 'number' && lost >= size)) return []
+    if (wipedOut(result)) return []
     const system = systemFor('instruction', ins.type)
     const overrides = { ...ins.overrides }
     for (const key of CARRIED) {
@@ -333,8 +335,26 @@ export function nextDay(mission: Mission, doc: ExportDocument | undefined, cycle
   const emplaced = emplacedFrom(doc)
   // Likewise the RON saves: only the ones made that day are in its export, and RW_2 never exports a save again.
   const ronSaves = ronSavesFrom(doc)
-  const { issuedAt: _i, resultsAt: _r, closedAt: _c, ron: _ron, unfinished: _u, nightWorked: _n, emplaced: _e, ronSaves: _s, sensors: _sn, remains: _rm, spawns: _sp, followOnAsked: _f, ...rest } = mission
+  const { issuedAt: _i, resultsAt: _r, closedAt: _c, ron: _ron, unfinished: _u, judged: _jd, nightWorked: _n, emplaced: _e, ronSaves: _s, sensors: _sn, remains: _rm, spawns: _sp, followOnAsked: _f, ...rest } = mission
   return withWeather({ ...rest, cycle, status: 'draft', day: dayOf(mission) + 1, firstCycle: firstCycleOf(mission), notes: '', instructions, ...(emplaced ? { emplaced } : {}), ...(ronSaves ? { ronSaves } : {}), ...(night ? { time: night.time, nightHours: night.hours } : {}) }, night?.time)
+}
+
+// A target's outcome as the after action report shows it (Mission.judged).
+export interface JudgedLine {
+  task: string
+  name: string
+  grid: string
+  outcome: 'done' | 'notDone'
+  outcomeText: string
+  replaces?: { name: string; grid: string }
+}
+
+// Whether a day's result shows a group wiped out: every man killed (`kia` reaching `groupSize`), or status `wiped`.
+// nextDay leaves such a group off the next day, and the ambush's judge (judges.ts) counts it done, by this one test.
+export function wipedOut(result: ReadonlyMap<string, unknown>): boolean {
+  const size = result.get('groupSize')
+  const lost = result.get('kia')
+  return result.get('status') === 'wiped' || (typeof size === 'number' && size > 0 && typeof lost === 'number' && lost >= size)
 }
 
 // What the user says when the team remains overnight: who was lost that day, and how long until play resumes.

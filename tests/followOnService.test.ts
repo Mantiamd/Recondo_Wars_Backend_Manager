@@ -205,4 +205,20 @@ describe('a follow-on from the staff, through the AI service', () => {
     expect(missions.view(id)!.mission.fragos).toEqual([expect.objectContaining({ item: follow.id, day: 2, brief: expect.objectContaining({ title: 'FRAGO 1' }) })])
     expect(service.view(id)).toMatchObject({ fragoDue: false })
   })
+
+  it('counts a follow-on placed when only its marked target stands for it, a party that is no task of the team’s', async () => {
+    dayOne()
+    expect(missions.giveFollowOn(id, { missionType: 'pow-snatch', targetKind: 'anySoldier', target: 'A man of the courier party', summary: 'Take one alive.', grid: '0470 0880' }, at(4))).toMatchObject({ ok: true })
+    const mission = missions.view(id)!.mission
+    const party = { ...newInstruction('footPatrol', mission, campaigns.assets(id)!, 'nva')!, label: 'Couriers', grid: '0472 0882' }
+    expect(missions.saveDraft(id, { ...mission, instructions: [...mission.instructions, party] })).toMatchObject({ ok: true })
+    const follow = items().find((m) => m.followOn)!
+    const marked = missions.view(id)!.mission.instructions.find((i) => i.label === 'Couriers')!
+    expect(marked).toMatchObject({ leadTarget: follow.id })
+    expect(marked.followOn).toBeUndefined()
+    expect(service.view(id)).toMatchObject({ fragoDue: true })
+    replies.draftMission = JSON.stringify({ title: 'Day two', concept: 'c', instructions: [] })
+    await service.draftMission(id, at(5))
+    expect(calls.at(-1)!.request.user).not.toContain('"followOnToday"')
+  })
 })

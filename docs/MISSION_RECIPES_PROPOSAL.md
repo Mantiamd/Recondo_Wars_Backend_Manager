@@ -1,6 +1,6 @@
 # Proposal: mission recipes
 
-Being built: steps 1 to 4 of 7 (section 11). From the mission type worksheet (`docs/MISSION_TYPE_WORKSHEET.md`, the user's decisions of 16 December
+Being built: steps 1 to 5 of 7 (section 11). From the mission type worksheet (`docs/MISSION_TYPE_WORKSHEET.md`, the user's decisions of 16 December
 2026). It says how the app would hold those decisions as data and check them, so that a lead, a plan and an order can
 no longer promise what the game cannot build or judge.
 
@@ -406,4 +406,34 @@ No questions are open.
   **Not yet:** the judges (step 5) still decide as before, so an order may now give a task ("Kill every man of the
   party") that the close cannot yet confirm. A follow-on whose target is no player task (an ambush's party) is still
   withdrawn at issue in the real flow, since only a player task marks it `followOn`; the FRAGO request is ready for
-  it, and step 5 opens the way.
+  it, and step 5 opens the way. (Both done in step 5.)
+- **Step 5, the judges: built (16 December 2026).** `src/shared/judges.ts` decides; `MissionService.close` gathers the
+  facts. A mission built to one item with a kind (its call-out, its one accepted lead or tasking, a single mission's
+  own type and kind) and each follow-on with a kind are judged by their recipe's judges (`recipeOutcome`): complete
+  when every judge is met, or a side task of the recipe was done. The facts: the marked target on each of the mission's
+  days that had it (a mark that still holds, `markHolds`) and its row in that day's own export, so a party wiped out on
+  day 1 and left off day 2 still counts; the marked target's own player task done (with no mark, every player task, as
+  before); a side task done; the team's reports confirmed by a recon photo within the lead's box (`inLeadBox`, or
+  anywhere with no grid); the prisoners, rigged rounds and remains brought home as before. A judge that reads the
+  target's row (`hvtAlive`, `hvtEither`, `partyKilled`, `boatsDestroyed`, `undetected`, `sourceMet`) is not met without
+  a mark. An item with no kind (older leads) or several accepted items are judged as before (`taskingOutcome`).
+  Unfinished lines read "Kill every man of the party in grid square 0418: not every man of the party was killed." The
+  judged targets are kept on the closed mission (`Mission.judged`, `JudgedLine`) and laid into the after action report
+  by `operationReport` (`withJudged`): a target that is a player task with more than `task` to judge gets its judged
+  outcome; one that is no player task gets a line of its own, by the lead's words (`blurGrids`) at the lead's square
+  (`itemGrid`), never the planner's name or grid, so the app and the boards show the same. `squaredReport` keeps a
+  square or a mortar hunt's block as it is. **Follow-ons**: a follow-on counts as placed when an instruction is marked
+  its target (`placedFor` in `leadTarget.ts`), so one whose target is no player task (an ambush's party) is no longer
+  withdrawn at issue or at close, gets its FRAGO, and the planner stops being asked for it; one judged without a task
+  by nothing that reads a mark (a snatch, an area, Eldest Son, the fallen: `playsWithNothingPlaced`) is played with
+  nothing placed, while a road watch follow-on with a kind needs the traffic it watches placed, or it is withdrawn. **`needsTask`**: `RuleHistory`
+  gains `judgedWithoutTask` (`judgedWithoutTaskOf` over the built-to recipe, the item found as the mark finds it,
+  `itemBuiltTo`, so a tasking planned before it is accepted counts), beside the older flags, which step 7
+  folds in; the rule's text names the exceptions. `tests/judges.test.ts` (each judge on RW_2-shaped rows, a party
+  wiped out on day 1 of two, the report lines, and a follow-on ambush through the service).
+  **What changed for the players:** a road watch with a kind is now judged by a report confirmed by a recon photo and
+  by not being detected by the traffic, no longer by the debrief's traffic count alone; `task` judges the marked target
+  alone, not every player task of the mission; `photoConfirmed` needs RW_2 0.9.29's recon photos; `hvtEither` and
+  `sourceMet` are built now (a dead HVT on a "capture or kill" lead is done); an Eldest Son lead with a kind shows its
+  cache "Done" once rounds were planted; a road watch follow-on with a kind and no traffic placed is withdrawn. **Not yet:** a follow-on of a type judged without a task with nothing placed still gets no
+  FRAGO (as before).

@@ -1,6 +1,9 @@
 import { isPatrolTeam, nameOf, type WorldRecord } from '../shared/world'
 import { claimOfReport, CONFIRMED_BY_PHOTO, photosConfirm, reconLines, reconPhotosFrom, reconView, type PhotoRoll, type ReconView } from '../shared/reconPhotos'
-import { squaredReport } from '../shared/squares'
+import { blurGrids, itemGrid, squaredReport } from '../shared/squares'
+import { targetKind } from '../shared/recipes'
+import { judgedWithoutTaskOf, playsWithNothingPlaced, recipeOutcome, withJudged, type JudgeFacts, type RecipeOutcome } from '../shared/judges'
+import { normalizeGrid } from '../shared/rw2/contract'
 import { baseZones } from '../shared/homeBases'
 import { operationsOf } from '../shared/tocMap'
 import { playersDetectedIn, type RuleHistory, ruleContext } from '../shared/rules'
@@ -19,7 +22,7 @@ import { getGuidance, isPatrol, missionTypesFor, RECOVERY } from '../shared/guid
 import { isObjective, taskType } from '../shared/rules'
 import { isPlayerTask } from '../shared/tasks'
 import { BriefingStore } from './storage/briefingStore'
-import { markHolds, markTargets, missingTargets, missingText, wantedTargets, type WantedTarget } from '../shared/leadTarget'
+import { inLeadBox, itemBuiltTo, markHolds, markTargets, missingTargets, missingText, OWN_TARGET, placedFor, recipeTarget, wantedTargets, type WantedTarget } from '../shared/leadTarget'
 import { createHash } from 'node:crypto'
 import type { DatabaseSync } from 'node:sqlite'
 import type { MissionResult, MissionView, PlanResult, PlanView, SingleDiscordResult, SingleDiscordView } from '../shared/api'
@@ -46,6 +49,7 @@ import {
   formatGameTime,
   missionFileCampaignId,
   resultRows,
+  type JudgedLine,
   type Mission,
   type MissionContext,
   type MissionSpawns,
@@ -487,6 +491,17 @@ export class MissionService {
     return missionBuiltTo(mission, new BriefingStore(this.campaigns).get(campaignId).missions)
   }
 
+  // The recipe of the one target the mission is built to (leadTarget.ts recipeTarget): its call-out, its one accepted
+  // lead or tasking, or its own type and kind (a single mission). Undefined when it has none or several.
+  private builtToRecipe(campaignId: string, mission: Mission, profileId: CampaignSummary['profileId']) {
+    if (isPatrol(mission)) return undefined
+    const items = new BriefingStore(this.campaigns).get(campaignId).missions
+    // Found as the planner's mark finds it (leadTarget.ts), so a tasking planned before it was accepted counts too.
+    const item = mission.callOut !== undefined ? callOutOf(items, mission) : mission.missionType ? undefined : itemBuiltTo(mission, items)
+    if (item) return recipeTarget(profileId, item.missionType, item.targetKind)
+    return mission.callOut === undefined && mission.missionType ? recipeTarget(profileId, mission.missionType, mission.targetKind) : undefined
+  }
+
   // Every type it is built to, its follow-ons' too (missionTypesBuiltTo): what the debrief asks about.
   private typesBuiltTo(campaignId: string, mission: Mission): string[] {
     return missionTypesBuiltTo(mission, new BriefingStore(this.campaigns).get(campaignId).missions)
@@ -515,7 +530,7 @@ export class MissionService {
       .flatMap((m) => m.instructions.filter((i) => isObjective(taskType(i)) && i.grid).map((i) => i.grid))
     const campaign = this.campaigns.get(campaignId)
     const campaignRules = campaign ? planRules(this.planOf(db, campaign)) : []
-    return { playersDetected: exports.some((e) => { const doc = readExport(e.text).doc; return doc !== undefined && playersDetectedIn(doc) }), otherTeams: others, bases, ...(mission && this.isSnatch(campaignId, mission) ? { snatch: true } : {}), ...(mission && isPatrol(mission) ? { patrol: true } : {}), ...(mission && this.builtTo(campaignId, mission) === ROAD_WATCH ? { roadWatch: true } : {}), ...(mission && this.builtTo(campaignId, mission) === RECOVERY ? { recovery: true } : {}), ...(campaign?.kind === 'single' ? { single: true } : {}), ...(mission && this.builtTo(campaignId, mission) ? { builtTo: this.builtTo(campaignId, mission) } : {}), when: ruleContext(mission?.time ?? campaign?.gameTime, [map]), ...(campaignRules.length > 0 ? { campaignRules } : {}) }
+    return { playersDetected: exports.some((e) => { const doc = readExport(e.text).doc; return doc !== undefined && playersDetectedIn(doc) }), otherTeams: others, bases, ...(mission && this.isSnatch(campaignId, mission) ? { snatch: true } : {}), ...(mission && isPatrol(mission) ? { patrol: true } : {}), ...(mission && this.builtTo(campaignId, mission) === ROAD_WATCH ? { roadWatch: true } : {}), ...(mission && this.builtTo(campaignId, mission) === RECOVERY ? { recovery: true } : {}), ...(mission && campaign && judgedWithoutTaskOf(this.builtToRecipe(campaignId, mission, campaign.profileId)) ? { judgedWithoutTask: true } : {}), ...(campaign?.kind === 'single' ? { single: true } : {}), ...(mission && this.builtTo(campaignId, mission) ? { builtTo: this.builtTo(campaignId, mission) } : {}), when: ruleContext(mission?.time ?? campaign?.gameTime, [map]), ...(campaignRules.length > 0 ? { campaignRules } : {}) }
   }
 
   // The history for the mission in hand, for the AI's draft.
@@ -821,7 +836,8 @@ export class MissionService {
     const recon = reconLines(this.photosOf(db, last))
     if (recon.length > 0) merged.recon = recon
     else delete merged.recon
-    return merged
+    // How the targets the mission was built to were judged at its close (judges.ts).
+    return withJudged(merged, last.judged)
   }
 
   // The recon photos turned in over a mission's days up to this one (reconPhotos.ts).
@@ -1087,6 +1103,51 @@ export class MissionService {
     })
   }
 
+  // A follow-on played with nothing placed for it: an older one of a type judged without a task (a road watch), or one
+  // whose kind has nothing to place and is judged without a task (an area to reconnoitre).
+  private playedWithNothing(profileId: CampaignSummary['profileId'], item: MissionItem): boolean {
+    const recipe = recipeTarget(profileId, item.missionType, item.targetKind)
+    return recipe ? playsWithNothingPlaced(recipe) : JUDGED_WITHOUT_TASKS.includes(item.missionType)
+  }
+
+  // How a target the mission was built to is judged (judges.ts): the item (or OWN_TARGET for a single mission's own
+  // type and kind), from its mark on each of the mission's days, the after action report and the team's reports.
+  // Undefined when the item has no kind, so it is judged as before. Adds its after action line to `judged`.
+  private judgeTarget(db: DatabaseSync, campaign: CampaignSummary, mission: Mission, items: MissionItem[], which: MissionItem | typeof OWN_TARGET | undefined, report: AfterActionReport | undefined, counts: Pick<JudgeFacts, 'prisoners' | 'roundsPlanted' | 'remainsHome'>, judged: JudgedLine[]): RecipeOutcome | undefined {
+    if (which === undefined) return undefined
+    const item = which === OWN_TARGET ? undefined : which
+    const type = item ? item.missionType : mission.callOut === undefined ? mission.missionType : undefined
+    const recipe = type ? recipeTarget(campaign.profileId, type, item ? item.targetKind : mission.targetKind) : undefined
+    if (!recipe) return undefined
+    const id = item ? item.id : OWN_TARGET
+    // The mark on each day that had it, and its row in that day's export.
+    let target: Mission['instructions'][number] | undefined
+    const rows: NonNullable<ReturnType<ExportDocument['results']['get']>>[] = []
+    for (const day of this.daysOf(db, mission)) {
+      const own = (day.cycle === mission.cycle ? mission : day).instructions.find((i) => i.leadTarget === id)
+      if (!own || !markHolds(campaign.profileId, day.cycle === mission.cycle ? mission : day, own, items)) continue
+      target = own
+      const row = this.exportOf(db, day.cycle)?.results.get(own.id)
+      if (row) rows.push(row)
+    }
+    const gridOf = (grid: string) => normalizeGrid(grid) ?? grid
+    const done = (i: Mission['instructions'][number]) => report?.tasks.some((t) => t.name === i.label && t.grid === (i.hunted ? '' : gridOf(i.grid)) && t.outcome === 'done') ?? false
+    const mine = mission.instructions.filter((i) => (item?.followOn ? i.followOn === item.id || i.leadTarget === item.id : i.followOn === undefined))
+    const taskDone = target && isPlayerTask(target) ? done(target) : !target && mine.some(isPlayerTask) && mine.filter(isPlayerTask).every(done)
+    const sideTaskDone = (recipe.sideTasks ?? []).length > 0 && mine.some((i) => recipe.sideTasks!.includes(i.type) && done(i))
+    const confirmedNear = this.teamReportsOf(campaign.id, db, mission, true).filter((k) => String(k.values.source ?? '').includes(CONFIRMED_BY_PHOTO) && (!item?.grid || inLeadBox(String(k.values.grid), item.grid))).length
+    const outcome = recipeOutcome(recipe, { target, rows, taskDone, sideTaskDone, confirmedNear, ...counts }, item ? itemGrid(item, getGuidance(campaign.profileId)) : '')
+    // The after action line: a target that is a player task gets its judged outcome where the judge is more than the
+    // task itself; any other a line of its own, by the lead's words at the lead's square, never the planner's name.
+    const words = { outcome: outcome.complete ? ('done' as const) : ('notDone' as const), outcomeText: outcome.complete ? 'Done' : 'Not done' }
+    if (target && isPlayerTask(target)) {
+      if (!recipe.judges.every((j) => j === 'task')) judged.push({ task: recipe.task, name: target.label, grid: target.hunted ? '' : gridOf(target.grid), ...words, replaces: { name: target.label, grid: target.hunted ? '' : gridOf(target.grid) } })
+    } else if (recipe.task) {
+      judged.push({ task: recipe.task, name: item ? blurGrids(item.target) : (targetKind(recipe.kind)?.forPlayers ?? recipe.kind), grid: item ? itemGrid(item, getGuidance(campaign.profileId)) : '', ...words })
+    }
+    return outcome
+  }
+
   // The targets the mission is built to (leadTarget.ts): what it should hold, and the instructions new today.
   private targetsOf(db: DatabaseSync, campaign: CampaignSummary, mission: Mission): { wanted: WantedTarget[]; newToday: Set<string> } {
     const earlier = this.all(db).filter((m) => m.status !== 'void' && m.cycle !== mission.cycle && firstCycleOf(m) === firstCycleOf(mission) && dayOf(m) < dayOf(mission))
@@ -1187,9 +1248,9 @@ export class MissionService {
       // A follow-on for this day that nothing was placed for goes no further: the team is not left with a task the game
       // knows nothing of (save one judged without a task, such as a road watch).
       if (dayOf(issued) > 1) {
-        const rows = db.prepare("SELECT id, mission_type, follow_on, team FROM mission_item WHERE follow_on IS NOT NULL AND status = 'accepted'").all() as { id: number; mission_type: string; follow_on: string; team: number | null }[]
-        const mine = followOnsOf(rows.map((r) => ({ id: r.id, missionType: r.mission_type, followOn: JSON.parse(r.follow_on) as { mission: number; day: number }, ...(r.team !== null ? { team: r.team } : {}) }) as MissionItem), issued)
-        for (const item of mine.filter((m) => m.followOn!.day === dayOf(issued!) && !JUDGED_WITHOUT_TASKS.includes(m.missionType) && !issued!.instructions.some((i) => i.followOn === m.id))) {
+        const rows = db.prepare("SELECT id, mission_type, target_kind, follow_on, team FROM mission_item WHERE follow_on IS NOT NULL AND status = 'accepted'").all() as { id: number; mission_type: string; target_kind: string | null; follow_on: string; team: number | null }[]
+        const mine = followOnsOf(rows.map((r) => ({ id: r.id, missionType: r.mission_type, ...(r.target_kind ? { targetKind: r.target_kind } : {}), followOn: JSON.parse(r.follow_on) as { mission: number; day: number }, ...(r.team !== null ? { team: r.team } : {}) }) as MissionItem), issued)
+        for (const item of mine.filter((m) => m.followOn!.day === dayOf(issued!) && !this.playedWithNothing(campaign.profileId, m) && !placedFor(m.id, issued!.instructions))) {
           db.prepare("UPDATE mission_item SET status = 'cancelled', response = 'Withdrawn: no task was placed for it before the day went to the game.', updated_at = ? WHERE id = ?").run(now.toISOString(), item.id)
         }
       }
@@ -1378,8 +1439,6 @@ export class MissionService {
         ...(type === ELDEST_SON ? { eldestSon: true as const } : {}),
         ...(type === RECOVERY ? { recovery: { home: Math.max(home, report?.remainsRecovered ?? 0) } } : {})
       })
-    // The mission's own tasking: every task but those drafted for a follow-on given in the field.
-    const outcome = patrol ? { complete: true, unfinished: [] } : judge(builtTo, mission.instructions.filter((i) => i.followOn === undefined))
     const { briefer } = getProfile(campaign.profileId)
     const briefing = new BriefingStore(this.campaigns)
     // A call-out mission is judged on its call-out alone; any other on the team's accepted leads and taskings, never a
@@ -1387,6 +1446,14 @@ export class MissionService {
     const items = briefing.get(campaignId).missions
     const itsCallOut = callOutOf(items, mission)
     const accepted = patrol ? [] : mission.callOut !== undefined ? (itsCallOut && itsCallOut.status === 'accepted' ? [itsCallOut] : []) : items.filter((m) => isOrdinary(m) && m.status === 'accepted' && (mission.team === undefined || m.team === undefined || m.team === mission.team))
+    // A target the mission was built to is judged by its recipe's judges (judges.ts): the call-out, the one lead or
+    // tasking accepted, or a single mission's own type and kind. An item with no kind is judged as before.
+    const judged: JudgedLine[] = []
+    const facts = { prisoners, roundsPlanted: report?.riggedRounds ?? 0, remainsHome: Math.max(home, report?.remainsRecovered ?? 0) }
+    const ownItem = accepted.length === 1 ? accepted[0] : undefined
+    const ownJudged = patrol ? undefined : this.campaigns.withDb(campaignId, (db) => this.judgeTarget(db, campaign, mission, items, ownItem ?? (accepted.length === 0 ? OWN_TARGET : undefined), report, facts, judged))
+    // The mission's own tasking: every task but those drafted for a follow-on given in the field.
+    const outcome = patrol ? { complete: true, unfinished: [] } : (ownJudged ?? judge(builtTo, mission.instructions.filter((i) => i.followOn === undefined)))
     for (const item of accepted) {
       briefing.updateMission(campaignId, item.id, {
         status: outcome.complete ? 'complete' : 'cancelled',
@@ -1401,12 +1468,12 @@ export class MissionService {
     const followUnfinished: string[] = []
     for (const item of followOns) {
       const tasks = mission.instructions.filter((i) => i.followOn === item.id)
-      if (tasks.length === 0 && !JUDGED_WITHOUT_TASKS.includes(item.missionType)) {
+      if (!placedFor(item.id, mission.instructions) && !this.playedWithNothing(campaign.profileId, item)) {
         briefing.updateMission(campaignId, item.id, { status: 'cancelled', response: 'Not played: no task was placed for this follow-on.', updatedAt: now.toISOString() })
         continue
       }
       played.push(item)
-      const result = judge(item.missionType, tasks)
+      const result = this.campaigns.withDb(campaignId, (db) => this.judgeTarget(db, campaign, mission, items, item, report, facts, judged)) ?? judge(item.missionType, tasks)
       if (!result.complete) followUnfinished.push(...result.unfinished.map((u) => `Follow-on (${item.target}): ${u}`))
       briefing.updateMission(campaignId, item.id, {
         status: result.complete ? 'complete' : 'cancelled',
@@ -1421,7 +1488,7 @@ export class MissionService {
     // The plan's steps this mission went out to are settled now, finished or not (campaignPlan.ts).
     const planSteps = [...new Set([...accepted, ...played].flatMap((m) => (m.planStep !== undefined ? [m.planStep] : [])))]
     const result = this.step(campaignId, (db, _campaign, current) => {
-      this.store(db, { ...current, status: 'closed', notes: debrief.notes, closedAt: now.toISOString(), ...(planSteps.length > 0 ? { planSteps } : {}), ...(answered.length > 0 ? { debriefAnswers: answered } : {}), ...(landingsFrom(answers).length > 0 ? { landings: landingsFrom(answers) } : {}), ...(unfinished.length > 0 ? { unfinished } : {}) }, now)
+      this.store(db, { ...current, status: 'closed', notes: debrief.notes, closedAt: now.toISOString(), ...(planSteps.length > 0 ? { planSteps } : {}), ...(answered.length > 0 ? { debriefAnswers: answered } : {}), ...(landingsFrom(answers).length > 0 ? { landings: landingsFrom(answers) } : {}), ...(unfinished.length > 0 ? { unfinished } : {}), ...(judged.length > 0 ? { judged } : {}) }, now)
       db.prepare('UPDATE campaign SET game_time = ?').run(gameTime)
     })
     if (result.ok) {

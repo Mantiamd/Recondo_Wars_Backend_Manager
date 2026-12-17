@@ -9,7 +9,7 @@ import { StoryStore } from './storage/storyStore'
 import { checkSetup, readSetup, resolveAreaName, setupCampaignRequest } from '../shared/aiSetup'
 import { mapLabel } from '../shared/maps'
 import { draftMissionRequest, draftToMission, gridToPoint, readDraft, roadKindsOf, runJoinedMapTool, runMapTool, type DraftInput, type MapLookups } from '../shared/aiDraft'
-import { missingText } from '../shared/leadTarget'
+import { missingText, placedFor } from '../shared/leadTarget'
 import { KIND_REACH, kindFrom, kindMapProblem, offerableTargets, targetKind, type KindLookups } from '../shared/recipes'
 import { systemFor } from '../shared/rw2/registry'
 import { joinedMapsView } from '../shared/mapLayout'
@@ -757,7 +757,7 @@ export class AiService {
     const mission = this.missions.view(campaignId)?.mission
     if (!mission || mission.status !== 'draft' || dayOf(mission) < 2) return undefined
     const item = followOnFor(this.briefing.get(campaignId).missions, mission)
-    if (!item || !mission.instructions.some((i) => i.followOn === item.id) || mission.fragos?.some((f) => f.item === item.id)) return undefined
+    if (!item || !placedFor(item.id, mission.instructions) || mission.fragos?.some((f) => f.item === item.id)) return undefined
     return { mission, item }
   }
 
@@ -771,7 +771,7 @@ export class AiService {
     if (!mission) return fail('That campaign was not found.')
     const item = dayOf(mission) > 1 ? followOnFor(this.briefing.get(campaignId).missions, mission) : undefined
     if (!item) return fail('The team has no follow-on for this day.')
-    if (!mission.instructions.some((i) => i.followOn === item.id)) return fail('No task has been placed for the follow-on yet, so there is nothing for the FRAGO to give.')
+    if (!placedFor(item.id, mission.instructions)) return fail('No task has been placed for the follow-on yet, so there is nothing for the FRAGO to give.')
     const have = this.briefing.get(campaignId)
     const time = this.clock(campaignId, campaign)
     this.running.add(campaignId)
@@ -996,7 +996,7 @@ export class AiService {
     // A follow-on given in the field for this day, while no task has been placed for it (a rerun never adds it twice).
     const followOn = dayOf(mission) > 1 ? followOnFor(briefing.missions, mission) : undefined
     const followOnAbout = followOn?.planStep !== undefined ? this.plan(campaignId)?.steps.find((s) => s.id === followOn.planStep)?.about : undefined
-    const followOnToday = followOn && !mission.instructions.some((i) => i.followOn === followOn.id) ? { item: followOn, ...(followOnAbout ? { about: followOnAbout } : {}) } : undefined
+    const followOnToday = followOn && !placedFor(followOn.id, mission.instructions) ? { item: followOn, ...(followOnAbout ? { about: followOnAbout } : {}) } : undefined
     const map = this.maps.get(mission.map)
     if (!map) return fail(`The AI places things from map data, and ${mission.map} is not in the Map Library yet. Import its Map Index first.`)
     const before = this.view(campaignId)!
@@ -1147,7 +1147,7 @@ export class AiService {
       const own = drafted.instructions.filter((i) => !i.background).length
       this.world.note(campaignId, `The AI drafted the mission for cycle ${mission.cycle}: ${own} instructions (about ${formatCost(cost)}).`, { actor: 'llm' }, now)
       const added = own - (dayOf(mission) > 1 ? mission.instructions.filter((i) => !i.background).length : 0)
-      const unplaced = followOnToday && !saved.mission.instructions.some((i) => i.followOn === followOnToday.item.id) ? ['No task was placed for the follow-on; place one by hand, or it is not played.'] : []
+      const unplaced = followOnToday && !placedFor(followOnToday.item.id, saved.mission.instructions) ? ['No task was placed for the follow-on; place one by hand, or it is not played.'] : []
       const problems = saved.issues.filter((i) => i.level === 'error').length
       const broken = saved.issues.filter((i) => i.level === 'warning' && i.message.includes('ule')).length
       return this.done(

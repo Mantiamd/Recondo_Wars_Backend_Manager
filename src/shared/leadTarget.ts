@@ -56,7 +56,7 @@ export function wantedTargets(profileId: ProfileId, mission: Mission, items: rea
       // A mission of its own type (a single mission, or a patrol, which has no target) is never built to a lead.
       add(OWN_TARGET, mission.missionType, mission.targetKind, undefined, false, mission.title || mission.missionType)
     } else {
-      const own = builtTo(mission, items)
+      const own = itemBuiltTo(mission, items)
       if (own) add(own.id, own.missionType, own.targetKind, own.grid, false, own.target)
     }
   }
@@ -65,7 +65,9 @@ export function wantedTargets(profileId: ProfileId, mission: Mission, items: rea
   return wanted
 }
 
-function builtTo(mission: Mission, items: readonly MissionItem[]): MissionItem | undefined {
+// The one lead or tasking of the team's on the mission's map it is built to: the one accepted, else its only live one
+// (a tasking planned before it was accepted). Undefined when none or several.
+export function itemBuiltTo(mission: Mission, items: readonly MissionItem[]): MissionItem | undefined {
   const mine = items.filter((m) => isOrdinary(m) && forTeam(m, mission.team) && onMap(m, mission.map))
   const accepted = mine.filter((m) => m.status === 'accepted')
   if (accepted.length > 0) return accepted.length === 1 ? accepted[0] : undefined
@@ -169,6 +171,9 @@ export function markHolds(profileId: ProfileId, mission: Mission, i: MissionInst
   const target = recipeTarget(profileId, item.missionType, item.targetKind)
   return target && target.systems.includes(i.type) ? { item, missionType: item.missionType, kind: item.targetKind, target } : undefined
 }
+
+// Whether anything was placed for a follow-on: a task drafted for it (MissionInstruction.followOn) or its target.
+export const placedFor = (item: number, instructions: readonly MissionInstruction[]): boolean => instructions.some((i) => i.followOn === item || i.leadTarget === item)
 
 // The wanted targets the mission does not hold.
 export const missingTargets = (mission: Mission, wanted: readonly WantedTarget[]): WantedTarget[] => wanted.filter((w) => !mission.instructions.some((i) => i.leadTarget === w.item))

@@ -77,7 +77,7 @@ export function blurGrids(text: string): string {
 // The after action report as the players are given it: a task the game confirmed done keeps its exact grid (the team
 // was there); any other is given as its square.
 export function squaredReport(report: AfterActionReport): AfterActionReport {
-  return { ...report, tasks: report.tasks.map((t) => (t.outcome === 'done' || !t.grid ? t : { ...t, grid: playersGrid(t.grid) })) }
+  return { ...report, tasks: report.tasks.map((t) => (t.outcome === 'done' || !t.grid || /^\d{4}(-\d{4})?$/.test(t.grid) ? t : { ...t, grid: playersGrid(t.grid) })) }
 }
 
 // A grid for display: "0452 1873" for an exact one, a square as it is.
