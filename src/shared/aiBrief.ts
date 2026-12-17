@@ -6,7 +6,9 @@ import { choiceLabel, isPatrol, type BriefingGuidance, type OrderFormat } from '
 import { mapLabel } from './maps'
 import { dayOf, firstCycleOf, formatGameTime, operatingArea, startClock, type Mission, type MissionBrief, type MissionInstruction } from './mission'
 import { faceOf } from './cast'
-import { faceSent } from './photos'
+import { faceSent, namedInOrder } from './photos'
+import { markHolds, recipeTarget } from './leadTarget'
+import { targetKind } from './recipes'
 
 export { operatingArea }
 import type { CampaignProfile } from './profiles'
@@ -65,14 +67,55 @@ function orderSchema(order: OrderFormat): Record<string, unknown> {
 // The men the team is sent to bring back or take (a POW camp's prisoners, a downed airman, an HVT): name and role,
 // and age and looks only when the game is sent his face (a Bright Light's airman is not, until RW_2 takes one), so the
 // order never describes a man the team will not see. Never an informant: he is not the team's task.
-function whoOf(i: MissionInstruction): { who?: { name: string; role: string; age?: number; looks?: string }[] } {
+function whoOf(i: MissionInstruction, holds?: (i: MissionInstruction) => boolean): { who?: { name: string; role: string; age?: number; looks?: string }[] } {
   const who = (i.people ?? [])
-    .filter((p) => p.as !== 'informant')
+    .filter((p) => namedInOrder(i, p, holds))
     .map((p) => {
       const face = faceSent(i, p.face) ? faceOf(p.face) : undefined
       return { name: p.name, role: p.role, ...(face ? { age: face.age, looks: face.looks } : {}) }
     })
   return who.length > 0 ? { who } : {}
+}
+
+// What a lead, tasking, call-out, follow-on or single mission is about, in the players' words (docs/
+// MISSION_RECIPES_PROPOSAL.md 4.3): the kind's forPlayers, the recipe's task and what the order must never promise.
+// Never what builds it. Nothing for an item with no kind.
+export interface OrderAbout {
+  about: string
+  theTeamsTask?: string
+  neverPromise: string
+}
+export function aboutFor(profileId: CampaignProfile['id'], missionType: string, kind: string | undefined): OrderAbout | undefined {
+  const recipe = recipeTarget(profileId, missionType, kind)
+  const words = recipe ? targetKind(recipe.kind) : undefined
+  if (!recipe || !words) return undefined
+  return { about: words.forPlayers, ...(recipe.task ? { theTeamsTask: recipe.task } : {}), neverPromise: words.orderNever }
+}
+
+// The tasks the order gives: each player task, and the target a mission is built to even when it is no task of its own
+// (an ambush's party, a column of boats, a source to meet). The target's task is the recipe's, so an HVT reads "Capture
+// or kill" or "bring him back alive" as the lead says. A target that is no task is placed by the lead's square, never
+// its own grid, and named by what the lead says, never by the planner's name for it.
+// A mark is believed only while it holds (markHolds) and names an item this order is given (`given`), or the single
+// mission's own type and kind; otherwise the instruction is treated as unmarked: a task keeps its own words, and one
+// that is no task is left out, so a stale mark never puts the planner's name or square into the order.
+function ordersTasks(input: BriefInput, instructions: MissionInstruction[], callOut: MissionItem | undefined, given: readonly MissionItem[]): Record<string, unknown>[] {
+  const { mission, guidance, profile } = input
+  const markOf = (i: MissionInstruction) => {
+    const mark = markHolds(profile.id, mission, i, input.items)
+    return mark && (!mark.item || given.some((m) => m.id === mark.item!.id)) ? mark : undefined
+  }
+  const holds = (i: MissionInstruction) => markOf(i) !== undefined
+  return instructions.flatMap((i) => {
+    const mark = markOf(i)
+    const own = playerTask(i)
+    if (!own && !mark) return []
+    const about = mark ? aboutFor(profile.id, mark.missionType, mark.kind) : undefined
+    const task = about?.theTeamsTask ?? own ?? ''
+    const words = about ? { about: about.about, neverPromise: about.neverPromise } : {}
+    if (!own) return [{ task, ...words, name: mark!.item ? blurGrids(mark!.item.target) : (about?.about ?? ''), grid: mark!.item ? itemGrid(mark!.item, guidance) : playersGrid(i.grid), ...whoOf(i, holds) }]
+    return [{ task, what: systemFor('instruction', i.type)?.label ?? i.type, ...words, name: i.label, grid: i.hunted ? (callOut ? itemGrid(callOut, guidance) : '') : playersGrid(i.grid), ...(i.hunted ? { gridIs: 'the suspected area only: the team must find it' } : {}), ...whoOf(i, holds) }]
+  })
 }
 
 // An intel report as the order is given it: its 1 km square and words cut to squares, save a sensor reading or an
@@ -108,12 +151,11 @@ export function writeOpordRequest(input: BriefInput): AiRequest {
     missionTitle: mission.title,
     ...(input.standAlone ? { aStandAloneMission: prompts.writeOpord.standAlone } : {}),
     ...(mission.missionType ? { typeOfMission: choiceLabel(guidance.missionTypes, mission.missionType) } : {}),
+    ...(mission.missionType && mission.callOut === undefined && aboutFor(profile.id, mission.missionType, mission.targetKind) ? { whatTheMissionIsAbout: aboutFor(profile.id, mission.missionType, mission.targetKind) } : {}),
     operatingArea: operatingArea(mission) ?? 'not set',
-    whatTheTeamIsSentToDo: mission.instructions
-      .filter(isPlayerTask)
-      // A hunted target (a call-out's mortar) is known only by the area it is suspected in, never its own grid.
-      .map((i) => ({ task: playerTask(i)!, what: systemFor('instruction', i.type)?.label ?? i.type, name: i.label, grid: i.hunted ? (callOut ? itemGrid(callOut, guidance) : '') : playersGrid(i.grid), ...(i.hunted ? { gridIs: 'the suspected area only: the team must find it' } : {}), ...whoOf(i) })),
-    [profile.briefer.itemPlural]: open.map((m) => ({ type: choiceLabel(guidance.missionTypes, m.missionType), target: blurGrids(m.target), grid: itemGrid(m, guidance), summary: blurGrids(m.summary), status: m.status })),
+    // A hunted target (a call-out's mortar) is known only by the area it is suspected in, never its own grid.
+    whatTheTeamIsSentToDo: ordersTasks(input, mission.instructions, callOut, open),
+    [profile.briefer.itemPlural]: open.map((m) => ({ type: choiceLabel(guidance.missionTypes, m.missionType), ...(aboutFor(profile.id, m.missionType, m.targetKind) ?? {}), target: blurGrids(m.target), grid: itemGrid(m, guidance), summary: blurGrids(m.summary), status: m.status })),
     weatherAndTimeOfDay: weather ? { weather: weather.defaultWeather, timeOfDay: starts ? starts.slice(11) : weather.defaultTime } : 'not set',
     ...(starts ? { theTeamSetsOutFromBase: formatGameTime(starts) } : {}),
     ...(mission.forecast ? { weatherForecast: mission.forecast.map((f, i) => ({ day: i + 1, weather: WEATHER_LABELS[f.weather] ?? f.weather, forecasterAdds: f.note })) } : {}),
@@ -169,10 +211,8 @@ export function writeFragoRequest(input: BriefInput & { followOn: MissionItem })
     operatingArea: operatingArea(mission) ?? 'not set',
     theOrderItWentOutWith: mission.brief ? { title: mission.brief.title, sections: mission.brief.sections } : 'not written',
     ...(mission.fragos?.some((f) => f.item !== followOn.id) ? { fragosSentBefore: mission.fragos.filter((f) => f.item !== followOn.id).map((f) => ({ title: f.brief.title, sections: f.brief.sections })) } : {}),
-    theFollowOn: { type: choiceLabel(guidance.missionTypes, followOn.missionType), target: blurGrids(followOn.target), grid: playersGrid(followOn.grid), summary: blurGrids(followOn.summary) },
-    whatTheTeamIsSentToDo: mission.instructions
-      .filter((i) => i.followOn === followOn.id && isPlayerTask(i))
-      .map((i) => ({ task: playerTask(i)!, what: systemFor('instruction', i.type)?.label ?? i.type, name: i.label, grid: i.hunted ? '' : playersGrid(i.grid), ...whoOf(i) })),
+    theFollowOn: { type: choiceLabel(guidance.missionTypes, followOn.missionType), ...(aboutFor(profile.id, followOn.missionType, followOn.targetKind) ?? {}), target: blurGrids(followOn.target), grid: playersGrid(followOn.grid), summary: blurGrids(followOn.summary) },
+    whatTheTeamIsSentToDo: ordersTasks(input, mission.instructions.filter((i) => (i.followOn === followOn.id && isPlayerTask(i)) || i.leadTarget === followOn.id), undefined, [followOn]),
     friendly: {
       ...(mission.team !== undefined && find(state, 'team', mission.team) ? { theTeamInTheField: nameOf('team', find(state, 'team', mission.team)!.values) } : {}),
       people: state.person.filter((p) => mission.party?.includes(p.id)).map((p) => ({ name: p.values.name, rank: p.values.rank, role: p.values.role })),

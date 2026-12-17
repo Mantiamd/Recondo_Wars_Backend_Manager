@@ -7,6 +7,7 @@ import { DESTROYED_THINGS, HOW_WORDS, questionsFor, type DebriefQuestion } from 
 import { choiceLabel, type BriefingGuidance } from './guidance'
 import { dayOf, firstCycleOf, formatGameTime, type Mission } from './mission'
 import { orderPhotos, photoViews } from './photos'
+import { markHolds } from './leadTarget'
 import type { Personnel, ServiceCounts } from './personnel'
 import type { CampaignProfile } from './profiles'
 import { lineKey, missionIsKnown, missionSheet, STANDING_SHEET, stringKey, tocNotes, tocSheets, type MapLink, type MapReply, type MapString, type PinnedNote, type Stroke, type TocMapInfo, type TocNote, type TocOperation, type TocSheet } from './tocMap'
@@ -243,8 +244,10 @@ function personnelFor(sources: BoardSources): Pick<TeamBoard, 'personnel' | 'wal
 }
 
 // The order's photos, each an allow-list of fields with its image; none without images.
-const photosOf = (mission: Mission, portraits: BoardSources['portraits']): Pick<BoardOrder, 'photos'> => {
-  const photos = portraits ? photoViews(orderPhotos(mission), portraits).map((p) => ({ name: p.name, role: p.role, caption: p.caption, image: p.image })) : []
+const photosOf = (mission: Mission, sources: Pick<BoardSources, 'portraits' | 'profile' | 'items'>): Pick<BoardOrder, 'photos'> => {
+  const portraits = sources.portraits
+  const holds = (i: Mission['instructions'][number]) => markHolds(sources.profile.id, mission, i, sources.items) !== undefined
+  const photos = portraits ? photoViews(orderPhotos(mission, holds), portraits).map((p) => ({ name: p.name, role: p.role, caption: p.caption, image: p.image })) : []
   return photos.length > 0 ? { photos } : {}
 }
 
@@ -363,7 +366,7 @@ export function teamBoard(sources: BoardSources, team: number, stamp: BoardStamp
         }
       }),
     // The order: its title and paragraphs only. The director's notes are the game master's.
-    ...(inHand?.brief ? { order: { mission: firstCycleOf(inHand), title: inHand.brief.title, sections: inHand.brief.sections.map((s) => ({ heading: s.heading, body: s.body })), writtenAt: inHand.brief.writtenAt, ...photosOf(inHand, sources.portraits), ...(inHand.fragos?.some((f) => sources.items.find((m) => m.id === f.item)?.status !== 'cancelled') ? { fragos: [...inHand.fragos].filter((f) => sources.items.find((m) => m.id === f.item)?.status !== 'cancelled').reverse().map((f) => ({ day: f.day, title: f.brief.title, sections: f.brief.sections.map((s) => ({ heading: s.heading, body: s.body })) })) } : {}) } } : {}),
+    ...(inHand?.brief ? { order: { mission: firstCycleOf(inHand), title: inHand.brief.title, sections: inHand.brief.sections.map((s) => ({ heading: s.heading, body: s.body })), writtenAt: inHand.brief.writtenAt, ...photosOf(inHand, sources), ...(inHand.fragos?.some((f) => sources.items.find((m) => m.id === f.item)?.status !== 'cancelled') ? { fragos: [...inHand.fragos].filter((f) => sources.items.find((m) => m.id === f.item)?.status !== 'cancelled').reverse().map((f) => ({ day: f.day, title: f.brief.title, sections: f.brief.sections.map((s) => ({ heading: s.heading, body: s.body })) })) } : {}) } } : {}),
     map: {
       maps: sources.maps.map((m) => ({ worldName: m.worldName, label: m.label, worldSize: m.worldSize })),
       notes,

@@ -152,6 +152,24 @@ export function markTargets(mission: Mission, wanted: readonly WantedTarget[], n
   return instructions === mission.instructions ? mission : { ...mission, instructions }
 }
 
+// The mark on an instruction, when it still holds: the item it names is still the team's (not withdrawn or replaced
+// while the mission is a draft; a mission in play or closed keeps its items as they ended), or for a single mission
+// its own type and kind as they stand; and the instruction is of a system that builds that kind. A mark that no longer
+// holds (the lead withdrawn after planning, a single mission's type changed back) is treated as no mark, so nothing
+// of it reaches the order, the photos or the players. Undefined otherwise.
+export function markHolds(profileId: ProfileId, mission: Mission, i: MissionInstruction, items: readonly MissionItem[]): { item?: MissionItem; missionType: string; kind: string; target: MissionTarget } | undefined {
+  if (i.leadTarget === undefined) return undefined
+  if (i.leadTarget === OWN_TARGET) {
+    if (mission.callOut !== undefined || !mission.missionType || !mission.targetKind) return undefined
+    const target = recipeTarget(profileId, mission.missionType, mission.targetKind)
+    return target && target.systems.includes(i.type) ? { missionType: mission.missionType, kind: mission.targetKind, target } : undefined
+  }
+  const item = items.find((m) => m.id === i.leadTarget)
+  if (!item || !item.targetKind || (item.status === 'cancelled' && mission.status === 'draft')) return undefined
+  const target = recipeTarget(profileId, item.missionType, item.targetKind)
+  return target && target.systems.includes(i.type) ? { item, missionType: item.missionType, kind: item.targetKind, target } : undefined
+}
+
 // The wanted targets the mission does not hold.
 export const missingTargets = (mission: Mission, wanted: readonly WantedTarget[]): WantedTarget[] => wanted.filter((w) => !mission.instructions.some((i) => i.leadTarget === w.item))
 

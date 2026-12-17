@@ -19,7 +19,7 @@ import { getGuidance, isPatrol, missionTypesFor, RECOVERY } from '../shared/guid
 import { isObjective, taskType } from '../shared/rules'
 import { isPlayerTask } from '../shared/tasks'
 import { BriefingStore } from './storage/briefingStore'
-import { markTargets, missingTargets, missingText, wantedTargets, type WantedTarget } from '../shared/leadTarget'
+import { markHolds, markTargets, missingTargets, missingText, wantedTargets, type WantedTarget } from '../shared/leadTarget'
 import { createHash } from 'node:crypto'
 import type { DatabaseSync } from 'node:sqlite'
 import type { MissionResult, MissionView, PlanResult, PlanView, SingleDiscordResult, SingleDiscordView } from '../shared/api'
@@ -914,7 +914,7 @@ export class MissionService {
     const open = this.all(db).filter((m) => m.status !== 'closed' && m.status !== 'void')
     const workingTeam = this.workingTeam(db, campaign.id)
     const briefing = new BriefingStore(this.campaigns).get(campaign.id)
-    const photos = photoViews(orderPhotos(mission), portraitOf)
+    const photos = photoViews(orderPhotos(mission, (i) => markHolds(campaign.profileId, mission, i, briefing.missions) !== undefined), portraitOf)
     // The FRAGO of a follow-on since withdrawn is not shown (an edit to the draft keeps the stored ones, saveDraft).
     const withdrawn = new Set(briefing.missions.filter((m) => m.followOn && m.status === 'cancelled').map((m) => m.id))
     const shown = mission.fragos?.some((f) => withdrawn.has(f.item)) && mission.status !== 'closed' ? { ...mission, fragos: mission.fragos.filter((f) => !withdrawn.has(f.item)) } : mission

@@ -1,6 +1,6 @@
 # Proposal: mission recipes
 
-Being built: steps 1 to 3 of 7 (section 11). From the mission type worksheet (`docs/MISSION_TYPE_WORKSHEET.md`, the user's decisions of 16 December
+Being built: steps 1 to 4 of 7 (section 11). From the mission type worksheet (`docs/MISSION_TYPE_WORKSHEET.md`, the user's decisions of 16 December
 2026). It says how the app would hold those decisions as data and check them, so that a lead, a plan and an order can
 no longer promise what the game cannot build or judge.
 
@@ -385,6 +385,25 @@ No questions are open.
   the enemy can be given; `singleTypes`, `singleKinds`, `singleKind` in `src/shared/single.ts`): it is kept as
   `Mission.targetKind`, and its target may stand anywhere on the map, as it has no lead's grid. A type none of whose
   kinds can be given is not offered, and a kind no longer offerable falls back to the type's first.
-  **Not yet:** the order (step 4) and the judges (step 5). Other instructions may still carry the ledger by their own
+  **Not yet:** the judges (step 5). Other instructions may still carry the ledger by their own
   default chance; the recipe does not take it off them. Other men of the leader's class carry it too (RW_2 matches
   carriers by class). E2E campaign runs can now stop at a missing target, and pay twice on a miss.
+- **Step 4 built 16 December 2026 (the order):** the order and the FRAGO are given, on each lead, tasking, follow-on and
+  a single mission (`whatTheMissionIsAbout`), the kind's `forPlayers` words as `about`, the recipe's `task` as
+  `theTeamsTask` and its `orderNever` as `neverPromise` (`aboutFor` in `aiBrief.ts`), never what builds it. The target
+  marked in step 3 is one of the order's tasks even when it is no player task (an ambush's party, a column of boats, a
+  source to meet: `inTheOrder` in `photos.ts`), with the recipe's task words (an HVT reads "Capture or kill the named
+  man" or "Capture the named man and bring him back alive"); one that is no player task is named by the lead's words
+  and placed by the lead's square (`itemGrid`), never by the planner's name or the instruction's grid. A source meet's
+  informant is named, described and shown with his file photo [decided G] (`namedInOrder`); an informant the planner
+  adds beside the team's task still never is. The rule `order-keeps-to-the-recipe` (BLUFOR TOC) and a line in the
+  order writer's instructions keep it to the words. A mark is believed only while it holds (`markHolds` in
+  `leadTarget.ts`: its item still the team's, or a single mission's own type and kind as they stand, and of a system
+  that builds that kind), and in the order only for an item the order is given; otherwise the instruction counts as
+  unmarked, so a lead withdrawn after planning never puts the planner's name or square into the order, and never
+  shows an informant. The informant's photo goes wherever the order's photos go (the S-3 Shop, the board, a single
+  mission's Discord post). `tests/orderRecipe.test.ts`.
+  **Not yet:** the judges (step 5) still decide as before, so an order may now give a task ("Kill every man of the
+  party") that the close cannot yet confirm. A follow-on whose target is no player task (an ambush's party) is still
+  withdrawn at issue in the real flow, since only a player task marks it `followOn`; the FRAGO request is ready for
+  it, and step 5 opens the way.

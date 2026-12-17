@@ -314,6 +314,12 @@
       "text": "An order for a call-out is written in a hurry for an emergency: short, to the point, with what the TOC knows of the situation now and nothing it does not. For a mortar hunt give the suspected area, never a firing point, and say the team must find the tube."
     },
     {
+      "id": "order-keeps-to-the-recipe",
+      "scope": "overall",
+      "role": "bluforToc",
+      "text": "An order or FRAGO never promises more than its lead, tasking or task is about. Give the team's task in the words it is given (theTeamsTask), and never say what neverPromise forbids: no named man with a party on a trail, no officer or courier the intel does not name, nothing of what a cache, a column of boats or a source holds beyond the intel."
+    },
+    {
       "id": "follow-on-toc",
       "scope": "overall",
       "role": "bluforToc",
