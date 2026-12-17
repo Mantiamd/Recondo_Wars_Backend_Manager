@@ -17,9 +17,9 @@ const PROFILES: ProfileId[] = ['seal', 'sog']
 // Types on their way out or in, by the proposal's build order. Empty these lists as the steps are built.
 // River patrol support is removed in step 7; until then it has no recipe.
 const RETIRING = ['river-patrol-support']
-// Player tasks whose new mission type comes in step 6: POW rescue for SEAL, SR-71 recovery for both, and SOG's find
-// and strike (a bivouac or logistic hide located and destroyed by any means, the user's choice of 16 December 2026).
-const TYPE_TO_COME: Record<ProfileId, string[]> = { seal: ['pow', 'sr71'], sog: ['sr71', 'destroy'] }
+// Player tasks whose mission type is still to come (none since step 6: POW rescue for SEAL, SR-71 recovery for both and
+// SOG's Target Acquisition).
+const TYPE_TO_COME: Record<ProfileId, string[]> = { seal: [], sog: [] }
 // Player tasks the planner may add beside a lead's target, but that no lead is about (the user's choice of
 // 16 December 2026 for SEAL's Photograph).
 const SIDE_TASKS_ONLY: Record<ProfileId, string[]> = { seal: ['photograph'], sog: [] }

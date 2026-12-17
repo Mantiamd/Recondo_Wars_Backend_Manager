@@ -120,6 +120,27 @@
       "orderNever": "Never give a grid the team itself did not report.",
       "needs": [],
       "grid": false
+    },
+    "prisonersHeld": {
+      "label": "Prisoners held",
+      "forStaff": "Americans or friendly soldiers the enemy holds at a camp, to be freed and brought home.",
+      "forPlayers": "Prisoners held by the enemy, to be freed and brought home",
+      "orderNever": "Never promise how many prisoners are held, or that any is alive.",
+      "needs": ["homeBase"]
+    },
+    "blackBox": {
+      "label": "A downed SR-71",
+      "forStaff": "A crashed SR-71 reconnaissance aircraft whose flight recorder must be recovered before the enemy reaches it.",
+      "forPlayers": "A downed SR-71, its black box to be recovered and turned in",
+      "orderNever": "Never give the wreck's exact place, and never promise the recorder survived.",
+      "needs": ["turnIn"]
+    },
+    "strikeTarget": {
+      "label": "A target to locate",
+      "forStaff": "An enemy bivouac or logistic hide at a suspected place, for the team to locate and see destroyed: by air or artillery it brings onto it, or by its own hand.",
+      "forPlayers": "A suspected bivouac or logistic hide, to be located and destroyed",
+      "orderNever": "Never promise that air or artillery will be on hand, and never give the target's exact place.",
+      "needs": []
     }
   }
 }

@@ -236,6 +236,30 @@ describe('the judges at close', { timeout: 30_000 }, () => {
     expect(lines[0]).toMatchObject({ name: 'Chief Tran', outcome: 'done' })
   })
 
+  // Step 6's new types, judged by their task as RW_2 completes it: a POW site is rescued once no prisoner is left held
+  // and one is out (fn_pwSpawn.sqf), the SR-71 recovered when its box is turned in (fn_srTurnIn.sqf).
+  for (const [type, kind, system, row] of [
+    ['pow-rescue', 'prisonersHeld', 'pow', '["type","pow"],["status","rescued"],["progress",[1,2]],["prisoners",[[["name","A"],["state","extracted"]],[["name","B"],["state","dead"]]]]'],
+    ['sr71-recovery', 'blackBox', 'sr71', '["type","sr71"],["status","recovered"],["boxFound",true]']
+  ] as const) {
+    it(`completes ${type} when the game completes its task`, () => {
+      const store = new BriefingStore(campaigns)
+      store.updateMission(id, lead().id, { status: 'cancelled', updatedAt: '' })
+      const item = store.addMission(id, { kind: 'leads', cycle: 1, missionType: type, targetKind: kind, target: 'The target', grid: '0450 0850', summary: 's', status: 'accepted', createdAt: '', updatedAt: '' }).missions.find((m) => m.missionType === type)!
+      const mission = missions.view(id)!.mission
+      const base = newInstruction(system, mission, campaigns.assets(id)!, 'vc')!
+      const made = { ...base, label: 'Objective', grid: '0455 0845', ...(system === 'pow' ? { extra: { ...base.extra, prisoners: '[[["class", "vn_b_men_aircrew_01"], ["name", "Lt Hale"]]]' } } : {}) }
+      expect(missions.saveDraft(id, { ...mission, instructions: [made] })).toMatchObject({ ok: true })
+      const marked = missions.view(id)!.mission.instructions[0]!
+      expect(marked.leadTarget).toBe(item.id)
+      const issued = missions.issue(id, at(1))
+      expect(issued, issued.ok ? '' : issued.message).toMatchObject({ ok: true })
+      expect(missions.acceptExport(id, `[${header(1)},["results",[["${marked.id}",[${row},["grid","04550845"]]]]]]`, at(2))).toMatchObject({ ok: true })
+      expect(missions.close(id, { notes: '', hours: 12, people: [], entities: [] }, at(3))).toMatchObject({ ok: true })
+      expect(store.get(id).missions.find((m) => m.id === item.id)!.status).toBe('complete')
+    })
+  }
+
   it('plays a snatch follow-on with nothing new placed, judged by the prisoners brought back', () => {
     const mission = missions.view(id)!.mission
     const party = { ...newInstruction('footPatrol', mission, campaigns.assets(id)!, 'vc')!, label: 'Tax party', grid: '0455 0845' }

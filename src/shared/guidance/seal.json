@@ -80,6 +80,32 @@
       ]
     },
     {
+      "id": "pow-rescue",
+      "label": "POW rescue",
+      "needsSystems": ["pow"],
+      "targets": [
+        {
+          "kind": "prisonersHeld",
+          "systems": ["pow"],
+          "task": "Free the prisoners and bring them home",
+          "judges": ["task"]
+        }
+      ]
+    },
+    {
+      "id": "sr71-recovery",
+      "label": "SR-71 recovery",
+      "needsSystems": ["sr71"],
+      "targets": [
+        {
+          "kind": "blackBox",
+          "systems": ["sr71"],
+          "task": "Find the crash site and turn in the black box",
+          "judges": ["task"]
+        }
+      ]
+    },
+    {
       "id": "patrol",
       "label": "Patrol, no lead",
       "noLead": true,

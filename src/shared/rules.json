@@ -633,6 +633,36 @@
       "text": "A cache search lead or tasking sends the team to find an enemy weapons or munitions cache and destroy it, usually in a sweep of the area the intel points to. Its order says to find and destroy the cache, bring back what can be carried as intelligence, and report what was there."
     },
     {
+      "id": "target-acquisition-planner",
+      "scope": "sog",
+      "role": "gameMaster",
+      "text": "A Target Acquisition mission sends the team to locate an NVA bivouac or logistic hide and see it destroyed, by air or artillery the team brings onto it or by its own hand. Put it where the lead or tasking says as a Destroy objective (system destroy) standing on a bivouac, truck park or supply composition from the library, with its main asset as the target, and guarded and hidden as such a place would be. It counts as destroyed whoever destroys it."
+    },
+    {
+      "id": "target-acquisition-toc",
+      "scope": "sog",
+      "role": "bluforToc",
+      "text": "A Target Acquisition lead or tasking sends the team to locate a suspected bivouac or logistic hide and see it destroyed. Its order tells the team to find the target, fix where it is, and destroy it with whatever air or artillery is on hand or with its own demolitions, and to report what was there. Never promise that air or artillery will be on hand."
+    },
+    {
+      "id": "pow-rescue-planner",
+      "scope": "seal",
+      "role": "gameMaster",
+      "text": "A POW rescue sends the team to free prisoners the enemy holds and bring them home. Put the camp where the lead or tasking says as a POW objective (system pow), with the guards such a camp would have. Every prisoner still alive must be brought out for it to count."
+    },
+    {
+      "id": "pow-rescue-toc",
+      "scope": "seal",
+      "role": "bluforToc",
+      "text": "A POW rescue lead or tasking sends the team to free prisoners the enemy holds, rests on intelligence good enough to risk a raid, and is rare. Its order says to free the prisoners and bring every one still alive home; never promise how many are held."
+    },
+    {
+      "id": "sr71-recovery-toc",
+      "scope": "overall",
+      "role": "bluforToc",
+      "text": "An SR-71 recovery is rare: offer one only when an SR-71 down in the area fits the campaign, and seldom more than once. Its order sends the team to the crash site to recover the black box and turn it in at an Intel Turn-In; never promise the recorder survived."
+    },
+    {
       "id": "sog-eldest-son",
       "scope": "sog",
       "role": "bluforToc",

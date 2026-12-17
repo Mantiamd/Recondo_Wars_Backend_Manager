@@ -157,7 +157,7 @@ ambush, for example:
 | SOG | Bright Light | crashSite | Bright Light | `task` [code] |
 | SEAL | POW rescue (new) | prisonersHeld | POW | `task`: every surviving prisoner brought back [decided D; the POW's own rule, code: registry] |
 | both | SR-71 recovery (new) | blackBox | SR-71 | `task`: the black box turned in [decided D; code: registry] |
-| SOG | Find and strike (new; name not settled) | strikeTarget: a bivouac or logistic hide, located and brought under air or artillery | Destroy | `task`: the target destroyed by any means, air, artillery or the team on foot [decided 16 December] |
+| SOG | Target Acquisition (new; named by the user 16 December) | strikeTarget: a bivouac or logistic hide, located and brought under air or artillery | Destroy | `task`: the target destroyed by any means, air, artillery or the team on foot [decided 16 December] |
 | SEAL | Mortar hunt | mortar | Mobile Mortar, POO Site | `task` (hunted) [code] |
 | both | Recovery | fallen | (the game) | `remainsHome` [code] |
 | both | Patrol | none | anything | none [code] |
@@ -179,7 +179,7 @@ systems [code], six were left over. Four were found writing this proposal and tw
 | Photograph | both | SOG's BDA and area recon use it; for SEAL it stays a side task only |
 | Generic | both | Eldest Son only; otherwise a side task |
 | Bright Light | SEAL | **Forbidden in SEAL campaigns** (rule `seal-not-used`): a downed aircrew is MACV-SOG's work |
-| Destroy | SOG | New SOG type, named **Find and strike** here until the user names it: the team locates a bivouac or logistic hide and brings air or artillery onto it; complete when the target is destroyed by any means |
+| Destroy | SOG | New SOG type, **Target Acquisition** (the user's name, 16 December 2026): the team locates a bivouac or logistic hide and brings air or artillery onto it; complete when the target is destroyed by any means |
 
 A test fails when a player-task system a profile may use is neither some type's target nor in a new `sideTasksOnly`
 list [proposed].
@@ -314,7 +314,7 @@ Nothing is destroyed at planning time, so redoing or voiding a plan leaves nothi
 4. **The order.** The kind's words, the task words, the rule.
 5. **The judges.** `judges.ts`, `taskingOutcome` through it, `needsTask` from it, the after action report lines.
 6. **The new readings, the strike and the new types.** Kit Carson's `heard`, `hvtEither`, the BDA strike in
-   `advanceWorld`, the informant in the order, POW rescue, SR-71 recovery and SOG's find and strike.
+   `advanceWorld`, the informant in the order, POW rescue, SR-71 recovery and SOG's Target Acquisition.
 7. **Clean-up.** Remove River patrol support; fold the old `RuleHistory` flags into `judge`.
 
 Each step is committed and tested on its own, and the app works after each.
@@ -331,7 +331,7 @@ Each step is committed and tested on its own, and the app works after each.
 - **G. The informant of a source meet** is named, described and shown in the order with his photo (4.3).
 
 - **SEAL and Bright Light:** never used in a SEAL campaign; added to the rule `seal-not-used` (3.4).
-- **SOG and Destroy:** a new SOG type, find and strike, complete when the target is destroyed by any means (3.4).
+- **SOG and Destroy:** a new SOG type, Target Acquisition, complete when the target is destroyed by any means (3.4).
 
 No questions are open.
 
@@ -437,3 +437,13 @@ No questions are open.
   `sourceMet` are built now (a dead HVT on a "capture or kill" lead is done); an Eldest Son lead with a kind shows its
   cache "Done" once rounds were planted; a road watch follow-on with a kind and no traffic placed is withdrawn. **Not yet:** a follow-on of a type judged without a task with nothing placed still gets no
   FRAGO (as before).
+- **Step 6, part 1, the new types: built (16 December 2026).** Kit Carson's `heard`, `hvtEither` and the informant in
+  the order were done in steps 4 and 5. Three new types, each judged by `task` as RW_2 completes it [code]: **POW
+  rescue** (`pow-rescue`, SEAL; kind `prisonersHeld`, POW, needs `homeBase`; RW_2 marks the site rescued once no
+  prisoner is left held and at least one is out, fn_pwSpawn.sqf, so every surviving prisoner brought back), **SR-71
+  recovery** (`sr71-recovery`, both; kind `blackBox`, SR-71, needs `turnIn`; recovered when the box is turned in,
+  fn_srTurnIn.sqf) and **Target Acquisition** (`target-acquisition`, SOG; kind `strikeTarget`, Destroy; RW_2's Destroy
+  is destroyed by any cause, its `Killed` handler, fn_dsSpawn.sqf, so air, artillery or the team on foot all count).
+  Rules `target-acquisition-planner` / `-toc`, `pow-rescue-planner` / `-toc`, `sr71-recovery-toc` (rare). Its order is
+  never to promise air or artillery. `TYPE_TO_COME` is empty. Tests in `tests/judges.test.ts`.
+  **Not yet:** the strike and the `wreck` need (part 2).

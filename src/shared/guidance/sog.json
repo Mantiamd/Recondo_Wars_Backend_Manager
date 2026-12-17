@@ -94,6 +94,32 @@
       ]
     },
     {
+      "id": "sr71-recovery",
+      "label": "SR-71 recovery",
+      "needsSystems": ["sr71"],
+      "targets": [
+        {
+          "kind": "blackBox",
+          "systems": ["sr71"],
+          "task": "Find the crash site and turn in the black box",
+          "judges": ["task"]
+        }
+      ]
+    },
+    {
+      "id": "target-acquisition",
+      "label": "Target Acquisition",
+      "needsSystems": ["destroy"],
+      "targets": [
+        {
+          "kind": "strikeTarget",
+          "systems": ["destroy"],
+          "task": "Locate the target and see it destroyed",
+          "judges": ["task"]
+        }
+      ]
+    },
+    {
       "id": "patrol",
       "label": "Patrol, no tasking",
       "noLead": true,
