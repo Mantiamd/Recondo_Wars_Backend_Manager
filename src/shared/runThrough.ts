@@ -118,6 +118,8 @@ export async function prepareMission(api: Api, id: string, words: Words, say: (l
     const problems = mission.issues.filter((i) => i.level === 'error').length
     if (mission.mission.instructions.length === 0) return done(false, 'No mission could be planned. Try again.')
     if (problems > 0) return done(false, `The mission was planned, but ${problems === 1 ? 'one thing in it has' : `${problems} things in it have`} to be fixed before it can be sent to the game. ${NEEDS_GM}`)
+    // A plan that misses what the team is sent against could never be judged on it (leadTarget.ts).
+    if (mission.targetsMissing) return done(false, `The mission was planned, but it does not hold what the team is being sent against, so it could not be judged. ${NEEDS_GM}`)
 
     if (!mission.mission.brief) await stage(api, id, say, `The ${words.briefer} is writing the ${words.order}…`, () => api.aiWriteOpord(id))
     return done(true, `The ${words.order} is ready.`)
@@ -163,6 +165,8 @@ export async function generateSingle(api: SingleApi, id: string, words: Words, s
     const problems = mission.issues.filter((i) => i.level === 'error').length
     if (mission.mission.instructions.length === 0) return done(false, 'No mission could be planned. Try again.')
     if (problems > 0) return done(false, `The mission was planned, but ${problems === 1 ? 'one thing in it has' : `${problems} things in it have`} to be fixed before it can be sent to the game. ${SINGLE_NEEDS_FIX}`)
+    // A plan that misses what the team is sent against could never be judged on it (leadTarget.ts).
+    if (mission.targetsMissing) return done(false, `The mission was planned, but it does not hold what the team is being sent against, so it could not be judged. ${SINGLE_NEEDS_FIX}`)
 
     if (!mission.mission.brief) await stage(api, id, say, `The ${words.briefer} is writing the ${words.order}…`, () => api.aiWriteOpord(id))
     return done(true, `The ${words.order} is ready.`)

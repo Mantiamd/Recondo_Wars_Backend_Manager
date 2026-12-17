@@ -66,6 +66,10 @@ export interface MissionInstruction {
   // Civilian Activity the app placed in a village across the map, not the planner (missionCatalog.json
   // backgroundVillages; the user, 13 December 2026): the people of the map, there on every mission. Never sent to the game.
   background?: boolean
+  // The lead, tasking, call-out or follow-on (MissionItem id; 0 for a single mission's own) this instruction is the
+  // target of: what the team is sent against (leadTarget.ts, mission recipes step 3). Set by the app when the plan is
+  // saved, never by the planner. Never sent to the game.
+  leadTarget?: number
 }
 
 // A fragmentary order: what the TOC sent the team in the field with a follow-on, for the next day. The order itself
@@ -87,6 +91,9 @@ export interface Mission {
   // The type of mission asked for, as an id from the profile's mission types (guidance/<profile>.json). Set on a
   // single mission. It is the players' own choice, so the order may name it.
   missionType?: string
+  // With missionType (a single mission): the target kind of that type it is about (recipes.ts). Its target is marked
+  // with leadTarget 0.
+  targetKind?: string
   // The call-out this mission answers (briefing.ts `MissionItem.callOut`), by its id: it replaces the team's planned
   // mission, and the planner, the order and the close work to it alone. Set by `MissionService.takeCallOut`.
   callOut?: number
@@ -694,7 +701,7 @@ export function cleanMission(value: unknown, cycle: number): Mission | undefined
       const [face, name, role] = [text(q.face, 80), text(q.name, 120), text(q.role ?? '', 120)]
       return face && name && role !== undefined && CAST_AS.includes(q.as as CastPerson['as']) ? [{ face, name, role, as: q.as as CastPerson['as'] }] : []
     })
-    instructions.push({ type, id: id.trim(), label: label.trim(), entity: (raw.entity as number | null | undefined) ?? null, faction, tier, grid: grid.trim(), overrides, extra: extra as Record<string, string>, ...(note ? { note } : {}), ...(composition ? { composition } : {}), ...(raw.scenery === true ? { scenery: true } : {}), ...(raw.hunted === true ? { hunted: true } : {}), ...(raw.background === true ? { background: true } : {}), ...(people.length > 0 ? { people } : {}), ...(Number.isInteger(raw.followOn) && (raw.followOn as number) > 0 ? { followOn: raw.followOn as number } : {}) })
+    instructions.push({ type, id: id.trim(), label: label.trim(), entity: (raw.entity as number | null | undefined) ?? null, faction, tier, grid: grid.trim(), overrides, extra: extra as Record<string, string>, ...(note ? { note } : {}), ...(composition ? { composition } : {}), ...(raw.scenery === true ? { scenery: true } : {}), ...(raw.hunted === true ? { hunted: true } : {}), ...(raw.background === true ? { background: true } : {}), ...(people.length > 0 ? { people } : {}), ...(Number.isInteger(raw.followOn) && (raw.followOn as number) > 0 ? { followOn: raw.followOn as number } : {}), ...(Number.isInteger(raw.leadTarget) && (raw.leadTarget as number) >= 0 ? { leadTarget: raw.leadTarget as number } : {}) })
   }
   const sections: Record<string, Record<string, SettingValue>> = {}
   for (const [name, raw] of Object.entries((v.sections ?? {}) as Record<string, unknown>)) {
@@ -721,6 +728,7 @@ export function cleanMission(value: unknown, cycle: number): Mission | undefined
     notes,
     ...(v.debug === true ? { debug: true } : {}),
     ...(typeof v.missionType === 'string' && v.missionType !== '' && v.missionType.length <= 40 ? { missionType: v.missionType } : {}),
+    ...(typeof v.missionType === 'string' && typeof v.targetKind === 'string' && v.targetKind !== '' && v.targetKind.length <= 40 ? { targetKind: v.targetKind } : {}),
     ...(Number.isInteger(v.callOut) && (v.callOut as number) > 0 ? { callOut: v.callOut as number } : {}),
     ...(concept ? { concept } : {}),
     ...(brief ? { brief } : {}),

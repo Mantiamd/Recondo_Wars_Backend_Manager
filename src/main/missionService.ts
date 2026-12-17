@@ -19,6 +19,7 @@ import { getGuidance, isPatrol, missionTypesFor, RECOVERY } from '../shared/guid
 import { isObjective, taskType } from '../shared/rules'
 import { isPlayerTask } from '../shared/tasks'
 import { BriefingStore } from './storage/briefingStore'
+import { markTargets, missingTargets, missingText, wantedTargets, type WantedTarget } from '../shared/leadTarget'
 import { createHash } from 'node:crypto'
 import type { DatabaseSync } from 'node:sqlite'
 import type { MissionResult, MissionView, PlanResult, PlanView, SingleDiscordResult, SingleDiscordView } from '../shared/api'
@@ -905,6 +906,8 @@ export class MissionService {
 
   private viewOf(db: DatabaseSync, campaign: CampaignSummary, mission: Mission): MissionView {
     const issues = mission.status === 'draft' ? [...checkImport(mission, this.context(campaign, this.history(db, mission.cycle, mission.map, mission))), ...this.eldestSonIssues(db, campaign, mission)] : []
+    const missing = this.missingOf(db, campaign, mission)
+    issues.push(...missing.map((w): Issue => ({ level: 'warning', message: missingText(w) })))
     const folder = this.folderOf(db, mission.map, mission.team)
     const { rows, pastedAt, pastes } = this.results(db, campaign, mission)
     const state = this.world.state(campaign.id)
@@ -933,6 +936,7 @@ export class MissionService {
       ...this.callOutView(mission, briefing.missions, workingTeam),
       ...this.endOf(db, campaign),
       issues,
+      ...(missing.length > 0 ? { targetsMissing: missing.length } : {}),
       folder,
       folderProblem: folder === undefined ? undefined : this.io.folderProblem(folder),
       campaignIdProblem: this.campaignIdProblem(folder, campaign.id),
@@ -1076,11 +1080,40 @@ export class MissionService {
       if (current.status !== 'draft') return 'This mission has been issued. Take it back to a draft before changing it.'
       const cleaned = cleanMission(input, current.cycle)
       if (!cleaned) return 'The mission could not be read.'
-      const mission = this.withFollowOnTasks(db, cleaned)
+      const mission = this.withLeadTargets(db, _campaign, this.withFollowOnTasks(db, cleaned))
       // The munitions left in place and the RON saves come only from the last day's export; an edit to the draft never
       // changes them. Nor the FRAGOs sent to the team in the field, or whether the staff were asked for one tonight.
       this.store(db, { ...mission, ...(current.emplaced ? { emplaced: current.emplaced } : {}), ...(current.ronSaves ? { ronSaves: current.ronSaves } : {}), ...(current.fragos ? { fragos: current.fragos } : {}), ...(current.followOnAsked ? { followOnAsked: current.followOnAsked } : {}) }, now)
     })
+  }
+
+  // The targets the mission is built to (leadTarget.ts): what it should hold, and the instructions new today.
+  private targetsOf(db: DatabaseSync, campaign: CampaignSummary, mission: Mission): { wanted: WantedTarget[]; newToday: Set<string> } {
+    const earlier = this.all(db).filter((m) => m.status !== 'void' && m.cycle !== mission.cycle && firstCycleOf(m) === firstCycleOf(mission) && dayOf(m) < dayOf(mission))
+    const markedBefore = new Set(earlier.flatMap((m) => m.instructions.flatMap((i) => (i.leadTarget === undefined ? [] : [i.leadTarget]))))
+    const yesterday = earlier.find((m) => dayOf(m) === dayOf(mission) - 1)
+    const carried = new Set((yesterday?.instructions ?? []).map((i) => i.id))
+    const newToday = new Set(dayOf(mission) > 1 ? mission.instructions.filter((i) => !carried.has(i.id)).map((i) => i.id) : [])
+    const items = new BriefingStore(this.campaigns).get(campaign.id).missions
+    return { wanted: wantedTargets(campaign.profileId, mission, items, markedBefore), newToday }
+  }
+
+  // Every target the mission is built to found and marked, with its recipe laid over it, on every save: the planner's
+  // draft and the game master's hand alike. One marked before is left as it is.
+  private withLeadTargets(db: DatabaseSync, campaign: CampaignSummary, mission: Mission): Mission {
+    const { wanted, newToday } = this.targetsOf(db, campaign, mission)
+    return wanted.length === 0 ? mission : markTargets(mission, wanted, newToday)
+  }
+
+  // The targets the working team's draft is built to and does not hold (the mission check, the player's flow, the
+  // planner asked again).
+  missingTargets(campaignId: string): WantedTarget[] {
+    const campaign = this.campaigns.get(campaignId)
+    return campaign ? this.campaigns.withDb(campaignId, (db) => this.missingOf(db, campaign, this.load(db, campaign))) : []
+  }
+
+  private missingOf(db: DatabaseSync, campaign: CampaignSummary, mission: Mission): WantedTarget[] {
+    return mission.status === 'draft' ? missingTargets(mission, this.targetsOf(db, campaign, mission).wanted) : []
   }
 
   // On a day the team was given a follow-on in the field, every player task new that day (not carried from the day

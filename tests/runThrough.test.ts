@@ -5,7 +5,7 @@ import { buildWorld, closeCycle, prepareMission, remainOvernight, type Api } fro
 
 // A stand-in for the app: it records which jobs were asked for and behaves as the real one does in outline.
 // No model is called.
-function fake(start: { activeItems?: number; cycle?: number; ready?: boolean; worldDue?: boolean; instructions?: number; errors?: number; brief?: boolean; status?: string; results?: number; ran?: AiJob[]; fail?: AiJob; emptyPlans?: number; choice?: { live: number; selected: boolean; wanted: number }; leadsAdded?: number; missionType?: string; callOut?: boolean; answered?: number; followOn?: 'none' | 'given' } = {}) {
+function fake(start: { activeItems?: number; cycle?: number; ready?: boolean; worldDue?: boolean; instructions?: number; errors?: number; brief?: boolean; status?: string; results?: number; ran?: AiJob[]; fail?: AiJob; emptyPlans?: number; choice?: { live: number; selected: boolean; wanted: number }; leadsAdded?: number; missionType?: string; callOut?: boolean; answered?: number; followOn?: 'none' | 'given'; targetsMissing?: number } = {}) {
   const calls: string[] = []
   let emptyPlans = start.emptyPlans ?? 0
   const cycle = start.cycle ?? 0
@@ -32,6 +32,7 @@ function fake(start: { activeItems?: number; cycle?: number; ready?: boolean; wo
       mission: { cycle: cycle + 1, status: state.status, instructions: Array.from({ length: state.instructions }, () => ({})), ...(state.brief ? { brief: {} } : {}), ...(start.missionType ? { missionType: start.missionType } : {}), ...(start.answered ? { callOut: start.answered } : {}) },
       issues: Array.from({ length: state.errors }, () => ({ level: 'error', message: 'x' })),
       activeItems: start.activeItems ?? 0,
+      ...(start.targetsMissing ? { targetsMissing: start.targetsMissing } : {}),
       ...(state.choice ? { choice: { ...state.choice } } : {}),
       ...(start.callOut ? { callOut: { id: 7, missionType: 'bright-light', target: 'Covey 2 down', grid: '04521873', summary: 'An O-2 went down west of the river.', answered: false } } : {}),
       results: Array.from({ length: state.results }, () => ({}))
@@ -131,6 +132,14 @@ describe('getting the next mission', () => {
     const twice = fake({ activeItems: 1, emptyPlans: 2 })
     expect(await prepareMission(twice.api, 'RW_TEST', WORDS, () => {})).toMatchObject({ ok: false, message: 'No mission could be planned. Try again.' })
     expect(twice.jobs()).toEqual(['draftMission', 'draftMission'])
+  })
+
+  it('stops a plan that does not hold what the team is sent against, before any order, and says nothing of it', async () => {
+    const { api, jobs } = fake({ activeItems: 1, targetsMissing: 1 })
+    const result = await prepareMission(api, 'RW_TEST', WORDS, () => {})
+    expect(result).toMatchObject({ ok: false, message: expect.stringMatching(/does not hold what the team is being sent against.*Mission Builder/) })
+    expect(jobs()).toEqual(['draftMission'])
+    expect(result.message).not.toMatch(/\d{4}|patrol|boat|ledger|foot/i)
   })
 
   it('sends a mission with problems to the game master rather than describing them', async () => {

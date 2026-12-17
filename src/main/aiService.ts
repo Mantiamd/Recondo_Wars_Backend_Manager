@@ -8,7 +8,8 @@ import { firstCycleOf } from '../shared/mission'
 import { StoryStore } from './storage/storyStore'
 import { checkSetup, readSetup, resolveAreaName, setupCampaignRequest } from '../shared/aiSetup'
 import { mapLabel } from '../shared/maps'
-import { draftMissionRequest, draftToMission, gridToPoint, readDraft, roadKindsOf, runJoinedMapTool, runMapTool, type MapLookups } from '../shared/aiDraft'
+import { draftMissionRequest, draftToMission, gridToPoint, readDraft, roadKindsOf, runJoinedMapTool, runMapTool, type DraftInput, type MapLookups } from '../shared/aiDraft'
+import { missingText } from '../shared/leadTarget'
 import { KIND_REACH, kindFrom, kindMapProblem, offerableTargets, targetKind, type KindLookups } from '../shared/recipes'
 import { systemFor } from '../shared/rw2/registry'
 import { joinedMapsView } from '../shared/mapLayout'
@@ -48,7 +49,7 @@ import { placesForAi } from '../shared/terrainNames'
 import { RULES, ruleContext, ruleTexts, type RuleContext } from '../shared/rules'
 import { gmPlanView, planRules, planStepsOf, staffPlanView, type CampaignPlan } from '../shared/campaignPlan'
 import { getAggressor } from '../shared/aggressors'
-import type { AiResult } from '../shared/api'
+import type { AiResult, MissionResult } from '../shared/api'
 import type { CampaignSummary } from '../shared/campaign'
 import { getProfile } from '../shared/profiles'
 import type { AiProvider } from './ai/provider'
@@ -1007,7 +1008,7 @@ export class AiService {
     const state = this.world.state(campaignId, now)!
     const history = this.missions.historyFor(campaignId)
     const settings = this.access.settings()
-    const request = draftMissionRequest({
+    const input: DraftInput = {
       campaign: { name: campaign.name, cycle: mission.cycle, gameTime: this.clock(campaignId, campaign), blufor: getProfile(campaign.profileId).label, enemy: getAggressor(campaign.aggressorId).label },
       team: this.teamName(campaignId, now),
       campaignMaps: campaign.maps,
@@ -1031,7 +1032,8 @@ export class AiService {
       random: Math.random,
       story: gmStoryOf(this.story.all(campaignId)),
       standAlone: campaign.kind === 'single'
-    })
+    }
+    const request = draftMissionRequest(input)
     const lookups: MapLookups = {
       squares: () => this.mapTools.squares(mission.map),
       probe: (pos) => this.mapTools.probe(mission.map, pos),
@@ -1048,22 +1050,46 @@ export class AiService {
     this.running.add(campaignId)
     const started = Date.now()
     try {
-      const reply = await this.access.provider(settings).run({ apiKey: this.access.key()!, model: settings.model, effort: settings.effort, request, runTool: (name, input) => runMapTool(lookups, name, input) })
-      const cost = estimateCost(reply.model, reply.usage)
+      // The plan is asked for once more, and only once (a second full planner call), when it misses what the mission is
+      // built to: the call-out's target or the lead's (leadTarget.ts). The second plan is kept only when it misses less;
+      // otherwise, or when it fails, the first stands. A plan that comes back empty is not asked again here: the
+      // player's flow plans an empty one once more itself (runThrough.ts).
+      let cost = 0
+      let missed: string[] = []
+      let asks = 0
+      let secondKept = false
+      let kept: { saved: Extract<MissionResult, { ok: true }>; drafted: Mission; dropped: string[]; toSave: Mission; missing: number } | undefined
+      for (let attempt = 0; attempt < 2; attempt++) {
+      asks = attempt + 1
+      const ask = attempt === 0 ? request : draftMissionRequest({ ...input, missedTargets: missed })
+      const asked = attempt === 0 ? base : { ...base, at: new Date().toISOString(), prompt: `${ask.system}\n\n---\n\n${ask.user}` }
+      const reply = await this.access
+        .provider(settings)
+        .run({ apiKey: this.access.key()!, model: settings.model, effort: settings.effort, request: ask, runTool: (name, input) => runMapTool(lookups, name, input) })
+        .catch((e: unknown) => {
+          if (!kept) throw e
+          this.record(campaign, { ...asked, model: settings.model, status: 'failed', usage: NO_USAGE, cost: 0, durationMs: Date.now() - started, reply: '', summary: '', error: this.access.describeError(e, settings.model) })
+          return undefined
+        })
+      if (!reply) break
+      const runCost = estimateCost(reply.model, reply.usage)
+      cost += runCost
       const draft = reply.problem ? undefined : readDraft(reply.text)
       const error = reply.problem ?? (draft ? '' : 'The answer was not in the form asked for, so nothing was taken from it.')
       const lookedUp = reply.toolCalls.map((c) => `[${c.name} ${JSON.stringify(c.input)}]\n${c.output.slice(0, 4000)}`).join('\n\n')
       this.record(campaign, {
-        ...base,
+        ...asked,
         model: reply.model,
         status: reply.refused ? 'refused' : error ? 'failed' : 'ok',
         usage: reply.usage,
-        cost,
+        cost: runCost,
         durationMs: Date.now() - started,
         reply: lookedUp ? `${reply.text}\n\n--- What it looked up on the map (${reply.toolCalls.length} calls) ---\n\n${lookedUp}` : reply.text,
         summary: draft?.concept ?? '',
         error
       })
+      // A second answer that cannot be read leaves the first plan as it was saved.
+      if (!draft && kept) break
       if (!draft) return fail(`${error} It cost about ${formatCost(cost)}. The full exchange is in the AI Decision History.`)
 
       const { mission: drafted, dropped } = draftToMission(draft, mission, assets, state, campaign.profileId, history, {
@@ -1090,11 +1116,33 @@ export class AiService {
       // In a mortar hunt the mortar the team is sent for is its task (tasks.ts). A call-out plan without what the
       // call-out is about (the tube, the crash site) is no plan: it is not kept, and the planner is asked again.
       const needs = getGuidance(campaign.profileId).missionTypes.find((t) => t.id === drafted.missionType)?.needsSystems
+      // What this plan itself placed: on a later day, what it added to the day before's.
+      const placed = drafted.instructions.filter((i) => !i.background && !(dayOf(mission) > 1 && mission.instructions.some((m) => m.id === i.id))).length
       if (drafted.callOut !== undefined && (needs ?? []).length > 0 && !drafted.instructions.some((i) => needs!.includes(i.type) && !i.scenery)) {
+        missed = [`The plan placed nothing the call-out is about: it must hold a ${needs!.map((s) => systemFor('instruction', s)?.label ?? s).join(' or ')}.`]
+        if (attempt === 0 && placed > 0 && this.canAskAgain(campaignId)) continue
+        if (kept) break
         return fail(`The plan placed nothing the call-out is about, so it was not kept (about ${formatCost(cost)}). Plan it again.`)
       }
-      const saved = this.missions.saveDraft(campaignId, markHunted(drafted, needs), now)
+      // A second plan that places nothing never replaces the first.
+      if (kept && placed === 0) break
+      const toSave = markHunted(drafted, needs)
+      const saved = this.missions.saveDraft(campaignId, toSave, now)
       if (!saved.ok) return fail(`The AI's draft could not be saved: ${saved.message}`)
+      const missing = this.missions.missingTargets(campaignId)
+      if (kept && missing.length >= kept.missing) {
+        // No better than the first: the first plan is put back.
+        const back = this.missions.saveDraft(campaignId, kept.toSave, now)
+        if (back.ok) kept = { ...kept, saved: back }
+        break
+      }
+      secondKept = kept !== undefined
+      kept = { saved, drafted, dropped, toSave, missing: missing.length }
+      missed = missing.map(missingText)
+      if (missed.length === 0 || placed === 0 || !this.canAskAgain(campaignId)) break
+      }
+      const { saved, drafted, dropped } = kept!
+      const stillMissing = this.missions.missingTargets(campaignId).length
       // The villages the app placed across the map are not the AI's (aiDraft.ts backgroundVillages).
       const own = drafted.instructions.filter((i) => !i.background).length
       this.world.note(campaignId, `The AI drafted the mission for cycle ${mission.cycle}: ${own} instructions (about ${formatCost(cost)}).`, { actor: 'llm' }, now)
@@ -1108,6 +1156,8 @@ export class AiService {
           dayOf(mission) > 1 ? `The AI added ${added} instructions for day ${dayOf(mission)} for about ${formatCost(cost)}.` : `The AI drafted ${own} instructions for about ${formatCost(cost)}.`,
           problems > 0 ? `${problems} need fixing before the mission can be sent; they are listed under Check and send.` : 'Review them, change what you like, then write the file.',
           ...(broken > 0 ? [`${broken} of your rules are not met; see Check and send.`] : []),
+          ...(asks > 1 ? [`The first plan missed what the mission is built to, so it was planned once more (both are counted in the cost); ${secondKept ? 'the second plan is kept' : 'the second was no better, so the first is kept'}.`] : []),
+          ...(stillMissing > 0 ? [`The plan still does not hold what the mission is built to (${stillMissing === 1 ? 'one target' : `${stillMissing} targets`}); place it by hand, see Check and send.`] : []),
           ...unplaced,
           ...dropped
         ].join(' ')
@@ -1119,6 +1169,12 @@ export class AiService {
     } finally {
       this.running.delete(campaignId)
     }
+  }
+
+  // Whether the planner may be asked once more: not past the cycle's spending limit.
+  private canAskAgain(campaignId: string): boolean {
+    const view = this.view(campaignId)
+    return view !== undefined && (view.cycleLimit === null || view.cycleCost < view.cycleLimit)
   }
 
   // Lays out a starting picture for one of the campaign's maps: named areas and the enemy's forces and sites in

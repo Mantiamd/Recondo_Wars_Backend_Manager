@@ -81,6 +81,9 @@ export interface MissionView {
   teams: { id: number; name: string; where: string }[]
   // Leads or taskings active for the working team.
   activeItems: number
+  // How many targets the draft is built to and does not hold (leadTarget.ts): the lead's target was never placed, so
+  // the mission could not be judged on it. A count only, safe for players; the game master reads the issues.
+  targetsMissing?: number
   // Leads only (SEAL Teams): the team picks its next mission from the leads on offer on the mission's map before it
   // is planned. live: open leads there; selected: one is selected; wanted: how many more the briefing officer should
   // offer first (minOnOffer in the guidance), 0 once one is selected.

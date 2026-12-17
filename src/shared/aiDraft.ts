@@ -16,6 +16,7 @@ import { forbiddenSystems, isObjective, type RuleHistory } from './rules'
 import { baseProblem, insideBase, keptFromBases, outOfBases, spreadOf } from './homeBases'
 import { newInstruction, type Mission } from './mission'
 import { ideasView } from './ideas'
+import { targetForPlanner } from './leadTarget'
 import { acrossTheEdges, joinedMapsView } from './mapLayout'
 import prompts from './prompts.json'
 import { normalizeGrid } from './rw2/contract'
@@ -738,6 +739,8 @@ export interface DraftInput {
   // The players' fallen on the mission's map (remains.ts): what the team said and where they truly lie, for a recovery
   // and for an enemy that knows of them.
   fallen?: { said: FallenSaid[]; truth: RemainsTruth[] }
+  // Asked again (AiService.draftMission): what the first plan did not hold that the mission is built to (leadTarget.ts).
+  missedTargets?: string[]
 }
 
 // The planner's reports: the eight newest, and any report an open lead or tasking rests on, newest first.
@@ -757,6 +760,10 @@ export function draftMissionRequest(input: DraftInput): AiRequest {
   const now = mission.time ?? input.campaign.gameTime
   // The people with character faces the planner may give a POW camp, a Bright Light, an HVT or an informant.
   const people = castView(input.cast ?? new Map(), systems.map((s) => s.id), input.random)
+  // What each lead, tasking, call-out or follow-on is about, and what to build its target with (leadTarget.ts).
+  const drafts = systems.map((s) => s.id)
+  const aboutOf = (m: MissionItem) => (input.profileId ? targetForPlanner(input.profileId, m, drafts) : undefined)
+  const aboutTargets = [...(input.items ?? []), ...(input.followOnToday ? [input.followOnToday.item] : [])].some((m) => aboutOf(m)) || (mission.missionType !== undefined && mission.callOut === undefined && input.profileId !== undefined && targetForPlanner(input.profileId, { missionType: mission.missionType, targetKind: mission.targetKind }, drafts) !== undefined)
   const view = {
     campaign: input.campaign,
     map: { worldName: mission.map, metresAcross: input.worldSize ?? 'unknown' },
@@ -773,6 +780,9 @@ export function draftMissionRequest(input: DraftInput): AiRequest {
     // Not on a later day of a mission: that day only adds the enemy's reaction to what is already there.
     ...(dayOf(mission) === 1 && (input.recent ?? []).length > 0 ? { recentMissions: input.recent } : {}),
     ...(mission.missionType ? { typeOfMissionAskedFor: input.profileId ? choiceLabel(getGuidance(input.profileId).missionTypes, mission.missionType) : mission.missionType } : {}),
+    ...(mission.missionType && mission.callOut === undefined && input.profileId && targetForPlanner(input.profileId, { missionType: mission.missionType, targetKind: mission.targetKind }, drafts) ? { whatItIsAbout: targetForPlanner(input.profileId, { missionType: mission.missionType, targetKind: mission.targetKind }, drafts) } : {}),
+    ...(aboutTargets ? { aboutTheTarget: prompts.draftMission.leadTarget } : {}),
+    ...((input.missedTargets ?? []).length > 0 ? { yourFirstPlanMissed: { why: prompts.draftMission.missedTargets, missed: input.missedTargets } } : {}),
     whatTheUserWants:
       mission.guidance.trim() !== ''
         ? mission.guidance
@@ -789,7 +799,8 @@ export function draftMissionRequest(input: DraftInput): AiRequest {
       summary: m.summary,
       status: m.callOut ? 'a call-out the team has answered: plan the mission to this alone' : m.kind === 'leads' && m.status === 'accepted' ? 'selected by the team: plan the mission to this lead' : m.status,
       ...((m.basis ?? []).length > 0 ? { restsOnReports: m.basis!.map((id) => `R${id}`) } : {}),
-      ...(input.planSteps?.[m.id] ? { campaignPlanStep: input.planSteps[m.id] } : {})
+      ...(input.planSteps?.[m.id] ? { campaignPlanStep: input.planSteps[m.id] } : {}),
+      ...(aboutOf(m) ? { whatItIsAbout: aboutOf(m) } : {})
     })),
     // The newest reports, and every report a lead or tasking rests on.
     intelReportsHeld: reportsForPlanner(input.reports ?? [], input.items ?? []).map((r) => ({ ref: `R${r.id}`, cycle: r.cycle, grade: `${r.reliability}-${r.credibility}`, grid: r.grid, subject: r.subject, body: r.body })),
@@ -804,6 +815,7 @@ export function draftMissionRequest(input: DraftInput): AiRequest {
                     target: input.followOnToday.item.target,
                     grid: input.followOnToday.item.grid ?? '',
                     summary: input.followOnToday.item.summary,
+                    ...(aboutOf(input.followOnToday.item) ? { whatItIsAbout: aboutOf(input.followOnToday.item) } : {}),
                     ...(input.followOnToday.about ? { campaignPlanStep: input.followOnToday.about } : {})
                   }
                 }

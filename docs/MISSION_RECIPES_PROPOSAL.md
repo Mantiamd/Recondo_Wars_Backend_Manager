@@ -1,6 +1,6 @@
 # Proposal: mission recipes
 
-Being built: steps 1 and 2 of 7 (section 11). From the mission type worksheet (`docs/MISSION_TYPE_WORKSHEET.md`, the user's decisions of 16 December
+Being built: steps 1 to 3 of 7 (section 11). From the mission type worksheet (`docs/MISSION_TYPE_WORKSHEET.md`, the user's decisions of 16 December
 2026). It says how the app would hold those decisions as data and check them, so that a lead, a plan and an order can
 no longer promise what the game cannot build or judge.
 
@@ -358,3 +358,30 @@ No questions are open.
   **Not yet:** the planner, the order and the close still work as before (steps 3 to 5), so a lead card may promise
   what is judged only from step 5 (a killed HVT on a "capture or kill" lead still fails until then). The single mission
   wizard has no kind until step 3.
+
+- **Step 3 built 16 December 2026 (the planner and the lead's target):** `src/shared/leadTarget.ts`. The planner is given,
+  on each lead, tasking, call-out or follow-on, `whatItIsAbout` (`targetForPlanner`: the kind, the systems to build it
+  with that it may draft, where, the team's task and what never to make it), and the words `leadTarget` in
+  `prompts.json`. The mission is built to one item only when it is clear: the call-out it answers, else exactly one
+  accepted ordinary item of the team's on the map, else exactly one live one; a follow-on on its own day. A patrol, an
+  item with no kind and a kind with nothing to place want no target. On every save (`MissionService.saveDraft`, so
+  the planner's draft and a hand placement alike) the app marks the target: of the kind's systems, not background or
+  scenery, with any point of it (its grid, and a route's start, end, waypoints or stages, since the app moves a route's
+  ends) in the lead's 1 km square or the eight around it, the **nearest** to the lead's grid (not the first, as 4.2
+  said), for a follow-on among the instructions new that day. It is not marked `followOn`: a player task new that day
+  already is, and a target that is no task (an ambush's party) waits for the judges of step 5, so a follow-on with no
+  task is still withdrawn and judged as before. The recipe's settings and
+  documents are laid over it once, when it is marked, so a later edit stands: on the leader (`intelCarriers` the
+  party's first classname, `intelChance` 100, `intelItems`) or in a boat's `cargoItems`. The mark is wanted only on
+  day 1 and never again once an earlier day had it, since a party wiped out is left off the next day. When the plan
+  misses a target the planner is asked once more (a second full planner call, both in the cost, never past the cycle's
+  spending limit), told what it missed (`yourFirstPlanMissed`, `missedTargets` in `prompts.json`); the second plan is
+  kept only when it misses less, and the first stands when the second call fails or places nothing. An empty plan is
+  not asked again there (the player's flow plans an empty one once more itself). The old check that a call-out plan
+  holds the call-out's systems is folded into the same retry. Still missing: a warning in the mission check (`missingText`), a count in
+  `MissionView.targetsMissing` (nothing more for players), and `prepareMission` / `generateSingle` stop with a
+  message for the game master. `tests/leadTarget.test.ts`.
+  **Not yet:** the single mission wizard's choice of kind (`Mission.targetKind` is stored and read, but nothing sets
+  it yet), the order (step 4) and the judges (step 5). Other instructions may still carry the ledger by their own
+  default chance; the recipe does not take it off them. Other men of the leader's class carry it too (RW_2 matches
+  carriers by class). E2E campaign runs can now stop at a missing target, and pay twice on a miss.

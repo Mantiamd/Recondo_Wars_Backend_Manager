@@ -169,7 +169,7 @@ describe('what the AI is told for a single mission', () => {
 })
 
 describe('generating a single mission', () => {
-  function fake(start: { instructions?: number; errors?: number; brief?: boolean; status?: string; ready?: boolean } = {}) {
+  function fake(start: { instructions?: number; errors?: number; brief?: boolean; status?: string; ready?: boolean; targetsMissing?: number } = {}) {
     const calls: string[] = []
     const state = { instructions: start.instructions ?? 0, errors: start.errors ?? 0, brief: start.brief ?? false }
     const runs: { id: number; cost: number }[] = []
@@ -177,7 +177,8 @@ describe('generating a single mission', () => {
     const mission = (): MissionView =>
       ({
         mission: { cycle: 1, status: start.status ?? 'draft', title: 'x', instructions: Array.from({ length: state.instructions }, () => ({})), ...(state.brief ? { brief: {} } : {}) },
-        issues: Array.from({ length: state.errors }, () => ({ level: 'error', message: 'x' }))
+        issues: Array.from({ length: state.errors }, () => ({ level: 'error', message: 'x' })),
+        ...(start.targetsMissing ? { targetsMissing: start.targetsMissing } : {})
       }) as unknown as MissionView
     const job = (name: string, cost: number, then: () => void) => async (): Promise<AiResult> => {
       calls.push(name)
@@ -228,6 +229,9 @@ describe('generating a single mission', () => {
     const broken = fake({ instructions: 6, errors: 1 })
     expect(await generateSingle(broken.api, 'RW_TEST', WORDS, quiet)).toMatchObject({ ok: false, message: expect.stringContaining('Enemy placements') })
     expect(broken.calls).toEqual([])
+    const missing = fake({ targetsMissing: 1 })
+    expect(await generateSingle(missing.api, 'RW_TEST', WORDS, quiet)).toMatchObject({ ok: false, message: expect.stringMatching(/does not hold what the team is being sent against.*Enemy placements/) })
+    expect(missing.calls).toEqual(['draftMission'])
     expect(await generateSingle(fake({ status: 'issued' }).api, 'RW_TEST', WORDS, quiet, true)).toMatchObject({ ok: false, message: expect.stringContaining('already been sent') })
     expect(await generateSingle(fake({ ready: false }).api, 'RW_TEST', WORDS, quiet)).toEqual({ ok: false, message: 'No API key is saved.', cost: 0 })
   })
