@@ -54,12 +54,13 @@
       "id": "seal-not-used",
       "scope": "seal",
       "role": "gameMaster",
-      "text": "Do not use any of these in a SEAL Teams campaign: Soil Sample, Tracker or Wiretap.",
+      "text": "Do not use any of these in a SEAL Teams campaign: Soil Sample, Tracker, Wiretap or Brightlight (a downed aircrew is MACV-SOG's work, never a SEAL mission).",
       "enforce": {
         "forbidSystems": [
           "soilSample",
           "tracker",
-          "wiretap"
+          "wiretap",
+          "brightlight"
         ]
       }
     },

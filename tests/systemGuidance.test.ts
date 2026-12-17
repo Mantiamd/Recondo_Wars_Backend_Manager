@@ -128,8 +128,11 @@ describe('the new checks', () => {
   const ins = (type: string, label: string, grid: string) => ({ type, id: label, label, grid })
 
   it('a Brightlight must be the only objective', () => {
-    expect(ruleIssues([ins('brightlight', 'Pilot', '1100 0800'), ins('areaPatrol', 'Patrol', '1150 0800')], 'seal')).toEqual([])
-    const issues = ruleIssues([ins('brightlight', 'Pilot', '1100 0800'), ins('destroy', 'Cache', '1300 0800')], 'seal')
+    // MACV-SOG's: a Bright Light is never used in a SEAL Teams campaign (rule seal-not-used, 16 December 2026).
+    // MACV-SOG also wants Reinforcements over every objective (sog-reinforcements-at-objectives), given here so only this rule speaks.
+    const cover = (grid: string) => ins('reinforcements', 'Hunters', grid)
+    expect(ruleIssues([ins('brightlight', 'Pilot', '1100 0800'), ins('areaPatrol', 'Patrol', '1150 0800'), cover('1100 0800')], 'sog')).toEqual([])
+    const issues = ruleIssues([ins('brightlight', 'Pilot', '1100 0800'), ins('destroy', 'Cache', '1300 0800'), cover('1100 0800'), cover('1300 0800')], 'sog')
     expect(issues.map((i) => i.message)).toEqual([expect.stringMatching(/^Pilot: the mission has other objectives too \(Cache\)\. Rule: "A Brightlight is always the only objective/)])
   })
 

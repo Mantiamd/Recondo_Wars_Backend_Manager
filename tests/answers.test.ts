@@ -203,7 +203,7 @@ describe('HVT and Bright Light', () => {
   })
 
   it('the downed airman gets his name, and his face once RW_2 takes one', () => {
-    const { mission } = draft([{ system: 'brightlight', faction: 'vc', person: { person: 'rtbf_cc_us_advisors_05', role: '1st Lieutenant, USAF, F-4 back-seater' } }])
+    const { mission } = draft([{ system: 'brightlight', faction: 'vc', person: { person: 'rtbf_cc_us_advisors_05', role: '1st Lieutenant, USAF, F-4 back-seater' } }], 'sog')
     const bl = mission.instructions[0]!
     expect(bl.overrides.pilotName).toBe('Thomas Reed Malloy')
     expect(bl.people).toEqual([{ face: 'rtbf_cc_us_advisors_05', name: 'Thomas Reed Malloy', role: '1st Lieutenant, USAF, F-4 back-seater', as: 'pilot' }])
@@ -268,10 +268,11 @@ describe('the planner’s answer for a man', () => {
   it('takes the man from people for an HVT and an informant, and an older answer’s object still', () => {
     const { mission } = draft([
       { system: 'hvt', faction: 'vc', people: [{ classname: '', person: 'rtbf_cc_vn_older_05', role: 'District party secretary' }] },
-      { system: 'kitCarson', faction: null, grid: '09000900', people: [{ classname: '', person: 'rtbf_cc_pru_01', role: 'Hamlet chief' }], informant: { lines: [{ id: 'a', ask: 'Q?', reply: 'A.', requires: [], payment: null, tipAbout: null }] } },
-      { system: 'brightlight', faction: 'vc', grid: '07000700', person: { person: 'rtbf_cc_us_advisors_05', role: 'F-4 back-seater' } }
+      { system: 'kitCarson', faction: null, grid: '09000900', people: [{ classname: '', person: 'rtbf_cc_pru_01', role: 'Hamlet chief' }], informant: { lines: [{ id: 'a', ask: 'Q?', reply: 'A.', requires: [], payment: null, tipAbout: null }] } }
     ])
-    const [hvt, kc, bl] = mission.instructions
+    // The HVT and the informant are the SEAL Teams' systems, the Bright Light MACV-SOG's (rules sog-not-used, seal-not-used).
+    const [bl] = draft([{ system: 'brightlight', faction: 'vc', grid: '07000700', person: { person: 'rtbf_cc_us_advisors_05', role: 'F-4 back-seater' } }], 'sog').mission.instructions
+    const [hvt, kc] = mission.instructions
     expect(hvt!.people).toEqual([{ face: 'rtbf_cc_vn_older_05', name: 'Võ Quốc Dư', role: 'District party secretary', as: 'hvt' }])
     expect(kc!.people?.[0]).toMatchObject({ role: 'Hamlet chief' })
     expect(kc!.overrides.name).toBe(kc!.people?.[0]?.name)
