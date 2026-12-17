@@ -381,7 +381,10 @@ No questions are open.
   holds the call-out's systems is folded into the same retry. Still missing: a warning in the mission check (`missingText`), a count in
   `MissionView.targetsMissing` (nothing more for players), and `prepareMission` / `generateSingle` stop with a
   message for the game master. `tests/leadTarget.test.ts`.
-  **Not yet:** the single mission wizard's choice of kind (`Mission.targetKind` is stored and read, but nothing sets
-  it yet), the order (step 4) and the judges (step 5). Other instructions may still carry the ledger by their own
+  The single mission's wizard and its window choose the kind too (**About**, shown when the type has more than one
+  the enemy can be given; `singleTypes`, `singleKinds`, `singleKind` in `src/shared/single.ts`): it is kept as
+  `Mission.targetKind`, and its target may stand anywhere on the map, as it has no lead's grid. A type none of whose
+  kinds can be given is not offered, and a kind no longer offerable falls back to the type's first.
+  **Not yet:** the order (step 4) and the judges (step 5). Other instructions may still carry the ledger by their own
   default chance; the recipe does not take it off them. Other men of the leader's class carry it too (RW_2 matches
   carriers by class). E2E campaign runs can now stop at a missing target, and pay twice on a miss.

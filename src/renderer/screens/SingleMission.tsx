@@ -7,6 +7,9 @@ import { mapLabel } from '../../shared/maps'
 import { formatGameTime, MAX_GUIDANCE, WEATHER_LABELS, weatherOn } from '../../shared/mission'
 import type { CampaignProfile } from '../../shared/profiles'
 import { generateSingle } from '../../shared/runThrough'
+import type { CampaignAssets } from '../../shared/assets/campaign'
+import { targetKind as kindOfId } from '../../shared/recipes'
+import { singleKind, singleKinds, singleTypes } from '../../shared/single'
 import { nameOf } from '../../shared/world'
 import { HomeBasesPanel } from '../HomeBases'
 import { logoFor } from '../logos'
@@ -51,7 +54,13 @@ function MissionTab({ campaign, profile, onCampaign, onTab }: { campaign: Campai
   const patches = usePatches(campaign.id, world)
   const { busy, note, setNote, run } = useRun()
   const [type, setType] = useState<string>()
+  const [kindChosen, setKindChosen] = useState<string>()
   const [notes, setNotes] = useState<string>()
+  // The enemy's assets, for the types and target kinds it can be given.
+  const [assets, setAssets] = useState<CampaignAssets>()
+  useEffect(() => {
+    void window.rwbm.campaignAssets(campaign.id).then(setAssets)
+  }, [campaign.id])
 
   if (!mission || !ai || !world) return <div className="panel">Loading…</div>
 
@@ -64,14 +73,18 @@ function MissionTab({ campaign, profile, onCampaign, onTab }: { campaign: Campai
   const ready = m.instructions.length > 0 && errors === 0 && brief !== undefined
   const going = world.state.team.find((t) => t.id === m.team) ?? world.state.team[0]
   const people = world.state.person.filter((p) => (m.party ? m.party.includes(p.id) : false))
-  const askedType = type ?? m.missionType ?? ''
+  const types = singleTypes(campaign.profileId, assets)
+  const wantedType = type ?? m.missionType ?? ''
+  const askedType = types.some((t) => t.id === wantedType) ? wantedType : ''
+  const kinds = askedType ? singleKinds(campaign.profileId, askedType, assets) : []
+  const askedKind = askedType ? singleKind(campaign.profileId, askedType, kindChosen ?? m.targetKind, assets) : undefined
   const askedNotes = notes ?? m.guidance
 
   // What is asked for is kept on the mission, so the planner reads it from there.
   const saveAsk = async (): Promise<boolean> => {
-    if (askedType === (m.missionType ?? '') && askedNotes === m.guidance) return true
-    const { missionType: _old, ...rest } = m
-    const saved = await window.rwbm.saveMission(campaign.id, { ...rest, guidance: askedNotes.trim(), ...(askedType ? { missionType: askedType } : {}) })
+    if (askedType === (m.missionType ?? '') && askedKind === m.targetKind && askedNotes === m.guidance) return true
+    const { missionType: _old, targetKind: _oldKind, ...rest } = m
+    const saved = await window.rwbm.saveMission(campaign.id, { ...rest, guidance: askedNotes.trim(), ...(askedType ? { missionType: askedType } : {}), ...(askedKind ? { targetKind: askedKind } : {}) })
     if (!saved.ok) setNote({ ok: false, text: saved.message })
     return saved.ok
   }
@@ -80,6 +93,7 @@ function MissionTab({ campaign, profile, onCampaign, onTab }: { campaign: Campai
     if (!(await saveAsk())) return
     await run((say) => generateSingle(window.rwbm, campaign.id, { briefer: profile.briefer.title, order }, say, again))
     setType(undefined)
+    setKindChosen(undefined)
     setNotes(undefined)
     await reload()
   }
@@ -111,13 +125,25 @@ function MissionTab({ campaign, profile, onCampaign, onTab }: { campaign: Campai
         Type of mission
         <select value={askedType} onChange={(e) => setType(e.target.value)} disabled={busy !== undefined}>
           <option value="">Planner&apos;s choice</option>
-          {guidance.missionTypes.filter((t) => !t.needsFallen).map((t) => (
+          {types.map((t) => (
             <option key={t.id} value={t.id}>
               {t.label}
             </option>
           ))}
         </select>
       </label>
+      {kinds.length > 1 && (
+        <label className="field">
+          About
+          <select value={askedKind} onChange={(e) => setKindChosen(e.target.value)} disabled={busy !== undefined}>
+            {kinds.map((k) => (
+              <option key={k.kind} value={k.kind}>
+                {kindOfId(k.kind)?.label ?? k.kind}
+              </option>
+            ))}
+          </select>
+        </label>
+      )}
       <label className="field">
         Anything else you want in it (optional)
         <textarea rows={3} maxLength={MAX_GUIDANCE} value={askedNotes} onChange={(e) => setNotes(e.target.value)} disabled={busy !== undefined} placeholder="e.g. A quiet one in the hills in the north-west, with a river to cross." />

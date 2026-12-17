@@ -13,7 +13,7 @@ import { getGuidance } from '../src/shared/guidance'
 import { cleanMission, emptyMission, type Mission } from '../src/shared/mission'
 import { getProfile } from '../src/shared/profiles'
 import { generateSingle, type SingleApi } from '../src/shared/runThrough'
-import { membersFrom, setUpSingle, singleSetupProblem } from '../src/shared/single'
+import { membersFrom, setUpSingle, singleKind, singleKinds, singleSetupProblem, singleTypes } from '../src/shared/single'
 import { emptyWorld, type Change } from '../src/shared/world'
 
 const dir = mkdtempSync(join(tmpdir(), 'rwbm-single-'))
@@ -95,21 +95,32 @@ describe('what the single mission wizard collects', () => {
         return { ok: true, ...view() } as MissionResult
       }
     }
-    const campaign = { id: 'RW_TEST_AAA' } as CampaignSummary
+    const campaign = { id: 'RW_TEST_AAA', profileId: 'sog' } as CampaignSummary
     expect(await setUpSingle(api, campaign, { missionType: 'wiretap', notes: ' Somewhere in the hills. ', team: ' RT Python ', members: ['SFC Miller', 'SSG Ortiz'] })).toEqual({ ok: true })
     expect(changes).toEqual([
       { op: 'create', table: 'team', values: { name: 'RT Python', status: 'active' } },
       { op: 'create', table: 'person', values: { name: 'SFC Miller', team: 1, status: 'active' } },
       { op: 'create', table: 'person', values: { name: 'SSG Ortiz', team: 1, status: 'active' } }
     ])
-    expect(mission).toMatchObject({ missionType: 'wiretap', guidance: 'Somewhere in the hills.' })
+    // A type with one target kind takes it.
+    expect(mission).toMatchObject({ missionType: 'wiretap', targetKind: 'phoneLine', guidance: 'Somewhere in the hills.' })
     expect(party).toEqual({ team: 1, people: [1, 2] })
 
     // No names given: the team alone, and no one is put on the mission.
     party = undefined
     expect(await setUpSingle(api, campaign, { missionType: '', notes: '', team: 'RT Adder', members: [] })).toEqual({ ok: true })
     expect(mission).not.toHaveProperty('missionType')
+    expect(mission).not.toHaveProperty('targetKind')
     expect(party).toBeUndefined()
+
+    // A kind chosen is kept; one not of the type falls back to the type's first.
+    await setUpSingle(api, { ...campaign, profileId: 'seal' }, { missionType: 'raid', targetKind: 'namedManAlive', notes: '', team: 'Squad 2', members: [] })
+    expect(mission).toMatchObject({ missionType: 'raid', targetKind: 'namedManAlive' })
+    await setUpSingle(api, { ...campaign, profileId: 'seal' }, { missionType: 'raid', targetKind: 'party', notes: '', team: 'Squad 2', members: [] })
+    expect(mission).toMatchObject({ missionType: 'raid', targetKind: 'site' })
+    // A patrol has no target.
+    await setUpSingle(api, { ...campaign, profileId: 'seal' }, { missionType: 'patrol', targetKind: 'site', notes: '', team: 'Squad 2', members: [] })
+    expect(mission).not.toHaveProperty('targetKind')
     expect(await setUpSingle(api, campaign, { missionType: '', notes: '', team: '', members: [] })).toMatchObject({ ok: false })
   })
 
@@ -138,6 +149,30 @@ describe('what the single mission wizard collects', () => {
     expect(result).toEqual({ ok: true })
     expect(asked).toEqual({ members: ['aaaaaaaaaaaaaaaa', 'bbbbbbbbbbbbbbbb'], teams: 'first' })
     expect(party).toEqual({ team: 1, people: [1, 2] })
+  })
+})
+
+describe('what a single mission may be about', () => {
+  it('offers only types and kinds the enemy can be given, and never the recovery of the fallen', () => {
+    const all = startingCampaignAssets('vc')
+    expect(singleTypes('seal', all).map((t) => t.id)).not.toContain('recover-remains')
+    expect(singleKinds('seal', 'raid', all).map((k) => k.kind)).toContain('namedManAlive')
+    // With the HVT switched off a raid is about a site only, and the kind chosen falls back to it.
+    const noHvt = all.map((f) => ({ ...f, unusedSystems: [...f.unusedSystems, 'hvt'] }))
+    expect(singleKinds('seal', 'raid', noHvt).map((k) => k.kind)).toEqual(['site'])
+    expect(singleKind('seal', 'raid', 'namedManAlive', noHvt)).toBe('site')
+    // A type none of whose kinds can be given is not offered at all.
+    const noBoats = all.map((f) => ({ ...f, unusedSystems: [...f.unusedSystems, 'boatRoute'] }))
+    expect(singleTypes('seal', noBoats).map((t) => t.id)).not.toContain('river-interdiction')
+    expect(singleKind('seal', 'patrol', 'site', all)).toBeUndefined()
+  })
+
+  it('tells the planner what its own target is, and the mission check wants it', () => {
+    const own = { ...emptyMission(1, 'rtbf_tien_giang'), missionType: 'raid', targetKind: 'namedManAlive', guidance: '' }
+    const request = draftMissionRequest({ campaign: { name: 'One', cycle: 1, gameTime: '1968-11-02T04:30', blufor: 'SEAL Teams', enemy: 'VC' }, mission: own, assets: startingCampaignAssets('vc'), state: emptyWorld(), profileId: 'seal', standAlone: true })
+    expect(request.user).toContain('"whatItIsAbout"')
+    expect(request.user).toMatch(/"buildItWith": \[\s*"hvt"\s*\]/)
+    expect(cleanMission(own, 1)).toMatchObject({ targetKind: 'namedManAlive' })
   })
 })
 

@@ -7,7 +7,8 @@ import { getGuidance } from '../../shared/guidance'
 import { isWorldName, mapLabel, MAPS, MAX_CAMPAIGN_MAPS } from '../../shared/maps'
 import { MAP_SETS, type MapSet } from '../../shared/mapSets'
 import { formatGameTime, isGameTime, MAX_GUIDANCE, startingGameTime } from '../../shared/mission'
-import { membersFrom, setUpSingle, singleSetupProblem, type SingleSetup } from '../../shared/single'
+import { membersFrom, setUpSingle, singleKind, singleKinds, singleSetupProblem, singleTypes, type SingleSetup } from '../../shared/single'
+import { kindWords, targetKind as kindOfId } from '../../shared/recipes'
 import type { RosterView } from '../../shared/roster'
 import { getProfile, PROFILES, type ProfileId } from '../../shared/profiles'
 import { AssetEditor, badClassnames } from '../AssetEditor'
@@ -46,6 +47,7 @@ export function CampaignWizard({
   const [maps, setMaps] = useState<string[]>(() => (single ? getProfile('sog').maps.slice(0, 1) : [...getProfile('sog').maps]))
   // The single mission's own step.
   const [missionType, setMissionType] = useState('')
+  const [chosenKind, setChosenKind] = useState('')
   const [notes, setNotes] = useState('')
   const [team, setTeam] = useState('')
   const [membersText, setMembersText] = useState('')
@@ -57,7 +59,12 @@ export function CampaignWizard({
   }, [single])
   const [gameTime, setGameTime] = useState(() => startingGameTime(getProfile('sog').period.start))
   const [timeTouched, setTimeTouched] = useState(false)
-  const setup: SingleSetup = { missionType, notes, team, members: membersFrom(membersText), rosterMembers }
+  // What the mission is about: one of its type's target kinds the enemy can be given (shared/single.ts).
+  // A type the enemy can no longer be given (its assets changed) falls back to the planner's choice.
+  const typeNow = singleTypes(profileId, assets).some((t) => t.id === missionType) ? missionType : ''
+  const kinds = typeNow ? singleKinds(profileId, typeNow, assets) : []
+  const kind = typeNow ? singleKind(profileId, typeNow, chosenKind, assets) : undefined
+  const setup: SingleSetup = { missionType: typeNow, ...(kind ? { targetKind: kind } : {}), notes, team, members: membersFrom(membersText), rosterMembers }
   // Once the user picks maps themselves, changing the BLUFOR profile no longer replaces their choice.
   const [mapsTouched, setMapsTouched] = useState(false)
   const [customMap, setCustomMap] = useState('')
@@ -324,15 +331,27 @@ export function CampaignWizard({
               <h1>The mission</h1>
               <label className="field">
                 Type of mission
-                <select value={missionType} onChange={(e) => setMissionType(e.target.value)}>
+                <select value={typeNow} onChange={(e) => setMissionType(e.target.value)}>
                   <option value="">Planner&apos;s choice</option>
-                  {getGuidance(profileId).missionTypes.filter((t) => !t.needsFallen).map((t) => (
+                  {singleTypes(profileId, assets).map((t) => (
                     <option key={t.id} value={t.id}>
                       {t.label}
                     </option>
                   ))}
                 </select>
               </label>
+              {kinds.length > 1 && (
+                <label className="field">
+                  About
+                  <select value={kind} onChange={(e) => setChosenKind(e.target.value)}>
+                    {kinds.map((k) => (
+                      <option key={k.kind} value={k.kind}>
+                        {kindOfId(k.kind)?.label ?? k.kind}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              )}
               <label className="field">
                 Anything else you want in it (optional)
                 <textarea rows={3} maxLength={MAX_GUIDANCE} value={notes} onChange={(e) => setNotes(e.target.value)} placeholder="e.g. A quiet one in the hills in the north-west, with a river to cross." />
@@ -446,7 +465,8 @@ export function CampaignWizard({
                       <tr>
                         <th>Mission</th>
                         <td>
-                          {getGuidance(profileId).missionTypes.find((t) => t.id === missionType)?.label ?? 'Planner’s choice'}
+                          {getGuidance(profileId).missionTypes.find((t) => t.id === typeNow)?.label ?? 'Planner’s choice'}
+                          {kindWords(kind) ? ` (${kindWords(kind)})` : ''}
                           {notes.trim() ? ` · ${notes.trim()}` : ''}
                         </td>
                       </tr>

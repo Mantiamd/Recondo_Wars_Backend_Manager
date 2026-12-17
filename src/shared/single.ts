@@ -1,6 +1,9 @@
 import type { RwbmApi } from './api'
 import type { CampaignSummary } from './campaign'
+import { getGuidance, type GuidanceChoice } from './guidance'
 import { MAX_GUIDANCE } from './mission'
+import type { ProfileId } from './profiles'
+import { offerableTargets, type MissionTarget } from './recipes'
 
 // A single mission: one mission and its order on one map, with no campaign behind it. It is kept in a file of the
 // same kind as a campaign (CampaignSummary.kind 'single'), so the mission planner, the order writer, the enemy's
@@ -11,6 +14,9 @@ import { MAX_GUIDANCE } from './mission'
 export interface SingleSetup {
   // An id from the profile's mission types, or '' to leave the type to the planner.
   missionType: string
+  // What a type with a recipe is about (docs/MISSION_RECIPES_PROPOSAL.md): a target kind of that type the enemy can be
+  // given. '' takes the first (singleKind).
+  targetKind?: string
   // Anything else the user wants in it, in their own words. It goes to the planner only, never into the order.
   notes: string
   // The team going out, and its people, one name each. The people are optional.
@@ -22,6 +28,27 @@ export interface SingleSetup {
 }
 
 export const MAX_SINGLE_MEMBERS = 12
+
+type Fielded = readonly { unusedSystems: string[] }[]
+
+// The types a single mission may be: never the recovery of the fallen (it has none), and a type with a recipe only
+// while one of its target kinds is one the enemy can be given.
+export function singleTypes(profileId: ProfileId, assets?: Fielded): GuidanceChoice[] {
+  return getGuidance(profileId).missionTypes.filter((t) => !t.needsFallen && (!t.targets || offerableTargets(t, assets).length > 0))
+}
+
+// The target kinds a single mission of a type may be about.
+export function singleKinds(profileId: ProfileId, missionType: string, assets?: Fielded): MissionTarget[] {
+  const type = getGuidance(profileId).missionTypes.find((t) => t.id === missionType)
+  return type ? offerableTargets(type, assets) : []
+}
+
+// The kind a single mission of a type is about: the one chosen while the enemy can be given it, else the first.
+// Undefined for a type with no recipe (a patrol) or none chosen.
+export function singleKind(profileId: ProfileId, missionType: string, chosen: string | undefined, assets?: Fielded): string | undefined {
+  const kinds = singleKinds(profileId, missionType, assets)
+  return kinds.find((k) => k.kind === chosen)?.kind ?? kinds[0]?.kind
+}
 
 // The names typed one to a line, tidied.
 export function membersFrom(text: string): string[] {
@@ -81,8 +108,9 @@ export async function setUpSingle(
 
   const view = await api.mission(campaign.id)
   if (!view) return { ok: false, message: 'That mission was not found.' }
-  const { missionType: _old, ...mission } = view.mission
-  const saved = await api.saveMission(campaign.id, { ...mission, guidance: setup.notes.trim(), ...(setup.missionType ? { missionType: setup.missionType } : {}) })
+  const { missionType: _old, targetKind: _oldKind, ...mission } = view.mission
+  const kind = setup.missionType ? singleKind(campaign.profileId, setup.missionType, setup.targetKind) : undefined
+  const saved = await api.saveMission(campaign.id, { ...mission, guidance: setup.notes.trim(), ...(setup.missionType ? { missionType: setup.missionType } : {}), ...(kind ? { targetKind: kind } : {}) })
   if (!saved.ok) return saved
   if (people.length > 0) {
     const party = await api.setMissionParty(campaign.id, teamId, people)
