@@ -1,5 +1,9 @@
 import { describe, expect, it } from 'vitest'
+import { findOpportunitiesRequest } from '../src/shared/aiWorld'
+import { startingCampaignAssets } from '../src/shared/assets/campaign'
 import { getGuidance } from '../src/shared/guidance'
+import { getProfile } from '../src/shared/profiles'
+import { emptyWorld } from '../src/shared/world'
 import catalog from '../src/shared/missionCatalog.json'
 import type { ProfileId } from '../src/shared/profiles'
 import { JUDGES, NEEDS, recipeSystems, TARGET_KINDS } from '../src/shared/recipes'
@@ -45,6 +49,17 @@ describe('target kinds', () => {
         for (const name of names) expect(words.toLowerCase().includes(name), `${id}: "${words}" names ${name}`).toBe(false)
       }
     }
+  })
+})
+
+describe.each(PROFILES)('the %s staff', (profileId) => {
+  it('are never given a recipe’s systems, settings or judges', () => {
+    const campaign = { name: 'x', cycle: 2, gameTime: '1968-01-26T06:00', blufor: getProfile(profileId).label, enemy: 'NVA / Viet Cong' }
+    const request = findOpportunitiesRequest({ campaign, hours: 24, assets: startingCampaignAssets('nva_vc'), state: emptyWorld(), profileId, guidance: getGuidance(profileId), briefer: getProfile(profileId).briefer, reports: [], items: [], room: 1 })
+    const view = JSON.parse(request.user.slice(request.user.indexOf('{'))) as { missionTypes: Record<string, unknown>[] }
+    expect(view.missionTypes.length).toBeGreaterThan(0)
+    for (const type of view.missionTypes) expect(Object.keys(type).sort(), String(type.id)).toEqual(['id', 'label'])
+    for (const word of ['"systems"', '"judges"', '"settings"', '"documents"']) expect(request.user.includes(word), word).toBe(false)
   })
 })
 

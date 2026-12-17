@@ -347,7 +347,9 @@ export function findOpportunitiesRequest(input: OpportunitiesInput): AiRequest {
   const { state, guidance, briefer } = input
   // Only the types the enemy can be given for (a prisoner snatch needs an HVT or a POW, which the NVA never field),
   // without saying why: the reason is the enemy's side.
-  const missionTypes = missionTypesFor(guidance, input.assets, (input.fallen ?? []).map((f) => f.map)).map(({ needsSystems: _needs, needsFallen: _fallen, ...t }) => t)
+  // Each by its id and name only: a type's recipe (`targets`) names the RW_2 systems that build it, which the staff never
+  // learn (docs/MISSION_RECIPES_PROPOSAL.md).
+  const missionTypes = missionTypesFor(guidance, input.assets, (input.fallen ?? []).map((f) => f.map)).map((t) => ({ id: t.id, label: t.label }))
   const view = {
     campaign: input.campaign,
     briefingOfficer: { title: briefer.fullTitle, gives: briefer.itemPlural, howItWorks: briefer.flow === 'leads' ? 'Offers leads; the team chooses which to take.' : 'Assigns a tasking; the team accepts it or pushes back.' },
