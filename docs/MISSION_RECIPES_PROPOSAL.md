@@ -114,9 +114,10 @@ ambush, for example:
     {
       "kind": "party",
       "systems": ["footPatrol"],
-      "settings": { "repeat": false, "intelChance": 100, "intelItems": ["rw_inv_ledger"], "intelCarriers": "leader" },
+      "settings": { "repeat": false },
+      "documents": { "items": ["rw_inv_ledger"], "on": "leader" },
       "task": "Kill every man of the party",
-      "judge": "partyKilled"
+      "judges": ["partyKilled"]
     }
   ]
 }
@@ -128,8 +129,11 @@ ambush, for example:
 - **`settings` apply to the lead's target instruction only**, laid last: over the author's settings (`systems.json`),
   the campaign plan's settings (`campaignSettings`) and the app's own. The Boat Route's 30-minute repeat, for example,
   is turned off for the target column only; every other boat route keeps it.
-- **`"leader"`** is resolved by the app to the party's first classname, until RW_2 has `leaderIntelItems`
-  (`docs/RW2_LEADER_INTEL_REQUEST.md`).
+- **`documents`** are the bonus papers the target carries: `on: "leader"` puts them on the party's first classname
+  (`intelCarriers` at 100%) until RW_2 has `leaderIntelItems` (`docs/RW2_LEADER_INTEL_REQUEST.md`); `on: "cargo"` puts
+  them in one boat (`cargoItems`).
+- **`judges`** is a list: a target with several (the listening post, the road watch) is complete only when all hold.
+- **`sideTasks`** are player-task systems the lead may add as well; one done completes it too (SOG's area recon).
 - **`needsRegistry`** (a setting key) offers a kind only once RW_2 has that setting. The moving VIP
   (`docs/RW2_MOVING_VIP_REQUEST.md`) then becomes one more kind on the ambush, with nothing else changed.
 
@@ -152,6 +156,7 @@ ambush, for example:
 | SOG | Bright Light | crashSite | Bright Light | `task` [code] |
 | SEAL | POW rescue (new) | prisonersHeld | POW | `task`: every surviving prisoner brought back [decided D; the POW's own rule, code: registry] |
 | both | SR-71 recovery (new) | blackBox | SR-71 | `task`: the black box turned in [decided D; code: registry] |
+| SOG | Find and strike (new; name not settled) | strikeTarget: a bivouac or logistic hide, located and brought under air or artillery | Destroy | `task`: the target destroyed by any means, air, artillery or the team on foot [decided 16 December] |
 | SEAL | Mortar hunt | mortar | Mobile Mortar, POO Site | `task` (hunted) [code] |
 | both | Recovery | fallen | (the game) | `remainsHome` [code] |
 | both | Patrol | none | anything | none [code] |
@@ -163,7 +168,8 @@ reads it and judges it the old way [proposed].
 
 Every system in `playerTasks` (`missionCatalog.json`) [code] must be some type's target, or a side task only. Under
 recipes a side task can still be placed, but never as what a lead is about. Checked against the profiles' forbidden
-systems [code], four were left over. Settled 16 December 2026 [decided D]:
+systems [code], six were left over. Four were found writing this proposal and two more by build step 1's test. Settled
+16 December 2026 [decided D and after]:
 
 | System | Profiles allowed | Now |
 |---|---|---|
@@ -171,6 +177,8 @@ systems [code], four were left over. Settled 16 December 2026 [decided D]:
 | SR-71 | both | New type **SR-71 recovery**, both profiles. Needs `turnIn`, since the black box is handed in at an Intel Turn-In [code: registry] |
 | Photograph | both | SOG's BDA and area recon use it; for SEAL it stays a side task only |
 | Generic | both | Eldest Son only; otherwise a side task |
+| Bright Light | SEAL | **Forbidden in SEAL campaigns** (rule `seal-not-used`): a downed aircrew is MACV-SOG's work |
+| Destroy | SOG | New SOG type, named **Find and strike** here until the user names it: the team locates a bivouac or logistic hide and brings air or artillery onto it; complete when the target is destroyed by any means |
 
 A test fails when a player-task system a profile may use is neither some type's target nor in a new `sideTasksOnly`
 list [proposed].
@@ -305,7 +313,7 @@ Nothing is destroyed at planning time, so redoing or voiding a plan leaves nothi
 4. **The order.** The kind's words, the task words, the rule.
 5. **The judges.** `judges.ts`, `taskingOutcome` through it, `needsTask` from it, the after action report lines.
 6. **The new readings, the strike and the new types.** Kit Carson's `heard`, `hvtEither`, the BDA strike in
-   `advanceWorld`, the informant in the order, POW rescue and SR-71 recovery.
+   `advanceWorld`, the informant in the order, POW rescue, SR-71 recovery and SOG's find and strike.
 7. **Clean-up.** Remove River patrol support; fold the old `RuleHistory` flags into `judge`.
 
 Each step is committed and tested on its own, and the app works after each.
@@ -321,4 +329,14 @@ Each step is committed and tested on its own, and the app works after each.
 - **F. Detection** for the listening post and road watch: only the watched traffic itself (5).
 - **G. The informant of a source meet** is named, described and shown in the order with his photo (4.3).
 
-No questions are open. Next: build step 1.
+- **SEAL and Bright Light:** never used in a SEAL campaign; added to the rule `seal-not-used` (3.4).
+- **SOG and Destroy:** a new SOG type, find and strike, complete when the target is destroyed by any means (3.4).
+
+No questions are open.
+
+## 11. Progress
+
+- **Step 1 built 16 December 2026:** `src/shared/targetKinds.json`, `targets` on every mission type of both profiles
+  (River patrol support has none, as it goes in step 7), `src/shared/recipes.ts` (the types, `NEEDS`, `JUDGES`), and
+  `tests/recipes.test.ts`. The test lists what is still to come (`RETIRING`, `TYPE_TO_COME`, `SIDE_TASKS_ONLY`), so
+  each later step empties those lists. Source meet or extraction is renamed Source meet. Nothing reads a recipe yet.

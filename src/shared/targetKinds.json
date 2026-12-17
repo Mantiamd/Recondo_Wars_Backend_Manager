@@ -1,0 +1,125 @@
+{
+  "note": "Target kinds (docs/MISSION_RECIPES_PROPOSAL.md, the user's decisions of 16 December 2026): what a lead or tasking may be about. Shared by both profiles; each mission type's recipe in guidance/<profile>.json lists the kinds it may be about and what builds and judges them. forStaff is for the briefing officer's staff when they write a lead, forPlayers is shown to the team beside the mission type, orderNever is what the order and the FRAGO must never promise. Write the words to promise no more than RW_2 builds. needs: what must hold on the mission's map before the kind is offered (homeBase: a friendly base, since RW_2 skips the HVT, POW and Bright Light objectives and counts no prisoner without one; turnIn: an Intel Turn-In, which recon photos, a photograph and an SR-71 black box need; trail: a trail near the grid, which a Foot Patrol walks; waterway: water near the grid; wreck: a wreck site or a destroyed enemy site near the grid). grid false: the kind needs no grid of its own.",
+  "kinds": {
+    "site": {
+      "label": "A target to destroy",
+      "forStaff": "One thing at a place that the team is to destroy: a depot, a vehicle park, a gun, a workshop. Never a cache, which is a cache search.",
+      "forPlayers": "A target at a place, to be destroyed",
+      "orderNever": "Never promise what the target holds beyond what the intel says.",
+      "needs": []
+    },
+    "cache": {
+      "label": "A cache",
+      "forStaff": "A hidden store of weapons, ammunition or rice at a suspected place.",
+      "forPlayers": "A suspected cache, to be found and destroyed",
+      "orderNever": "Never give the cache's exact place; the team searches the area for it.",
+      "needs": []
+    },
+    "namedManEither": {
+      "label": "A named man, capture or kill",
+      "forStaff": "One named man staying at a place: a hamlet, a hut, a camp. The team may capture him or kill him. Never a man on the move with a patrol, a convoy or a boat.",
+      "forPlayers": "A named man at a place, to be captured or killed",
+      "orderNever": "Never say he travels with a patrol, a convoy or a boat.",
+      "needs": ["homeBase"]
+    },
+    "namedManAlive": {
+      "label": "A named man, taken alive",
+      "forStaff": "One named man staying at a place: a hamlet, a hut, a camp. The team must bring him back alive. Never a man on the move with a patrol, a convoy or a boat.",
+      "forPlayers": "A named man at a place, to be brought back alive",
+      "orderNever": "Never say he travels with a patrol, a convoy or a boat.",
+      "needs": ["homeBase"]
+    },
+    "party": {
+      "label": "A party on the move",
+      "forStaff": "A small group of enemy soldiers walking a trail. Never a named man with it, and never porters or an escort for someone.",
+      "forPlayers": "An enemy party moving on foot along a trail",
+      "orderNever": "Never say a named man, an officer, a courier or porters travel with the party.",
+      "needs": ["trail"]
+    },
+    "boats": {
+      "label": "Boats on a waterway",
+      "forStaff": "A column of enemy boats that uses a waterway at night.",
+      "forPlayers": "Enemy boats moving on a waterway",
+      "orderNever": "Never say who or what the boats carry beyond what the intel says.",
+      "needs": ["waterway"]
+    },
+    "area": {
+      "label": "An area to reconnoitre",
+      "forStaff": "An area of one to a few squares where the intel suggests enemy activity, for the team to find out what is there.",
+      "forPlayers": "An area to reconnoitre and report on",
+      "orderNever": "Never say what is really in the area; give only what the intel suggests.",
+      "needs": ["turnIn"]
+    },
+    "watchPoint": {
+      "label": "A spot to watch",
+      "forStaff": "A place the enemy passes: a trail junction, a crossing, a canal mouth. The team watches it unseen and reports what passes.",
+      "forPlayers": "A spot to watch unseen and report what passes",
+      "orderNever": "Never say what will pass or when.",
+      "needs": ["turnIn"]
+    },
+    "roadTraffic": {
+      "label": "Traffic on a road",
+      "forStaff": "A road or trail the enemy moves supplies along. The team watches it unseen and reports the traffic.",
+      "forPlayers": "A road or trail to watch unseen and report the traffic",
+      "orderNever": "Never say what traffic will pass or when.",
+      "needs": ["turnIn"]
+    },
+    "anySoldier": {
+      "label": "Any soldier, taken alive",
+      "forStaff": "Enemy soldiers moving or posted in an area, one of whom the team is to take alive. No named man.",
+      "forPlayers": "Enemy soldiers in an area, one to be brought back alive",
+      "orderNever": "Never name the man to be taken or promise what he knows.",
+      "needs": []
+    },
+    "riggedCache": {
+      "label": "A cache to rig",
+      "forStaff": "An enemy ammunition cache at a suspected place, for the team to rig with doctored rounds and leave.",
+      "forPlayers": "A suspected ammunition cache, to be rigged and left",
+      "orderNever": "Never give the cache's exact place.",
+      "needs": []
+    },
+    "informant": {
+      "label": "A source to meet",
+      "forStaff": "A friendly agent waiting at a place, for the team to meet and hear what he knows.",
+      "forPlayers": "A source to meet at a place",
+      "orderNever": "Never promise what he will tell.",
+      "needs": []
+    },
+    "wreck": {
+      "label": "A struck target",
+      "forStaff": "An enemy site struck from the air, for the team to photograph the damage.",
+      "forPlayers": "A struck target, to photograph the damage",
+      "orderNever": "Never say how much was destroyed.",
+      "needs": ["wreck", "turnIn"]
+    },
+    "phoneLine": {
+      "label": "A phone line",
+      "forStaff": "An enemy telephone line along a road or trail, for the team to tap.",
+      "forPlayers": "An enemy telephone line, to be tapped",
+      "orderNever": "Never give the line's exact place.",
+      "needs": []
+    },
+    "crashSite": {
+      "label": "A downed crew",
+      "forStaff": "A friendly aircraft down, its crew to be found and brought back.",
+      "forPlayers": "A downed aircraft, its crew to be brought back",
+      "orderNever": "Never promise the crew is alive.",
+      "needs": ["homeBase"]
+    },
+    "mortar": {
+      "label": "A mortar near the base",
+      "forStaff": "A mortar that shelled the base from somewhere near it.",
+      "forPlayers": "A mortar near the base, to be found and destroyed",
+      "orderNever": "Never give the tube's exact place; give the block of squares only.",
+      "needs": ["homeBase"]
+    },
+    "fallen": {
+      "label": "Our fallen",
+      "forStaff": "Remains of the unit's own men left in the field, to be brought home.",
+      "forPlayers": "Remains of our men, to be brought home",
+      "orderNever": "Never give a grid the team itself did not report.",
+      "needs": [],
+      "grid": false
+    }
+  }
+}

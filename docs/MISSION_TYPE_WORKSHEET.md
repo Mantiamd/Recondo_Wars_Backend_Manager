@@ -44,7 +44,7 @@ first guess, for you to correct. **[gap]** nothing can do it yet.
 - Documents turned in count. They are put on the men to be ambushed.
 
 **What RW_2 offers each profile** [code]:
-- **SEAL** may not use Soil Sample, Tracker or Wiretap.
+- **SEAL** may not use Soil Sample, Tracker or Wiretap, nor Bright Light since 16 December 2026.
 - **MACV-SOG** may not use Camp, Civilian Activity, Civilian Traffic, Civilian Trail Patrol, HVT, Mobile Mortar, Near
   Ambush, Waterway Ambush, Waterway Ambience, Boat Route, POO Site, POW, Kit Carson or Booby Trap Area.
 - **Neither** may use Destroy Comms.

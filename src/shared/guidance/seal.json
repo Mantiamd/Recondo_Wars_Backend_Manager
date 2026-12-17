@@ -67,43 +67,130 @@
   "missionTypes": [
     {
       "id": "ambush",
-      "label": "Ambush"
+      "label": "Ambush",
+      "targets": [
+        {
+          "kind": "party",
+          "systems": ["footPatrol"],
+          "settings": {"repeat": false},
+          "documents": {"items": ["rw_inv_ledger"], "on": "leader"},
+          "task": "Kill every man of the party",
+          "judges": ["partyKilled"]
+        }
+      ]
     },
     {
       "id": "patrol",
       "label": "Patrol, no lead",
-      "noLead": true
+      "noLead": true,
+      "targets": []
     },
     {
       "id": "pow-snatch",
       "label": "Prisoner snatch",
-      "needsSystems": ["footPatrol", "areaPatrol", "logisticsRoute", "hvt"]
+      "needsSystems": ["footPatrol", "areaPatrol", "logisticsRoute", "hvt"],
+      "targets": [
+        {
+          "kind": "anySoldier",
+          "systems": ["footPatrol", "areaPatrol", "logisticsRoute"],
+          "task": "Bring back an enemy soldier alive",
+          "judges": ["prisoners"]
+        },
+        {
+          "kind": "namedManAlive",
+          "systems": ["hvt"],
+          "task": "Capture the named man and bring him back alive",
+          "judges": ["prisoners"]
+        }
+      ]
     },
     {
       "id": "raid",
-      "label": "Raid"
+      "label": "Raid",
+      "targets": [
+        {
+          "kind": "site",
+          "systems": ["destroy"],
+          "task": "Find and destroy the target",
+          "judges": ["task"]
+        },
+        {
+          "kind": "namedManEither",
+          "systems": ["hvt"],
+          "task": "Capture or kill the named man",
+          "judges": ["hvtEither"]
+        },
+        {
+          "kind": "namedManAlive",
+          "systems": ["hvt"],
+          "task": "Capture the named man and bring him back alive",
+          "judges": ["hvtAlive"]
+        }
+      ]
     },
     {
       "id": "area-recon",
-      "label": "Area recon"
+      "label": "Area recon",
+      "targets": [
+        {
+          "kind": "area",
+          "systems": [],
+          "task": "Find out what is in the area and report it",
+          "judges": ["photoConfirmed"]
+        }
+      ]
     },
     {
       "id": "cache-search",
       "label": "Cache search",
-      "needsSystems": ["destroy"]
+      "needsSystems": ["destroy"],
+      "targets": [
+        {
+          "kind": "cache",
+          "systems": ["destroy"],
+          "task": "Find and destroy the cache",
+          "judges": ["task"]
+        }
+      ]
     },
     {
       "id": "eldest-son",
       "label": "Eldest Son (rigged ammunition)",
-      "needsSystems": ["generic"]
+      "needsSystems": ["generic"],
+      "targets": [
+        {
+          "kind": "riggedCache",
+          "systems": ["generic"],
+          "task": "Rig the cache's ammunition and leave it",
+          "judges": ["roundsPlanted"]
+        }
+      ]
     },
     {
       "id": "river-interdiction",
-      "label": "River interdiction"
+      "label": "River interdiction",
+      "targets": [
+        {
+          "kind": "boats",
+          "systems": ["boatRoute"],
+          "settings": {"repeat": false},
+          "documents": {"items": ["rw_inv_ledger"], "on": "cargo"},
+          "task": "Destroy every boat of the column",
+          "judges": ["boatsDestroyed"]
+        }
+      ]
     },
     {
       "id": "source-meet",
-      "label": "Source meet or extraction"
+      "label": "Source meet",
+      "targets": [
+        {
+          "kind": "informant",
+          "systems": ["kitCarson"],
+          "task": "Meet the source and hear what he knows",
+          "judges": ["sourceMet"]
+        }
+      ]
     },
     {
       "id": "river-patrol-support",
@@ -111,18 +198,42 @@
     },
     {
       "id": "listening-post",
-      "label": "Listening post"
+      "label": "Listening post",
+      "targets": [
+        {
+          "kind": "watchPoint",
+          "systems": ["footPatrol", "logisticsRoute", "boatRoute"],
+          "task": "Watch the spot unseen and report what passes",
+          "judges": ["photoConfirmed", "undetected"]
+        }
+      ]
     },
     {
       "id": "counter-mortar",
       "label": "Mortar hunt (call-out)",
       "needsSystems": ["mobileMortar", "poo"],
-      "callOutOnly": true
+      "callOutOnly": true,
+      "targets": [
+        {
+          "kind": "mortar",
+          "systems": ["mobileMortar", "poo"],
+          "task": "",
+          "judges": ["task"]
+        }
+      ]
     },
     {
       "id": "recover-remains",
       "label": "Recovery of the fallen",
-      "needsFallen": true
+      "needsFallen": true,
+      "targets": [
+        {
+          "kind": "fallen",
+          "systems": [],
+          "task": "Bring the remains home",
+          "judges": ["remainsHome"]
+        }
+      ]
     }
   ],
   "callOut": {

@@ -43,46 +43,112 @@
   "missionTypes": [
     {
       "id": "area-recon",
-      "label": "Area recon"
+      "label": "Area recon",
+      "targets": [
+        {
+          "kind": "area",
+          "systems": [],
+          "sideTasks": ["photograph", "soilSample"],
+          "task": "Find out what is in the area and report it",
+          "judges": ["photoConfirmed"]
+        }
+      ]
     },
     {
       "id": "road-watch",
       "label": "Road watch",
-      "needsSystems": ["convoy", "logisticsRoute"]
+      "needsSystems": ["convoy", "logisticsRoute"],
+      "targets": [
+        {
+          "kind": "roadTraffic",
+          "systems": ["convoy", "logisticsRoute"],
+          "task": "Watch the road unseen and report the traffic",
+          "judges": ["photoConfirmed", "undetected"]
+        }
+      ]
     },
     {
       "id": "eldest-son",
       "label": "Eldest Son (rigged ammunition)",
-      "needsSystems": ["generic"]
+      "needsSystems": ["generic"],
+      "targets": [
+        {
+          "kind": "riggedCache",
+          "systems": ["generic"],
+          "task": "Rig the cache's ammunition and leave it",
+          "judges": ["roundsPlanted"]
+        }
+      ]
     },
     {
       "id": "wiretap",
       "label": "Wiretap",
-      "needsSystems": ["wiretap"]
+      "needsSystems": ["wiretap"],
+      "targets": [
+        {
+          "kind": "phoneLine",
+          "systems": ["wiretap"],
+          "task": "Find the enemy telephone line and tap it",
+          "judges": ["task"]
+        }
+      ]
     },
     {
       "id": "patrol",
       "label": "Patrol, no tasking",
-      "noLead": true
+      "noLead": true,
+      "targets": []
     },
     {
       "id": "pow-snatch",
       "label": "Prisoner snatch",
-      "needsSystems": ["footPatrol", "areaPatrol", "logisticsRoute"]
+      "needsSystems": ["footPatrol", "areaPatrol", "logisticsRoute"],
+      "targets": [
+        {
+          "kind": "anySoldier",
+          "systems": ["footPatrol", "areaPatrol", "logisticsRoute"],
+          "task": "Bring back an enemy soldier alive",
+          "judges": ["prisoners"]
+        }
+      ]
     },
     {
       "id": "bda",
-      "label": "Bomb damage assessment"
+      "label": "Bomb damage assessment",
+      "targets": [
+        {
+          "kind": "wreck",
+          "systems": ["photograph"],
+          "task": "Photograph the damage",
+          "judges": ["task"]
+        }
+      ]
     },
     {
       "id": "bright-light",
       "label": "Bright Light (recovery)",
-      "needsSystems": ["brightlight"]
+      "needsSystems": ["brightlight"],
+      "targets": [
+        {
+          "kind": "crashSite",
+          "systems": ["brightlight"],
+          "task": "Find and recover the downed aircrew",
+          "judges": ["task"]
+        }
+      ]
     },
     {
       "id": "recover-remains",
       "label": "Recovery of the fallen",
-      "needsFallen": true
+      "needsFallen": true,
+      "targets": [
+        {
+          "kind": "fallen",
+          "systems": [],
+          "task": "Bring the remains home",
+          "judges": ["remainsHome"]
+        }
+      ]
     }
   ],
   "callOut": {

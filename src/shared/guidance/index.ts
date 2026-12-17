@@ -1,6 +1,7 @@
 import seal from './seal.json'
 import sog from './sog.json'
 import type { ProfileId } from '../profiles'
+import type { MissionTarget } from '../recipes'
 
 // Briefing guidance: the rules for how a profile's briefing officer (NILO or Ops Officer) develops intel and hands
 // out missions. Kept as data, not code, so the rules can be rewritten without touching the app. The same files will
@@ -30,6 +31,9 @@ export interface GuidanceChoice {
   // fallen). missionTypesFor leaves it out unless it is told the maps they lie on, and prepareMission, prepareCallOut
   // and the follow-on types check the map.
   needsFallen?: boolean
+  // A mission type only: its recipe (recipes.ts, docs/MISSION_RECIPES_PROPOSAL.md), the target kinds it may be about
+  // and what builds and judges each. Not read by the app yet (build step 1).
+  targets?: MissionTarget[]
 }
 
 // A call-out (the user's choice of 4 December 2026): an emergency that replaces the team's planned mission. The game
