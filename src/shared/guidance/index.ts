@@ -2,6 +2,7 @@ import seal from './seal.json'
 import sog from './sog.json'
 import type { ProfileId } from '../profiles'
 import { offerableTargets, type MissionTarget } from '../recipes'
+import type { StrikeGuidance } from '../strikes'
 
 // Briefing guidance: the rules for how a profile's briefing officer (NILO or Ops Officer) develops intel and hands
 // out missions. Kept as data, not code, so the rules can be rewritten without touching the app. The same files will
@@ -100,6 +101,9 @@ export interface BriefingGuidance {
   // The order, and the FRAGO sent with a follow-on, which gives only what changed.
   order: OrderFormat & { frago?: OrderFormat }
   callOut?: CallOutGuidance
+  // Strikes from the air the game master may record between missions, and the report the team hears of one
+  // (strikes.ts). Only a profile with a bomb damage assessment to make of them has it.
+  strikes?: StrikeGuidance
   followOn?: FollowOnGuidance
 }
 

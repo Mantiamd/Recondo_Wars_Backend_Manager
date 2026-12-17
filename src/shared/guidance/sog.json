@@ -177,6 +177,13 @@
       ]
     }
   ],
+  "strikes": {
+    "source": "covey",
+    "reliability": "B",
+    "credibility": 2,
+    "subject": "Air strike",
+    "body": "Covey put an air strike in on a suspected enemy position in this square. The damage has not been assessed."
+  },
   "callOut": {
     "about": "A call-out: an emergency that replaces the team's planned mission (the user's choice of 4 December 2026). The game master judges after each finished mission whether one comes, about oneIn missions in all. The team may answer it or say not tonight, and then another unit answers it off screen and the world shows what came of it.",
     "missionType": "bright-light",

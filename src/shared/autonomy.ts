@@ -19,6 +19,7 @@ export const RESPONSIBILITIES = [
   { id: 'enemyLearns', label: 'What the enemy learns', what: 'New beliefs of the enemy about your teams. The enemy commander acts on these.' },
   { id: 'enemyRoutine', label: 'Enemy movement and routine', what: 'Between missions: forces that move, patrol, run down or withdraw.' },
   { id: 'enemyMajor', label: 'Enemy reinforcement and new sites', what: 'Between missions: a force that grows stronger, or a new camp, cache or force.' },
+  { id: 'strikes', label: 'Enemy sites destroyed between missions', what: 'Between missions: an enemy site or force destroyed. In MACV-SOG it is a strike from the air, which the team hears of and may be sent to assess.' },
   { id: 'enemyGoals', label: 'Enemy goals', what: 'The count of an enemy goal moving, between missions or from a mission’s results, or a goal given up.' },
   { id: 'intel', label: 'Intel reports and leads or taskings', what: 'What goes onto the briefing officer’s screens for the team to read.' },
   { id: 'callOuts', label: 'Call-outs', what: 'An emergency that replaces the team’s planned mission: a downed aircrew, a mortar firing on the base.' },
@@ -41,7 +42,10 @@ export const DEFAULT_AUTONOMY: Autonomy = Object.fromEntries(RESPONSIBILITIES.ma
 // Reads stored or typed settings. Anything missing or not understood applies on its own, as it always has.
 export function cleanAutonomy(value: unknown): Autonomy {
   const given = typeof value === 'object' && value !== null ? (value as Record<string, unknown>) : {}
-  return Object.fromEntries(RESPONSIBILITIES.map((r) => [r.id, given[r.id] === 'hold' ? 'hold' : 'auto'])) as Autonomy
+  // Sites destroyed between missions were enemy routine before they had their own heading: a campaign that held that
+  // holds these too until it says otherwise.
+  const said = (id: string) => (id === 'strikes' && !(id in given) ? given.enemyRoutine : given[id])
+  return Object.fromEntries(RESPONSIBILITIES.map((r) => [r.id, said(r.id) === 'hold' ? 'hold' : 'auto'])) as Autonomy
 }
 
 export const responsibilityLabel = (id: ResponsibilityId): string => RESPONSIBILITIES.find((r) => r.id === id)!.label
@@ -62,6 +66,10 @@ export function responsibilityOf(proposal: Pick<Proposal, 'job' | 'change'>, sta
   if (job === 'writeBackstory') return 'characters'
   if (job === 'setupCampaign') return 'setup'
   if (job === 'advanceWorld') {
+    if (change.op === 'update' && change.table === 'entity' && change.values.status === 'destroyed') {
+      const entity = find(state, 'entity', change.id)
+      if (entity?.values.side === 'opfor' && entity.values.status !== 'destroyed') return 'strikes'
+    }
     if (change.op === 'create') return change.table === 'entity' ? 'enemyMajor' : 'enemyRoutine'
     if (change.op === 'update' && change.table === 'entity' && typeof change.values.strength === 'string') {
       const bands = STRENGTHS as readonly string[]

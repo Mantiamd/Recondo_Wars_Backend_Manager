@@ -18,6 +18,7 @@ import { remainsView, type FallenSaid, type RemainsTruth } from './remains'
 import { mapLabel } from './maps'
 import { offerableTargets, targetKind } from './recipes'
 import type { gmPlanView, staffPlanView } from './campaignPlan'
+import { onlyOnAStrike } from './strikes'
 
 // The sources the briefing officer's staff may cite. A sensor's reports are filed by the app from what it picked up
 // (sensors.ts), never written by the staff.
@@ -280,6 +281,8 @@ export interface OpportunitiesInput extends WorldInput {
   // the grid the team gave. And the maps where the enemy now uses them for propaganda, which the staff hear of.
   fallen?: FallenSaid[]
   propaganda?: string[]
+  // False while nothing has been struck (strikes.ts anyStruck): a bomb damage assessment is not offered then.
+  struck?: boolean
 }
 
 // The unit's fallen as the staff and the order may have them: the team's word, and the enemy's propaganda (no grid).
@@ -353,7 +356,7 @@ export function findOpportunitiesRequest(input: OpportunitiesInput): AiRequest {
   // Each by its id and name only: a type's recipe (`targets`) names the RW_2 systems that build it, which the staff never
   // learn (docs/MISSION_RECIPES_PROPOSAL.md).
   // A type's target kinds come with the staff's words for each (forStaff), only those the enemy can be given now.
-  const missionTypes = missionTypesFor(guidance, input.assets, (input.fallen ?? []).map((f) => f.map)).map((t) => ({
+  const missionTypes = missionTypesFor(guidance, input.assets, (input.fallen ?? []).map((f) => f.map)).filter((t) => input.struck !== false || !onlyOnAStrike(t)).map((t) => ({
     id: t.id,
     label: t.label,
     ...(t.targets ? { targetKinds: offerableTargets(t, input.assets).map((k) => ({ kind: k.kind, about: targetKind(k.kind)?.forStaff ?? k.kind })) } : {})

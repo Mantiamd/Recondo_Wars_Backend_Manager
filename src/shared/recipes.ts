@@ -13,7 +13,7 @@ import { systemFor } from './rw2/registry'
 
 // What must hold on the mission's map before a kind is offered (targetKinds.json's note says why each one). A Home
 // Base and an Intel Turn-In are always assumed (the user, 16 December 2026), so `homeBase` and `turnIn` never hold a
-// kind back; `wreck` is checked from step 6, with the strike the game master records.
+// kind back; `wreck` is a struck site within STRIKE_REACH (strikes.ts), with the strike the game master records.
 export const NEEDS = ['homeBase', 'turnIn', 'trail', 'waterway', 'wreck'] as const
 export type Need = (typeof NEEDS)[number]
 
@@ -116,6 +116,8 @@ export const kindNeedsGrid = (kind: string): boolean => targetKind(kind)?.grid !
 export interface KindLookups {
   trail: (grid: string) => boolean | undefined
   waterway: (grid: string) => boolean | undefined
+  // A struck site near the grid (strikes.ts wreckNear), for a bomb damage assessment.
+  wreck?: (grid: string) => boolean | undefined
 }
 
 // Why a lead of this kind at this grid could never be built, or undefined. The grid itself is checked by the briefing
@@ -126,6 +128,7 @@ export function kindMapProblem(kind: string, grid: string | undefined, lookups: 
   if (!grid) return kindNeedsGrid(kind) ? `${k.label} needs a grid.` : undefined
   if (k.needs.includes('trail') && lookups.trail(grid) === false) return `${k.label} needs a trail near its grid, and none is within ${KIND_REACH} m.`
   if (k.needs.includes('waterway') && lookups.waterway(grid) === false) return `${k.label} needs water near its grid that boats can reach from the map's edge, and none is within ${KIND_REACH} m.`
+  if (k.needs.includes('wreck') && lookups.wreck?.(grid) === false) return `${k.label} needs a site struck from the air within 300 m of its grid, and none was struck there.`
   return undefined
 }
 

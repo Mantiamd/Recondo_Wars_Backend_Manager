@@ -42,7 +42,7 @@ import { CALL_OUT_TEST_KEY, callOutRequest, readCallOut, toCallOut } from '../sh
 import { markHunted } from '../shared/tasks'
 import { propagandaMaps } from '../shared/remains'
 import { baseZones } from '../shared/homeBases'
-import { nameOf, scopeToTheater, theaterOfMap, type Change, type WorldState } from '../shared/world'
+import { find, nameOf, scopeToTheater, theaterOfMap, type Change, type WorldState } from '../shared/world'
 import { cleanAutonomy, isHeld, type Autonomy } from '../shared/autonomy'
 import { ideaTexts } from '../shared/ideas'
 import { placesForAi } from '../shared/terrainNames'
@@ -60,6 +60,7 @@ import { BriefingStore } from './storage/briefingStore'
 import type { MapStore } from './storage/mapStore'
 import type { CampaignStore } from './storage/campaignStore'
 import type { WorldStore } from './storage/worldStore'
+import { anyStruck, isStrike, onlyOnAStrike, strikeLimits, strikeReport, wreckNear } from '../shared/strikes'
 
 // The AI orchestrator. It builds what the model is given, calls it, keeps the whole exchange, checks every change
 // the model proposes and holds it for the user's decision. An approved change goes through the change service
@@ -192,7 +193,8 @@ export class AiService {
   // What the map shows near a lead's grid, for its target kind's needs (recipes.ts): a trail of the kinds a Foot Patrol
   // walks by default, and water a Boat Route can reach from the map's edge. Undefined (never refusing) when the map is
   // not in the library.
-  private kindLookups(mapName: string): KindLookups {
+  private kindLookups(mapName: string, campaignId?: string): KindLookups {
+    const state = campaignId ? this.world.state(campaignId) : undefined
     const known = () => this.mapTools.terrain(mapName) !== undefined
     const at = (grid: string) => gridToPoint(grid)
     const routeTypes = systemFor('instruction', 'footPatrol')?.settings.find((s) => s.key === 'routeTypes')?.default
@@ -209,7 +211,9 @@ export class AiService {
         const out = this.mapTools.edgeWater(mapName, p)
         const start = out?.path[0]
         return start !== undefined && Math.hypot(start[0] - p[0], start[1] - p[1]) <= KIND_REACH
-      }
+      },
+      // A struck site within reach of a bomb damage assessment's grid (strikes.ts).
+      wreck: (grid) => (state ? wreckNear(state, mapName, grid) : undefined)
     }
   }
 
@@ -446,7 +450,9 @@ export class AiService {
       if (!advance.ok) return fail(`The enemy's turn was decided, but the world could not be advanced: ${advance.message}`)
 
       const data = this.world.data(campaignId, now)!
-      const checked = advance.value.changes.map((proposed) => checkProposal(proposed, data, campaign, mapName, [], hours))
+      // A strike from the air (strikes.ts): one a turn, never on a night's turn or a site a mission in play is built on.
+      const inPlay = new Set(this.missions.operations(campaignId).filter((o) => o.mission.status !== 'closed').flatMap((o) => o.mission.instructions.flatMap((i) => (i.entity === null ? [] : [i.entity]))))
+      const checked = strikeLimits(campaign.profileId, advance.value.changes.map((proposed) => checkProposal(proposed, data, campaign, mapName, [], hours)), data.state, { night: night !== undefined, inPlay })
       this.propose(campaign, advance.runId, 'advanceWorld', checked, now)
       this.campaigns.withDb(campaignId, (db) =>
         db.prepare('INSERT INTO setting (key, value) VALUES (?, ?) ON CONFLICT (key) DO UPDATE SET value = excluded.value').run(advancedKey, campaign.gameTime)
@@ -511,7 +517,7 @@ export class AiService {
       const planView = this.missions.plan(campaignId)
       const staffPlan = staffPlanView(planView?.progress, (t) => choiceLabel(guidance.missionTypes, t))
       const input = this.worldInput(campaign, 0, now)
-      const request = findOpportunitiesRequest({ ...input, ...(input.remains ? { fallen: input.remains.said, propaganda: propagandaMaps(input.remains.truth) } : {}), ...(staffPlan ? { staffPlan } : {}), guidance, briefer, reports: have.reports, items: have.missions.filter((m) => forTeam(m, team)), room, nothingToWorkTo, wantChoice, leadCycle, unfinished, team: team === undefined ? undefined : nameOfTeam(team), otherTeams, recent: this.missions.recentFor(campaignId), ...(campaign.maps.length > 1 ? { maps: campaign.maps, nextMissionMap: mapName } : {}) })
+      const request = findOpportunitiesRequest({ ...input, ...(input.remains ? { fallen: input.remains.said, propaganda: propagandaMaps(input.remains.truth) } : {}), ...(staffPlan ? { staffPlan } : {}), guidance, briefer, reports: have.reports, items: have.missions.filter((m) => forTeam(m, team)), struck: anyStruck(this.world.state(campaignId, now)!), room, nothingToWorkTo, wantChoice, leadCycle, unfinished, team: team === undefined ? undefined : nameOfTeam(team), otherTeams, recent: this.missions.recentFor(campaignId), ...(campaign.maps.length > 1 ? { maps: campaign.maps, nextMissionMap: mapName } : {}) })
       const summaryOf = (v: OpportunitiesReply) => `${v.reports.length} reports and ${v.items.length} ${briefer.itemPlural} proposed.`
       let asked = await this.ask(campaign, request, readOpportunities, summaryOf, now)
       if (!asked.ok) return fail(asked.message)
@@ -528,7 +534,7 @@ export class AiService {
         const kind = kindFrom(type.targets, offer, i.targetKind)
         if (!kind || !offer.some((k) => k.kind === kind)) return { problem: `A ${type.label} lead can be about only: ${offer.map((k) => targetKind(k.kind)?.label ?? k.kind).join('; ')}.` }
         const item = toItem(i, mapName, campaign.maps)
-        const problem = kindMapProblem(kind, item.grid, this.kindLookups(item.map ?? mapName))
+        const problem = kindMapProblem(kind, item.grid, this.kindLookups(item.map ?? mapName, campaignId))
         return { targetKind: kind, ...(problem ? { problem } : {}) }
       }
       const offeredHere = (v: OpportunitiesReply) => v.items.filter((i) => !replacedItem(i, theirs, leadCycle) && !kindFor(i).problem).slice(0, room).filter((i) => toItem(i, mapName, campaign.maps).map === undefined || toItem(i, mapName, campaign.maps).map === mapName).length
@@ -676,7 +682,8 @@ export class AiService {
     const due = this.missions.followOnDue(campaignId)
     if (!guidance.followOn || !due) return this.done(campaignId)
     const fallen = this.missions.fallenFor(campaignId, [due.mission.map], now).said
-    const offered = missionTypesFor(guidance, this.campaigns.assets(campaignId), fallen.map((f) => f.map))
+    const struck = anyStruck(this.world.state(campaignId, now)!)
+    const offered = missionTypesFor(guidance, this.campaigns.assets(campaignId), fallen.map((f) => f.map)).filter((t) => struck || !onlyOnAStrike(t))
     if (offered.length === 0) {
       this.missions.markFollowOnAsked(campaignId, now)
       return this.done(campaignId)
@@ -727,7 +734,7 @@ export class AiService {
         const checked = this.missions.giveFollowOn(campaignId, candidate, now, true)
         if (!checked.ok) return checked.message
         if (candidate.targetKind && !targetsOf(candidate.missionType).some((k) => k.kind === candidate.targetKind)) return 'That target kind cannot be given for that type of mission now.'
-        const kind = candidate.targetKind && !asPlanned ? kindMapProblem(candidate.targetKind, candidate.grid || undefined, this.kindLookups(mission.map)) : undefined
+        const kind = candidate.targetKind && !asPlanned ? kindMapProblem(candidate.targetKind, candidate.grid || undefined, this.kindLookups(mission.map, campaignId)) : undefined
         if (kind) return kind
         return far !== undefined && far > guidance.followOn!.withinKm * 1000 ? `It is ${(far / 1000).toFixed(1)} km from the team's nearest task, more than the ${guidance.followOn!.withinKm} km a team in the field can be sent.` : undefined
       }
@@ -1458,9 +1465,18 @@ export class AiService {
       if (isWorldChange(change)) {
         // A player's report is written as the player's; everything else here was proposed by the AI.
         const actor = proposal.job === PLAYER_REPORT ? 'player' : 'llm'
+        // A strike from the air is heard of by the team, from the report the app files once it is applied.
+        const before = this.world.state(campaignId, now)
+        const campaign = this.campaigns.get(campaignId)!
+        const struck = before && isStrike(campaign.profileId, proposal.job, change, before) ? find(before, 'entity', (change as { id: number }).id) : undefined
         const applied = this.world.apply(campaignId, resolveAreaName(change, this.world.state(campaignId, now)!), { actor, reason: proposal.reason.slice(0, 500) }, now)
         if (!applied.ok) return fail(`The world has changed since this was proposed: ${applied.message}`)
         eventId = applied.event.id
+        const report = struck ? strikeReport(campaign.profileId, struck) : undefined
+        if (report) {
+          const checked = prepareReport(report, campaign, now, this.clock(campaignId, campaign))
+          if (!('problem' in checked)) this.briefing.addReport(campaignId, checked.value)
+        }
       } else {
         // A report or a lead goes onto the briefing officer's screens, through the same checks as one typed in.
         const campaign = this.campaigns.get(campaignId)!

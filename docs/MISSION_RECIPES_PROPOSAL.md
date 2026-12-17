@@ -1,6 +1,6 @@
 # Proposal: mission recipes
 
-Being built: steps 1 to 5 of 7 (section 11). From the mission type worksheet (`docs/MISSION_TYPE_WORKSHEET.md`, the user's decisions of 16 December
+Being built: steps 1 to 6 of 7 (section 11). From the mission type worksheet (`docs/MISSION_TYPE_WORKSHEET.md`, the user's decisions of 16 December
 2026). It says how the app would hold those decisions as data and check them, so that a lead, a plan and an order can
 no longer promise what the game cannot build or judge.
 
@@ -446,4 +446,19 @@ No questions are open.
   is destroyed by any cause, its `Killed` handler, fn_dsSpawn.sqf, so air, artillery or the team on foot all count).
   Rules `target-acquisition-planner` / `-toc`, `pow-rescue-planner` / `-toc`, `sr71-recovery-toc` (rare). Its order is
   never to promise air or artillery. `TYPE_TO_COME` is empty. Tests in `tests/judges.test.ts`.
-  **Not yet:** the strike and the `wreck` need (part 2).
+- **Step 6, part 2, the strike: built (16 December 2026).** `src/shared/strikes.ts`. In a full world turn the game
+  master may propose an enemy site or force destroyed (rule `sog-air-strikes`); in a campaign whose profile has
+  `strikes` in its guidance (MACV-SOG only, since only it has BDA) that is a strike (`isStrike`): at most one a turn,
+  never on a night's turn, never on a site a mission not yet closed is built on (`strikeLimits` in
+  `AiService.advanceWorld`; a second is refused, not applied). Every enemy site or force destroyed in a world turn has a
+  responsibility of its own, **Enemy sites destroyed between missions** (`autonomy.ts`), so the game master may hold
+  them; a campaign that held enemy routine holds these too until it says otherwise (`cleanAutonomy`). When one
+  is applied (`AiService.decide`, also through `settle`), the app files the report the team hears (`strikeReport`, the
+  words and grade in `guidance/sog.json` `strikes`: a Covey report, B-2, "Air strike", the site's grid, which players
+  get as its square, and never what was struck), so the staff can offer a BDA on it. A BDA lead (kind `wreck`) is set
+  aside unless a struck site (a wreck site, or an enemy record destroyed) lies within 300 m of its grid on its map
+  (`wreckNear`, `KindLookups.wreck`), and the staff are told why; while nothing has been struck the staff and the
+  follow-on are not offered BDA at all (`anyStruck`, `onlyOnAStrike`). Leads made by hand and plan steps are not
+  checked. The Photograph goes on the wreck as before (`wreckageFor`); a site never in a mission leaves burned ground
+  and a crater, the crater its target, and its wreck reads `how: 'unknown'`. In a SEAL campaign a site destroyed between missions is applied as before, with no report.
+  `tests/strikes.test.ts`.

@@ -633,6 +633,12 @@
       "text": "A cache search lead or tasking sends the team to find an enemy weapons or munitions cache and destroy it, usually in a sweep of the area the intel points to. Its order says to find and destroy the cache, bring back what can be carried as intelligence, and report what was there."
     },
     {
+      "id": "sog-air-strikes",
+      "scope": "sog",
+      "role": "gameMaster",
+      "text": "Between missions, in a full world turn, you may strike one enemy site or force from the air where the war would: a bivouac, a truck park, a supply point or a gun position that the Americans have reason to know of. Propose it destroyed, with a reason that begins \"Struck from the air\" and says why it was struck. At most one strike a turn, never on the night after a team's day, and never on a site a mission still in play is built on. A strike is how a site comes to be destroyed between missions; the team hears of it from a Covey report and may be sent to assess the damage."
+    },
+    {
       "id": "target-acquisition-planner",
       "scope": "sog",
       "role": "gameMaster",
