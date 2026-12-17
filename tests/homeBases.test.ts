@@ -183,6 +183,15 @@ describe('Home Base rows in a mission’s export', () => {
     expect(check.unexpected).toEqual([])
   })
 
+  it('nor is an Intel Turn-In of their own, which reports a row of its own when not attached to a base', () => {
+    const doc = readExport(
+      `[["header",[["type","export"],["campaignId","RW_Test"],["map","${MAP}"],["cycle",3],["formatVersion",1]]],["results",[["camp_3_1",[["type","camp"],["status","pending"]]],["HUB_IT_Table",[["type","intelTurnIn"],["grid","04890029"],["itemsTotal",0],["turnIns",[]]]]]]]`
+    ).doc!
+    const check = checkExport(doc, { campaignId: 'RW_Test', map: MAP, cycle: 3, instructionIds: ['camp_3_1'] })
+    expect(check.unexpected).toEqual([])
+    expect(check.issues).toEqual([])
+  })
+
   it('still bring what was turned in at the base to the after action report', () => {
     const doc = readExport(
       `[["header",[["type","export"],["campaignId","X"],["map","${MAP}"],["cycle",1],["formatVersion",1]]],["results",[["FOB_Main",[["type","homeBase"],["grid","04890029"],["hasIntelTurnIn",true],["itemsTotal",2],["turnIns",[[["player","Miller"],["group","Alpha"],["items",[["rw_document",2]]],["photographs",[]]]]]]]]]]`

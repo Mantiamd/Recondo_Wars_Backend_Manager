@@ -92,6 +92,9 @@ export interface ExportCheck {
   unexpected: string[]
 }
 
+// The rows of modules the players place in Eden themselves, never in an import.
+const PLAYERS_OWN = new Set(['homeBase', 'intelTurnIn'])
+
 export function checkExport(doc: ExportDocument, expect: ExportExpectations): ExportCheck {
   const issues: Issue[] = []
   const { header } = doc
@@ -111,8 +114,9 @@ export function checkExport(doc: ExportDocument, expect: ExportExpectations): Ex
   const matched: string[] = []
   const unexpected: string[] = []
   for (const [id, fields] of doc.results) {
-    // The players' own Home Base modules (placed in the editor, never sent by the app) report on every export.
-    if (!known.has(id) && fields.get('type') === 'homeBase') continue
+    // The players' own Home Base modules and Intel Turn-Ins (placed in the editor, never sent by the app) report on
+    // every export. A turn-in not attached to a base has a row of its own (RW_fnc_itReport).
+    if (!known.has(id) && PLAYERS_OWN.has(String(fields.get('type')))) continue
     if (fixed.has(id) || known.has(id)) matched.push(id)
     else unexpected.push(id)
   }
