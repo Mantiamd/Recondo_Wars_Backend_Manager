@@ -128,6 +128,17 @@ describe('end-to-end harness', () => {
     expect(writeDirectives([['destroy', 'camp_1_1']])).toBe('[["destroy", "camp_1_1"]]')
   })
 
+  it('scripts the lead’s target first, and completes an HVT only when it is the target', () => {
+    const ins = [
+      { id: 'footPatrol_1_1', type: 'footPatrol' },
+      { id: 'footPatrol_1_2', type: 'footPatrol', leadTarget: true },
+      { id: 'hvt_1_1', type: 'hvt' }
+    ]
+    expect(directivesFor(ins, false)).toEqual([['kill', 'footPatrol_1_2']])
+    expect(directivesFor(ins, true)).toEqual([['kill', 'footPatrol_1_2']])
+    expect(directivesFor([{ ...ins[0]! }, { id: 'hvt_1_1', type: 'hvt', leadTarget: true }], true)).toEqual([['complete', 'hvt_1_1'], ['kill', 'footPatrol_1_1']])
+  })
+
   it('reads an export the way RW_2 writes it: one str line, doubled quotes, nested arrays, negatives, booleans', () => {
     const line =
       '[["header",[["type","export"],["campaignId","RW_E2E_1"],["map","rtbf_tien_giang"],["cycle",3],["formatVersion",1]]],["results",[' +

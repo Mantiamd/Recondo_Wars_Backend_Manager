@@ -305,6 +305,8 @@ interface PlannedInstruction {
   scenery?: boolean
   // Settings carried from an earlier day, e.g. status destroyed.
   status?: string
+  // The lead's target (MissionInstruction.leadTarget, mission recipes): scripted first, so the recipe can be judged.
+  leadTarget?: boolean
 }
 
 // What the harness makes happen on a day of a mission:
@@ -313,9 +315,12 @@ interface PlannedInstruction {
 // - the last day: every task that can be scripted done, so the tasking can be judged complete and the results
 //   leave wreck sites behind, and one group killed.
 export function directivesFor(instructions: PlannedInstruction[], lastDay: boolean): Directive[] {
-  const live = instructions.filter((i) => !i.scenery && i.status !== 'destroyed')
+  // The lead's target first in each list, so a day that scripts only one of a kind scripts the target.
+  const live = instructions.filter((i) => !i.scenery && i.status !== 'destroyed').sort((a, b) => Number(Boolean(b.leadTarget)) - Number(Boolean(a.leadTarget)))
   const destroyable = live.filter((i) => (DESTROYABLE as readonly string[]).includes(i.type) && isObjective(i.type))
-  const completable = live.filter((i) => (COMPLETABLE as readonly string[]).includes(i.type))
+  // An HVT is completed (captured and brought back) only when it is the lead's target: RW_2's runner takes "complete"
+  // on one (complete3_ded1, 7 December 2026).
+  const completable = live.filter((i) => (COMPLETABLE as readonly string[]).includes(i.type) || (i.type === 'hvt' && i.leadTarget))
   const killable = live.filter((i) => (KILLABLE as readonly string[]).includes(i.type))
   if (!lastDay) {
     const out: Directive[] = []
@@ -416,6 +421,9 @@ export function simulateGame(importText: string, directives: Directive[], runId:
           ...((KILLABLE as readonly string[]).includes(ins.type) ? [['groupSize', GROUP_SIZE] as [string, SqfValue]] : [])
         ]
     if (ins.type === 'wiretap' && verb === 'complete') fields.push(['tapped', true])
+    // As RW_2's runner completes them (complete3_ded1, 7 December 2026): the man brought back alive.
+    if (ins.type === 'hvt') fields.push(['hvtState', verb === 'complete' ? 'extracted' : 'held'])
+    if (ins.type === 'brightlight') fields.push(['pilotState', verb === 'complete' ? 'extracted' : 'down'])
     if (verb) {
       t(`RWT DIRECTIVE OK ${verb} ${ins.id} : simulated`)
       dirOut.push({ verb, id: ins.id, ok: true, detail: 'simulated' })

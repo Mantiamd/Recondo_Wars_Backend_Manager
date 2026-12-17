@@ -34,7 +34,9 @@ import { gradeRank, intelBehind, isLiveItem, isStale, onMap } from '../../shared
 import { getProfile, type ProfileId } from '../../shared/profiles'
 import { emplacedCount, firstCycleOf, ronSaveCount, startingGameTime, type Mission } from '../../shared/mission'
 import { buildWorld, closeCycle, generateSingle, prepareMission, remainOvernight, type RunResult, type Words } from '../../shared/runThrough'
-import { setUpSingle } from '../../shared/single'
+import { setUpSingle, singleKinds } from '../../shared/single'
+import { OWN_TARGET, pointsOf } from '../../shared/leadTarget'
+import { TARGET_KINDS } from '../../shared/recipes'
 import { readImport, validateImport } from '../../shared/rw2/importDocument'
 import { checkExport, readExport } from '../../shared/rw2/exportDocument'
 import { FIXED_RESULT_IDS } from '../../shared/rw2/contract'
@@ -136,6 +138,9 @@ interface Options {
   time?: string
   loadInterval?: number
   single?: string
+  kind?: string
+  followOn?: { missionType: string; targetKind: string }
+  startDate?: string
   // --single: the team going out and its people (comma-separated); a test team when not given.
   team?: string
   members?: string[]
@@ -214,6 +219,15 @@ function options(argv: string[]): Options {
     // --single <mission type>: plan that many single missions of the type (--missions, default 2) with no game, and
     // check each holds a system the type needs (its needsSystems in guidance/<profile>.json).
     single: arg('single'),
+    // --kind <target kind | all>: with --single, the kind each mission is about (mission recipes); all plans --missions
+    // of each kind the type may be about. Without it, the type's first kind.
+    kind: arg('kind'),
+    // --follow-on <type>/<kind> (or <type>:<kind>, which Electron refuses with exit 127 before the driver starts): during mission 1's first night out, the game master gives the team a follow-on of that
+    // type and kind (as by hand, missions:followOn) when the staff gave none, 600 m east of its first task; the next day
+    // is drafted again and the FRAGO written. Tests a follow-on whose target is no player task (an ambush party).
+    followOn: /^[a-z0-9-]+[:/][A-Za-z0-9]+$/.test(arg('follow-on') ?? '') ? { missionType: arg('follow-on')!.split(/[:/]/)[0]!, targetKind: arg('follow-on')!.split(/[:/]/)[1]! } : undefined,
+    // --start-date YYYY-MM-DD: the game's first day instead of the profile's (SR-71 recovery needs 1968 or later).
+    startDate: /^\d{4}-\d{2}-\d{2}$/.test(arg('start-date') ?? '') ? arg('start-date') : undefined,
     team: arg('team'),
     members: arg('members')?.split(',').map((m) => m.trim()).filter(Boolean),
     // npm on Windows passes a name with spaces as ^E2E^ SINGLE^ ...: the carets are dropped.
@@ -549,19 +563,25 @@ async function main(): Promise<number> {
     const words: Words = { briefer: profile.briefer.title, order: guidance.order.document }
     let failed = 0
     let planned = 0
-    for (let n = 1; n <= opt.missions; n++) {
+    // Mission recipes: the kinds to plan. --kind all takes each kind the type may be about; one named is checked.
+    const offered = singleKinds(opt.profile, type)
+    if (opt.kind && opt.kind !== 'all' && !offered.some((k) => k.kind === opt.kind)) return stop(`"${opt.kind}" is not a kind a single ${type} may be about: ${offered.map((k) => k.kind).join(', ') || 'none'}.`)
+    const kinds: (string | undefined)[] = opt.kind === 'all' && offered.length > 0 ? offered.map((k) => k.kind) : [opt.kind && opt.kind !== 'all' ? opt.kind : offered[0]?.kind]
+    const plan = kinds.flatMap((kind) => Array.from({ length: opt.missions }, () => kind))
+    for (let n = 1; n <= plan.length; n++) {
+      const wantKind = plan[n - 1]
       if (report.totalCost >= opt.cap) {
         log(`The cap ($${opt.cap}) is reached; stopping after ${n - 1} mission(s).`)
         break
       }
       const map = opt.missionMaps[(n - 1) % opt.missionMaps.length]!
-      const created = await api.createCampaign({ name: `E2E SINGLE ${runId} ${n}`, profileId: opt.profile, aggressorId: opt.aggressor, maps: [map], assets: startingCampaignAssets(opt.aggressor), gameTime: startingGameTime(profile.period.start), kind: 'single' })
+      const created = await api.createCampaign({ name: `E2E SINGLE ${runId} ${n}`, profileId: opt.profile, aggressorId: opt.aggressor, maps: [map], assets: startingCampaignAssets(opt.aggressor), gameTime: startingGameTime(opt.startDate ?? profile.period.start), kind: 'single' })
       if (!created.ok) return stop(`Single mission ${n} could not be created: ${created.message}`)
       id = created.campaign.id
-      const set = await setUpSingle(api, created.campaign, { missionType: type, notes: '', team: opt.team || 'RT Test', members: opt.members ?? ['Test One', 'Test Two'] })
+      const set = await setUpSingle(api, created.campaign, { missionType: type, notes: '', team: opt.team || 'RT Test', members: opt.members ?? ['Test One', 'Test Two'], ...(wantKind ? { targetKind: wantKind } : {}) })
       if (!set.ok) return stop(`Single mission ${n} could not be set up: ${set.message}`)
       await api.enterCampaign(id, 'dev')
-      log(`AI: single mission ${n} of ${opt.missions}, ${choice.label}, on ${map}`)
+      log(`AI: single mission ${n} of ${plan.length}, ${choice.label}${wantKind ? ` about ${wantKind}` : ''}, on ${map}`)
       const r = await generateSingle(api, id, words, (line) => log(`  ${line}`))
       report.totalCost = Math.round((report.totalCost + r.cost) * 100) / 100
       log(`  -> ${r.ok ? 'ok' : 'FAILED'}: ${r.message} ($${r.cost.toFixed(2)}, total $${report.totalCost.toFixed(2)})`)
@@ -576,6 +596,27 @@ async function main(): Promise<number> {
       const what = `Single mission ${n} on ${map} ("${mission.title}"): ${r.ok ? '' : `planning failed (${r.message}); `}${has ? 'has' : 'LACKS'} ${needs.join(' or ') || 'nothing needed'}. Systems: ${counts || 'none'}.`
       report.setup.push({ level, what })
       log(`  ${icon[level]} ${what}`)
+      // Mission recipes: the plan holds the target (marked leadTarget OWN_TARGET, of one of the kind's systems), the
+      // mission check finds nothing missing, and the order names no exact grid of it (a single mission's target has
+      // no lead square, so it is named by the kind's words). Judging needs a game and a close: the campaign runs do it.
+      if (wantKind) {
+        const recipe = offered.find((k) => k.kind === wantKind)
+        const view = (await api.mission(id))!
+        const marked = mission.instructions.filter((i) => i.leadTarget === OWN_TARGET)
+        const fits = marked.filter((i) => !recipe || recipe.systems.length === 0 || recipe.systems.includes(i.type))
+        const kindKept = mission.targetKind === wantKind
+        const missing = view.targetsMissing ?? 0
+        const needsMark = (recipe?.systems.length ?? 0) > 0
+        const held = kindKept && missing === 0 && (!needsMark || fits.length === 1)
+        const order = mission.brief ? [mission.brief.title, ...mission.brief.sections.map((x) => `${x.heading}\n${x.body}`)].join('\n') : ''
+        const exact = marked.flatMap((i) => pointsOf(i)).filter((g) => g.length === 8 && (order.includes(g) || order.includes(`${g.slice(0, 4)} ${g.slice(4)}`)))
+        const words = TARGET_KINDS[wantKind]?.forPlayers ?? wantKind
+        const recipeLevel: Level = !r.ok || !held || exact.length > 0 ? 'fail' : !order ? 'warn' : 'pass'
+        if (recipeLevel !== 'pass' && level === 'pass') failed++
+        const rw = `Recipe ${type}/${wantKind}: kind ${kindKept ? 'kept' : `NOT kept (${mission.targetKind ?? 'none'})`}; ${needsMark ? `${fits.length} target(s) marked of ${recipe!.systems.join(' or ')}${fits.map((i) => ` (${i.id} ${i.type} at ${i.grid})`).join('')}` : 'no target to place'}; ${missing} missing; order ${order ? `written (${order.length} chars, ${exact.length ? `EXACT GRID ${exact.join(', ')}` : 'no exact grid of the target'}; about "${words}")` : 'not written'}.`
+        report.setup.push({ level: recipeLevel, what: rw })
+        log(`  ${icon[recipeLevel]} ${rw}`)
+      }
       save()
     }
     report.finished = new Date().toISOString()
@@ -902,6 +943,7 @@ async function main(): Promise<number> {
       if (!lastDay) {
         const night = await stage(`Mission ${missionNo}: remain overnight after day ${day}`, (say) => remainOvernight(api, id, { people: party.map((p) => ({ id: p, status: 'active' })), hours: 24 }, say))
         if (!night.ok) return stop(`The RON failed: ${night.message}`)
+        if (opt.followOn && missionNo === 1 && day === 1) await forcedFollowOn(opt.followOn)
       } else {
         const answers = view.debrief?.prefill
         const closed = await stage(`Mission ${missionNo}: debrief and close`, (say) =>
@@ -1171,9 +1213,16 @@ async function main(): Promise<number> {
 
     // Scripted outcomes for the day.
     s.directives = directives ?? directivesFor(
-      mission.instructions.map((i) => ({ id: i.id, type: i.type, scenery: i.scenery, status: typeof i.overrides.status === 'string' ? i.overrides.status : undefined })),
+      mission.instructions.map((i) => ({ id: i.id, type: i.type, scenery: i.scenery, status: typeof i.overrides.status === 'string' ? i.overrides.status : undefined, leadTarget: i.leadTarget !== undefined })),
       lastDay
     )
+    // Mission recipes: which instruction holds the lead's target, and what is scripted on it.
+    {
+      const marked = mission.instructions.filter((i) => i.leadTarget !== undefined)
+      const on = (i: { id: string }) => s.directives.filter(([, t]) => t === i.id).map(([v]) => v).join('+') || 'nothing scripted'
+      const kind = mission.targetKind ?? ''
+      check('info', marked.length ? `Lead target(s): ${marked.map((i) => `${i.id} ${i.type} for item #${i.leadTarget}${i.followOn ? ' (follow-on)' : ''} at ${i.grid}: ${on(i)}`).join('; ')}.` : `No instruction holds a lead's target${kind ? ` (mission about ${kind})` : ''}.`)
+    }
     // Remains: on day 1 of mission 1, before an emplace or a RON (the respawned player has the respawn loadout).
     if (opt.remains && !directives && missionNo === 1 && day === 1) s.directives.push(...remainsDirectives(mission))
     // Emplaced Munitions: placed on day 1 of mission 1 when it has a RON, at its first instruction's grid.
@@ -1611,6 +1660,40 @@ async function main(): Promise<number> {
     return text
   }
 
+  // ---- --follow-on: the game master gives one by hand during the first night out, when the staff gave none.
+  async function forcedFollowOn(want: { missionType: string; targetKind: string }): Promise<void> {
+    const briefing = await api.getBriefing(id)
+    const next = (await api.mission(id))!.mission
+    const first = firstCycleOf(next)
+    const given = briefing.ok ? briefing.briefing.missions.filter((i) => i.followOn && i.followOn.mission === first) : []
+    if (given.length > 0) {
+      report.setup.push({ level: 'info', what: `Follow-on: the staff gave one in the night (${given.map((i) => `#${i.id} ${i.missionType}/${i.targetKind ?? '-'}`).join(', ')}); none given by hand.` })
+      return
+    }
+    const task = next.instructions.find((i) => /^\d{8}$/.test(i.grid) && !i.background && !i.scenery)
+    if (!task) {
+      report.setup.push({ level: 'warn', what: 'Follow-on: no instruction with a grid to give it near; none given.' })
+      return
+    }
+    const east = Math.min(9999, Number(task.grid.slice(0, 4)) + 60)
+    const grid = `${String(east).padStart(4, '0')}${task.grid.slice(4)}`
+    const r = await api.giveFollowOn(id, { missionType: want.missionType, targetKind: want.targetKind, target: 'E2E follow-on target', grid, summary: `E2E test: a follow-on of ${want.missionType}/${want.targetKind} given by hand near ${task.id}.` })
+    report.setup.push({ level: r.ok ? 'pass' : 'fail', what: `Follow-on ${want.missionType}/${want.targetKind} at ${grid}, given by hand: ${r.ok ? 'given' : r.message}.` })
+    if (!r.ok) return
+    const before = report.totalCost
+    const draft = await api.aiDraftMission(id)
+    const frago = await api.aiWriteFrago(id)
+    report.totalCost = await spent()
+    const after = (await api.mission(id))!.mission
+    // A follow-on's target is marked with the follow-on's item id (never with the instruction's own followOn flag).
+    const nowGiven = await api.getBriefing(id)
+    const ids = new Set(nowGiven.ok ? nowGiven.briefing.missions.filter((i) => i.followOn && i.followOn.mission === first).map((i) => i.id) : [])
+    const marked = after.instructions.filter((i) => i.leadTarget !== undefined && i.leadTarget !== OWN_TARGET && ids.has(i.leadTarget))
+    report.setup.push({ level: draft.ok && frago.ok ? 'pass' : 'fail', what: `Follow-on: next day drafted again (${draft.ok ? 'ok' : draft.message}) and FRAGO written (${frago.ok ? 'ok' : frago.message}); ${after.instructions.filter((i) => i.leadTarget !== undefined).map((i) => `${i.id} ${i.type} target of #${i.leadTarget}`).join(', ') || 'no target marked'}; $${(report.totalCost - before).toFixed(2)}.` })
+    log(`Follow-on given by hand: ${marked.length} marked.`)
+    save()
+  }
+
   // ---- After a mission closes: what the campaign made of it.
   async function afterChecks(missionNo: number, last: Session, wrecksBefore: number): Promise<Check[]> {
     const checks: Check[] = []
@@ -1626,7 +1709,22 @@ async function main(): Promise<number> {
     if (briefing.ok) {
       const items = briefing.briefing.missions
       const closedItems = items.filter((i) => i.status === 'complete' || i.status === 'cancelled')
-      checks.push({ level: closedItems.length ? 'pass' : 'warn', what: `Taskings/leads: ${items.map((i) => `#${i.id} ${i.missionType} ${i.status}`).join(', ') || 'none'}.` })
+      checks.push({ level: closedItems.length ? 'pass' : 'warn', what: `Taskings/leads: ${items.map((i) => `#${i.id} ${i.missionType}${i.targetKind ? `/${i.targetKind}` : ''}${i.callOut ? ' (call-out)' : ''}${i.followOn ? ' (follow-on)' : ''} ${i.status}`).join(', ') || 'none'}.` })
+      // Mission recipes: an item with a kind should be judged by its recipe once its mission closes.
+      const kinds = items.filter((i) => i.targetKind && (i.status === 'complete' || i.status === 'cancelled'))
+      const noKind = items.filter((i) => !i.targetKind && i.status !== 'cancelled' && !i.missionType.startsWith('patrol'))
+      if (noKind.length) checks.push({ level: 'warn', what: `Lead(s) or tasking(s) with no target kind: ${noKind.map((i) => `#${i.id} ${i.missionType}`).join(', ')}.` })
+      for (const i of kinds) checks.push({ level: 'info', what: `Judged #${i.id} ${i.missionType}/${i.targetKind}: ${i.status}${i.response ? ` (${i.response.slice(0, 200)})` : ''}.` })
+      // Strikes (SOG): each struck site's Covey report filed once, and a BDA lead only near one.
+      const strikes = briefing.briefing.reports.filter((r) => r.subject === 'Air strike')
+      const grids = strikes.map((r) => `${r.map}:${r.grid}`)
+      const twice = grids.filter((g, n) => grids.indexOf(g) !== n)
+      if (strikes.length || opt.profile === 'sog') checks.push({ level: twice.length ? 'fail' : 'info', what: `Air strike reports: ${strikes.length}${strikes.length ? ` at ${grids.join(', ')}` : ''}${twice.length ? `; FILED TWICE: ${twice.join(', ')}` : ''}.` })
+      const near = (a: string, b: string) => Math.hypot(Number(a.slice(0, 4)) - Number(b.slice(0, 4)), Number(a.slice(4)) - Number(b.slice(4))) * 10 <= 300
+      for (const b of items.filter((i) => i.missionType === 'bda')) {
+        const by = strikes.some((r) => r.map === b.map && r.grid && b.grid && near(r.grid, b.grid))
+        checks.push({ level: by ? 'pass' : 'warn', what: `BDA lead #${b.id} (${b.targetKind ?? '-'}, ${b.status}) at ${b.grid ?? '-'}: ${by ? 'within 300 m of an air strike report' : 'no air strike report within 300 m (a wreck from a mission may be the reason)'}.` })
+      }
     }
     const journal = await api.journal(id)
     checks.push({ level: (journal?.entries.length ?? 0) >= missionNo ? 'pass' : 'warn', what: `Unit Journal: ${journal?.entries.length ?? 0} entr(ies), background ${journal?.background ? 'written' : 'missing'}.` })
