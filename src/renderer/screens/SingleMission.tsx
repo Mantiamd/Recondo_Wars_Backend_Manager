@@ -23,6 +23,7 @@ import { folderReady, Message, MissionFolder, usePlay, useRun, Working } from '.
 import { AiSettings } from './Settings'
 import { TocMap } from './TocMap'
 import { ShowOnSite } from './OpenBoards'
+import { fieldedAt, ruleContext } from '../../shared/rules'
 
 // A single mission's own window (shared/single.ts). It has no Player and Dev modes: the order is what you see, and
 // where the enemy is stays out of sight until you ask for it, so the person who generated the mission can play it.
@@ -73,11 +74,13 @@ function MissionTab({ campaign, profile, onCampaign, onTab }: { campaign: Campai
   const ready = m.instructions.length > 0 && errors === 0 && brief !== undefined
   const going = world.state.team.find((t) => t.id === m.team) ?? world.state.team[0]
   const people = world.state.person.filter((p) => (m.party ? m.party.includes(p.id) : false))
-  const types = singleTypes(campaign.profileId, assets)
+  // What the author's rules forbid at the mission's date and on its map is not offered (an SR-71 before 1968).
+  const fielded = fieldedAt(assets, campaign.profileId, ruleContext(m.time ?? campaign.gameTime, [m.map]))
+  const types = singleTypes(campaign.profileId, fielded)
   const wantedType = type ?? m.missionType ?? ''
   const askedType = types.some((t) => t.id === wantedType) ? wantedType : ''
-  const kinds = askedType ? singleKinds(campaign.profileId, askedType, assets) : []
-  const askedKind = askedType ? singleKind(campaign.profileId, askedType, kindChosen ?? m.targetKind, assets) : undefined
+  const kinds = askedType ? singleKinds(campaign.profileId, askedType, fielded) : []
+  const askedKind = askedType ? singleKind(campaign.profileId, askedType, kindChosen ?? m.targetKind, fielded) : undefined
   const askedNotes = notes ?? m.guidance
 
   // What is asked for is kept on the mission, so the planner reads it from there.

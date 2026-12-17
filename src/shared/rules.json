@@ -663,6 +663,16 @@
       "text": "A POW rescue lead or tasking sends the team to free prisoners the enemy holds, rests on intelligence good enough to risk a raid, and is rare. Its order says to free the prisoners and bring every one still alive home; never promise how many are held."
     },
     {
+      "id": "sr71-not-before-1968",
+      "scope": "overall",
+      "role": "gameMaster",
+      "until": "1967-12-31",
+      "text": "Before 1968 no SR-71 flew over Vietnam: place no SR-71 crash site.",
+      "enforce": {
+        "forbidSystems": ["sr71"]
+      }
+    },
+    {
       "id": "sr71-recovery-toc",
       "scope": "overall",
       "role": "bluforToc",

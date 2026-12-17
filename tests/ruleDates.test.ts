@@ -53,9 +53,10 @@ describe('rules by date and country', () => {
   })
 
   it('the planner is offered what the rules in force allow, through the same history', () => {
-    // rules.json's own rules: none of the dated ones forbids a system, so the date changes nothing here.
+    // rules.json's own rules: the one dated rule that forbids a system is the SR-71's before 1968 (sr71-not-before-1968).
     const ids = (time: string) => draftableFor('seal', { playersDetected: true, when: ruleContext(time, [DELTA]) }).map((s) => s.id)
-    expect(ids('1966-01-01T06:00')).toEqual(ids('1971-12-01T06:00'))
+    expect(ids('1966-01-01T06:00')).toEqual(ids('1971-12-01T06:00').filter((id) => id !== 'sr71'))
+    expect(ids('1971-12-01T06:00')).toContain('sr71')
   })
 })
 

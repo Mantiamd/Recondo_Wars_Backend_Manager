@@ -16,6 +16,7 @@ import { logoFor } from '../logos'
 import { Matchup } from '../Matchup'
 import { HomeBaseStep, keepPastedBases, type PastedBases } from '../HomeBases'
 import type { Mode } from '../navigation'
+import { fieldedAt, ruleContext } from '../../shared/rules'
 
 // Wireframe W2, first version: the Campaign Creation Wizard. It collects the campaign name, the BLUFOR profile,
 // the Aggressor profile, the enemy's assets and the AO's maps. The AO will get more detail later; the remaining stages of
@@ -61,9 +62,11 @@ export function CampaignWizard({
   const [timeTouched, setTimeTouched] = useState(false)
   // What the mission is about: one of its type's target kinds the enemy can be given (shared/single.ts).
   // A type the enemy can no longer be given (its assets changed) falls back to the planner's choice.
-  const typeNow = singleTypes(profileId, assets).some((t) => t.id === missionType) ? missionType : ''
-  const kinds = typeNow ? singleKinds(profileId, typeNow, assets) : []
-  const kind = typeNow ? singleKind(profileId, typeNow, chosenKind, assets) : undefined
+  // What the author's rules forbid at the mission's date and on its map is not offered (an SR-71 before 1968).
+  const fielded = fieldedAt(assets, profileId, ruleContext(gameTime, maps))
+  const typeNow = singleTypes(profileId, fielded).some((t) => t.id === missionType) ? missionType : ''
+  const kinds = typeNow ? singleKinds(profileId, typeNow, fielded) : []
+  const kind = typeNow ? singleKind(profileId, typeNow, chosenKind, fielded) : undefined
   const setup: SingleSetup = { missionType: typeNow, ...(kind ? { targetKind: kind } : {}), notes, team, members: membersFrom(membersText), rosterMembers }
   // Once the user picks maps themselves, changing the BLUFOR profile no longer replaces their choice.
   const [mapsTouched, setMapsTouched] = useState(false)
@@ -333,7 +336,7 @@ export function CampaignWizard({
                 Type of mission
                 <select value={typeNow} onChange={(e) => setMissionType(e.target.value)}>
                   <option value="">Planner&apos;s choice</option>
-                  {singleTypes(profileId, assets).map((t) => (
+                  {singleTypes(profileId, fielded).map((t) => (
                     <option key={t.id} value={t.id}>
                       {t.label}
                     </option>

@@ -37,7 +37,7 @@ import { advanceWorldRequest, askAgainForChoice, askAgainForWork, findOpportunit
 import { callOutOf, followOnFor, isLiveItem, isOrdinary, prepareCallOut, prepareMission, prepareReport, forTeam, onMap, type MissionItem } from '../shared/briefing'
 import { choiceLabel, getGuidance, isPatrol, missionTypesFor } from '../shared/guidance'
 import { dayOf, hoursBetween, RON_HOURS, type Mission } from '../shared/mission'
-import { forbiddenSystems, isObjective, taskType, tooCloseToOtherTeams } from '../shared/rules'
+import { fieldedAt, forbiddenSystems, isObjective, taskType, tooCloseToOtherTeams } from '../shared/rules'
 import { CALL_OUT_TEST_KEY, callOutRequest, readCallOut, toCallOut } from '../shared/aiCallOut'
 import { markHunted } from '../shared/tasks'
 import { propagandaMaps } from '../shared/remains'
@@ -267,6 +267,12 @@ export class AiService {
 
   // The date and maps a world job is about, for the rules and ideas that hold then and there: the theater of the
   // map in hand when the campaign has several, else every map of the campaign.
+  // The enemy's assets with what the author's rules forbid at this date and on these maps marked unused (an SR-71 before
+  // 1968), so no job is offered a mission type that needs it. A system waiting on the team being detected is not.
+  private assetsAt(campaign: CampaignSummary, when: RuleContext) {
+    return fieldedAt(this.campaigns.assets(campaign.id) ?? [], campaign.profileId, when)!
+  }
+
   private worldWhen(campaignId: string, campaign: CampaignSummary, time: string, map: string | undefined): RuleContext {
     const state = this.world.state(campaignId)
     const theater = state && map !== undefined && state.theater.length > 1 ? theaterOfMap(state, map) : undefined
@@ -389,7 +395,7 @@ export class AiService {
     return {
       campaign: { name: campaign.name, cycle: campaign.cycle, gameTime: this.clock(campaign.id, campaign), blufor: getProfile(campaign.profileId).label, enemy: getAggressor(campaign.aggressorId).label, ...(theater ? { theater } : {}), ...(this.missions.view(campaign.id)?.endDate ? { campaignEndsOn: this.missions.view(campaign.id)!.endDate } : {}) },
       hours,
-      assets: this.campaigns.assets(campaign.id)!,
+      assets: this.assetsAt(campaign, when),
       state,
       profileId: campaign.profileId,
       ...(joinedMapsView(campaign.maps) ? { joinedMaps: joinedMapsView(campaign.maps) } : {}),
@@ -683,7 +689,7 @@ export class AiService {
     if (!guidance.followOn || !due) return this.done(campaignId)
     const fallen = this.missions.fallenFor(campaignId, [due.mission.map], now).said
     const struck = anyStruck(this.world.state(campaignId, now)!)
-    const offered = missionTypesFor(guidance, this.campaigns.assets(campaignId), fallen.map((f) => f.map)).filter((t) => struck || !onlyOnAStrike(t))
+    const offered = missionTypesFor(guidance, this.assetsAt(campaign, this.worldWhen(campaignId, campaign, this.clock(campaignId, campaign), due.mission.map)), fallen.map((f) => f.map)).filter((t) => struck || !onlyOnAStrike(t))
     if (offered.length === 0) {
       this.missions.markFollowOnAsked(campaignId, now)
       return this.done(campaignId)

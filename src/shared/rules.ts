@@ -47,6 +47,14 @@ export interface RuleContext {
   maps?: string[]
 }
 
+// The enemy's assets with what the author's rules forbid at this date and on these maps marked unused (an SR-71 before
+// 1968), so no mission type that needs it is offered. A system waiting on the team being detected is not.
+export function fieldedAt<T extends { unusedSystems: string[] }>(assets: readonly T[] | undefined, profileId: ProfileId, when: RuleContext | undefined): T[] | undefined {
+  if (!assets) return undefined
+  const forbidden = forbiddenSystems(profileId, { playersDetected: true, ...(when ? { when } : {}) })
+  return assets.map((f) => ({ ...f, unusedSystems: [...new Set([...f.unusedSystems, ...forbidden])] }))
+}
+
 export const ruleContext = (time: string | undefined, maps: readonly string[] | undefined): RuleContext => ({ ...(time ? { time } : {}), ...(maps?.length ? { maps: [...maps] } : {}) })
 
 // Whether a rule or idea holds at this date and on these maps.
