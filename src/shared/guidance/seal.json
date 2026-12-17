@@ -219,10 +219,6 @@
       ]
     },
     {
-      "id": "river-patrol-support",
-      "label": "River patrol support"
-    },
-    {
       "id": "listening-post",
       "label": "Listening post",
       "targets": [

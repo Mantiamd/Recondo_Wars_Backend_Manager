@@ -114,7 +114,7 @@ describe('rules checked against a mission', () => {
 
   it('asks no other task of a prisoner snatch: bringing back a prisoner is its task (the user, 2026-12-04)', () => {
     const patrol = [ins('footPatrol', 'Patrol', '1100 0800')]
-    expect(ruleIssues(patrol, 'sog', { playersDetected: false, snatch: true })).toEqual([])
+    expect(ruleIssues(patrol, 'sog', { playersDetected: false, judgedWithoutTask: true })).toEqual([])
     expect(ruleIssues(patrol, 'sog', { playersDetected: false })).toHaveLength(1)
   })
 

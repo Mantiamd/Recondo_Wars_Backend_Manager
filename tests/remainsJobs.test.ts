@@ -48,7 +48,7 @@ describe('the recovery of the fallen as a mission type', () => {
     const patrol = { id: 'p', type: 'footPatrol', label: 'Trail patrol', grid: '04520873', extra: {}, overrides: {} } as never
     const needsTask = (history: object) => ruleIssues([patrol], 'sog', history as never).some((i) => i.message.includes('no task of its own'))
     expect(needsTask({})).toBe(true)
-    expect(needsTask({ recovery: true })).toBe(false)
+    expect(needsTask({ judgedWithoutTask: true })).toBe(false)
   })
 })
 

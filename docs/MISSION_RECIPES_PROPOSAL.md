@@ -1,6 +1,6 @@
 # Proposal: mission recipes
 
-Being built: steps 1 to 6 of 7 (section 11). From the mission type worksheet (`docs/MISSION_TYPE_WORKSHEET.md`, the user's decisions of 16 December
+Built: all 7 steps (section 11). From the mission type worksheet (`docs/MISSION_TYPE_WORKSHEET.md`, the user's decisions of 16 December
 2026). It says how the app would hold those decisions as data and check them, so that a lead, a plan and an order can
 no longer promise what the game cannot build or judge.
 
@@ -462,3 +462,11 @@ No questions are open.
   checked. The Photograph goes on the wreck as before (`wreckageFor`); a site never in a mission leaves burned ground
   and a crater, the crater its target, and its wreck reads `how: 'unknown'`. In a SEAL campaign a site destroyed between missions is applied as before, with no report.
   `tests/strikes.test.ts`.
+- **Step 7, clean-up: built (16 December 2026).** River patrol support is removed from SEAL's types. A campaign file
+  with an old lead of that type still reads it (`choiceLabel` falls back to the id in words, "River patrol support")
+  and judges it the old way, on its player tasks. The `RuleHistory` flags `snatch`, `roadWatch` and `recovery` are
+  folded into `judgedWithoutTask`: `MissionService.builtToRecipe` reads a lead with no kind as its type's first kind
+  where the close also judges it without a task (snatch, road watch, Eldest Son, recovery), so such an old lead is
+  still exempt from `needsTask`; any other old lead is judged on its player tasks and still needs one. `patrol`
+  stays, having no recipe. The close keeps `taskingOutcome` for an item with no kind, as section 7 says. The
+  `RETIRING` list in `tests/recipes.test.ts` is gone.

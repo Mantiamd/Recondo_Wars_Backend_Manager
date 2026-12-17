@@ -98,7 +98,7 @@ describe('judging a road watch and an Eldest Son mission', () => {
     const camp = { ...newInstruction('camp', emptyMission(3, MAP), assets, 'vc', 'localForce')!, grid: '0452 0873' }
     const needs = (history: Parameters<typeof ruleIssues>[2]) => ruleIssues([camp], 'sog', history).some((i) => /task of its own/i.test(i.message))
     expect(needs({ playersDetected: false, otherTeams: [] })).toBe(true)
-    expect(needs({ playersDetected: false, otherTeams: [], roadWatch: true })).toBe(false)
+    expect(needs({ playersDetected: false, otherTeams: [], judgedWithoutTask: true })).toBe(false)
   })
 })
 

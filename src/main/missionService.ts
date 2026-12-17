@@ -498,19 +498,18 @@ export class MissionService {
     const items = new BriefingStore(this.campaigns).get(campaignId).missions
     // Found as the planner's mark finds it (leadTarget.ts), so a tasking planned before it was accepted counts too.
     const item = mission.callOut !== undefined ? callOutOf(items, mission) : mission.missionType ? undefined : itemBuiltTo(mission, items)
-    if (item) return recipeTarget(profileId, item.missionType, item.targetKind)
-    return mission.callOut === undefined && mission.missionType ? recipeTarget(profileId, mission.missionType, mission.targetKind) : undefined
+    // One with no kind (a lead from before the recipes) reads as its type's first kind only where the close judges it
+    // without a task as well (taskingOutcome: a snatch, road watch, Eldest Son, recovery); any other is judged on its
+    // player tasks, so it still needs one (proposal section 7).
+    const firstKind = (type: string) => (JUDGED_WITHOUT_TASKS.includes(type) ? getGuidance(profileId).missionTypes.find((t) => t.id === type)?.targets?.[0]?.kind : undefined)
+    const recipe = (type: string, kind: string | undefined) => recipeTarget(profileId, type, kind ?? firstKind(type))
+    if (item) return recipe(item.missionType, item.targetKind)
+    return mission.callOut === undefined && mission.missionType ? recipe(mission.missionType, mission.targetKind) : undefined
   }
 
   // Every type it is built to, its follow-ons' too (missionTypesBuiltTo): what the debrief asks about.
   private typesBuiltTo(campaignId: string, mission: Mission): string[] {
     return missionTypesBuiltTo(mission, new BriefingStore(this.campaigns).get(campaignId).missions)
-  }
-
-  // Whether the mission is built to a prisoner snatch: its own type (a single mission), or the team's accepted lead
-  // or tasking.
-  private isSnatch(campaignId: string, mission: Mission): boolean {
-    return this.builtTo(campaignId, mission) === SNATCH
   }
 
   // RW_2's Eldest Son state as the newest export left it, when one has carried the result.
@@ -530,7 +529,7 @@ export class MissionService {
       .flatMap((m) => m.instructions.filter((i) => isObjective(taskType(i)) && i.grid).map((i) => i.grid))
     const campaign = this.campaigns.get(campaignId)
     const campaignRules = campaign ? planRules(this.planOf(db, campaign)) : []
-    return { playersDetected: exports.some((e) => { const doc = readExport(e.text).doc; return doc !== undefined && playersDetectedIn(doc) }), otherTeams: others, bases, ...(mission && this.isSnatch(campaignId, mission) ? { snatch: true } : {}), ...(mission && isPatrol(mission) ? { patrol: true } : {}), ...(mission && this.builtTo(campaignId, mission) === ROAD_WATCH ? { roadWatch: true } : {}), ...(mission && this.builtTo(campaignId, mission) === RECOVERY ? { recovery: true } : {}), ...(mission && campaign && judgedWithoutTaskOf(this.builtToRecipe(campaignId, mission, campaign.profileId)) ? { judgedWithoutTask: true } : {}), ...(campaign?.kind === 'single' ? { single: true } : {}), ...(mission && this.builtTo(campaignId, mission) ? { builtTo: this.builtTo(campaignId, mission) } : {}), when: ruleContext(mission?.time ?? campaign?.gameTime, [map]), ...(campaignRules.length > 0 ? { campaignRules } : {}) }
+    return { playersDetected: exports.some((e) => { const doc = readExport(e.text).doc; return doc !== undefined && playersDetectedIn(doc) }), otherTeams: others, bases, ...(mission && isPatrol(mission) ? { patrol: true } : {}), ...(mission && campaign && judgedWithoutTaskOf(this.builtToRecipe(campaignId, mission, campaign.profileId)) ? { judgedWithoutTask: true } : {}), ...(campaign?.kind === 'single' ? { single: true } : {}), ...(mission && this.builtTo(campaignId, mission) ? { builtTo: this.builtTo(campaignId, mission) } : {}), when: ruleContext(mission?.time ?? campaign?.gameTime, [map]), ...(campaignRules.length > 0 ? { campaignRules } : {}) }
   }
 
   // The history for the mission in hand, for the AI's draft.

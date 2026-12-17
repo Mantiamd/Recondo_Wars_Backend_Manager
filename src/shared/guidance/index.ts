@@ -128,6 +128,9 @@ export function getGuidance(profileId: ProfileId): BriefingGuidance {
   return guidance
 }
 
+// A choice's label; one no longer listed (River patrol support, retired with the mission recipes) in readable words, so
+// an old lead in a campaign file still reads properly.
 export function choiceLabel(choices: GuidanceChoice[], id: string): string {
-  return choices.find((c) => c.id === id)?.label ?? id
+  const words = id.replace(/-/g, ' ')
+  return choices.find((c) => c.id === id)?.label ?? (words.charAt(0).toUpperCase() + words.slice(1))
 }

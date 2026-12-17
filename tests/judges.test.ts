@@ -287,6 +287,26 @@ describe('the judges at close', { timeout: 30_000 }, () => {
     expect(missions.view(id)!.mission.instructions[0]!.leadTarget).toBe(lead().id)
   })
 
+  it('asks no task of its own of a lead from before the recipes whose type’s first kind needs none (a snatch)', () => {
+    const store = new BriefingStore(campaigns)
+    store.updateMission(id, lead().id, { status: 'cancelled', updatedAt: '' })
+    store.addMission(id, { kind: 'leads', cycle: 1, missionType: 'pow-snatch', target: 'A man of the tax party', grid: '0450 0850', summary: 's', status: 'accepted', createdAt: '', updatedAt: '' })
+    const mission = missions.view(id)!.mission
+    const party = { ...newInstruction('footPatrol', mission, campaigns.assets(id)!, 'vc')!, label: 'Tax party', grid: '0455 0845' }
+    const saved = missions.saveDraft(id, { ...mission, instructions: [party] })
+    expect(saved.ok && saved.issues.some((i) => /no task of its own/.test(i.message))).toBe(false)
+  })
+
+  it('still asks a task of an old ambush lead with no kind, since it is judged on its player tasks', () => {
+    const store = new BriefingStore(campaigns)
+    store.updateMission(id, lead().id, { status: 'cancelled', updatedAt: '' })
+    store.addMission(id, { kind: 'leads', cycle: 1, missionType: 'ambush', target: 'The tax party', grid: '0450 0850', summary: 's', status: 'accepted', createdAt: '', updatedAt: '' })
+    const mission = missions.view(id)!.mission
+    const party = { ...newInstruction('footPatrol', mission, campaigns.assets(id)!, 'vc')!, label: 'Tax party', grid: '0455 0845' }
+    const saved = missions.saveDraft(id, { ...mission, instructions: [party] })
+    expect(saved.ok && saved.issues.some((i) => /no task of its own/.test(i.message))).toBe(true)
+  })
+
   it('leaves an ambush unfinished when men of the party lived, and says why', () => {
     play(['["type","footPatrol"],["kia",2],["groupSize",5]'])
     expect(lead()).toMatchObject({ status: 'cancelled', response: expect.stringMatching(/in grid square 0408: not every man of the party was killed/) })

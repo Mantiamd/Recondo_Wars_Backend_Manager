@@ -15,8 +15,6 @@ import { REGISTRY } from '../src/shared/rw2/registry'
 const PROFILES: ProfileId[] = ['seal', 'sog']
 
 // Types on their way out or in, by the proposal's build order. Empty these lists as the steps are built.
-// River patrol support is removed in step 7; until then it has no recipe.
-const RETIRING = ['river-patrol-support']
 // Player tasks whose mission type is still to come (none since step 6: POW rescue for SEAL, SR-71 recovery for both and
 // SOG's Target Acquisition).
 const TYPE_TO_COME: Record<ProfileId, string[]> = { seal: [], sog: [] }
@@ -73,7 +71,6 @@ describe.each(PROFILES)('the %s recipes', (profileId) => {
 
   it('give every mission type a recipe', () => {
     for (const type of guidance.missionTypes) {
-      if (RETIRING.includes(type.id)) continue
       expect(type.targets, `${type.id} has no recipe (targets)`).toBeDefined()
       if (!type.noLead) expect(type.targets!.length, `${type.id} has no target kind`).toBeGreaterThan(0)
     }
