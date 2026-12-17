@@ -106,7 +106,7 @@ Settled 16 December 2026 (questions 3 to 5):
 | Lead may claim | Suspected enemy activity in an area of one or a few squares (T17, T2) [guess] |
 | Built from | Anything the enemy has there: a camp, a patrol, a Logistics Route stop. For SEAL, Photograph if there is a task to give [guess] |
 | Team's task | Find out what is there and report it. No objective of its own [guess] |
-| Judged by | J4: complete when at least one of the team's spot reports or debrief sightings inside the area is confirmed by a recon photo [decided: recon by photos; "inside the area" is my guess] |
+| Judged by | J4: complete when at least one of the team's spot reports or debrief sightings inside the area is confirmed by a recon photo [decided; the area is the lead's square and the eight around it] |
 | Order may promise | The area (its squares) and what the intel suggests. Never what is really there |
 | Today | Label only. Gets a side objective [code] |
 | Gaps | **[gap]** J4 is new work. Photos already confirm reports at close [code: reconPhotos.ts], but nothing judges a mission by them |
@@ -156,7 +156,7 @@ Eldest Son stays its own lead type.
 | Lead may claim | T9: boats moving on a waterway at night [guess] |
 | Built from | Boat Route [code]. A Logistics Route boat stage could do it too, but it counts its losses for the whole route, not one boat [code: fn_lrReport.sqf] |
 | Team's task | Stop the traffic [guess] |
-| Judged by | Undecided. The Boat Route reports `boatsLost`, `kia`, `reachedEnd` and `spawnCount` [code] |
+| Judged by | Every boat of the column destroyed (see below) [decided]. The Boat Route reports `boatsLost`, `kia`, `reachedEnd` and `spawnCount` [code] |
 | Order may promise | The waterway and its square, the hours it is used |
 | Today | Label only. Gets a side objective [code] |
 | Gaps | **[gap]** Same as the ambush: no task for it. A Boat Route repeats every 30 minutes in our settings [code: systems.json], so counts run across several columns, as the Foot Patrol's do |
@@ -176,12 +176,11 @@ Settled 16 December 2026 (questions 9 and 10):
 | | |
 |---|---|
 | Lead may claim | T13: a friendly agent waiting at a place [guess] |
-| Built from | Meet: Kit Carson [code: SEAL-allowed]. Extraction: nothing [gap] |
+| Built from | Kit Carson [code: SEAL-allowed]. Extraction dropped (see below) [decided] |
 | Team's task | Meet him and get his information [guess] |
-| Judged by | Meet: J2, a line bought from him. Kit Carson reports each line heard [code: fn_kcReport.sqf], but **the app does not read it yet** [code]. Its rows carry the player's Steam UID, which must be stripped |
+| Judged by | J2: any line bought from him (see below) [decided]. Kit Carson's `heard` lists each line bought, with the player's name and Steam UID [code: fn_kcReport.sqf], which the app does not read yet and must strip [code] |
 | Order may promise | Where and when the meet is, a recognition signal |
 | Today | Label only [code] |
-| Gaps | **[gap]** Extraction needs the friendly-source request to RW_2, which you haven't decided on |
 
 Settled 16 December 2026 (questions 11 and 12):
 - **Meet only.** The type becomes **Source meet**, and extraction is dropped for good [decided].
@@ -194,10 +193,8 @@ Settled 16 December 2026 (questions 11 and 12):
 ### River patrol support
 | | |
 |---|---|
-| Lead may claim | ? |
+| Lead may claim | Dropped (see below) |
 | Built from | Nothing. RW_2 has no friendly boat patrol to support [code: no such system] |
-| Team's task | ? |
-| Judged by | ? |
 | Today | Label only, with nothing behind it [code] |
 
 Settled 16 December 2026 (question 13): **dropped.** River interdiction and area recon cover river work.
@@ -208,7 +205,7 @@ Settled 16 December 2026 (question 13): **dropped.** River interdiction and area
 | Lead may claim | T16: movement past a place, such as a trail junction, a crossing or a canal mouth [guess] |
 | Built from | A Foot Patrol, Logistics Route or Boat Route that passes the spot [guess] |
 | Team's task | Watch and report, without being seen [guess] |
-| Judged by | J4, photo-confirmed reports, or J3, the debrief, as the road watch is [undecided] |
+| Judged by | J4, photo-confirmed reports; detected means not complete (see below) [decided] |
 | Order may promise | The spot and how long to stay. Never what will pass |
 | Today | Label only. Gets a side objective [code] |
 
@@ -257,8 +254,8 @@ Settled 16 December 2026 (question 16): the lead **may** add a Photograph or Soi
 | Lead may claim | T16: traffic on a road or trail [code] |
 | Built from | Convoy, Logistics Route [code] |
 | Team's task | Watch and report the traffic [code] |
-| Judged by | J3: the debrief's `trafficWatched` [code, your decision of 8 December] |
-| Today | **Works** [code] |
+| Judged by | J4, photo-confirmed reports; detected means not complete (see below) [decided 16 December]. Today: J3, the debrief's `trafficWatched` [code, your decision of 8 December] |
+| Today | Works by the debrief; the new judgment is not built [code] |
 
 Settled 16 December 2026 (question 17), replacing the decision of 8 December:
 - **Judged like area recon:** complete when one of the team's traffic reports is confirmed by a recon photo [decided].
