@@ -414,3 +414,13 @@ export function staffChainView(guidance: BriefingGuidance, chain: ChainNow, word
     howToUseIt: prompts.findOpportunities.chain
   }
 }
+
+// While the chain runs its leads are the whole campaign's (the user, 18 December 2026: teams share what they know):
+// a lead with a stage is made for no team, becomes the team's that selects it, and the campaign's again when put back
+// on offer. The team a chain lead has once answered so (null: no team's); one with no stage keeps its own.
+export function teamOnAnswer(item: Pick<MissionItem, 'stage' | 'team'>, status: string, working: number | undefined): number | null {
+  if (item.stage === undefined) return item.team ?? null
+  if (status === 'accepted') return item.team ?? working ?? null
+  if (status === 'open') return null
+  return item.team ?? null
+}

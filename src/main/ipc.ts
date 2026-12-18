@@ -1,4 +1,4 @@
-import type { Stage } from '../shared/chain'
+import { teamOnAnswer, type Stage } from '../shared/chain'
 import { app, BrowserWindow, dialog, ipcMain, shell } from 'electron'
 import type { AssetsResult, CampaignResult, DeleteResult, ExportExpectationInput, HomeBasesResult, WorldResult, WorldView } from '../shared/api'
 import { takeHomeBases } from '../shared/homeBases'
@@ -215,11 +215,19 @@ export function registerIpc(campaigns: CampaignStore, workingTeam: (campaignId: 
     get: (id) => store.get(id),
     leadCycle,
     addReport: (id, report) => store.addReport(id, report),
+    // A lead of the campaign chain is the whole campaign's: made for no team, the team's that selects it, and the
+    // campaign's again when put back on offer (chain.ts).
     addMission: (id, item) => {
       const stage = stageFor?.(id, item)
-      return store.addMission(id, stage ? { ...item, stage } : item)
+      if (!stage) return store.addMission(id, item)
+      const { team: _team, ...shared } = item
+      return store.addMission(id, { ...shared, stage })
     },
-    updateMission: (id, itemId, change) => store.updateMission(id, itemId, change),
+    updateMission: (id, itemId, change) => {
+      const item = store.get(id).missions.find((m) => m.id === itemId)
+      if (item?.stage === undefined) return store.updateMission(id, itemId, change)
+      return store.updateMission(id, itemId, { ...change, team: teamOnAnswer(item, change.status, workingTeam(id)) })
+    },
     remove: (id, kind, itemId) => store.remove(id, kind, itemId)
   })
   ipcMain.handle('briefing:get', (_e, id) => briefing.getBriefing(id))

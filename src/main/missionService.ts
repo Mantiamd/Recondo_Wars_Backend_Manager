@@ -258,9 +258,10 @@ export class MissionService {
   }
 
   // Leads and taskings made before teams were told apart belong to no team, and so would count for every team.
-  // Once a team's mission is under way they are that team's: the mission was built to them.
+  // Once a team's mission is under way they are that team's: the mission was built to them. A lead of the campaign
+  // chain's (one with a stage) is the whole campaign's and stays so until a team selects it (chain.ts).
   private adoptItems(db: DatabaseSync, team: number): void {
-    db.prepare("UPDATE mission_item SET team = ? WHERE team IS NULL AND status IN ('open', 'accepted', 'declined')").run(team)
+    db.prepare("UPDATE mission_item SET team = ? WHERE team IS NULL AND stage IS NULL AND status IN ('open', 'accepted', 'declined')").run(team)
   }
 
   // The mission in hand for the team the user is working as: its newest one that is not finished, or a fresh
@@ -909,7 +910,11 @@ export class MissionService {
       // Written on this connection, inside the step's transaction.
       const setStatus = db.prepare('UPDATE mission_item SET status = ?, response = ?, updated_at = ? WHERE id = ?')
       const stamp = now.toISOString()
-      for (const item of items.filter((m) => isOrdinary(m) && m.status === 'accepted' && forTeam(m, team))) setStatus.run('open', 'Put back on offer: the team answered a call-out.', stamp, item.id)
+      for (const item of items.filter((m) => isOrdinary(m) && m.status === 'accepted' && forTeam(m, team))) {
+        setStatus.run('open', 'Put back on offer: the team answered a call-out.', stamp, item.id)
+        // A chain lead goes back to the whole campaign.
+        if (item.stage !== undefined) db.prepare('UPDATE mission_item SET team = NULL WHERE id = ?').run(item.id)
+      }
       setStatus.run('accepted', 'Answered by the team.', stamp, callOut.id)
       const { concept: _c, brief: _b, ...rest } = current
       this.store(db, { ...rest, instructions: [], map: callOut.map || current.map, missionType: callOut.missionType, callOut: callOut.id, ...(team !== undefined ? { team } : {}) }, now)
@@ -1064,7 +1069,8 @@ export class MissionService {
     // findOpportunities stops without asking the model and says the leads lie on another map, so nothing is planned
     // to no lead.
     const chain = this.chainOf(db, campaign)
-    const mine = items.filter((m) => isLiveItem(m, firstCycleOf(mission)) && (team === undefined || m.team === undefined || m.team === team)).length
+    // The chain's limit is the whole campaign's, every team's leads together (the user, 18 December 2026).
+    const mine = items.filter((m) => isLiveItem(m, firstCycleOf(mission))).length
     return { choice: { live, selected, wanted: chain && live > 0 ? Math.min(wanted, Math.max(0, chain.limit - mine)) : wanted } }
   }
 

@@ -289,12 +289,12 @@ export function prepareReport(value: unknown, campaign: CampaignSummary, now = n
 
 // Why the briefer cannot issue another lead or tasking right now, or undefined if they can.
 // The limit is counted for each team on its own. `cycle` is the lead cycle (see isStale). `limit` is the campaign
-// chain's while it runs (chain.ts: ChainNow.limit), in place of the guidance's own.
+// chain's while it runs (chain.ts: ChainNow.limit), in place of the guidance's own, and counts every team's together.
 export function issueBlocked(campaign: CampaignSummary, existing: MissionItem[], team: number | undefined, cycle: number, limit?: number): string | undefined {
   const { briefer } = getProfile(campaign.profileId)
   const { rules } = getGuidance(campaign.profileId)
   const max = limit ?? rules.maxActive
-  const active = existing.filter((m) => isOrdinary(m) && isActive(m, cycle) && forTeam(m, team)).length
+  const active = existing.filter((m) => isOrdinary(m) && isActive(m, cycle) && forTeam(m, limit !== undefined ? undefined : team)).length
   if (active < max) return undefined
   return max === 1
     ? `The ${briefer.title} has a ${briefer.item} in hand${team === undefined ? '' : ' for this team'}. Close or cancel it before issuing another.`

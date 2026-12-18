@@ -174,8 +174,10 @@ export class BriefingStore {
     })
   }
 
-  updateMission(campaignId: string, id: number, change: Pick<MissionItem, 'status' | 'response' | 'updatedAt'> & Pick<Partial<MissionItem>, 'callOut'>): BriefingData {
+  // `team` null makes the item no team's (a campaign chain lead put back on offer); left out, the team is kept.
+  updateMission(campaignId: string, id: number, change: Pick<MissionItem, 'status' | 'response' | 'updatedAt'> & Pick<Partial<MissionItem>, 'callOut'> & { team?: number | null }): BriefingData {
     return this.campaigns.withDb(campaignId, (db) => {
+      if (change.team !== undefined) db.prepare('UPDATE mission_item SET team = ? WHERE id = ?').run(change.team, id)
       if (change.callOut) db.prepare('UPDATE mission_item SET call_out = ? WHERE id = ?').run(JSON.stringify(change.callOut), id)
       db.prepare('UPDATE mission_item SET status = ?, response = ?, updated_at = ? WHERE id = ?').run(
         change.status,

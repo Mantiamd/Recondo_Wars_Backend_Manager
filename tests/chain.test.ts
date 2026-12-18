@@ -15,8 +15,8 @@ import { DEFAULT_AI_SETTINGS } from '../src/shared/ai'
 import { checkProposal, type ProposedChange } from '../src/shared/aiJobs'
 import { advanceWorldRequest, findOpportunitiesRequest, opforTurnRequest } from '../src/shared/aiWorld'
 import { startingCampaignAssets } from '../src/shared/assets/campaign'
-import type { MissionItem } from '../src/shared/briefing'
-import { chainNow, chainProgress, chainStage, detectedNear, goneFromLead, handClosed, readHandSteps, documentClasses, fixesObjective, holdsObjectiveMove, isOutsideChain, mayMoveObjective, movedBefore, sparesObjective, yieldOf, yieldReport, yieldSources, type ChainStep, type ClosedStep, offerableWays, passedLeads, runningObjective, stageProblem, stageWays, staffChainView, type ChainNow } from '../src/shared/chain'
+import { issueBlocked, type MissionItem } from '../src/shared/briefing'
+import { teamOnAnswer, chainNow, chainProgress, chainStage, detectedNear, goneFromLead, handClosed, readHandSteps, documentClasses, fixesObjective, holdsObjectiveMove, isOutsideChain, mayMoveObjective, movedBefore, sparesObjective, yieldOf, yieldReport, yieldSources, type ChainStep, type ClosedStep, offerableWays, passedLeads, runningObjective, stageProblem, stageWays, staffChainView, type ChainNow } from '../src/shared/chain'
 import { getGuidance } from '../src/shared/guidance'
 import { emptyMission, newInstruction } from '../src/shared/mission'
 import { draftMissionRequest } from '../src/shared/aiDraft'
@@ -465,6 +465,31 @@ describe('the chain in the staff’s job', () => {
     expect(missions.setObjective(id, { on: true, objective: { entity: camp, words: 'Destroy the canal camp.', finish: { missionType: 'raid', targetKind: 'site' } } }, new Date(Date.now() + 1000))).toMatchObject({ ok: true, stage: 'find' })
   }, 20000)
 
+  it('holds the campaign to two leads over every team, and makes them no team’s', async () => {
+    for (const name of ['Alfa Squad', 'Bravo Squad']) worldStore.apply(id, { op: 'create', table: 'team', values: { name, status: 'active' } }, { actor: 'human' })
+    expect(missions.setWorkingTeam(id, 1)).toMatchObject({ ok: true })
+    expect(missions.setObjective(id, { on: true, objective: { entity: 1, words: WORDS, finish: { missionType: 'raid', targetKind: 'namedManAlive' } } })).toMatchObject({ ok: true })
+    // Bravo already selected a lead of the chain: one place left for the whole campaign.
+    const briefing = new BriefingStore(campaigns)
+    const at = new Date(Date.now() + 1000).toISOString()
+    briefing.addMission(id, { kind: 'leads', cycle: 1, team: 2, missionType: 'source-meet', targetKind: 'informant', stage: 'find', target: 'Bravo’s source', map: MAP, grid: '0900 0900', summary: 'x', status: 'accepted', createdAt: at, updatedAt: at })
+    staffAnswer = { reports: [], items: [lead('source-meet', 'informant', 'A boatman at the market', '05000600'), lead('pow-snatch', 'anySoldier', 'Tax party at the canal', '05400640')] }
+    expect(await service.findOpportunities(id)).toMatchObject({ ok: true })
+    const [meet, snatch] = proposals()
+    expect(meet!.problem).toBeFalsy()
+    expect(snatch!.problem).toMatch(/room for only 1/)
+    // The lead the staff give is every team's: no team on it.
+    expect(itemOf(meet!).item.team).toBeUndefined()
+    service.settle(id)
+    expect(briefing.get(id).missions.find((m) => m.target === 'A boatman at the market')!.team).toBeUndefined()
+    // A team's mission going out adopts the leads from before teams were told apart, never a chain lead.
+    briefing.addMission(id, { kind: 'leads', cycle: 1, missionType: 'ambush', target: 'An old lead', map: MAP, grid: '0100 0100', summary: 'x', status: 'open', createdAt: at, updatedAt: at })
+    campaigns.withDb(id, (db) => (missions as unknown as { adoptItems: (db: unknown, team: number) => void }).adoptItems(db, 1))
+    const after = briefing.get(id).missions
+    expect(after.find((m) => m.target === 'An old lead')!.team).toBe(1)
+    expect(after.find((m) => m.target === 'A boatman at the market')!.team).toBeUndefined()
+  }, 20000)
+
   it('holds the world turn to the enemy’s one move, and tells the game master when it may', async () => {
     expect(missions.setObjective(id, { on: true, objective: { entity: 1, words: WORDS, finish: { missionType: 'raid', targetKind: 'namedManAlive' } } })).toMatchObject({ ok: true })
     const blank = { entityId: null, name: null, kind: null, areaId: null, grid: null, description: null, status: null, strength: null, number: null, resultId: null, side: null, belief: null, beliefStatus: null, source: null }
@@ -494,6 +519,25 @@ describe('the chain in the staff’s job', () => {
     expect(missions.view(two)!.choice).toMatchObject({ live: 0, wanted: 2 })
     expect(await service.findOpportunities(two)).toMatchObject({ ok: false, message: expect.stringContaining('on another map') })
     expect(calls).toHaveLength(0)
+  })
+})
+
+describe('a chain lead is the whole campaign’s', () => {
+  it('belongs to the team that selects it, and to nobody again when put back', () => {
+    expect(teamOnAnswer({ stage: 'find' }, 'accepted', 2)).toBe(2)
+    expect(teamOnAnswer({ stage: 'find', team: 1 }, 'accepted', 2)).toBe(1)
+    expect(teamOnAnswer({ stage: 'find', team: 2 }, 'open', 2)).toBeNull()
+    expect(teamOnAnswer({ stage: 'fix', team: 2 }, 'declined', 2)).toBe(2)
+    // A lead outside the chain keeps its own team.
+    expect(teamOnAnswer({ team: 1 }, 'open', 2)).toBe(1)
+    expect(teamOnAnswer({}, 'accepted', 2)).toBeNull()
+  })
+
+  it('counts every team’s leads against the chain’s limit', () => {
+    const campaign = { id: 'x', name: 'x', profileId: 'seal', aggressorId: 'vc', maps: [MAP], cycle: 1 } as never
+    const items = [item({ id: 1, team: 2, stage: 'find', status: 'accepted' }), item({ id: 2, stage: 'find', status: 'open' })]
+    expect(issueBlocked(campaign, items, 1, 1)).toBeUndefined()
+    expect(issueBlocked(campaign, items, 1, 1, 2)).toMatch(/campaign chain allows 2/)
   })
 })
 
