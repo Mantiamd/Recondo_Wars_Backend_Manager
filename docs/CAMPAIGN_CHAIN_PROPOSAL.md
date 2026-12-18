@@ -217,6 +217,8 @@ Two ways to finish Co Chien well:
 2. **Keep 4 sessions and offer the two leads the team's picture supports:** the raid on the house, and the trader meet
    (she knows the books went to Loc My). Session 4 is then the finish wherever the chain stands.
 
+Decided 18 December: way 2, the 4 sessions kept.
+
 On switching Co Chien over, its six other open leads would be withdrawn, with the reason "the detachment is now
 working one objective", so the board shows only the two.
 
@@ -260,7 +262,8 @@ working one objective", so the board shows only the two.
 5. **The enemy moving the objective:** once per chain, and only after the team was detected near it.
 6. **New campaigns:** on by default. Old campaigns only when the user sets an objective.
 
-Still open: how to finish Co Chien (section 10).
+7. **Co Chien:** keeps its 4 sessions. Session 3 offers two leads, the raid on the house and the trader meet; session
+   4 is the final raid wherever the chain stands, even without a fresh fix (section 10, way 2).
 
 ## 14. Build order [proposed]
 
