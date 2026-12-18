@@ -1,3 +1,4 @@
+import type { StageWay, staffChainView } from './chain'
 import { habitsView, type TeamHabits } from './habits'
 import { JOINED_MAP_TOOLS, MAP_TOOLS } from './aiDraft'
 import { EVALUATION_SCHEMA, goalsView, storyView, type AiRequest, type EvaluationReply, type GmStory, type OpforStory } from './aiJobs'
@@ -283,6 +284,10 @@ export interface OpportunitiesInput extends WorldInput {
   propaganda?: string[]
   // False while nothing has been struck (strikes.ts anyStruck): a bomb damage assessment is not offered then.
   struck?: boolean
+  // The campaign chain while it runs (chain.ts): what the staff are told (the goal's words and the stage, never where
+  // the target is), the ways the stage may be offered that the enemy can be given now, and the types kept on offer
+  // whatever the stage (outside the chain, or the campaign plan's step due). With no way offerable, nothing is held back.
+  chain?: { view: ReturnType<typeof staffChainView>; ways: StageWay[]; keep: string[] }
 }
 
 // The unit's fallen as the staff and the order may have them: the team's word, and the enemy's propaganda (no grid).
@@ -360,7 +365,15 @@ export function findOpportunitiesRequest(input: OpportunitiesInput): AiRequest {
     id: t.id,
     label: t.label,
     ...(t.targets ? { targetKinds: offerableTargets(t, input.assets).map((k) => ({ kind: k.kind, about: targetKind(k.kind)?.forStaff ?? k.kind })) } : {})
-  }))
+  })).flatMap((t) => {
+    // While the chain runs, only the stage's ways (and the types kept whatever the stage) are on offer.
+    const chain = input.chain
+    if (!chain || chain.ways.length === 0 || chain.keep.includes(t.id)) return [t]
+    const way = chain.ways.find((w) => w.missionType === t.id)
+    if (!way) return []
+    const kinds = t.targetKinds?.filter((k) => way.targetKinds.includes(k.kind))
+    return kinds === undefined ? [t] : kinds.length > 0 ? [{ ...t, targetKinds: kinds }] : []
+  })
   const view = {
     campaign: input.campaign,
     briefingOfficer: { title: briefer.fullTitle, gives: briefer.itemPlural, howItWorks: briefer.flow === 'leads' ? 'Offers leads; the team chooses which to take.' : 'Assigns a tasking; the team accepts it or pushes back.' },
@@ -378,6 +391,7 @@ export function findOpportunitiesRequest(input: OpportunitiesInput): AiRequest {
     ...((input.recent ?? []).length > 0 ? { recentMissionsOfTheUnit: input.recent!.map(({ enemyLayout: _layout, ...m }) => m) } : {}),
     ...((input.maps ?? []).length > 1 && input.nextMissionMap ? { theTeamsNextMission: { map: input.nextMissionMap } } : {}),
     ...(input.unfinished ? { unfinishedFromTheLastMission: { cycle: input.unfinished.cycle, stillToDo: input.unfinished.unfinished } } : {}),
+    ...(input.chain ? { theCampaignObjective: input.chain.view } : {}),
     ...(input.staffPlan ? { theCampaignPlan: { ...input.staffPlan, howToUseIt: prompts.findOpportunities.campaignPlan } } : {}),
     ...fallenView(input.fallen, input.propaganda, (input.maps ?? []).length > 1),
     whatThePlayersAlreadyHave: {

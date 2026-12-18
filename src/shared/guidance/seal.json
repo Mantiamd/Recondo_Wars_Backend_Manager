@@ -453,7 +453,22 @@
     }
   ],
   "chain": {
-    "about": "The campaign chain (docs/CAMPAIGN_CHAIN_PROPOSAL.md): the mission types and target kinds that may finish a campaign objective.",
+    "about": "The campaign chain (docs/CAMPAIGN_CHAIN_PROPOSAL.md). finish: the mission types and target kinds that may finish a campaign objective. stages: what the staff may offer while the chain is at find or fix (the finish stage offers the objective's own finish only). outside: types offered at any stage, apart from the chain (they get no stage). maxActive: the live leads or taskings a team may have while the chain runs, in place of rules.maxActive, with no extra room for another map.",
+    "maxActive": 2,
+    "stages": {
+      "find": [
+        { "missionType": "ambush", "targetKinds": ["party"] },
+        { "missionType": "pow-snatch", "targetKinds": ["anySoldier", "namedManAlive"] },
+        { "missionType": "source-meet", "targetKinds": ["informant"] },
+        { "missionType": "river-interdiction", "targetKinds": ["boats"] },
+        { "missionType": "cache-search", "targetKinds": ["cache"] }
+      ],
+      "fix": [
+        { "missionType": "area-recon", "targetKinds": ["area"] },
+        { "missionType": "listening-post", "targetKinds": ["watchPoint"] }
+      ]
+    },
+    "outside": ["recover-remains"],
     "finish": [
       { "missionType": "raid", "targetKind": "namedManAlive" },
       { "missionType": "raid", "targetKind": "namedManEither" },

@@ -4,6 +4,7 @@ import { getProfile, type BrieferRole } from './profiles'
 import { formatGameTime, hoursBetween, isGameTime } from './mission'
 import { normalizeGrid } from './rw2/contract'
 import { kindOf } from './recipes'
+import { isStage, type Stage } from './chain'
 
 // Intel reports and missions from the briefing officer (NILO for SEAL Teams, Ops Officer for MACV-SOG; decision
 // D17). Everything here is shared by the main process and the browser preview, so both apply the same checks.
@@ -86,13 +87,16 @@ export interface MissionItem {
   // The target kind it is about (recipes.ts, schema step 21): one of its mission type's `targets`. None on a lead from
   // before kinds were asked for, or of a type with no recipe.
   targetKind?: string
+  // The stage of the campaign chain it was given in (chain.ts, schema step 22), stamped by the app. None while no chain
+  // runs, and on a type outside the chain, a call-out or a follow-on.
+  stage?: Stage
   status: MissionStatus
   // The team's reason for passing or pushing back, or a closing note.
   response?: string
   createdAt: string
   updatedAt: string
 }
-export type NewMissionItem = Pick<MissionItem, 'missionType' | 'target' | 'map' | 'grid' | 'summary' | 'expiresCycle' | 'team' | 'basis' | 'callOut' | 'planStep' | 'followOn' | 'targetKind'>
+export type NewMissionItem = Pick<MissionItem, 'missionType' | 'target' | 'map' | 'grid' | 'summary' | 'expiresCycle' | 'team' | 'basis' | 'callOut' | 'planStep' | 'followOn' | 'targetKind' | 'stage'>
 
 // An ordinary lead or tasking: anything but a call-out or a follow-on, which are never chosen among leads or counted
 // against room.
@@ -284,15 +288,17 @@ export function prepareReport(value: unknown, campaign: CampaignSummary, now = n
 }
 
 // Why the briefer cannot issue another lead or tasking right now, or undefined if they can.
-// The limit is counted for each team on its own. `cycle` is the lead cycle (see isStale).
-export function issueBlocked(campaign: CampaignSummary, existing: MissionItem[], team: number | undefined, cycle: number): string | undefined {
+// The limit is counted for each team on its own. `cycle` is the lead cycle (see isStale). `limit` is the campaign
+// chain's while it runs (chain.ts: ChainNow.limit), in place of the guidance's own.
+export function issueBlocked(campaign: CampaignSummary, existing: MissionItem[], team: number | undefined, cycle: number, limit?: number): string | undefined {
   const { briefer } = getProfile(campaign.profileId)
   const { rules } = getGuidance(campaign.profileId)
+  const max = limit ?? rules.maxActive
   const active = existing.filter((m) => isOrdinary(m) && isActive(m, cycle) && forTeam(m, team)).length
-  if (active < rules.maxActive) return undefined
-  return rules.maxActive === 1
+  if (active < max) return undefined
+  return max === 1
     ? `The ${briefer.title} has a ${briefer.item} in hand${team === undefined ? '' : ' for this team'}. Close or cancel it before issuing another.`
-    : `The ${briefer.title} already has ${active} active ${briefer.itemPlural} (the guidance allows ${rules.maxActive}).`
+    : `The ${briefer.title} already has ${active} active ${briefer.itemPlural} (${limit !== undefined ? 'the campaign chain allows' : 'the guidance allows'} ${max}).`
 }
 
 export function defaultExpiry(guidance: BriefingGuidance, cycle: number): number | undefined {
@@ -427,14 +433,16 @@ export function prepareMission(
   leadCycle: number,
   now = new Date(),
   // The maps the unit's fallen lie on, where the AI proposed it (fallenProblem).
-  fallenOn?: readonly string[]
+  fallenOn?: readonly string[],
+  // The campaign chain's limit on leads while it runs (issueBlocked), where the AI proposed it.
+  limit?: number
 ): Checked<Omit<MissionItem, 'id'>> {
   const input = record(value)
   if (!input) return { problem: 'Nothing was given to issue.' }
   const { briefer } = getProfile(campaign.profileId)
   const guidance = getGuidance(campaign.profileId)
   const team = typeof input.team === 'number' && Number.isInteger(input.team) && input.team > 0 ? input.team : undefined
-  const blocked = issueBlocked(campaign, existing, team, leadCycle)
+  const blocked = issueBlocked(campaign, existing, team, leadCycle, limit)
   if (blocked) return { problem: blocked }
   if (!guidance.missionTypes.some((t) => t.id === input.missionType && !t.noLead)) return { problem: 'Choose a mission type from the guidance list.' }
   const target = text(input.target, 'Target area', LIMITS.target, true)
@@ -473,6 +481,7 @@ export function prepareMission(
       ...(cleanBasis(input.basis) ? { basis: cleanBasis(input.basis) } : {}),
       ...(typeof input.planStep === 'number' && Number.isInteger(input.planStep) && input.planStep > 0 ? { planStep: input.planStep } : {}),
       ...(targetKind.value ? { targetKind: targetKind.value } : {}),
+      ...(isStage(input.stage) && isOrdinary(input as Pick<MissionItem, 'callOut' | 'followOn'>) ? { stage: input.stage } : {}),
       expiresCycle,
       status: 'open',
       createdAt: stamp,

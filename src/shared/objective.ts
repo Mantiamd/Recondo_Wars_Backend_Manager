@@ -37,6 +37,9 @@ export interface CampaignObjective {
   // How many yields the find stage needs before the fix is offered.
   yieldsNeeded: number
   by: 'ai' | 'user'
+  // When this target was set (ISO real time): the chain counts only the leads given since (chain.ts), so a new target
+  // starts a new chain. An edit to the words or the yields keeps it. None on one kept before it was stamped.
+  since?: string
 }
 
 // on: the campaign runs a chain toward an objective (a new campaign by default; the wizard may switch it off). The
@@ -92,7 +95,8 @@ function readObjective(v: unknown): CampaignObjective | undefined {
   const entity = typeof o.entity === 'number' && Number.isInteger(o.entity) && o.entity > 0 ? o.entity : null
   if (!missionType || !kind || !words || (entity === null && !entityName)) return undefined
   const yields = typeof o.yieldsNeeded === 'number' && Number.isInteger(o.yieldsNeeded) ? Math.min(MAX_YIELDS, Math.max(1, o.yieldsNeeded)) : 1
-  return { entity, entityName, words, finish: { missionType, targetKind: kind }, yieldsNeeded: yields, by: o.by === 'ai' ? 'ai' : 'user' }
+  const since = text(o.since, 40)
+  return { entity, entityName, words, finish: { missionType, targetKind: kind }, yieldsNeeded: yields, by: o.by === 'ai' ? 'ai' : 'user', ...(since ? { since } : {}) }
 }
 
 // The stored setting, read leniently: an objective that no longer reads is left out, never the switch.

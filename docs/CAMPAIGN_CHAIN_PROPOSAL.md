@@ -271,7 +271,12 @@ working one objective", so the board shows only the two.
    the board and the S-3 Shop, and the order. **[built 18 December 2026]** Not yet: a plan whose last step is a raid
    setting `finish` from that step, and the game master's jobs being given the objective (`gmObjectiveView`).
 2. **Stages on leads, and two leads:** the column, the staff told the stage, the limit, and setting aside a lead of
-   the wrong stage.
+   the wrong stage. **[built 18 December 2026]** Changed from section 5: the app stamps a lead with the stage it fits
+   rather than the staff answering `stage` (SOG's area recon is in find and fix, SEAL's cache search in find and
+   finish). Until step 3, a stage passes when a lead of that stage closes complete. Recovery of the fallen and the BDA
+   are outside the chain (offered at any stage, no stage of their own). The plan's step is never set aside for its
+   stage. The limit holds on the AI's paths, per team; a lead made by hand on the Briefing screen keeps the guidance's limit
+   and gets no stage. An open lead of a stage passed is withdrawn. A new target (not new words) starts a new chain.
 3. **Yields:** working out find, fix and finish from the results, the app-filed yield report, and the sources taken
    from the staff.
 4. **Failures and the moving target:** back to find, "he has moved", and the enemy's limit.

@@ -268,7 +268,10 @@ const MIGRATIONS: string[] = [
    )`,
   // 21: the target kind a lead, tasking, call-out or follow-on is about (shared/recipes.ts, mission recipes step 2).
   // Empty on those from before.
-  `ALTER TABLE mission_item ADD COLUMN target_kind TEXT`
+  `ALTER TABLE mission_item ADD COLUMN target_kind TEXT`,
+  // 22: the stage of the campaign chain a lead or tasking was given in (shared/chain.ts): find, fix or finish. Empty on
+  // those from before, and on any given while no chain runs.
+  `ALTER TABLE mission_item ADD COLUMN stage TEXT`
 ]
 
 function writeAssets(db: DatabaseSync, assets: CampaignAssets, stamp: string): void {

@@ -150,6 +150,8 @@ export interface ObjectiveView {
   // Each candidate with the finishes (ids) it fits.
   candidates: { id: number; name: string; kind: string; map: string; grid: string; fits: string[] }[]
   problem?: string
+  // While the chain runs (chain.ts): the stage it is at.
+  stage?: 'find' | 'fix' | 'finish'
   // A single mission has no objective.
   single: boolean
 }

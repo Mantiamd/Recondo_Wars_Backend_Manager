@@ -112,6 +112,12 @@ export interface BriefingGuidance {
 export interface ChainGuidance {
   about: string
   finish: { missionType: string; targetKind: string }[]
+  // The live leads or taskings a team may have while the chain runs (in place of rules.maxActive).
+  maxActive: number
+  // What the staff may offer at find and at fix: each mission type with the target kinds it may be about then.
+  stages: Record<'find' | 'fix', { missionType: string; targetKinds: string[] }[]>
+  // Mission types offered at any stage, apart from the chain (no stage of their own).
+  outside: string[]
 }
 
 export interface OrderFormat {

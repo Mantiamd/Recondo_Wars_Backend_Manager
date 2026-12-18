@@ -26,6 +26,7 @@ import { inLeadBox, itemBuiltTo, markHolds, markTargets, missingTargets, missing
 import { createHash } from 'node:crypto'
 import type { DatabaseSync } from 'node:sqlite'
 import type { MissionResult, MissionView, ObjectiveResult, ObjectiveView, PlanResult, PlanView, SingleDiscordResult, SingleDiscordView } from '../shared/api'
+import { chainNow, offerableWays, passedLeads, waysText, type ChainNow } from '../shared/chain'
 import { cleanObjectiveSetting, finishesFor, finishId, finishLabel, fitsFinish, objectiveCandidates, objectiveProblem, OBJECTIVE_KEY, playerObjective, readObjectiveSetting, resolveObjective, type CampaignObjective, type ObjectiveSetting } from '../shared/objective'
 import type { PlanDraft } from '../shared/aiPlan'
 import { cleanPlan, EMPTY_PLAN, isEmptyPlan, planProgress, planRules, readPlan, ronStepDue, type CampaignPlan, type PlanContext, type PlanProgress, type PlanStep } from '../shared/campaignPlan'
@@ -395,6 +396,33 @@ export class MissionService {
     db.prepare('INSERT INTO setting (key, value) VALUES (?, ?) ON CONFLICT (key) DO UPDATE SET value = excluded.value').run(OBJECTIVE_KEY, JSON.stringify(setting))
   }
 
+  // The campaign chain as it stands (chain.ts), while it runs. Undefined otherwise, and always for a single mission.
+  private chainOf(db: DatabaseSync, campaign: CampaignSummary, items: readonly MissionItem[]): ChainNow | undefined {
+    if (campaign.kind === 'single') return undefined
+    const state = this.world.state(campaign.id)
+    return state ? chainNow(getGuidance(campaign.profileId), this.objectiveOf(db, campaign), state, items) : undefined
+  }
+
+  chain(campaignId: string): ChainNow | undefined {
+    const campaign = this.campaigns.get(campaignId)
+    if (!campaign) return undefined
+    const items = new BriefingStore(this.campaigns).get(campaignId).missions
+    return this.campaigns.withDb(campaignId, (db) => this.chainOf(db, campaign, items))
+  }
+
+  // Withdraws the open leads and taskings no longer the next step toward the objective (chain.ts passedLeads): of a
+  // stage the chain has passed, or given before its target was set. A selected one is left to be played.
+  withdrawPassed(campaignId: string, now = new Date()): number {
+    const campaign = this.campaigns.get(campaignId)
+    const state = this.world.state(campaignId)
+    if (!campaign || campaign.kind === 'single' || !state) return 0
+    const briefing = new BriefingStore(this.campaigns)
+    const setting = this.campaigns.withDb(campaignId, (db) => this.objectiveOf(db, campaign))
+    const passed = passedLeads(setting, state, briefing.get(campaignId).missions)
+    for (const item of passed) briefing.updateMission(campaignId, item.id, { status: 'cancelled', response: 'Withdrawn: the unit has moved on to the next step toward the objective.', updatedAt: now.toISOString() })
+    return passed.length
+  }
+
   // The objective setting for the game master's AI jobs (aiService). Undefined for none.
   objectiveSetting(campaignId: string): ObjectiveSetting | undefined {
     const campaign = this.campaigns.get(campaignId)
@@ -415,18 +443,22 @@ export class MissionService {
     const state = this.world.state(campaignId)
     const setting = this.campaigns.withDb(campaignId, (db) => this.objectiveOf(db, campaign)) ?? { on: false }
     const candidates = state ? objectiveCandidates(state, finishes) : []
-    const problem = state ? objectiveProblem(setting, state) : undefined
+    const chain = this.chain(campaignId)
+    // A stage the enemy can be given no mission of holds nothing back, so the staff go on as before: said here.
+    const stuck = chain && offerableWays(guidance, chain.ways, this.campaigns.assets(campaignId)).length === 0 ? `The chain is at the ${chain.stage} stage, but the enemy fields nothing its missions need (${waysText(guidance, chain.ways)}). Switch those systems on under Enemy Assets.` : undefined
+    const problem = (state ? objectiveProblem(setting, state) : undefined) ?? stuck
     return {
       setting,
       finishes: finishes.map((f) => ({ id: finishId(f), label: finishLabel(f, guidance), ...f })),
       candidates: candidates.map((e) => ({ id: e.id, name: String(e.values.name ?? ''), kind: String(e.values.kind ?? ''), map: String(e.values.map ?? ''), grid: String(e.values.grid ?? ''), fits: finishes.filter((f) => fitsFinish(e, f)).map(finishId) })),
       ...(problem ? { problem } : {}),
+      ...(chain ? { stage: chain.stage } : {}),
       single: campaign.kind === 'single'
     }
   }
 
   // Sets the campaign objective: the switch, and the target, words, finish and yields. The game master's choice.
-  setObjective(campaignId: string, value: unknown): ObjectiveResult {
+  setObjective(campaignId: string, value: unknown, now = new Date()): ObjectiveResult {
     const campaign = this.campaigns.get(campaignId)
     if (!campaign) return { ok: false, message: 'That campaign was not found.' }
     if (campaign.kind === 'single') return { ok: false, message: 'A single mission has no campaign objective.' }
@@ -436,22 +468,28 @@ export class MissionService {
     if ('problem' in cleaned) return { ok: false, message: cleaned.problem }
     this.campaigns.withDb(campaignId, (db) => {
       // Switching off without an objective given keeps the one there was, so switching on again brings it back.
-      const kept = cleaned.value.objective ?? this.objectiveOf(db, campaign)?.objective
+      const before = this.objectiveOf(db, campaign)?.objective
+      const given = cleaned.value.objective
+      // A new target (or a new way to finish it) starts a new chain; new words or yields keep the chain where it is.
+      const sameTarget = given && before && before.entity === given.entity && before.finish.missionType === given.finish.missionType && before.finish.targetKind === given.finish.targetKind
+      const kept = given ? { ...given, since: sameTarget ? before.since : now.toISOString() } : before
       this.writeObjective(db, { on: cleaned.value.on, ...(kept ? { objective: kept } : {}) })
     })
+    this.withdrawPassed(campaignId, now)
     return { ok: true, ...this.objective(campaignId)! }
   }
 
   // Keeps the objective the game master AI proposed with the background, only while the chain is on and has none.
   // Returns whether it was kept.
-  keepAiObjective(campaignId: string, objective: CampaignObjective): boolean {
+  keepAiObjective(campaignId: string, objective: CampaignObjective, now = new Date()): boolean {
     const campaign = this.campaigns.get(campaignId)
     if (!campaign || campaign.kind === 'single') return false
     return this.campaigns.withDb(campaignId, (db) => {
       const setting = this.objectiveOf(db, campaign)
       if (!setting?.on || setting.objective) return false
       const state = this.world.state(campaignId)
-      this.writeObjective(db, { on: true, objective: state ? resolveObjective(objective, state) : objective })
+      const stamped = { ...objective, since: now.toISOString() }
+      this.writeObjective(db, { on: true, objective: state ? resolveObjective(stamped, state) : stamped })
       return true
     })
   }
@@ -824,7 +862,13 @@ export class MissionService {
     const selected = here.some((m) => m.status === 'accepted')
     const asked = live > 0 && this.setting(db, LEADS_ASKED) === leadsAskedFor(mission, team)
     const wanted = selected || asked ? 0 : Math.max(0, (getGuidance(campaign.profileId).rules.minOnOffer ?? 1) - live)
-    return { choice: { live, selected, wanted } }
+    // While the campaign chain runs, no more are wanted than the chain's limit leaves room for, over every map: the
+    // staff could offer none, so asking would only be billed. With none live here the staff are still asked, and
+    // findOpportunities stops without asking the model and says the leads lie on another map, so nothing is planned
+    // to no lead.
+    const chain = this.chainOf(db, campaign, items)
+    const mine = items.filter((m) => isLiveItem(m, firstCycleOf(mission)) && (team === undefined || m.team === undefined || m.team === team)).length
+    return { choice: { live, selected, wanted: chain && live > 0 ? Math.min(wanted, Math.max(0, chain.limit - mine)) : wanted } }
   }
 
   // The briefing officer has been asked for leads for the working team's mission in hand (see choiceOf).
@@ -1568,6 +1612,8 @@ export class MissionService {
       })
     }
     const unfinished = [...(outcome.complete ? [] : outcome.unfinished), ...followUnfinished]
+    // A stage the mission passed leaves the other leads of that stage behind (chain.ts).
+    this.withdrawPassed(campaignId, now)
 
     // The mission ends on its own clock; the campaign's clock is the furthest any team has reached.
     const gameTime = laterOf(campaign.gameTime, advanceGameTime(this.timeOf(campaign, mission), debrief.hours))

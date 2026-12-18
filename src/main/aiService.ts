@@ -36,6 +36,7 @@ import {
 import { advanceWorldRequest, askAgainForChoice, askAgainForWork, findOpportunitiesRequest, matchNewBasis, newBasisOf, planStepOf, replacedItem, opforTurnRequest, readOpforTurn, readOpportunities, toItem, toReport, type OpportunitiesReply, type WorldInput } from '../shared/aiWorld'
 import { callOutOf, followOnFor, isLiveItem, isOrdinary, prepareCallOut, prepareMission, prepareReport, forTeam, onMap, type MissionItem } from '../shared/briefing'
 import { choiceLabel, getGuidance, isPatrol, missionTypesFor } from '../shared/guidance'
+import { isOutsideChain, offerableWays, stageProblem, staffChainView, type Stage } from '../shared/chain'
 import { checkObjectiveTarget, finishesFor, finishId, finishLabel, objectiveFromAnswer } from '../shared/objective'
 import { dayOf, hoursBetween, RON_HOURS, type Mission } from '../shared/mission'
 import { fieldedAt, forbiddenSystems, isObjective, taskType, tooCloseToOtherTeams } from '../shared/rules'
@@ -487,6 +488,8 @@ export class AiService {
 
     const { briefer } = getProfile(campaign.profileId)
     const guidance = getGuidance(campaign.profileId)
+    // Leads no longer the next step toward the objective are withdrawn first (chain.ts passedLeads).
+    this.missions.withdrawPassed(campaignId, now)
     const have = this.briefing.get(campaignId)
     // Each team has its own room for a lead or tasking, and is kept clear of where the others are working.
     const team = this.missions.workingTeamOf(campaignId)
@@ -497,8 +500,13 @@ export class AiService {
     const mine = have.missions.filter((m) => isLiveItem(m, leadCycle) && forTeam(m, team))
     const mapName = this.missions.view(campaignId)!.mission.map
     // The limit is the team's, over every map; but a team whose leads all lie on other maps has room for one on the map
-    // of its next mission, since none of the others can be its next mission.
-    const room = Math.max(0, guidance.rules.maxActive - mine.length, mine.some((m) => onMap(m, mapName)) ? 0 : 1)
+    // of its next mission, since none of the others can be its next mission. While the campaign chain runs, the chain's
+    // limit holds and there is no such room: the next step is wherever the chain points.
+    const chain = this.missions.chain(campaignId)
+    const room = chain ? Math.max(0, chain.limit - mine.length) : Math.max(0, guidance.rules.maxActive - mine.length, mine.some((m) => onMap(m, mapName)) ? 0 : 1)
+    if (chain && room === 0 && !mine.some((m) => onMap(m, mapName))) {
+      return fail(`The team already has its ${chain.limit === 1 ? briefer.item : `${chain.limit} ${briefer.itemPlural}`}, on another map. Choose that map for the next mission in the S-3 Shop.`)
+    }
     const tasked = have.missions.filter((m) => isLiveItem(m, leadCycle) && m.team !== undefined && m.team !== team)
     const out = this.missions.otherTeams(campaignId)
     const otherTeams = [...new Set([...tasked.map((m) => m.team!), ...out.map((m) => m.team)])].map((id) => ({
@@ -524,7 +532,14 @@ export class AiService {
       const planView = this.missions.plan(campaignId)
       const staffPlan = staffPlanView(planView?.progress, (t) => choiceLabel(guidance.missionTypes, t))
       const input = this.worldInput(campaign, 0, now)
-      const request = findOpportunitiesRequest({ ...input, ...(input.remains ? { fallen: input.remains.said, propaganda: propagandaMaps(input.remains.truth) } : {}), ...(staffPlan ? { staffPlan } : {}), guidance, briefer, reports: have.reports, items: have.missions.filter((m) => forTeam(m, team)), struck: anyStruck(this.world.state(campaignId, now)!), room, nothingToWorkTo, wantChoice, leadCycle, unfinished, team: team === undefined ? undefined : nameOfTeam(team), otherTeams, recent: this.missions.recentFor(campaignId), ...(campaign.maps.length > 1 ? { maps: campaign.maps, nextMissionMap: mapName } : {}) })
+      // The chain's stage: only its ways the enemy can be given now are offered, besides the types outside the chain and
+      // the plan's step, whose lead is never set aside for its stage (a plan must not stall the chain).
+      const offerable = chain ? offerableWays(guidance, chain.ways, input.assets) : []
+      const planTypes = [planView?.progress?.due?.missionType, planView?.progress?.notFinished?.missionType].filter((t): t is string => t !== undefined)
+      const chainInput = chain
+        ? { view: staffChainView(guidance, chain, this.missions.playerObjective(campaignId) ?? ''), ways: offerable, keep: [...(guidance.chain?.outside ?? []), ...planTypes] }
+        : undefined
+      const request = findOpportunitiesRequest({ ...input, ...(input.remains ? { fallen: input.remains.said, propaganda: propagandaMaps(input.remains.truth) } : {}), ...(staffPlan ? { staffPlan } : {}), guidance, briefer, reports: have.reports, items: have.missions.filter((m) => forTeam(m, team)), ...(chainInput ? { chain: chainInput } : {}), struck: anyStruck(this.world.state(campaignId, now)!), room, nothingToWorkTo, wantChoice, leadCycle, unfinished, team: team === undefined ? undefined : nameOfTeam(team), otherTeams, recent: this.missions.recentFor(campaignId), ...(campaign.maps.length > 1 ? { maps: campaign.maps, nextMissionMap: mapName } : {}) })
       const summaryOf = (v: OpportunitiesReply) => `${v.reports.length} reports and ${v.items.length} ${briefer.itemPlural} proposed.`
       let asked = await this.ask(campaign, request, readOpportunities, summaryOf, now)
       if (!asked.ok) return fail(asked.message)
@@ -533,16 +548,26 @@ export class AiService {
       // A lead that replaces an open one adds nothing to the choice.
       // Each lead's target kind (recipes.ts): one of its type's the enemy can be given now, read leniently, and one the map
       // near its grid allows. A lead that fails is set aside, so it adds nothing to the choice either.
-      const kindFor = (i: OpportunitiesReply['items'][number]): { targetKind?: string; problem?: string } => {
+      // While the chain runs a lead must be of its stage (save a type outside the chain and the plan's step); one that
+      // fits is stamped with the stage (`stage`).
+      const stageOf = (i: OpportunitiesReply['items'][number], kind: string | undefined): { stage?: Stage; problem?: string } => {
+        if (!chain || isOutsideChain(guidance, i.missionType)) return {}
+        const fits = chain.ways.some((w) => w.missionType === i.missionType && (kind === undefined || w.targetKinds.includes(kind)))
+        const problem = planStepOf(i, staffPlan) === undefined ? stageProblem(guidance, chain, offerable, i.missionType, kind) : undefined
+        return { ...(fits ? { stage: chain.stage } : {}), ...(problem ? { problem } : {}) }
+      }
+      const kindFor = (i: OpportunitiesReply['items'][number]): { targetKind?: string; stage?: Stage; problem?: string } => {
         const type = guidance.missionTypes.find((t) => t.id === i.missionType)
-        if (!type?.targets) return {}
+        if (!type?.targets) return stageOf(i, undefined)
         const offer = offerableTargets(type, input.assets)
         // Read against every kind of the type, so one the enemy cannot be given now is refused, never taken for another.
         const kind = kindFrom(type.targets, offer, i.targetKind)
         if (!kind || !offer.some((k) => k.kind === kind)) return { problem: `A ${type.label} lead can be about only: ${offer.map((k) => targetKind(k.kind)?.label ?? k.kind).join('; ')}.` }
+        const staged = stageOf(i, kind)
+        if (staged.problem) return { targetKind: kind, problem: staged.problem }
         const item = toItem(i, mapName, campaign.maps)
         const problem = kindMapProblem(kind, item.grid, this.kindLookups(item.map ?? mapName, campaignId))
-        return { targetKind: kind, ...(problem ? { problem } : {}) }
+        return { targetKind: kind, ...(staged.stage ? { stage: staged.stage } : {}), ...(problem ? { problem } : {}) }
       }
       const offeredHere = (v: OpportunitiesReply) => v.items.filter((i) => !replacedItem(i, theirs, leadCycle) && !kindFor(i).problem).slice(0, room).filter((i) => toItem(i, mapName, campaign.maps).map === undefined || toItem(i, mapName, campaign.maps).map === mapName).length
       // None that can be offered here counts as none: a lead set aside for its target kind leaves the team with nothing.
@@ -582,9 +607,9 @@ export class AiService {
           const kind = kindFor(i)
           // The kind as the app read it (kindFor), never the words the staff gave.
           const { targetKind: _given, ...base } = toItem(i, mapName, campaign.maps, have.reports)
-          const item = { ...base, ...(kind.targetKind ? { targetKind: kind.targetKind } : {}), ...(team !== undefined ? { team } : {}), ...(planStep !== undefined ? { planStep } : {}) }
+          const item = { ...base, ...(kind.targetKind ? { targetKind: kind.targetKind } : {}), ...(kind.stage ? { stage: kind.stage } : {}), ...(team !== undefined ? { team } : {}), ...(planStep !== undefined ? { planStep } : {}) }
           const newBasis = newBasisOf(i, asked.value.reports)
-          const checked = prepareMission(item, campaign, have.missions.filter((m) => m.id !== replaces), leadCycle, now, this.missions.fallenOn(campaignId))
+          const checked = prepareMission(item, campaign, have.missions.filter((m) => m.id !== replaces), leadCycle, now, this.missions.fallenOn(campaignId), chain?.limit)
           const close = tooCloseToOtherTeams(item.grid, otherGrids, campaign.profileId, 'bluforToc', this.worldWhen(campaignId, campaign, this.clock(campaignId, campaign), item.map))
           const problem =
             'problem' in checked
@@ -1535,7 +1560,7 @@ export class AiService {
           // The lead it replaces is withdrawn, if it is still open (the team may have selected it meanwhile).
           const leadCycle = this.missions.leadCycle(campaignId)
           const old = change.replaces ? replacedItem({ replaces: change.replaces }, held.missions.filter((m) => isOrdinary(m) && forTeam(m, change.item.team)), leadCycle) : undefined
-          const checked = prepareMission({ ...change.item, basis }, campaign, held.missions.filter((m) => m.id !== old?.id), leadCycle, now, this.missions.fallenOn(campaignId))
+          const checked = prepareMission({ ...change.item, basis }, campaign, held.missions.filter((m) => m.id !== old?.id), leadCycle, now, this.missions.fallenOn(campaignId), this.missions.chain(campaignId)?.limit)
           if ('problem' in checked) return fail(checked.problem)
           this.briefing.addMission(campaignId, checked.value)
           if (old) {

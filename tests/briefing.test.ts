@@ -201,7 +201,7 @@ describe('briefing storage and API', () => {
   afterEach(() => rmSync(dir, { recursive: true, force: true }))
 
   it('is at the newest schema version', () => {
-    expect(schemaVersion()).toBe(21)
+    expect(schemaVersion()).toBe(22)
   })
 
   it('keeps the target kind a lead is about, by id or label, and refuses one not of its type', async () => {

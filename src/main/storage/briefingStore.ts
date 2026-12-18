@@ -1,6 +1,7 @@
 import type { DatabaseSync } from 'node:sqlite'
 import { cleanBasis, type BriefingData, type IntelReport, type MissionItem } from '../../shared/briefing'
 import type { CampaignStore } from './campaignStore'
+import { isStage } from '../../shared/chain'
 
 // Persists the briefing officer's intel reports and leads / taskings in the campaign file (schema version 3).
 // Validation happens before this, in src/shared/briefing.ts; this class only reads and writes rows.
@@ -39,6 +40,8 @@ interface MissionRow {
   follow_on?: string | null
   // Missing before schema step 21.
   target_kind?: string | null
+  // Missing before schema step 22.
+  stage?: string | null
   status: string
   response: string | null
   created_at: string
@@ -109,6 +112,7 @@ function toMission(r: MissionRow): MissionItem {
     ...(typeof r.plan_step === 'number' ? { planStep: r.plan_step } : {}),
     ...(followOnOf(r.follow_on) ? { followOn: followOnOf(r.follow_on) } : {}),
     ...(r.target_kind ? { targetKind: r.target_kind } : {}),
+    ...(isStage(r.stage) ? { stage: r.stage } : {}),
     status: r.status as MissionItem['status'],
     response: orUndefined(r.response),
     createdAt: r.created_at,
@@ -143,8 +147,8 @@ export class BriefingStore {
   addMission(campaignId: string, m: Omit<MissionItem, 'id'>): BriefingData {
     return this.campaigns.withDb(campaignId, (db) => {
       db.prepare(
-        `INSERT INTO mission_item (kind, cycle, team, mission_type, target, map, grid, summary, expires_cycle, basis, call_out, plan_step, follow_on, target_kind, status, response, created_at, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+        `INSERT INTO mission_item (kind, cycle, team, mission_type, target, map, grid, summary, expires_cycle, basis, call_out, plan_step, follow_on, target_kind, stage, status, response, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
       ).run(
         m.kind,
         m.cycle,
@@ -160,6 +164,7 @@ export class BriefingStore {
         m.planStep ?? null,
         m.followOn ? JSON.stringify(m.followOn) : null,
         m.targetKind ?? null,
+        m.stage ?? null,
         m.status,
         m.response ?? null,
         m.createdAt,
