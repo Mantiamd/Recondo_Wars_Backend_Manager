@@ -95,7 +95,7 @@ async function start(): Promise<void> {
   // The roster: one list of teams and members for every campaign (docs/ROSTER_PROPOSAL.md).
   const roster = new RosterService(campaigns, new RosterStore(join(dataDir, 'roster.sqlite')), { botStore: discordBotStore }, (id) => missions.allMissions(id))
   registerRosterIpc(roster)
-  const access = registerIpc(campaigns, (id) => missions.workingTeamOf(id), (id) => missions.leadCycle(id), roster)
+  const access = registerIpc(campaigns, (id) => missions.workingTeamOf(id), (id) => missions.leadCycle(id), roster, 'human', (id, item) => missions.stageFor(id, item))
   registerTocMapIpc(campaigns, maps, missions, access)
   void seedBundledMaps(maps, join(app.getAppPath(), 'resources', 'maps'))
   setPortraitFolder(join(app.getAppPath(), 'resources', 'portraits'))

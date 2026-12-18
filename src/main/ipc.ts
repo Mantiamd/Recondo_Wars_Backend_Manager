@@ -1,3 +1,4 @@
+import type { Stage } from '../shared/chain'
 import { app, BrowserWindow, dialog, ipcMain, shell } from 'electron'
 import type { AssetsResult, CampaignResult, DeleteResult, ExportExpectationInput, HomeBasesResult, WorldResult, WorldView } from '../shared/api'
 import { takeHomeBases } from '../shared/homeBases'
@@ -38,7 +39,9 @@ export interface RosterHooks {
 }
 
 // `actor` is who the world's hand edits are recorded as: the person at the window, or the agent entry's Claude agent.
-export function registerIpc(campaigns: CampaignStore, workingTeam: (campaignId: string) => number | undefined, leadCycle: (campaignId: string) => number, roster?: RosterHooks, actor: 'human' | 'agent' = 'human'): AccessService {
+// `stageFor` gives a lead or tasking made by hand the campaign chain's stage it fits (MissionService.stageFor); without
+// it, as for the e2e runner, a hand-made one has none.
+export function registerIpc(campaigns: CampaignStore, workingTeam: (campaignId: string) => number | undefined, leadCycle: (campaignId: string) => number, roster?: RosterHooks, actor: 'human' | 'agent' = 'human', stageFor?: (campaignId: string, item: { missionType?: unknown; targetKind?: unknown; planStep?: unknown }) => Stage | undefined): AccessService {
   ipcMain.handle('app:version', () => app.getVersion())
 
   ipcMain.handle('campaigns:list', () => campaigns.list())
@@ -212,7 +215,10 @@ export function registerIpc(campaigns: CampaignStore, workingTeam: (campaignId: 
     get: (id) => store.get(id),
     leadCycle,
     addReport: (id, report) => store.addReport(id, report),
-    addMission: (id, item) => store.addMission(id, item),
+    addMission: (id, item) => {
+      const stage = stageFor?.(id, item)
+      return store.addMission(id, stage ? { ...item, stage } : item)
+    },
     updateMission: (id, itemId, change) => store.updateMission(id, itemId, change),
     remove: (id, kind, itemId) => store.remove(id, kind, itemId)
   })

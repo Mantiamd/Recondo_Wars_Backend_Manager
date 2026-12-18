@@ -307,6 +307,9 @@ export function installBrowserPreview(): void {
     discardPlanDraft: async () => ({ ok: false, message: 'Not available in a browser preview: start the app with npm run dev.' }),
     campaignObjective: async () => undefined,
     setCampaignObjective: async () => ({ ok: false, message: 'Not available in a browser preview: start the app with npm run dev.' }),
+    countChainStep: async () => ({ ok: false, message: 'Not available in a browser preview: start the app with npm run dev.' }),
+    uncountChainStep: async () => ({ ok: false, message: 'Not available in a browser preview: start the app with npm run dev.' }),
+    withdrawFromBefore: async () => ({ ok: false, message: 'Not available in a browser preview: start the app with npm run dev.' }),
     setMissionParty: async (id, team, people, support = []) =>
       missionStep(id, (m) => {
         const { support: _old, ...rest } = m.mission

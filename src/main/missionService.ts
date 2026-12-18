@@ -18,7 +18,7 @@ import { mapLabel } from '../shared/maps'
 import { afterActionReport, documentsTurnedIn, ELDEST_SON, eldestSonFrom, mergeReports, prisonersTaken, ROAD_WATCH, SNATCH, taskingOutcome, type AfterActionReport } from '../shared/afterAction'
 import { getProfile } from '../shared/profiles'
 import { callOutOf, followOnFor, followOnsOf, forTeam, isLiveItem, isOrdinary, missionBuiltTo, missionTypesBuiltTo, onMap, openCallOut, prepareFollowOn, prepareReport, type MissionItem } from '../shared/briefing'
-import { getGuidance, isPatrol, missionTypesFor, RECOVERY } from '../shared/guidance'
+import { choiceLabel, getGuidance, isPatrol, missionTypesFor, RECOVERY } from '../shared/guidance'
 import { isObjective, taskType } from '../shared/rules'
 import { isPlayerTask } from '../shared/tasks'
 import { BriefingStore } from './storage/briefingStore'
@@ -26,7 +26,7 @@ import { inLeadBox, itemBuiltTo, markHolds, markTargets, missingTargets, missing
 import { createHash } from 'node:crypto'
 import type { DatabaseSync } from 'node:sqlite'
 import type { MissionResult, MissionView, ObjectiveResult, ObjectiveView, PlanResult, PlanView, SingleDiscordResult, SingleDiscordView } from '../shared/api'
-import { chainProgress, detectedNear, movedBefore, runningObjective, chainNow, documentClasses, fixesObjective, offerableWays, passedLeads, waysText, yieldOf, yieldReport, type ChainNow, type ChainStep, type ObjectiveMoves } from '../shared/chain'
+import { chainProgress, goneFromLead, handClosed, handResultsAt, HAND_KEY, isOutsideChain, readHandSteps, type ClosedStep, type HandResult, type HandStep, type Stage, detectedNear, movedBefore, runningObjective, chainNow, documentClasses, fixesObjective, offerableWays, passedLeads, waysText, yieldOf, yieldReport, type ChainNow, type ChainStep, type ObjectiveMoves } from '../shared/chain'
 import { cleanObjectiveSetting, finishesFor, finishId, finishLabel, fitsFinish, objectiveCandidates, objectiveProblem, objectiveTarget, OBJECTIVE_KEY, playerObjective, readObjectiveSetting, resolveObjective, type CampaignObjective, type ObjectiveSetting } from '../shared/objective'
 import type { PlanDraft } from '../shared/aiPlan'
 import { cleanPlan, EMPTY_PLAN, isEmptyPlan, planProgress, planRules, readPlan, ronStepDue, type CampaignPlan, type PlanContext, type PlanProgress, type PlanStep } from '../shared/campaignPlan'
@@ -400,12 +400,94 @@ export class MissionService {
   private chainOf(db: DatabaseSync, campaign: CampaignSummary): ChainNow | undefined {
     if (campaign.kind === 'single') return undefined
     const state = this.world.state(campaign.id)
-    return state ? chainNow(getGuidance(campaign.profileId), this.objectiveOf(db, campaign), state, this.closedSteps(db)) : undefined
+    return state ? chainNow(getGuidance(campaign.profileId), this.objectiveOf(db, campaign), state, this.chainSteps(db)) : undefined
   }
 
   // The closed missions' chain steps (chain.ts), whatever team played them.
   private closedSteps(db: DatabaseSync): Mission[] {
     return this.all(db).filter((m) => m.status === 'closed' && m.chainStep !== undefined)
+  }
+
+  // Every step the chain is worked out from: the closed missions' and those the game master counted by hand.
+  private chainSteps(db: DatabaseSync): ClosedStep[] {
+    return [...this.closedSteps(db), ...handClosed(readHandSteps(this.setting(db, HAND_KEY)))]
+  }
+
+  // The steps counted by the game master's word, for the Campaign Plan screen.
+  handSteps(campaignId: string): HandStep[] {
+    return this.campaigns.get(campaignId) ? this.campaigns.withDb(campaignId, (db) => readHandSteps(this.setting(db, HAND_KEY))) : []
+  }
+
+  // Counts a step by the game master's word at the stage the chain is at now (chain.ts handResultsAt): a yield at find,
+  // the fix or "he has moved" at fix, the finish or "he has moved" at finish. `report` is a report it rests on, shown
+  // to the staff past find. Nothing while no chain runs.
+  countByHand(campaignId: string, value: { result?: unknown; note?: unknown; report?: unknown }, now = new Date()): { ok: true } | { ok: false; message: string } {
+    const campaign = this.campaigns.get(campaignId)
+    if (!campaign) return { ok: false, message: 'That campaign was not found.' }
+    const chain = this.chain(campaignId)
+    if (!chain) return { ok: false, message: 'The chain is not running, so there is nothing to count.' }
+    const result = String(value.result ?? '') as HandResult
+    if (!handResultsAt(chain.stage).includes(result)) return { ok: false, message: `At the ${chain.stage} stage you can count only: ${handResultsAt(chain.stage).join(', ')}.` }
+    const note = String(value.note ?? '').trim().slice(0, 500)
+    if (!note) return { ok: false, message: 'Say why it counts: the note is kept with it.' }
+    const report = typeof value.report === 'number' && Number.isInteger(value.report) && value.report > 0 ? value.report : undefined
+    if (report !== undefined && !new BriefingStore(this.campaigns).get(campaignId).reports.some((r) => r.id === report)) return { ok: false, message: `There is no report R${report}.` }
+    this.campaigns.withDb(campaignId, (db) => {
+      const steps = readHandSteps(this.setting(db, HAND_KEY))
+      const step: HandStep = { id: Math.max(0, ...steps.map((s) => s.id)) + 1, stage: chain.stage, result, at: now.toISOString(), note, ...(chain.objective.since ? { since: chain.objective.since } : {}), ...(report !== undefined ? { report } : {}) }
+      db.prepare('INSERT INTO setting (key, value) VALUES (?, ?) ON CONFLICT (key) DO UPDATE SET value = excluded.value').run(HAND_KEY, JSON.stringify([...steps, step]))
+    })
+    this.world.note(campaignId, `The game master counted a step of the campaign chain by hand (${chain.stage}: ${result}).`, { actor: 'human', reason: note }, now)
+    this.withdrawPassed(campaignId, now)
+    return { ok: true }
+  }
+
+  // Takes back a step counted by hand. Leads it caused to be withdrawn stay withdrawn.
+  uncountByHand(campaignId: string, id: unknown, now = new Date()): { ok: true } | { ok: false; message: string } {
+    if (!this.campaigns.get(campaignId)) return { ok: false, message: 'That campaign was not found.' }
+    const found = this.campaigns.withDb(campaignId, (db) => {
+      const steps = readHandSteps(this.setting(db, HAND_KEY))
+      if (!steps.some((s) => s.id === id)) return false
+      db.prepare('INSERT INTO setting (key, value) VALUES (?, ?) ON CONFLICT (key) DO UPDATE SET value = excluded.value').run(HAND_KEY, JSON.stringify(steps.filter((s) => s.id !== id)))
+      return true
+    })
+    if (!found) return { ok: false, message: 'That step was not found.' }
+    this.world.note(campaignId, 'The game master took back a step of the campaign chain counted by hand.', { actor: 'human' }, now)
+    return { ok: true }
+  }
+
+  // The open leads and taskings from before the chain (no stage), which the game master may withdraw when switching a
+  // campaign over (docs/CAMPAIGN_CHAIN_PROPOSAL.md section 10). Call-outs and follow-ons are never among them.
+  private unstagedOpen(campaignId: string): MissionItem[] {
+    return new BriefingStore(this.campaigns).get(campaignId).missions.filter((m) => isOrdinary(m) && m.status === 'open' && m.stage === undefined)
+  }
+
+  // Withdraws every open lead or tasking from before the chain save those kept, while the chain runs.
+  withdrawUnstaged(campaignId: string, keep: unknown, now = new Date()): { ok: true; withdrawn: number } | { ok: false; message: string } {
+    if (!this.campaigns.get(campaignId)) return { ok: false, message: 'That campaign was not found.' }
+    if (!this.chain(campaignId)) return { ok: false, message: 'The chain is not running.' }
+    const kept = new Set(Array.isArray(keep) ? keep.filter((k): k is number => typeof k === 'number') : [])
+    const briefing = new BriefingStore(this.campaigns)
+    const gone = this.unstagedOpen(campaignId).filter((m) => !kept.has(m.id))
+    for (const m of gone) briefing.updateMission(campaignId, m.id, { status: 'cancelled', response: 'Withdrawn: the detachment is now working one objective.', updatedAt: now.toISOString() })
+    if (gone.length > 0) this.world.note(campaignId, `The game master withdrew ${gone.length} open leads or taskings from before the campaign chain.`, { actor: 'human' }, now)
+    return { ok: true, withdrawn: gone.length }
+  }
+
+  // The stage a lead or tasking made by hand belongs to while the chain runs: the stage now when it is one of its ways
+  // (at finish, the objective's own finish). None for a type outside the chain or another stage's: a finish made by
+  // hand before the chain reaches it would be withdrawn as soon as a step is counted, so it gets none.
+  stageFor(campaignId: string, item: { missionType?: unknown; targetKind?: unknown; planStep?: unknown }): Stage | undefined {
+    const campaign = this.campaigns.get(campaignId)
+    const chain = campaign ? this.chain(campaignId) : undefined
+    if (!campaign || !chain || typeof item.missionType !== 'string') return undefined
+    const guidance = getGuidance(campaign.profileId)
+    if (isOutsideChain(guidance, item.missionType)) return undefined
+    const kind = typeof item.targetKind === 'string' ? item.targetKind : undefined
+    if (chain.ways.some((w) => w.missionType === item.missionType && (kind === undefined || w.targetKinds.includes(kind)))) return chain.stage
+    // A lead of the plan's step that is the objective's own finish is the finish wherever the chain stands, as from the staff.
+    const finish = chain.objective.finish
+    return typeof item.planStep === 'number' && finish.missionType === item.missionType && (kind === undefined || kind === finish.targetKind) ? 'finish' : undefined
   }
 
   chain(campaignId: string): ChainNow | undefined {
@@ -421,22 +503,24 @@ export class MissionService {
   private chainStepOf(campaign: CampaignSummary, mission: Mission, accepted: readonly MissionItem[], complete: boolean, prisoners: number): ChainStep | undefined {
     const chain = this.chain(campaign.id)
     const item = accepted.length === 1 ? accepted[0]! : undefined
-    if (!chain || !item || item.stage !== chain.stage || (chain.objective.since !== undefined && item.createdAt < chain.objective.since)) return undefined
-    const base = { item: item.id, stage: chain.stage, ...(chain.objective.since ? { since: chain.objective.since } : {}) }
+    // A lead of the stage now, or the objective's finish (a plan's last step) at any stage.
+    if (!chain || !item || (item.stage !== chain.stage && item.stage !== 'finish') || (chain.objective.since !== undefined && item.createdAt < chain.objective.since)) return undefined
+    const stage = item.stage
+    const base = { item: item.id, stage, ...(chain.objective.since ? { since: chain.objective.since } : {}) }
     const guidance = getGuidance(campaign.profileId)
     return this.campaigns.withDb(campaign.id, (db) => {
-      if (chain.stage === 'find') {
+      if (stage === 'find') {
         const classes = documentClasses(guidance)
         const documents = this.daysOf(db, mission).reduce((n, day) => n + documentsTurnedIn(this.exportOf(db, day.cycle), classes), 0)
         const yielded = yieldOf({ documents, prisoners, complete })
         return { ...base, ...(yielded ? { yielded } : {}) }
       }
-      // Whether the enemy moved the objective away from where the chain's last report placed it: then the mission found
-      // the place without him, and it never finishes him, whatever it was judged.
+      // Whether the enemy moved the objective away from the lead's place: then the mission found the place without
+      // him, and it never finishes him, whatever it was judged.
       const state = this.world.state(campaign.id)
       const target = state ? objectiveTarget(chain.objective, state) : undefined
-      const moved = this.objectiveGoneOf(db, campaign)
-      if (chain.stage === 'fix') {
+      const moved = target !== undefined && goneFromLead(item, target)
+      if (stage === 'fix') {
         const fixed = target !== undefined && this.teamReportsOf(campaign.id, db, mission, true).some((k) => String(k.values.source ?? '').includes(CONFIRMED_BY_PHOTO) && fixesObjective(k.values, target))
         return { ...base, ...(fixed ? { fixed } : moved ? { moved } : {}) }
       }
@@ -459,12 +543,13 @@ export class MissionService {
       if (!objective || !target) return 0
       const guidance = getGuidance(campaign.profileId)
       const briefing = new BriefingStore(this.campaigns)
-      const { counted } = chainProgress(this.campaigns.withDb(campaignId, (db) => this.closedSteps(db)), objective)
+      const { counted } = chainProgress(this.campaigns.withDb(campaignId, (db) => this.chainSteps(db)), objective)
       let filed = 0
       for (const { step: found, last } of counted) {
         const closed = found as Mission
         const step = closed.chainStep!
-        if (!step.yielded || step.report !== undefined) continue
+        // A step counted by hand rests on the game master's word: no report is made up for it.
+        if (!step.yielded || step.report !== undefined || step.byHand) continue
         const item = briefing.get(campaignId).missions.find((m) => m.id === step.item)
         const report = yieldReport(guidance, step.yielded, item?.missionType ?? '', target, last)
         if (!report) continue
@@ -481,26 +566,15 @@ export class MissionService {
     }
   }
 
-  // Whether the objective has moved away from where the chain's last yield report placed it (more than FIX_METRES),
-  // while the chain is at fix or finish. A mission to a lead of that stage then finds the place without him.
-  private objectiveGoneOf(db: DatabaseSync, campaign: CampaignSummary): boolean {
-    const chain = this.chainOf(db, campaign)
-    if (!chain || chain.stage === 'find') return false
-    const state = this.world.state(campaign.id)
-    const target = state ? objectiveTarget(chain.objective, state) : undefined
-    const placed = new BriefingStore(this.campaigns).get(campaign.id).reports.find((r) => r.id === chain.reports[chain.reports.length - 1])
-    return target !== undefined && placed?.grid !== undefined && placed.grid !== '' && !fixesObjective(placed, target)
-  }
-
-  // The leads and taskings of the chain's stage now (fix or finish) whose place the objective has left: the planner
+  // The fix and finish leads and taskings whose place the objective has left (chain.ts goneFromLead): the planner
   // places no target for them, and their missions are never judged to have finished it.
   objectiveGoneFrom(campaignId: string, items: readonly MissionItem[]): number[] {
     const campaign = this.campaigns.get(campaignId)
-    if (!campaign) return []
-    return this.campaigns.withDb(campaignId, (db) => {
-      const chain = this.chainOf(db, campaign)
-      return chain && this.objectiveGoneOf(db, campaign) ? items.filter((m) => m.stage === chain.stage).map((m) => m.id) : []
-    })
+    const state = this.world.state(campaignId)
+    const chain = campaign && state ? this.chain(campaignId) : undefined
+    const target = chain && state ? objectiveTarget(chain.objective, state) : undefined
+    if (!target) return []
+    return items.filter((m) => (m.stage === 'fix' || m.stage === 'finish') && goneFromLead(m, target)).map((m) => m.id)
   }
 
   // What the world turn needs to hold the enemy's one move of the objective (chain.ts holdsObjectiveMove): whether the
@@ -535,7 +609,7 @@ export class MissionService {
     const state = this.world.state(campaignId)
     if (!campaign || campaign.kind === 'single' || !state) return 0
     const briefing = new BriefingStore(this.campaigns)
-    const [setting, steps] = this.campaigns.withDb(campaignId, (db) => [this.objectiveOf(db, campaign), this.closedSteps(db)] as const)
+    const [setting, steps] = this.campaigns.withDb(campaignId, (db) => [this.objectiveOf(db, campaign), this.chainSteps(db)] as const)
     const passed = passedLeads(setting, state, briefing.get(campaignId).missions, steps)
     // Back at find because the objective moved: the team found its place empty, so the words can say so.
     const back = setting?.objective ? chainProgress(steps, setting.objective) : undefined
@@ -573,7 +647,9 @@ export class MissionService {
       finishes: finishes.map((f) => ({ id: finishId(f), label: finishLabel(f, guidance), ...f })),
       candidates: candidates.map((e) => ({ id: e.id, name: String(e.values.name ?? ''), kind: String(e.values.kind ?? ''), map: String(e.values.map ?? ''), grid: String(e.values.grid ?? ''), fits: finishes.filter((f) => fitsFinish(e, f)).map(finishId) })),
       ...(problem ? { problem } : {}),
-      ...(chain ? { stage: chain.stage, yields: chain.yields, needed: chain.needed, ...(chain.moved ? { moved: true } : {}) } : {}),
+      ...(chain ? { stage: chain.stage, yields: chain.yields, needed: chain.needed, ...(chain.moved ? { moved: true } : {}), mayCount: handResultsAt(chain.stage) } : {}),
+      byHand: this.handSteps(campaignId),
+      ...(chain ? { fromBefore: this.unstagedOpen(campaignId).map((m) => ({ id: m.id, type: choiceLabel(guidance.missionTypes, m.missionType), target: m.target })) } : {}),
       single: campaign.kind === 'single'
     }
   }

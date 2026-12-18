@@ -276,7 +276,7 @@ working one objective", so the board shows only the two.
    finish). Until step 3 a stage passed when a lead of that stage closed complete. Recovery of the fallen and the BDA
    are outside the chain (offered at any stage, no stage of their own). The plan's step is never set aside for its
    stage. The limit holds on the AI's paths, per team; a lead made by hand on the Briefing screen keeps the guidance's limit
-   and gets no stage. An open lead of a stage passed is withdrawn. A new target (not new words) starts a new chain.
+   and (since step 5) gets the stage it fits now. An open lead of a stage passed is withdrawn. A new target (not new words) starts a new chain.
 3. **Yields:** working out find, fix and finish from the results, the app-filed yield report, and the sources taken
    from the staff. **[built 18 December 2026]** The user's choices that day: the game master AI places an objective
    that has no grid on its world turn; the app files the yield report at close in words from the guidance (a rewrite
@@ -299,4 +299,15 @@ working one objective", so the board shows only the two.
    fix or finish to the old place without him and its mission never finishes him. The staff are told it has moved,
    never where; the after action report does not say so, unlike section 7 (the team sees the place empty for
    itself).
-5. **Switching Co Chien over:** as decided in section 10.
+5. **Switching Co Chien over:** as decided in section 10. **[built 18 December 2026; the switch itself is the user's]**
+   The user's choices that day: the game master counts by hand on the Objective panel what the results could not show
+   (a yield, fixed, finished or moved, each with a note, and taken back the same way), so Co Chien starts at the finish:
+   the rallier's report counted as the yield, mission 2's lost house photo as the fix. A lead of the plan's step that
+   matches the objective's finish is the finish at any stage, so the plan's session 4 raid ends the chain wherever it
+   stands. Tu Lanh's finish is a raid on a named man (capture or kill). Session 3 offers the house raid and the trader
+   meet; leads 2, 3, 6, 7 and 8 are withdrawn with **Withdraw the Rest**. Changed from step 4: "moved" is judged by
+   the lead's own 1 km square and the eight around it, not 300 m from the last yield report. Rehearsed on a copy of
+   the campaign file through the real add path: both branches (the house found empty, then Loc My; the meet, then
+   Loc My) end the chain when the Loc My raid is the plan's step. A raid added by hand on the Briefing screen carries
+   no plan step, so at find it gets no stage: there the game master counts a yield and a fix by hand first. Hand
+   counts file no yield report, so the staff hear of Loc My only from a report the game master files.

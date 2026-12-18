@@ -582,8 +582,11 @@ export class AiService {
       const stageOf = (i: OpportunitiesReply['items'][number], kind: string | undefined): { stage?: Stage; problem?: string } => {
         if (!chain || isOutsideChain(guidance, i.missionType)) return {}
         const fits = chain.ways.some((w) => w.missionType === i.missionType && (kind === undefined || w.targetKinds.includes(kind)))
-        const problem = planStepOf(i, staffPlan) === undefined ? stageProblem(guidance, chain, offerable, i.missionType, kind) : undefined
-        return { ...(fits ? { stage: chain.stage } : {}), ...(problem ? { problem } : {}) }
+        const planned = planStepOf(i, staffPlan) !== undefined
+        const problem = planned ? undefined : stageProblem(guidance, chain, offerable, i.missionType, kind)
+        // A plan step that is the objective's own finish is the finish, wherever the chain stands (chain.ts).
+        const finish = planned && !fits && chain.objective.finish.missionType === i.missionType && (kind === undefined || kind === chain.objective.finish.targetKind)
+        return { ...(fits ? { stage: chain.stage } : finish ? { stage: 'finish' as const } : {}), ...(problem ? { problem } : {}) }
       }
       const kindFor = (i: OpportunitiesReply['items'][number]): { targetKind?: string; stage?: Stage; problem?: string } => {
         const type = guidance.missionTypes.find((t) => t.id === i.missionType)

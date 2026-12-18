@@ -125,7 +125,123 @@ export function ObjectivePanel({ campaign }: { campaign: CampaignSummary }) {
           </div>
         </div>
       )}
+      {(view.fromBefore ?? []).length > 0 && <FromBefore campaign={campaign} view={view} onChange={load} />}
+      {(view.mayCount || (view.byHand ?? []).length > 0) && <CountByHand campaign={campaign} view={view} onChange={load} />}
       {note && note.text && <p className={note.ok ? 'muted' : 'issues error'}>{note.ok ? note.text : `✗ ${note.text}`}</p>}
     </section>
+  )
+}
+
+// The open leads and taskings from before the chain: kept or withdrawn when a campaign is switched over.
+function FromBefore({ campaign, view, onChange }: { campaign: CampaignSummary; view: ObjectiveView; onChange: () => Promise<void> }) {
+  const [keep, setKeep] = useState<number[]>([])
+  const [problem, setProblem] = useState('')
+  const items = view.fromBefore ?? []
+  const withdraw = async () => {
+    if (!window.confirm(`Withdraw ${items.length - keep.length} of these, telling the team the detachment is now working one objective?`)) return
+    const r = await window.rwbm.withdrawFromBefore(campaign.id, keep)
+    if (!r.ok) return setProblem(r.message)
+    setProblem('')
+    campaignChanged()
+    await onChange()
+  }
+  return (
+    <div>
+      <h2>Open From Before the Chain</h2>
+      <p className="muted">These were offered before the campaign worked toward its objective, so they belong to no stage and still count against the limit. Tick the ones to keep; the rest are withdrawn.</p>
+      {items.map((m) => (
+        <label key={m.id} className="check-line">
+          <input type="checkbox" checked={keep.includes(m.id)} onChange={(e) => setKeep(e.target.checked ? [...keep, m.id] : keep.filter((k) => k !== m.id))} /> {m.type}: {m.target}
+        </label>
+      ))}
+      <div className="button-row">
+        <button onClick={() => void withdraw()} disabled={keep.length === items.length}>
+          Withdraw the Rest
+        </button>
+      </div>
+      {problem && <p className="issues error">✗ {problem}</p>}
+    </div>
+  )
+}
+
+const RESULT_WORDS: Record<string, string> = {
+  yield: 'A yield came home',
+  fixed: 'The objective is fixed',
+  finished: 'The objective is finished',
+  moved: 'He has moved: back to find'
+}
+
+// Steps of the chain counted by the game master's word (chain.ts HandStep): where the game missed something, or the
+// campaign was played before its chain existed.
+function CountByHand({ campaign, view, onChange }: { campaign: CampaignSummary; view: ObjectiveView; onChange: () => Promise<void> }) {
+  const [result, setResult] = useState(view.mayCount?.[0] ?? '')
+  const [why, setWhy] = useState('')
+  const [report, setReport] = useState('')
+  const [problem, setProblem] = useState('')
+  useEffect(() => setResult(view.mayCount?.[0] ?? ''), [view.stage])
+
+  const count = async () => {
+    const ref = Number(report.replace(/^r/i, ''))
+    const r = await window.rwbm.countChainStep(campaign.id, { result, note: why, ...(report.trim() && ref > 0 ? { report: ref } : {}) })
+    if (!r.ok) return setProblem(r.message)
+    setProblem('')
+    setWhy('')
+    setReport('')
+    campaignChanged()
+    await onChange()
+  }
+  const takeBack = async (id: number) => {
+    const r = await window.rwbm.uncountChainStep(campaign.id, id)
+    if (!r.ok) return setProblem(r.message)
+    campaignChanged()
+    await onChange()
+  }
+
+  return (
+    <div>
+      <h2>Counted by the Game Master</h2>
+      <p className="muted">When the game missed something the team did, or the campaign was played before its chain began, count the step here. It counts at the stage the chain is at now.</p>
+      {(view.byHand ?? []).length > 0 && (
+        <ul>
+          {view.byHand!.map((s) => (
+            <li key={s.id}>
+              {s.at.slice(0, 10)}, {s.stage}: {RESULT_WORDS[s.result] ?? s.result}
+              {s.report !== undefined ? ` (rests on R${s.report})` : ''}. {s.note}{' '}
+              <button className="link" onClick={() => void takeBack(s.id)}>
+                Take Back
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+      {view.mayCount && view.mayCount.length > 0 && (
+        <div>
+          <label className="field">
+            <span>Count at the {view.stage} stage</span>
+            <select value={result} onChange={(e) => setResult(e.target.value)}>
+              {view.mayCount.map((r) => (
+                <option key={r} value={r}>
+                  {RESULT_WORDS[r] ?? r}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label className="field">
+            <span>Why it counts</span>
+            <input value={why} maxLength={500} onChange={(e) => setWhy(e.target.value)} placeholder="The team photographed the house; the camera check lost it." />
+          </label>
+          <label className="field">
+            <span>The report it rests on (optional, such as R3)</span>
+            <input value={report} onChange={(e) => setReport(e.target.value)} />
+          </label>
+          <div className="button-row">
+            <button onClick={() => void count()} disabled={!result || why.trim() === ''}>
+              Count It
+            </button>
+          </div>
+        </div>
+      )}
+      {problem && <p className="issues error">✗ {problem}</p>}
+    </div>
   )
 }

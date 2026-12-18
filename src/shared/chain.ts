@@ -48,8 +48,74 @@ export interface ChainStep {
   // At fix or finish, not passed: the objective was no longer within FIX_METRES of where the chain's last report
   // placed it (the enemy moved it). The chain goes back to find.
   moved?: boolean
-  // The yield report the app filed for it.
+  // The yield report the app filed for it, or for a step counted by hand the report it rests on.
   report?: number
+  // Counted by the game master's word (HandStep), not from a mission's results.
+  byHand?: boolean
+}
+
+// --- Steps counted by the game master's word ---------------------------------------------------------------------------
+// Where the game missed something (a photo its camera check lost) or a campaign was played before its chain existed,
+// the game master counts a step by hand (the user, 18 December 2026). Kept in setting HAND_KEY, each for the stage the
+// chain was at and the target it was counted for (`since`), and read into chainProgress like a closed mission's step.
+export const HAND_KEY = 'campaign.chainByHand'
+export const HAND_RESULTS = ['yield', 'fixed', 'finished', 'moved'] as const
+export type HandResult = (typeof HAND_RESULTS)[number]
+
+export interface HandStep {
+  id: number
+  stage: Stage
+  result: HandResult
+  at: string
+  note: string
+  since?: string
+  report?: number
+}
+
+// Which results the game master may count at a stage.
+export const handResultsAt = (stage: Stage): HandResult[] => (stage === 'find' ? ['yield'] : stage === 'fix' ? ['fixed', 'moved'] : ['finished', 'moved'])
+
+export function readHandSteps(text: string | undefined): HandStep[] {
+  if (!text) return []
+  let parsed: unknown
+  try {
+    parsed = JSON.parse(text)
+  } catch {
+    return []
+  }
+  if (!Array.isArray(parsed)) return []
+  return parsed.flatMap((v): HandStep[] => {
+    const o = (typeof v === 'object' && v !== null ? v : {}) as Record<string, unknown>
+    if (typeof o.id !== 'number' || !isStage(o.stage) || !(HAND_RESULTS as readonly string[]).includes(String(o.result)) || typeof o.at !== 'string') return []
+    return [{ id: o.id, stage: o.stage, result: o.result as HandResult, at: o.at, note: typeof o.note === 'string' ? o.note.slice(0, 500) : '', ...(typeof o.since === 'string' ? { since: o.since } : {}), ...(typeof o.report === 'number' ? { report: o.report } : {}) }]
+  })
+}
+
+// Hand steps as closed missions' steps, for chainProgress.
+export function handClosed(steps: readonly HandStep[]): ClosedStep[] {
+  return steps.map((h) => ({
+    closedAt: h.at,
+    chainStep: {
+      item: 0,
+      stage: h.stage,
+      byHand: true,
+      ...(h.since ? { since: h.since } : {}),
+      ...(h.report !== undefined ? { report: h.report } : {}),
+      ...(h.result === 'yield' ? { yielded: 'complete' as const } : h.result === 'fixed' ? { fixed: true } : h.result === 'finished' ? { finished: true } : { moved: true })
+    }
+  }))
+}
+
+// Whether the objective has left a lead's place: it no longer stands in the lead's 1 km square or the eight around it
+// (the box a lead's target is looked for in, leadTarget.ts inLeadBox), or on its map.
+export function goneFromLead(item: { map?: string; grid?: string }, target: WorldRecord): boolean {
+  const lead = normalizeGrid(String(item.grid ?? ''))
+  const at = normalizeGrid(String(target.values.grid ?? ''))
+  if (!lead || !at) return false
+  if (item.map && target.values.map && String(target.values.map).toLowerCase() !== item.map.toLowerCase()) return true
+  const square = (g: string) => [Math.floor(Number(g.slice(0, 4)) / 100), Math.floor(Number(g.slice(4)) / 100)]
+  const [a, b] = [square(lead), square(at)]
+  return Math.abs(a[0]! - b[0]!) > 1 || Math.abs(a[1]! - b[1]!) > 1
 }
 
 // How near the objective's place a photo-confirmed report fixes it (proposal section 4.2).
@@ -93,7 +159,14 @@ export function chainProgress(missions: readonly ClosedStep[], objective: Pick<C
   }
   for (const closed of steps) {
     const step = closed.chainStep!
-    if (stage === 'done' || step.stage !== stage) continue
+    if (stage === 'done') continue
+    // The objective's finish judged complete ends the chain whatever the stage: a plan's last step is the finish
+    // (the user, 18 December 2026: Co Chien's session 4 raid, wherever the chain stands).
+    if (step.stage === 'finish' && step.finished) {
+      stage = 'done'
+      continue
+    }
+    if (step.stage !== stage) continue
     if (stage === 'find' && step.yielded) {
       yields++
       moved = false
@@ -133,7 +206,8 @@ export function passedLeads(setting: ObjectiveSetting | undefined, state: WorldS
   if (!objective) return []
   const stage = chainStage(missions, objective)
   const since = objective.since
-  return items.filter((m) => m.status === 'open' && m.stage !== undefined && (m.stage !== stage || (since !== undefined && m.createdAt < since)))
+  // A plan step's lead stays: the plan holds it to its own session (a finish given early waits for it).
+  return items.filter((m) => m.status === 'open' && m.stage !== undefined && m.planStep === undefined && (m.stage !== stage || (since !== undefined && m.createdAt < since)))
 }
 
 // The classes a profile's recipes put on a party or in a cargo as documents (a ledger): turned in, they are a yield.

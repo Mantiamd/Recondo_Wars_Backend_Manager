@@ -16,7 +16,7 @@ import { checkProposal, type ProposedChange } from '../src/shared/aiJobs'
 import { advanceWorldRequest, findOpportunitiesRequest, opforTurnRequest } from '../src/shared/aiWorld'
 import { startingCampaignAssets } from '../src/shared/assets/campaign'
 import type { MissionItem } from '../src/shared/briefing'
-import { chainNow, chainProgress, chainStage, detectedNear, documentClasses, fixesObjective, holdsObjectiveMove, isOutsideChain, mayMoveObjective, movedBefore, sparesObjective, yieldOf, yieldReport, yieldSources, type ChainStep, type ClosedStep, offerableWays, passedLeads, runningObjective, stageProblem, stageWays, staffChainView, type ChainNow } from '../src/shared/chain'
+import { chainNow, chainProgress, chainStage, detectedNear, goneFromLead, handClosed, readHandSteps, documentClasses, fixesObjective, holdsObjectiveMove, isOutsideChain, mayMoveObjective, movedBefore, sparesObjective, yieldOf, yieldReport, yieldSources, type ChainStep, type ClosedStep, offerableWays, passedLeads, runningObjective, stageProblem, stageWays, staffChainView, type ChainNow } from '../src/shared/chain'
 import { getGuidance } from '../src/shared/guidance'
 import { emptyMission, newInstruction } from '../src/shared/mission'
 import { draftMissionRequest } from '../src/shared/aiDraft'
@@ -118,6 +118,28 @@ describe('where the chain stands', () => {
     expect(JSON.stringify(staffChainView(seal, now, WORDS))).not.toContain('0300')
   })
 
+  it('reads steps counted by hand like closed missions’ steps, and ends the chain on the finish at any stage', () => {
+    const hand = readHandSteps(JSON.stringify([
+      { id: 1, stage: 'find', result: 'yield', at: '2026-12-01T00:00:00Z', note: 'The rallier.', report: 3 },
+      { id: 2, stage: 'fix', result: 'fixed', at: '2026-12-02T00:00:00Z', note: 'The house photo.' },
+      { id: 3, stage: 'nonsense', result: 'yield', at: 'x', note: '' }
+    ]))
+    expect(hand.map((h) => h.id)).toEqual([1, 2])
+    expect(chainProgress(handClosed(hand), { yieldsNeeded: 1 })).toMatchObject({ stage: 'finish', reports: [3] })
+    // A finish judged complete ends the chain from find (a plan's last step); one not complete does nothing there.
+    expect(chainStage([closed(1, { stage: 'finish', finished: true })], { yieldsNeeded: 1 })).toBe('done')
+    expect(chainStage([closed(1, { stage: 'finish', moved: true })], { yieldsNeeded: 1 })).toBe('find')
+  })
+
+  it('knows the objective has left a lead’s place when it stands outside the lead’s square and the eight around it', () => {
+    const at = (grid: string) => ({ ...world().entity[0]!, values: { ...world().entity[0]!.values, grid } })
+    expect(goneFromLead({ grid: '0280 0250' }, at('0180 0098'))).toBe(true)
+    expect(goneFromLead({ grid: '0184 0088' }, at('0180 0098'))).toBe(false)
+    expect(goneFromLead({ grid: '0290 0490' }, at('0300 0400'))).toBe(false)
+    expect(goneFromLead({ map: 'rtbf_u_minh_forest', grid: '0300 0400' }, at('0300 0400'))).toBe(true)
+    expect(goneFromLead({}, at('0300 0400'))).toBe(false)
+  })
+
   it('withdraws the open leads of a stage passed or of an earlier target, never one selected', () => {
     const since = '2026-11-15T00:00:00Z'
     const setting = { on: true, objective: { ...OBJECTIVE, since } }
@@ -129,6 +151,8 @@ describe('where the chain stands', () => {
     const unstaged = item({ id: 6 })
     expect(passedLeads(setting, world(), [otherFind, selected, fix, earlier, unstaged], steps).map((m) => m.id)).toEqual([2, 5])
     expect(passedLeads({ ...setting, on: false }, world(), [otherFind], steps)).toEqual([])
+    // A plan step's lead waits for its session.
+    expect(passedLeads(setting, world(), [{ ...fix, planStep: 1 }], steps)).toEqual([])
   })
 
   it('offers only the stage’s ways, the objective’s own finish last, and anything outside the chain', () => {
@@ -620,6 +644,63 @@ describe('yields at close', { timeout: 30_000 }, () => {
       expect(out.instructions[0]!.leadTarget).toBeUndefined()
     })
     expect(missions.chain(id)).toMatchObject({ stage: 'find', moved: true, needed: 1 })
+  })
+
+  it('counts steps by the game master’s word at the stage now, and takes them back', () => {
+    expect(missions.countByHand(id, { result: 'yield', note: 'x' })).toMatchObject({ ok: false, message: expect.stringContaining('not running') })
+    expect(missions.setObjective(id, { on: true, objective: { entity: 1, words: WORDS, finish: { missionType: 'raid', targetKind: 'namedManEither' } } }, at(0))).toMatchObject({ ok: true })
+    expect(missions.objective(id)).toMatchObject({ stage: 'find', mayCount: ['yield'], byHand: [] })
+    expect(missions.countByHand(id, { result: 'fixed', note: 'x' })).toMatchObject({ ok: false, message: expect.stringContaining('only: yield') })
+    expect(missions.countByHand(id, { result: 'yield', note: '' })).toMatchObject({ ok: false })
+    expect(missions.countByHand(id, { result: 'yield', note: 'x', report: 99 })).toMatchObject({ ok: false, message: 'There is no report R99.' })
+    expect(missions.countByHand(id, { result: 'yield', note: 'The rallier came in.' }, at(1))).toEqual({ ok: true })
+    expect(missions.chain(id)).toMatchObject({ stage: 'fix' })
+    // No report is made up for a step counted by hand.
+    expect(missions.fileYieldReports(id, at(2))).toBe(0)
+    expect(missions.countByHand(id, { result: 'fixed', note: 'The team photographed the house; the camera check lost it.' }, at(3))).toEqual({ ok: true })
+    expect(missions.objective(id)).toMatchObject({ stage: 'finish', mayCount: ['finished', 'moved'] })
+    const steps = missions.handSteps(id)
+    expect(steps.map((s) => [s.stage, s.result])).toEqual([['find', 'yield'], ['fix', 'fixed']])
+    expect(missions.uncountByHand(id, steps[1]!.id, at(4))).toEqual({ ok: true })
+    expect(missions.chain(id)).toMatchObject({ stage: 'fix' })
+    expect(missions.uncountByHand(id, 99)).toMatchObject({ ok: false })
+  })
+
+  it('stamps a lead made by hand with the stage it fits', () => {
+    expect(missions.stageFor(id, { missionType: 'raid', targetKind: 'namedManEither' })).toBeUndefined()
+    expect(missions.setObjective(id, { on: true, objective: { entity: 1, words: WORDS, finish: { missionType: 'raid', targetKind: 'namedManEither' } } }, at(0))).toMatchObject({ ok: true })
+    expect(missions.stageFor(id, { missionType: 'source-meet', targetKind: 'informant' })).toBe('find')
+    // The plan's step that is the objective's finish is the finish at find too, as from the staff.
+    expect(missions.stageFor(id, { missionType: 'raid', targetKind: 'namedManEither', planStep: 1 })).toBe('finish')
+    expect(missions.stageFor(id, { missionType: 'raid', targetKind: 'site', planStep: 1 })).toBeUndefined()
+    // The finish only once the chain is there: one stamped earlier would be withdrawn at the next step counted.
+    expect(missions.stageFor(id, { missionType: 'raid', targetKind: 'namedManEither' })).toBeUndefined()
+    expect(missions.countByHand(id, { result: 'yield', note: 'x' }, at(1))).toEqual({ ok: true })
+    expect(missions.countByHand(id, { result: 'fixed', note: 'x' }, at(2))).toEqual({ ok: true })
+    expect(missions.stageFor(id, { missionType: 'raid', targetKind: 'namedManEither' })).toBe('finish')
+    expect(missions.stageFor(id, { missionType: 'area-recon', targetKind: 'area' })).toBeUndefined()
+    expect(missions.stageFor(id, { missionType: 'recover-remains' })).toBeUndefined()
+  })
+
+  it('ends the chain with the plan’s finish judged complete, wherever it stands', () => {
+    expect(missions.setObjective(id, { on: true, objective: { entity: 1, words: WORDS, finish: { missionType: 'raid', targetKind: 'namedManAlive' } } }, at(0))).toMatchObject({ ok: true })
+    expect(missions.chain(id)).toMatchObject({ stage: 'find' })
+    playLead(10, { missionType: 'raid', targetKind: 'namedManAlive', stage: 'finish', grid: '0300 0400' }, 'hvt', '0300 0400', (ins) => `["${ins}",[["type","hvt"],["hvtState","extracted"]]]`)
+    expect(missions.chain(id)).toBeUndefined()
+  })
+
+  it('withdraws the open leads from before the chain, save those kept', () => {
+    const stamp = at(1).toISOString()
+    for (const target of ['Trader', 'Tax post', 'Search party']) briefing().addMission(id, { kind: 'leads', cycle: 1, missionType: 'source-meet', targetKind: 'informant', target, grid: '0500 0600', summary: 's', status: 'open', createdAt: stamp, updatedAt: stamp })
+    expect(missions.withdrawUnstaged(id, [])).toMatchObject({ ok: false })
+    expect(missions.setObjective(id, { on: true, objective: { entity: 1, words: WORDS, finish: { missionType: 'raid', targetKind: 'namedManEither' } } }, at(2))).toMatchObject({ ok: true })
+    const before = missions.objective(id)!.fromBefore!
+    expect(before.map((m) => m.target).sort()).toEqual(['Search party', 'Tax post', 'Trader'])
+    const trader = before.find((m) => m.target === 'Trader')!.id
+    expect(missions.withdrawUnstaged(id, [trader], at(3))).toEqual({ ok: true, withdrawn: 2 })
+    const items = briefing().get(id).missions
+    expect(items.filter((m) => m.status === 'open').map((m) => m.target)).toEqual(['Trader'])
+    expect(items.find((m) => m.target === 'Tax post')!.response).toBe('Withdrawn: the detachment is now working one objective.')
   })
 
   it('files the report late when the yield came home before the objective had a place', () => {

@@ -268,6 +268,15 @@ export function agentTools(api: RwbmApi): AgentTool[] {
       }
     },
     {
+      name: 'count_chain_step',
+      description: 'Counts a step of the campaign chain by the game master’s word, at the stage it is at now (get_objective: stage and mayCount): result "yield" at find, "fixed" or "moved" at fix, "finished" or "moved" at finish, with a note saying why it counts and optionally the report id it rests on. For where the game missed what the team did, or a campaign played before its chain began. Ask the user first.',
+      inputSchema: schema({ result: { type: 'string' }, note: { type: 'string' }, report: { type: 'integer' } }, ['result', 'note']),
+      run: async (a) => {
+        const r = await api.countChainStep(str(a.campaignId), { result: str(a.result), note: str(a.note), ...(typeof a.report === 'number' ? { report: a.report } : {}) })
+        return r.ok ? text(await api.campaignObjective(str(a.campaignId))) : { error: r.message }
+      }
+    },
+    {
       name: 'build_world',
       description: 'Lays out the campaign world on one map and writes its background, as Campaign Setup does (billed; a few minutes).',
       inputSchema: schema({ map: { type: 'string' }, guidance: { type: 'string' } }, ['map']),

@@ -18,6 +18,7 @@ import type { CampaignSummary, NewCampaign } from './campaign'
 import type { PlanDraft } from './aiPlan'
 import type { CampaignPlan, PlanProgress } from './campaignPlan'
 import type { ObjectiveSetting } from './objective'
+import type { HandStep } from './chain'
 import type { MapImportResult, MapLayers, MapProbe, MapResult, MapSummary, NewMapPlace, RouteMode, RouteResult } from './mapLibrary'
 import type { Point } from './mapSearch'
 import type { ResultSummary } from './rw2/exportDocument'
@@ -156,6 +157,11 @@ export interface ObjectiveView {
   // Needed at find now (one after the objective moved), and whether the chain is back at find because it moved.
   needed?: number
   moved?: boolean
+  // The steps counted by the game master's word, and what may be counted at the stage now.
+  byHand?: HandStep[]
+  mayCount?: string[]
+  // While the chain runs: the open leads and taskings from before it, which may be withdrawn.
+  fromBefore?: { id: number; type: string; target: string }[]
   // A single mission has no objective.
   single: boolean
 }
@@ -222,6 +228,10 @@ export interface RwbmApi {
   // The campaign objective (Game Master only): read it, or set it (on or off, the target, the words, the finish).
   campaignObjective: (id: string) => Promise<ObjectiveView | undefined>
   setCampaignObjective: (id: string, value: unknown) => Promise<ObjectiveResult>
+  // A step of the chain counted by the game master's word (chain.ts HandStep), or taken back.
+  countChainStep: (id: string, value: { result: string; note: string; report?: number }) => Promise<{ ok: true } | { ok: false; message: string }>
+  uncountChainStep: (id: string, stepId: number) => Promise<{ ok: true } | { ok: false; message: string }>
+  withdrawFromBefore: (id: string, keep: number[]) => Promise<{ ok: true; withdrawn: number } | { ok: false; message: string }>
   // The team remains overnight: the day ends, the clock moves, and the same mission is made ready for the next
   // day with what was done kept done. No debrief; the tasking stays open.
   ronMission: (id: string, report: RonReport) => Promise<MissionResult>

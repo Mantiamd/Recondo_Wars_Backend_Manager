@@ -43,7 +43,7 @@ function serve(): void {
   registerMapIpc(maps)
   const missions = registerMissionIpc(campaigns, maps, join(dataDir, 'snapshots'))
   // The agent's hand edits to the world are recorded as the agent's.
-  registerIpc(campaigns, (id) => missions.workingTeamOf(id), (id) => missions.leadCycle(id), undefined, 'agent')
+  registerIpc(campaigns, (id) => missions.workingTeamOf(id), (id) => missions.leadCycle(id), undefined, 'agent', (id, item) => missions.stageFor(id, item))
   setPortraitFolder(join(root, 'resources', 'portraits'))
   const keys = new KeyStore(join(dataDir, 'ai', 'api-key.bin'), {
     isAvailable: () => safeStorage.isEncryptionAvailable(),
