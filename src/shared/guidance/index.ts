@@ -109,13 +109,24 @@ export interface BriefingGuidance {
   chain?: ChainGuidance
 }
 
+export interface YieldReportWords {
+  reliability: string
+  credibility: number
+  subject: string
+  // {area} is where it points, in words.
+  body: string
+}
+
 export interface ChainGuidance {
   about: string
   finish: { missionType: string; targetKind: string }[]
   // The live leads or taskings a team may have while the chain runs (in place of rules.maxActive).
   maxActive: number
-  // What the staff may offer at find and at fix: each mission type with the target kinds it may be about then.
-  stages: Record<'find' | 'fix', { missionType: string; targetKinds: string[] }[]>
+  // What the staff may offer at find and at fix: each mission type with the target kinds it may be about then, and at
+  // find the source of the report a mission judged complete yields (chain.ts yieldReport).
+  stages: Record<'find' | 'fix', { missionType: string; targetKinds: string[]; source?: string }[]>
+  // The report the app files for a yield: by what came home, documents and prisoner with their own source.
+  yieldReports: Record<'documents' | 'prisoner', YieldReportWords & { source: string }> & { complete: YieldReportWords }
   // Mission types offered at any stage, apart from the chain (no stage of their own).
   outside: string[]
 }

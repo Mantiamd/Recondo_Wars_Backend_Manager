@@ -33,11 +33,11 @@ import {
   type ProposalJob,
   type RunStatus
 } from '../shared/aiJobs'
-import { advanceWorldRequest, askAgainForChoice, askAgainForWork, findOpportunitiesRequest, matchNewBasis, newBasisOf, planStepOf, replacedItem, opforTurnRequest, readOpforTurn, readOpportunities, toItem, toReport, type OpportunitiesReply, type WorldInput } from '../shared/aiWorld'
+import { advanceWorldRequest, askAgainForChoice, askAgainForWork, findOpportunitiesRequest, matchNewBasis, newBasisOf, newestReports, planStepOf, replacedItem, opforTurnRequest, readOpforTurn, readOpportunities, toItem, toReport, type OpportunitiesReply, type WorldInput } from '../shared/aiWorld'
 import { callOutOf, followOnFor, isLiveItem, isOrdinary, prepareCallOut, prepareMission, prepareReport, forTeam, onMap, type MissionItem } from '../shared/briefing'
 import { choiceLabel, getGuidance, isPatrol, missionTypesFor } from '../shared/guidance'
-import { isOutsideChain, offerableWays, stageProblem, staffChainView, type Stage } from '../shared/chain'
-import { checkObjectiveTarget, finishesFor, finishId, finishLabel, objectiveFromAnswer } from '../shared/objective'
+import { isOutsideChain, runningObjective, sparesObjective, offerableWays, stageProblem, staffChainView, type Stage } from '../shared/chain'
+import { checkObjectiveTarget, finishesFor, finishId, finishLabel, gmObjectiveView, objectiveFromAnswer } from '../shared/objective'
 import { dayOf, hoursBetween, RON_HOURS, type Mission } from '../shared/mission'
 import { fieldedAt, forbiddenSystems, isObjective, taskType, tooCloseToOtherTeams } from '../shared/rules'
 import { CALL_OUT_TEST_KEY, callOutRequest, readCallOut, toCallOut } from '../shared/aiCallOut'
@@ -374,6 +374,17 @@ export class AiService {
   }
 
   // The campaign plan as the game master's jobs see it: the whole of it and where it stands. Undefined without one.
+  // The campaign objective for the game master's world turn, while the chain runs: only when its target lies on one of
+  // the turn's maps or has no place yet (the game master gives it one). Never for the enemy commander.
+  private gmObjective(campaign: CampaignSummary, maps: readonly string[]): ReturnType<typeof gmObjectiveView> {
+    const state = this.world.state(campaign.id)
+    const setting = this.missions.objectiveSetting(campaign.id)
+    if (!state || !runningObjective(setting, state)) return undefined
+    const view = gmObjectiveView(setting, state, getGuidance(campaign.profileId))
+    const map = String((view && 'map' in view ? view.map : '') ?? '').toLowerCase()
+    return !map || maps.some((m) => m.toLowerCase() === map) ? view : undefined
+  }
+
   private gmPlan(campaign: CampaignSummary): ReturnType<typeof gmPlanView> {
     const view = this.missions.plan(campaign.id)
     const guidance = getGuidance(campaign.profileId)
@@ -444,7 +455,8 @@ export class AiService {
       const guidance = getGuidance(campaign.profileId)
       const handled = elsewhere.map((m) => ({ kind: choiceLabel(guidance.missionTypes, m.missionType), ...(m.map ? { map: m.map } : {}), ...(m.grid ? { grid: m.grid } : {}), target: m.target, whatTheTocKnew: m.summary, cameIn: m.createdAt }))
       const gmPlan = this.gmPlan(campaign)
-      const forGameMaster = { ...(night ? { ...input, night: { day: dayOf(night) - 1, around: night.instructions.filter((i) => isObjective(taskType(i)) && i.grid).map((i) => i.grid) } } : { ...input, ...(handled.length > 0 ? { callOutsHandledElsewhere: handled } : {}) }), ...(gmPlan ? { gmPlan } : {}) }
+      const gmObjective = this.gmObjective(campaign, turnMaps)
+      const forGameMaster = { ...(night ? { ...input, night: { day: dayOf(night) - 1, around: night.instructions.filter((i) => isObjective(taskType(i)) && i.grid).map((i) => i.grid) } } : { ...input, ...(handled.length > 0 ? { callOutsHandledElsewhere: handled } : {}) }), ...(gmPlan ? { gmPlan } : {}), ...(gmObjective ? { gmObjective } : {}) }
       const turn = await this.ask(campaign, opforTurnRequest({ ...input, opforStory: opforStoryOf(this.story.all(campaignId)) }), readOpforTurn, (v) => v.assessment, now)
       if (!turn.ok) return fail(turn.message)
       // The commander's own account of this turn is kept as its memory. It was written from what the enemy knows.
@@ -460,7 +472,9 @@ export class AiService {
       const data = this.world.data(campaignId, now)!
       // A strike from the air (strikes.ts): one a turn, never on a night's turn or a site a mission in play is built on.
       const inPlay = new Set(this.missions.operations(campaignId).filter((o) => o.mission.status !== 'closed').flatMap((o) => o.mission.instructions.flatMap((i) => (i.entity === null ? [] : [i.entity]))))
-      const checked = strikeLimits(campaign.profileId, advance.value.changes.map((proposed) => checkProposal(proposed, data, campaign, mapName, [], hours)), data.state, { night: night !== undefined, inPlay })
+      // And never the campaign objective's end: the team finishes it (chain.ts).
+      const objective = runningObjective(this.missions.objectiveSetting(campaignId), data.state)
+      const checked = sparesObjective(strikeLimits(campaign.profileId, advance.value.changes.map((proposed) => checkProposal(proposed, data, campaign, mapName, [], hours)), data.state, { night: night !== undefined, inPlay }), objective)
       this.propose(campaign, advance.runId, 'advanceWorld', checked, now)
       this.campaigns.withDb(campaignId, (db) =>
         db.prepare('INSERT INTO setting (key, value) VALUES (?, ?) ON CONFLICT (key) DO UPDATE SET value = excluded.value').run(advancedKey, campaign.gameTime)
@@ -489,6 +503,7 @@ export class AiService {
     const { briefer } = getProfile(campaign.profileId)
     const guidance = getGuidance(campaign.profileId)
     // Leads no longer the next step toward the objective are withdrawn first (chain.ts passedLeads).
+    this.missions.fileYieldReports(campaignId, now)
     this.missions.withdrawPassed(campaignId, now)
     const have = this.briefing.get(campaignId)
     // Each team has its own room for a lead or tasking, and is kept clear of where the others are working.
@@ -537,7 +552,7 @@ export class AiService {
       const offerable = chain ? offerableWays(guidance, chain.ways, input.assets) : []
       const planTypes = [planView?.progress?.due?.missionType, planView?.progress?.notFinished?.missionType].filter((t): t is string => t !== undefined)
       const chainInput = chain
-        ? { view: staffChainView(guidance, chain, this.missions.playerObjective(campaignId) ?? ''), ways: offerable, keep: [...(guidance.chain?.outside ?? []), ...planTypes] }
+        ? { view: staffChainView(guidance, chain, this.missions.playerObjective(campaignId) ?? '', new Set(newestReports(have.reports).map((r) => r.id))), ways: offerable, keep: [...(guidance.chain?.outside ?? []), ...planTypes] }
         : undefined
       const request = findOpportunitiesRequest({ ...input, ...(input.remains ? { fallen: input.remains.said, propaganda: propagandaMaps(input.remains.truth) } : {}), ...(staffPlan ? { staffPlan } : {}), guidance, briefer, reports: have.reports, items: have.missions.filter((m) => forTeam(m, team)), ...(chainInput ? { chain: chainInput } : {}), struck: anyStruck(this.world.state(campaignId, now)!), room, nothingToWorkTo, wantChoice, leadCycle, unfinished, team: team === undefined ? undefined : nameOfTeam(team), otherTeams, recent: this.missions.recentFor(campaignId), ...(campaign.maps.length > 1 ? { maps: campaign.maps, nextMissionMap: mapName } : {}) })
       const summaryOf = (v: OpportunitiesReply) => `${v.reports.length} reports and ${v.items.length} ${briefer.itemPlural} proposed.`
@@ -1525,6 +1540,8 @@ export class AiService {
         const applied = this.world.apply(campaignId, resolveAreaName(change, this.world.state(campaignId, now)!), { actor, reason: proposal.reason.slice(0, 500) }, now)
         if (!applied.ok) return fail(`The world has changed since this was proposed: ${applied.message}`)
         eventId = applied.event.id
+        // The objective given a place: any yield that came home before it can now be reported.
+        if (change.table === 'entity') this.missions.fileYieldReports(campaignId, now)
         const report = struck ? strikeReport(campaign.profileId, struck) : undefined
         if (report) {
           const checked = prepareReport(report, campaign, now, this.clock(campaignId, campaign))

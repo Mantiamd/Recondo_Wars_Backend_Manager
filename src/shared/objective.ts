@@ -1,5 +1,6 @@
 import type { BriefingGuidance } from './guidance'
 import { offerableTargets, targetKind } from './recipes'
+import { normalizeGrid } from './rw2/contract'
 import { blurGrids } from './squares'
 import { find, type WorldRecord, type WorldState } from './world'
 
@@ -160,7 +161,7 @@ export function gmObjectiveView(setting: ObjectiveSetting | undefined, state: Wo
   const target = objectiveTarget(o, state)
   return {
     target: target ? String(target.values.name) : o.entityName,
-    ...(target ? { kind: target.values.kind, map: target.values.map, grid: target.values.grid, status: target.values.status } : { notYetInTheWorld: true }),
+    ...(target ? { entityId: target.id, kind: target.values.kind, map: target.values.map, grid: target.values.grid, status: target.values.status } : { notYetInTheWorld: true }),
     finish: finishLabel(o.finish, guidance),
     thePlayersAreTold: o.words,
     yieldsNeeded: o.yieldsNeeded
@@ -174,6 +175,7 @@ export function objectiveProblem(setting: ObjectiveSetting | undefined, state: W
   const target = objectiveTarget(setting.objective, state)
   if (!target) return `The objective’s target “${setting.objective.entityName}” is not in the world yet. Approve it under Approvals, or choose another here.`
   if (!standing(target)) return `The objective’s target “${String(target.values.name)}” is ${String(target.values.status)}. Choose another, or switch the chain off.`
+  if (!normalizeGrid(String(target.values.grid ?? '')) || !String(target.values.map ?? '')) return `The objective’s target “${String(target.values.name)}” has no place on the map yet, so what the team brings home cannot point to it. The game master AI gives it one on the next turn of the world, or give it a map and grid on the Aggressor screen.`
   return undefined
 }
 

@@ -38,6 +38,18 @@
     {
       "id": "sensor",
       "label": "Seismic sensor (MINISID)"
+    },
+    {
+      "id": "captured-documents",
+      "label": "Captured documents"
+    },
+    {
+      "id": "pow",
+      "label": "POW interrogation"
+    },
+    {
+      "id": "wiretap",
+      "label": "Wiretap transcript"
     }
   ],
   "missionTypes": [
@@ -336,14 +348,20 @@
     "maxActive": 1,
     "stages": {
       "find": [
-        { "missionType": "pow-snatch", "targetKinds": ["anySoldier"] },
-        { "missionType": "wiretap", "targetKinds": ["phoneLine"] },
-        { "missionType": "road-watch", "targetKinds": ["roadTraffic"] },
-        { "missionType": "area-recon", "targetKinds": ["area"] }
+        { "missionType": "pow-snatch", "targetKinds": ["anySoldier"], "source": "pow" },
+        { "missionType": "wiretap", "targetKinds": ["phoneLine"], "source": "wiretap" },
+        { "missionType": "road-watch", "targetKinds": ["roadTraffic"], "source": "road-watch" },
+        { "missionType": "area-recon", "targetKinds": ["area"], "source": "rt-report" }
       ],
       "fix": [
         { "missionType": "area-recon", "targetKinds": ["area"] }
       ]
+    },
+    "yieldReports": {
+      "note": "The report the app files when a find mission brings something home toward the objective (chain.ts yieldReport). {area} is where it points: the objective's grid square on the last yield the find needs, the 2 x 2 block around it on an earlier one. documents and prisoner use their own source; complete (a mission judged complete with neither) uses its way's source. The game master AI may rewrite the words afterward.",
+      "documents": { "source": "captured-documents", "reliability": "B", "credibility": 2, "subject": "Captured documents: the objective", "body": "Documents the team brought back on its last mission point to the objective in {area}." },
+      "prisoner": { "source": "pow", "reliability": "C", "credibility": 3, "subject": "Prisoner interrogation: the objective", "body": "Under interrogation, the prisoner the team brought back places the objective in {area}." },
+      "complete": { "reliability": "B", "credibility": 3, "subject": "Follow-up: the objective", "body": "What the team learned on its last mission points to the objective in {area}." }
     },
     "outside": ["recover-remains", "bda"],
     "finish": [

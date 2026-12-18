@@ -1,4 +1,4 @@
-import type { StageWay, staffChainView } from './chain'
+import { yieldSources, type StageWay, type staffChainView } from './chain'
 import { habitsView, type TeamHabits } from './habits'
 import { JOINED_MAP_TOOLS, MAP_TOOLS } from './aiDraft'
 import { EVALUATION_SCHEMA, goalsView, storyView, type AiRequest, type EvaluationReply, type GmStory, type OpforStory } from './aiJobs'
@@ -19,13 +19,19 @@ import { remainsView, type FallenSaid, type RemainsTruth } from './remains'
 import { mapLabel } from './maps'
 import { offerableTargets, targetKind } from './recipes'
 import type { gmPlanView, staffPlanView } from './campaignPlan'
+import type { gmObjectiveView } from './objective'
 import { onlyOnAStrike } from './strikes'
 
 // The sources the briefing officer's staff may cite. A sensor's reports are filed by the app from what it picked up
 // (sensors.ts), never written by the staff.
 // Never a sensor reading (the app's) or an enabler's report (written by a person on After Action): both are the unit's
 // own and keep their exact grid for the players (squares.ts), so the staff may not file one.
-const staffSources = (guidance: BriefingGuidance): GuidanceChoice[] => guidance.intelSources.filter((s) => s.id !== SENSOR_SOURCE && !guidance.enablers.includes(s.id))
+// While the campaign chain runs, the sources only a yield files (captured documents, a prisoner's interrogation) are
+// the app's too: a find's yield is what the team brought home, never a report the staff make up (chain.ts).
+const staffSources = (guidance: BriefingGuidance, chain = false): GuidanceChoice[] => {
+  const held = chain ? yieldSources(guidance) : []
+  return guidance.intelSources.filter((s) => s.id !== SENSOR_SOURCE && !guidance.enablers.includes(s.id) && !held.includes(s.id))
+}
 
 // The living world: what happens between missions. Three jobs, each given a different view of the campaign.
 //
@@ -75,6 +81,9 @@ export interface WorldInput {
   // The campaign plan and where it stands (campaignPlan.ts), when the campaign has one. For advanceWorld only: set on
   // the game master's input, never on the input the enemy commander's request is built from.
   gmPlan?: ReturnType<typeof gmPlanView>
+  // The campaign objective (objective.ts gmObjectiveView), while the chain runs and its target is on this turn's maps
+  // or has no place yet. For advanceWorld only, like gmPlan: never in the enemy commander's request.
+  gmObjective?: ReturnType<typeof gmObjectiveView>
   // The players' fallen left in the field (remains.ts): the team's word and the truth, where the bodies and bags lie
   // and how long. For the game master only, like teamHabits: never in the enemy commander's request, which learns of
   // them only through an enemy belief the game master records.
@@ -208,6 +217,7 @@ export function advanceWorldRequest(input: WorldInput, opfor: OpforReply): AiReq
     ...remainsView(input.remains),
     ...((input.callOutsHandledElsewhere ?? []).length > 0 ? { callOutsHandledElsewhere: input.callOutsHandledElsewhere } : {}),
     ...(input.gmPlan ? { theCampaignPlan: { ...input.gmPlan, howToUseIt: prompts.advanceWorld.campaignPlan } } : {}),
+    ...(input.gmObjective ? { theCampaignObjective: { ...input.gmObjective, howToUseIt: prompts.advanceWorld.objective } } : {}),
     whatTheEnemyIntends: { assessment: opfor.assessment, ...(opfor.standingPlan ? { standingPlan: opfor.standingPlan } : {}), intents: opfor.intents },
     world: {
       areas: areasOf(state),
@@ -300,7 +310,7 @@ export function fallenView(fallen: readonly FallenSaid[] | undefined, propaganda
   }
 }
 
-function opportunitiesSchema(guidance: BriefingGuidance, missionTypes: GuidanceChoice[], maps: string[] = [], plan = false): Record<string, unknown> {
+function opportunitiesSchema(guidance: BriefingGuidance, missionTypes: GuidanceChoice[], maps: string[] = [], plan = false, chain = false): Record<string, unknown> {
   const several = maps.length > 1
   const map = { type: 'string', enum: maps, description: 'The map the grid is on (each map has its own grid from 0000 0000). With no grid, the map it concerns.' }
   return {
@@ -315,7 +325,7 @@ function opportunitiesSchema(guidance: BriefingGuidance, missionTypes: GuidanceC
           additionalProperties: false,
           required: ['source', 'reliability', 'credibility', ...(several ? ['map'] : []), 'grid', 'subject', 'body', 'reason'],
           properties: {
-            source: { type: 'string', enum: staffSources(guidance).map((s) => s.id) },
+            source: { type: 'string', enum: staffSources(guidance, chain).map((s) => s.id) },
             reliability: { type: 'string', enum: RELIABILITY.map((r) => r.id), description: 'How reliable the source is: A completely, through F cannot be judged.' },
             credibility: { type: 'integer', enum: CREDIBILITY.map((c) => c.id), description: 'How credible this information is: 1 confirmed by other sources, through 6 cannot be judged.' },
             ...(several ? { map } : {}),
@@ -377,7 +387,7 @@ export function findOpportunitiesRequest(input: OpportunitiesInput): AiRequest {
   const view = {
     campaign: input.campaign,
     briefingOfficer: { title: briefer.fullTitle, gives: briefer.itemPlural, howItWorks: briefer.flow === 'leads' ? 'Offers leads; the team chooses which to take.' : 'Assigns a tasking; the team accepts it or pushes back.' },
-    intelSources: staffSources(guidance),
+    intelSources: staffSources(guidance, input.chain !== undefined),
     missionTypes,
     rulesFromTheCampaignAuthor: [...guidance.guidance, ...(input.rules?.bluforToc ?? [])],
     ...ideasView(input.ideas?.bluforToc),
@@ -422,7 +432,7 @@ export function findOpportunitiesRequest(input: OpportunitiesInput): AiRequest {
     job: 'findOpportunities',
     system: prompts.findOpportunities.system.join('\n'),
     user: `Write the intel reports and ${briefer.itemPlural} for cycle ${input.campaign.cycle}.\n\n${JSON.stringify(view, null, 1)}`,
-    schema: opportunitiesSchema(guidance, missionTypes, input.maps, input.staffPlan !== undefined)
+    schema: opportunitiesSchema(guidance, missionTypes, input.maps, input.staffPlan !== undefined, input.chain !== undefined)
   }
 }
 

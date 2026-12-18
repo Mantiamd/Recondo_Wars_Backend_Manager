@@ -192,7 +192,8 @@ describe('the objective kept in a campaign', () => {
     service.settle(id)
     const tuLanh = worldStore.state(id)!.entity.find((e) => e.values.name === 'Tu Lanh')!
     expect(missions.objective(id)).toMatchObject({ setting: { objective: { entity: tuLanh.id } } })
-    expect(missions.objective(id)!.problem).toBeUndefined()
+    // A character the background made has no place yet: the game master's world turn gives it one.
+    expect(missions.objective(id)!.problem).toMatch(/no place on the map yet/)
     expect(missions.objective(id)!.candidates.map((c) => c.name)).toEqual(['Canal camp', 'Tu Lanh'])
 
     // The players: the words, square only, in the S-3 Shop's view, the board and the order.

@@ -273,11 +273,21 @@ working one objective", so the board shows only the two.
 2. **Stages on leads, and two leads:** the column, the staff told the stage, the limit, and setting aside a lead of
    the wrong stage. **[built 18 December 2026]** Changed from section 5: the app stamps a lead with the stage it fits
    rather than the staff answering `stage` (SOG's area recon is in find and fix, SEAL's cache search in find and
-   finish). Until step 3, a stage passes when a lead of that stage closes complete. Recovery of the fallen and the BDA
+   finish). Until step 3 a stage passed when a lead of that stage closed complete. Recovery of the fallen and the BDA
    are outside the chain (offered at any stage, no stage of their own). The plan's step is never set aside for its
    stage. The limit holds on the AI's paths, per team; a lead made by hand on the Briefing screen keeps the guidance's limit
    and gets no stage. An open lead of a stage passed is withdrawn. A new target (not new words) starts a new chain.
 3. **Yields:** working out find, fix and finish from the results, the app-filed yield report, and the sources taken
-   from the staff.
+   from the staff. **[built 18 December 2026]** The user's choices that day: the game master AI places an objective
+   that has no grid on its world turn; the app files the yield report at close in words from the guidance (a rewrite
+   by the game master AI is not built yet); one mission is one yield however much it brought; cache search, wiretap,
+   road watch, recon and a source meet yield when their mission is judged complete, so SOG gained the sources
+   captured documents, prisoner interrogation and wiretap transcript. At close a mission built to one lead of the
+   stage now keeps a `chainStep`: at find whether it yielded (documents of the recipes turned in, else a prisoner,
+   else judged complete), at fix whether a report of the team's confirmed by a recon photo lies within 300 m of the
+   objective, at finish whether it was judged complete. A lead marked complete no longer moves the chain by itself.
+   The last yield's report points to the objective's 1 km square, an earlier one to the 2 x 2 block around it in words
+   with no grid; a yield that came home before the objective had a place is reported once it has one. While the chain runs the staff may not file under captured documents or prisoner interrogation, are
+   shown the yield reports past find, and a world turn may not destroy, withdraw or remove the objective.
 4. **Failures and the moving target:** back to find, "he has moved", and the enemy's limit.
 5. **Switching Co Chien over:** as decided in section 10.

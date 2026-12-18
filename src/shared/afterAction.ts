@@ -122,6 +122,22 @@ function detailsOf(type: string, fields: Map<string, SqfValue>, done: boolean): 
 }
 
 // RW_2's fixed results, read by their IDs.
+// How many items of the given classes (a recipe's documents: a ledger) were turned in at any Intel Turn-In or Home
+// Base in one export (each visit's `items`, as class and count). The campaign chain's documents yield (chain.ts).
+export function documentsTurnedIn(doc: ExportDocument | undefined, classes: readonly string[]): number {
+  if (!doc || classes.length === 0) return 0
+  const wanted = new Set(classes.map((c) => c.toLowerCase()))
+  let n = 0
+  for (const [, fields] of doc.results) {
+    for (const entry of list(fields.get('turnIns'))) {
+      for (const item of list(record(entry).get('items'))) {
+        if (Array.isArray(item) && typeof item[0] === 'string' && wanted.has(item[0].toLowerCase())) n += count(item[1])
+      }
+    }
+  }
+  return n
+}
+
 export const PRISONERS_RESULT = 'prisoners'
 export const AIR_RESULT = 'air'
 export const ELDEST_SON_RESULT = 'eldestSon'

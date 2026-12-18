@@ -1,4 +1,4 @@
-import { mkdtempSync, rmSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
@@ -12,12 +12,16 @@ import { CampaignStore } from '../src/main/storage/campaignStore'
 import { MapStore } from '../src/main/storage/mapStore'
 import { WorldStore } from '../src/main/storage/worldStore'
 import { DEFAULT_AI_SETTINGS } from '../src/shared/ai'
-import { findOpportunitiesRequest } from '../src/shared/aiWorld'
+import { checkProposal, type ProposedChange } from '../src/shared/aiJobs'
+import { advanceWorldRequest, findOpportunitiesRequest, opforTurnRequest } from '../src/shared/aiWorld'
 import { startingCampaignAssets } from '../src/shared/assets/campaign'
 import type { MissionItem } from '../src/shared/briefing'
-import { chainNow, chainStage, isOutsideChain, offerableWays, passedLeads, runningObjective, stageProblem, stageWays, staffChainView, STAGES, type ChainNow } from '../src/shared/chain'
+import { chainNow, chainProgress, chainStage, documentClasses, fixesObjective, isOutsideChain, sparesObjective, yieldOf, yieldReport, yieldSources, type ChainStep, type ClosedStep, offerableWays, passedLeads, runningObjective, stageProblem, stageWays, staffChainView, type ChainNow } from '../src/shared/chain'
 import { getGuidance } from '../src/shared/guidance'
-import type { CampaignObjective } from '../src/shared/objective'
+import { newInstruction } from '../src/shared/mission'
+import { CONFIRMED_BY_PHOTO } from '../src/shared/reconPhotos'
+import { reportIsOwn } from '../src/shared/squares'
+import { gmObjectiveView, objectiveProblem, type CampaignObjective } from '../src/shared/objective'
 import { getProfile } from '../src/shared/profiles'
 import { targetKind } from '../src/shared/recipes'
 import { emptyWorld, type WorldState } from '../src/shared/world'
@@ -67,34 +71,37 @@ describe('where the chain stands', () => {
     expect(runningObjective({ on: true, objective: OBJECTIVE }, world())).toBe(OBJECTIVE)
   })
 
-  it('passes a stage when a lead of that stage closes complete, in the order they closed', () => {
-    expect(chainStage([])).toBe('find')
-    // Not complete, of no stage, or of a stage not reached yet: nothing passes.
-    expect(chainStage([item({ stage: 'find', status: 'cancelled' }), item({ status: 'complete' }), item({ stage: 'fix', status: 'complete' })])).toBe('find')
-    const find = item({ id: 1, stage: 'find', status: 'complete', updatedAt: '2026-12-01T00:00:00Z' })
-    const fix = item({ id: 2, stage: 'fix', status: 'complete', updatedAt: '2026-12-02T00:00:00Z' })
-    const finish = item({ id: 3, stage: 'finish', status: 'complete', updatedAt: '2026-12-03T00:00:00Z' })
-    expect(chainStage([find])).toBe('fix')
-    expect(chainStage([fix, find])).toBe('finish')
-    expect(chainStage([finish, fix, find])).toBe('done')
+  const closed = (n: number, step: Partial<ChainStep>, since?: string): ClosedStep => ({ closedAt: `2026-12-${String(n).padStart(2, '0')}T00:00:00Z`, chainStep: { item: n, stage: 'find', ...(since ? { since } : {}), ...step } })
+
+  it('passes find on the yields the objective needs, fix on a fix confirmed, finish on the finish, in the order they closed', () => {
+    const one = { yieldsNeeded: 1 }
+    expect(chainStage([], one)).toBe('find')
+    // A find that brought nothing home, or a step of a stage not reached yet: nothing passes.
+    expect(chainStage([closed(1, {}), closed(2, { stage: 'fix', fixed: true })], one)).toBe('find')
+    expect(chainStage([closed(1, { yielded: 'prisoner' })], one)).toBe('fix')
+    expect(chainProgress([closed(1, { yielded: 'prisoner', report: 7 })], { yieldsNeeded: 2 })).toEqual({ stage: 'find', yields: 1, reports: [7] })
+    expect(chainStage([closed(2, { yielded: 'complete' }), closed(1, { yielded: 'documents' })], { yieldsNeeded: 2 })).toBe('fix')
+    // A fix needs a report confirmed near the place; the finish, the mission judged complete.
+    expect(chainStage([closed(1, { yielded: 'prisoner' }), closed(2, { stage: 'fix' })], one)).toBe('fix')
+    expect(chainStage([closed(3, { stage: 'finish', finished: true }), closed(2, { stage: 'fix', fixed: true }), closed(1, { yielded: 'prisoner' })], one)).toBe('done')
     // A fix closed before the find passed does not count.
-    expect(chainStage([{ ...fix, updatedAt: '2026-11-30T00:00:00Z' }, find])).toBe('fix')
-    // Only leads given since the target was set: a new target starts a new chain.
-    const given = (m: MissionItem, at: string) => ({ ...m, createdAt: at })
-    expect(chainStage([given(find, '2026-11-01T00:00:00Z')], '2026-11-15T00:00:00Z')).toBe('find')
-    expect(chainStage([given(find, '2026-11-20T00:00:00Z')], '2026-11-15T00:00:00Z')).toBe('fix')
+    expect(chainStage([closed(1, { stage: 'fix', fixed: true }), closed(2, { yielded: 'prisoner' })], one)).toBe('fix')
+    // Only the steps of this target: a new target starts a new chain.
+    expect(chainStage([closed(1, { yielded: 'prisoner' }, 'old')], { ...one, since: 'new' })).toBe('find')
+    expect(chainStage([closed(1, { yielded: 'prisoner' }, 'new')], { ...one, since: 'new' })).toBe('fix')
   })
 
   it('withdraws the open leads of a stage passed or of an earlier target, never one selected', () => {
-    const setting = { on: true, objective: { ...OBJECTIVE, since: '2026-11-15T00:00:00Z' } }
-    const done = item({ id: 1, stage: 'find', status: 'complete', createdAt: '2026-11-20T00:00:00Z', updatedAt: '2026-11-21T00:00:00Z' })
+    const since = '2026-11-15T00:00:00Z'
+    const setting = { on: true, objective: { ...OBJECTIVE, since } }
+    const steps = [closed(21, { item: 1, yielded: 'complete' }, since)]
     const otherFind = item({ id: 2, stage: 'find', createdAt: '2026-11-20T00:00:00Z' })
     const selected = item({ id: 3, stage: 'find', status: 'accepted', createdAt: '2026-11-20T00:00:00Z' })
     const fix = item({ id: 4, stage: 'fix', createdAt: '2026-11-22T00:00:00Z' })
     const earlier = item({ id: 5, stage: 'fix', createdAt: '2026-11-01T00:00:00Z' })
     const unstaged = item({ id: 6 })
-    expect(passedLeads(setting, world(), [done, otherFind, selected, fix, earlier, unstaged]).map((m) => m.id)).toEqual([2, 5])
-    expect(passedLeads({ ...setting, on: false }, world(), [otherFind])).toEqual([])
+    expect(passedLeads(setting, world(), [otherFind, selected, fix, earlier, unstaged], steps).map((m) => m.id)).toEqual([2, 5])
+    expect(passedLeads({ ...setting, on: false }, world(), [otherFind], steps)).toEqual([])
   })
 
   it('offers only the stage’s ways, the objective’s own finish last, and anything outside the chain', () => {
@@ -111,9 +118,93 @@ describe('where the chain stands', () => {
     // A stage the enemy can be given nothing of holds nothing back.
     expect(stageProblem(seal, chain, [], 'area-recon', 'area')).toBeUndefined()
     // Done, off, or no objective: no chain.
-    const done = [1, 2, 3].map((id) => item({ id, stage: STAGES[id - 1], status: 'complete', updatedAt: `2026-12-0${id}T00:00:00Z` }))
+    const done = [closed(1, { yielded: 'prisoner' }), closed(2, { stage: 'fix', fixed: true }), closed(3, { stage: 'finish', finished: true })]
     expect(chainNow(seal, { on: true, objective: OBJECTIVE }, world(), done)).toBeUndefined()
     expect(chainNow(seal, { on: false, objective: OBJECTIVE }, world(), [])).toBeUndefined()
+  })
+})
+
+describe('what a find mission brings home', () => {
+  const target = () => world().entity[0]!
+
+  it('is one yield however much came home: documents, else a prisoner, else the mission judged complete', () => {
+    expect(yieldOf({ documents: 2, prisoners: 1, complete: true })).toBe('documents')
+    expect(yieldOf({ documents: 0, prisoners: 1, complete: false })).toBe('prisoner')
+    expect(yieldOf({ documents: 0, prisoners: 0, complete: true })).toBe('complete')
+    expect(yieldOf({ documents: 0, prisoners: 0, complete: false })).toBeUndefined()
+    // The documents are those the profile's recipes give a party or a cargo.
+    expect(documentClasses(getGuidance('seal'))).toContain('rw_inv_ledger')
+  })
+
+  it.each(['seal', 'sog'] as const)('%s: every yield has a source of the profile, and every find way that yields on completion has one', (profile) => {
+    const guidance = getGuidance(profile)
+    const sources = guidance.intelSources.map((s) => s.id)
+    for (const source of yieldSources(guidance)) expect(sources, source).toContain(source)
+    for (const way of guidance.chain!.stages.find) expect(sources, way.missionType).toContain(way.source)
+    // A yield report is the staff's kind of report, never the team's own: the players get its square, never its grid.
+    for (const source of [...yieldSources(guidance), ...guidance.chain!.stages.find.map((w) => w.source!)]) expect(reportIsOwn(source, guidance.enablers), source).toBe(false)
+  })
+
+  it('files the last yield at the objective’s square, an earlier one at the block around it with no grid', () => {
+    const seal = getGuidance('seal')
+    const last = yieldReport(seal, 'prisoner', 'pow-snatch', target(), true)!
+    expect(last).toMatchObject({ source: 'pow', reliability: 'C', credibility: 3, map: MAP, grid: '03000400' })
+    expect(last.body).toContain('grid square 0304')
+    expect(last.body).not.toContain('0300')
+    const earlier = yieldReport(seal, 'complete', 'source-meet', target(), false)!
+    expect(earlier).toMatchObject({ source: 'agent-net' })
+    expect(earlier.grid).toBeUndefined()
+    // The 2 x 2 block the place lies in the middle of, never its own square or grid.
+    expect(earlier.body).toContain('grid squares 0203 to 0304')
+    expect(earlier.body).not.toMatch(/grid square 0304|\d{8}|0300 0400/)
+    // No place yet: nothing to point at.
+    const nowhere = { ...target(), values: { ...target().values, grid: '' } }
+    expect(yieldReport(seal, 'prisoner', 'pow-snatch', nowhere, true)).toBeUndefined()
+  })
+
+  it('fixes the objective with a report within 300 m of its place, on its map', () => {
+    expect(fixesObjective({ map: MAP, grid: '0310 0420' }, target())).toBe(true)
+    expect(fixesObjective({ map: MAP, grid: '0340 0400' }, target())).toBe(false)
+    expect(fixesObjective({ map: 'rtbf_u_minh_forest', grid: '0300 0400' }, target())).toBe(false)
+    expect(fixesObjective({ grid: '' }, target())).toBe(false)
+  })
+})
+
+describe('the objective between missions', () => {
+  const setting = { on: true, objective: OBJECTIVE }
+
+  it('is given to the game master’s world turn, never to the enemy commander', () => {
+    const input = { campaign: { name: 'Game Warden', cycle: 1, gameTime: '1968-01-26T06:00', blufor: 'SEAL Teams', enemy: 'Viet Cong' }, hours: 24, assets: startingCampaignAssets('vc'), state: world(), profileId: 'seal' as const }
+    const gmObjective = gmObjectiveView(setting, world(), getGuidance('seal'))!
+    expect(gmObjective).toMatchObject({ entityId: 1, grid: '0300 0400', thePlayersAreTold: WORDS })
+    const opfor = { assessment: 'x', intents: [] }
+    expect(advanceWorldRequest({ ...input, gmObjective }, opfor).user).toContain('theCampaignObjective')
+    expect(advanceWorldRequest(input, opfor).user).not.toContain('theCampaignObjective')
+    expect(opforTurnRequest({ ...input, gmObjective }).user).not.toContain('theCampaignObjective')
+    expect(opforTurnRequest({ ...input, gmObjective }).user).not.toContain(WORDS)
+  })
+
+  it('says when the target has no place, so the game master gives it one', () => {
+    expect(objectiveProblem(setting, world())).toBeUndefined()
+    const nowhere = world()
+    nowhere.entity[0]!.values.grid = ''
+    expect(objectiveProblem(setting, nowhere)).toMatch(/no place on the map yet/)
+  })
+
+  it('refuses a proposal that would end the objective, and leaves one that gives it a place', () => {
+    const p = (change: { op: string; table: string; id: number; values?: Record<string, unknown> }) => ({ change, summary: '', reason: '' })
+    const out = sparesObjective([p({ op: 'update', table: 'entity', id: 1, values: { status: 'destroyed' } }), p({ op: 'remove', table: 'entity', id: 1 }), p({ op: 'update', table: 'entity', id: 1, values: { grid: '0310 0410' } }), p({ op: 'update', table: 'entity', id: 2, values: { status: 'destroyed' } })], OBJECTIVE)
+    expect(out.map((x) => Boolean((x as { problem?: string }).problem))).toEqual([true, true, false, false])
+    expect(sparesObjective([p({ op: 'remove', table: 'entity', id: 1 })], undefined)[0]).not.toHaveProperty('problem')
+  })
+
+  it('shows the staff the yield reports past find, as far as the request shows them', () => {
+    const seal = getGuidance('seal')
+    const base = chainNow(seal, setting, world(), [])!
+    expect(staffChainView(seal, { ...base, reports: [4] }, WORDS)).not.toHaveProperty('whatTheTeamBroughtHome')
+    const fix = { ...base, stage: 'fix' as const, reports: [4, 9] }
+    expect(staffChainView(seal, fix, WORDS).whatTheTeamBroughtHome).toEqual(['R4', 'R9'])
+    expect(staffChainView(seal, fix, WORDS, new Set([9])).whatTheTeamBroughtHome).toEqual(['R9'])
   })
 })
 
@@ -144,8 +235,17 @@ describe('the staff’s request while the chain runs', () => {
     expect(view).toMatchObject({ theGoalAsHigherGivesIt: WORDS, stageNow: 'find' })
     expect(JSON.stringify(view)).not.toContain('0300')
     expect(JSON.stringify(view)).not.toContain('Tu Lanh')
+    // The sources only a yield files are the app's while the chain runs.
+    const sources = (r: typeof request) => (JSON.parse(r.user.slice(r.user.indexOf('{'))) as { intelSources: { id: string }[] }).intelSources.map((s) => s.id)
+    const enumOf = (r: typeof request) => ((r.schema as { properties: { reports: { items: { properties: { source: { enum: string[] } } } } } }).properties.reports.items.properties.source.enum)
+    for (const held of ['pow', 'captured-documents']) {
+      expect(sources(request)).not.toContain(held)
+      expect(enumOf(request)).not.toContain(held)
+    }
     // With no chain, as before.
     const plain = findOpportunitiesRequest(base)
+    expect(sources(plain)).toContain('pow')
+    expect(enumOf(plain)).toContain('captured-documents')
     expect(plain.user).not.toContain('theCampaignObjective')
     expect(typesOf(plain).map((t) => t.id)).toContain('area-recon')
   })
@@ -227,13 +327,18 @@ describe('the chain in the staff’s job', () => {
     expect(byTarget['pow-snatch']!.problem).toBeFalsy()
     expect(byTarget['cache-search']!.problem).toMatch(/room for only 2/)
 
-    // The two leads go out; the source meet closes complete: the chain is at fix.
+    // The two leads go out; a mission to the source meet brings a yield home: the chain is at fix.
     service.settle(id)
     const briefing = new BriefingStore(campaigns)
     const issued = briefing.get(id).missions
     expect(issued.map((m) => m.stage)).toEqual(['find', 'find'])
     const meet = issued.find((m) => m.missionType === 'source-meet')!
     briefing.updateMission(id, meet.id, { status: 'complete', updatedAt: new Date().toISOString() })
+    // A lead marked complete is not a yield: only what a closed mission brought home counts.
+    expect(missions.chain(id)).toMatchObject({ stage: 'find' })
+    const since = missions.objectiveSetting(id)!.objective!.since
+    const step: ChainStep = { item: meet.id, stage: 'find', since, yielded: 'complete' }
+    campaigns.withDb(id, (db) => db.prepare('INSERT INTO mission (cycle, status, data, created_at, updated_at) VALUES (?, ?, ?, ?, ?)').run(90, 'closed', JSON.stringify({ cycle: 90, status: 'closed', map: MAP, closedAt: new Date().toISOString(), instructions: [], chainStep: step }), '', ''))
     expect(missions.chain(id)).toMatchObject({ stage: 'fix' })
     expect(missions.objective(id)).toMatchObject({ stage: 'fix' })
 
@@ -267,5 +372,157 @@ describe('the chain in the staff’s job', () => {
     expect(missions.view(two)!.choice).toMatchObject({ live: 0, wanted: 2 })
     expect(await service.findOpportunities(two)).toMatchObject({ ok: false, message: expect.stringContaining('on another map') })
     expect(calls).toHaveLength(0)
+  })
+})
+
+describe('yields at close', { timeout: 30_000 }, () => {
+  let dir: string
+  let maps: MapStore
+  let campaigns: CampaignStore
+  let missions: MissionService
+  let worldStore: WorldStore
+  let id: string
+  const at = (minute: number) => new Date(Date.UTC(2026, 11, 18, 12, minute))
+  const briefing = () => new BriefingStore(campaigns)
+
+  beforeAll(async () => {
+    dir = mkdtempSync(join(tmpdir(), 'rwbm-yields-'))
+    maps = new MapStore(join(dir, 'maps'))
+    await seedBundledMaps(maps, join(__dirname, '..', 'resources', 'maps'))
+  })
+  afterAll(() => rmSync(dir, { recursive: true, force: true }))
+
+  beforeEach(() => {
+    const base = mkdtempSync(join(dir, 'run-'))
+    const folder = join(base, `Recon.${MAP}`)
+    mkdirSync(folder)
+    writeFileSync(join(folder, 'mission.sqm'), '')
+    campaigns = new CampaignStore(join(base, 'campaigns'))
+    worldStore = new WorldStore(campaigns)
+    missions = new MissionService(campaigns, worldStore, maps, missionIo(join(base, 'snapshots')))
+    id = campaigns.create({ name: 'Yields', profileId: 'seal', aggressorId: 'vc', maps: [MAP] }).id
+    expect(missions.setFolder(id, MAP, folder)).toMatchObject({ ok: true })
+    worldStore.apply(id, { op: 'create', table: 'entity', values: { name: 'Tu Lanh', kind: 'character', side: 'opfor', theater: 1, map: MAP, grid: '0300 0400', status: 'active' } }, { actor: 'human' })
+  })
+
+  // A prisoner snatch lead of the find stage, played one day and closed with a prisoner brought back.
+  function snatch(minute: number, brought: number, results = ''): void {
+    const stamp = at(minute).toISOString()
+    briefing().addMission(id, { kind: 'leads', cycle: 1, missionType: 'pow-snatch', targetKind: 'anySoldier', stage: 'find', target: 'A man of the tax party', grid: '0900 0200', summary: 's', status: 'accepted', createdAt: stamp, updatedAt: stamp })
+    const mission = missions.view(id)!.mission
+    const party = { ...newInstruction('footPatrol', mission, campaigns.assets(id)!, 'vc')!, label: 'Tax party', grid: '0905 0205' }
+    expect(missions.saveDraft(id, { ...mission, instructions: [party] })).toMatchObject({ ok: true })
+    expect(missions.issue(id, at(minute + 1))).toMatchObject({ ok: true })
+    const cycle = missions.view(id)!.mission.cycle
+    expect(missions.acceptExport(id, `[["header",[["type","export"],["campaignId","${id}"],["map","${MAP}"],["cycle",${cycle}],["formatVersion",1]]],["results",[${results}]]]`, at(minute + 2))).toMatchObject({ ok: true })
+    expect(missions.close(id, { notes: '', hours: 12, people: [], entities: [], answers: { prisoners: { counts: { brought } } } }, at(minute + 3))).toMatchObject({ ok: true })
+  }
+  const yieldReports = () => briefing().get(id).reports.filter((r) => r.subject.includes('the objective'))
+
+  it('files a report for each yield, the last at the objective’s square, and moves the chain to fix', () => {
+    expect(missions.setObjective(id, { on: true, objective: { entity: 1, words: WORDS, finish: { missionType: 'raid', targetKind: 'namedManAlive' }, yieldsNeeded: 2 } }, at(0))).toMatchObject({ ok: true, stage: 'find' })
+    snatch(1, 1)
+    expect(missions.chain(id)).toMatchObject({ stage: 'find', yields: 1 })
+    const first = yieldReports()
+    expect(first).toHaveLength(1)
+    expect(first[0]).toMatchObject({ source: 'pow' })
+    expect(first[0]!.grid ?? '').toBe('')
+    snatch(10, 1)
+    expect(missions.chain(id)).toMatchObject({ stage: 'fix' })
+    const second = yieldReports()
+    expect(second).toHaveLength(2)
+    expect(second.find((r) => r.grid)).toMatchObject({ grid: '03000400' })
+  })
+
+  it('takes documents of the recipes turned in, as RW_2 reports a turn-in, before a prisoner', () => {
+    expect(missions.setObjective(id, { on: true, objective: { entity: 1, words: WORDS, finish: { missionType: 'raid', targetKind: 'namedManAlive' } } }, at(0))).toMatchObject({ ok: true })
+    // fn_itTurnIn.sqf: each visit's items as [class, count], the class in lower case, in the Home Base's row.
+    const visit = '[["player","PO2 Miller"],["uid","0"],["group","Alpha"],["items",[["rw_inv_ledger",1],["rw_inv_page",2]]],["photographs",[]],["reconPhotos",[]],["soilSamples",[]],["blackboxes",[]],["at",[["clock","10:15"],["seconds",900]]]]'
+    snatch(1, 1, `["hb_1",[["type","homeBase"],["grid","01000100"],["exclusionRadius",200],["hasIntelTurnIn",true],["turnIns",[${visit}]]]]`)
+    expect(missions.chain(id)).toMatchObject({ stage: 'fix', yields: 1 })
+    expect(yieldReports()).toEqual([expect.objectContaining({ source: 'captured-documents', reliability: 'B', credibility: 2, grid: '03000400' })])
+  })
+
+  // A closed mission's step put in by hand, to bring the chain to a later stage.
+  function stepDone(cycle: number, step: Partial<ChainStep>): void {
+    const since = missions.objectiveSetting(id)!.objective!.since
+    const kept = { cycle, status: 'closed', map: MAP, closedAt: at(cycle).toISOString(), instructions: [], chainStep: { item: 0, stage: 'find', since, ...step } }
+    campaigns.withDb(id, (db) => db.prepare('INSERT INTO mission (cycle, status, data, created_at, updated_at) VALUES (?, ?, ?, ?, ?)').run(cycle, 'closed', JSON.stringify(kept), '', ''))
+  }
+
+  // One lead of the stage now, played one day with the given instruction and result row, then closed.
+  function playLead(minute: number, lead: { missionType: string; targetKind: string; stage: 'fix' | 'finish'; grid: string }, type: string, grid: string, row: (insId: string) => string, during?: () => void): void {
+    const stamp = at(minute).toISOString()
+    briefing().addMission(id, { kind: 'leads', cycle: 1, target: 'The cadre', summary: 's', status: 'accepted', createdAt: stamp, updatedAt: stamp, ...lead })
+    const mission = missions.view(id)!.mission
+    const ins = { ...newInstruction(type, mission, campaigns.assets(id)!, 'vc')!, label: 'The cadre', grid }
+    expect(missions.saveDraft(id, { ...mission, instructions: [ins] })).toMatchObject({ ok: true })
+    expect(missions.issue(id, at(minute + 1))).toMatchObject({ ok: true })
+    during?.()
+    const saved = missions.view(id)!.mission
+    const insId = saved.instructions[0]!.id
+    expect(missions.acceptExport(id, `[["header",[["type","export"],["campaignId","${id}"],["map","${MAP}"],["cycle",${saved.cycle}],["formatVersion",1]]],["results",[${row(insId)}]]]`, at(minute + 2))).toMatchObject({ ok: true })
+    expect(missions.close(id, { notes: '', hours: 12, people: [], entities: [] }, at(minute + 3))).toMatchObject({ ok: true })
+  }
+
+  it('fixes the objective with the team’s report confirmed by a recon photo near it, and finishes it with the raid judged complete', () => {
+    expect(missions.setObjective(id, { on: true, objective: { entity: 1, words: WORDS, finish: { missionType: 'raid', targetKind: 'namedManAlive' } } }, at(0))).toMatchObject({ ok: true })
+    stepDone(40, { yielded: 'prisoner' })
+    expect(missions.chain(id)).toMatchObject({ stage: 'fix' })
+    // A listening post whose spot report, sent while out and confirmed by a photo, lies 200 m from the cadre's house.
+    const report = (grid: string) => () => worldStore.apply(id, { op: 'create', table: 'knowledge', values: { side: 'blufor', belief: 'Armed men at a house by the canal.', status: 'reported', source: `Spot report; ${CONFIRMED_BY_PHOTO}`, map: MAP, grid } }, { actor: 'player' })
+    playLead(41, { missionType: 'listening-post', targetKind: 'watchPoint', stage: 'fix', grid: '0300 0420' }, 'footPatrol', '0300 0425', () => '', report('0320 0400'))
+    expect(missions.chain(id)).toMatchObject({ stage: 'finish' })
+    playLead(50, { missionType: 'raid', targetKind: 'namedManAlive', stage: 'finish', grid: '0300 0400' }, 'hvt', '0300 0400', (ins) => `["${ins}",[["type","hvt"],["hvtState","extracted"]]]`)
+    // The chain is done: no stage, no limit of its own.
+    expect(missions.chain(id)).toBeUndefined()
+  })
+
+  it('leaves the chain at fix when the confirmed report lies too far from the objective', () => {
+    expect(missions.setObjective(id, { on: true, objective: { entity: 1, words: WORDS, finish: { missionType: 'raid', targetKind: 'namedManAlive' } } }, at(0))).toMatchObject({ ok: true })
+    stepDone(40, { yielded: 'prisoner' })
+    const far = () => worldStore.apply(id, { op: 'create', table: 'knowledge', values: { side: 'blufor', belief: 'Armed men.', status: 'reported', source: `Spot report; ${CONFIRMED_BY_PHOTO}`, map: MAP, grid: '0400 0400' } }, { actor: 'player' })
+    playLead(41, { missionType: 'listening-post', targetKind: 'watchPoint', stage: 'fix', grid: '0300 0420' }, 'footPatrol', '0300 0425', () => '', far)
+    expect(missions.chain(id)).toMatchObject({ stage: 'fix' })
+  })
+
+  it('files the report late when the yield came home before the objective had a place', () => {
+    worldStore.apply(id, { op: 'update', table: 'entity', id: 1, values: { grid: '' } }, { actor: 'human' })
+    expect(missions.setObjective(id, { on: true, objective: { entity: 1, words: WORDS, finish: { missionType: 'raid', targetKind: 'namedManAlive' } } }, at(0))).toMatchObject({ ok: true })
+    expect(missions.objective(id)!.problem).toMatch(/no place on the map yet/)
+    snatch(1, 1)
+    // The yield counts; there is nothing yet to point to.
+    expect(missions.chain(id)).toMatchObject({ stage: 'fix', yields: 1 })
+    expect(yieldReports()).toEqual([])
+    worldStore.apply(id, { op: 'update', table: 'entity', id: 1, values: { grid: '0300 0400' } }, { actor: 'llm' })
+    expect(missions.fileYieldReports(id, at(20))).toBe(1)
+    expect(yieldReports()).toEqual([expect.objectContaining({ grid: '03000400', source: 'pow' })])
+    // Once only.
+    expect(missions.fileYieldReports(id, at(21))).toBe(0)
+    expect(missions.chain(id)!.reports).toHaveLength(1)
+  })
+
+  it('lets the game master’s world turn give the objective a place, and never end it', () => {
+    worldStore.apply(id, { op: 'update', table: 'entity', id: 1, values: { grid: '' } }, { actor: 'human' })
+    expect(missions.setObjective(id, { on: true, objective: { entity: 1, words: WORDS, finish: { missionType: 'raid', targetKind: 'namedManAlive' } } }, at(0))).toMatchObject({ ok: true })
+    const blank: Omit<ProposedChange, 'action' | 'reason'> = { entityId: null, name: null, kind: null, areaId: null, grid: null, description: null, status: null, strength: null, number: null, resultId: null, side: null, belief: null, beliefStatus: null, source: null }
+    const data = worldStore.data(id, at(1))!
+    const campaign = campaigns.get(id)!
+    const objective = missions.objectiveSetting(id)!.objective
+    const placed = sparesObjective([checkProposal({ ...blank, action: 'update_entity', entityId: 1, grid: '0300 0400', reason: 'r' }, data, campaign, MAP, [], 24)], objective)[0]!
+    expect(placed.problem).toBeUndefined()
+    expect(placed.change).toMatchObject({ op: 'update', id: 1, values: { grid: '0300 0400' } })
+    const killed = sparesObjective([checkProposal({ ...blank, action: 'update_entity', entityId: 1, status: 'destroyed', reason: 'r' }, data, campaign, MAP, [], 24)], objective)[0]!
+    expect(killed.problem).toMatch(/end the campaign objective/)
+  })
+
+  it('counts nothing for a find that brought nothing home, and nothing with the chain off', () => {
+    expect(missions.setObjective(id, { on: true, objective: { entity: 1, words: WORDS, finish: { missionType: 'raid', targetKind: 'namedManAlive' } } }, at(0))).toMatchObject({ ok: true })
+    snatch(1, 0)
+    expect(missions.chain(id)).toMatchObject({ stage: 'find', yields: 0 })
+    expect(yieldReports()).toEqual([])
+    expect(missions.setObjective(id, { on: false, objective: { entity: 1, words: WORDS, finish: { missionType: 'raid', targetKind: 'namedManAlive' } } }, at(5))).toMatchObject({ ok: true })
+    snatch(10, 1)
+    expect(yieldReports()).toEqual([])
   })
 })

@@ -1,3 +1,4 @@
+import type { ChainStep } from './chain'
 import type { CastPerson } from './cast'
 import type { Landing } from './habits'
 import type { AnsweredQuestion, DebriefAnswers } from './debrief'
@@ -127,6 +128,9 @@ export interface Mission {
   // report. A target that is a player task changes that task's outcome (`replaces`: its name and grid in the report);
   // one that is not is a line of its own, named by the lead's words at the lead's square. Players read them.
   judged?: JudgedLine[]
+  // Set when the mission closed, built to a lead or tasking of the campaign chain's stage then (chain.ts): what it did
+  // for the chain. Where the chain stands is worked out from these.
+  chainStep?: ChainStep
   // The campaign plan's steps (campaignPlan.ts) the leads or taskings this mission was judged on were issued for, set
   // when it closed, so a step a mission went out to and did not finish is known to be settled.
   planSteps?: number[]

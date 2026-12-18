@@ -15,9 +15,9 @@ import { portraitOf } from './portraits'
 import { cleanWebhook, webhookHint, type WebhookFile } from './discord'
 import { MAX_FILES, orderFileName, orderFileText, orderPostText, photoFileName } from '../shared/singleDiscord'
 import { mapLabel } from '../shared/maps'
-import { afterActionReport, ELDEST_SON, eldestSonFrom, mergeReports, prisonersTaken, ROAD_WATCH, SNATCH, taskingOutcome, type AfterActionReport } from '../shared/afterAction'
+import { afterActionReport, documentsTurnedIn, ELDEST_SON, eldestSonFrom, mergeReports, prisonersTaken, ROAD_WATCH, SNATCH, taskingOutcome, type AfterActionReport } from '../shared/afterAction'
 import { getProfile } from '../shared/profiles'
-import { callOutOf, followOnFor, followOnsOf, forTeam, isLiveItem, isOrdinary, missionBuiltTo, missionTypesBuiltTo, onMap, openCallOut, prepareFollowOn, type MissionItem } from '../shared/briefing'
+import { callOutOf, followOnFor, followOnsOf, forTeam, isLiveItem, isOrdinary, missionBuiltTo, missionTypesBuiltTo, onMap, openCallOut, prepareFollowOn, prepareReport, type MissionItem } from '../shared/briefing'
 import { getGuidance, isPatrol, missionTypesFor, RECOVERY } from '../shared/guidance'
 import { isObjective, taskType } from '../shared/rules'
 import { isPlayerTask } from '../shared/tasks'
@@ -26,8 +26,8 @@ import { inLeadBox, itemBuiltTo, markHolds, markTargets, missingTargets, missing
 import { createHash } from 'node:crypto'
 import type { DatabaseSync } from 'node:sqlite'
 import type { MissionResult, MissionView, ObjectiveResult, ObjectiveView, PlanResult, PlanView, SingleDiscordResult, SingleDiscordView } from '../shared/api'
-import { chainNow, offerableWays, passedLeads, waysText, type ChainNow } from '../shared/chain'
-import { cleanObjectiveSetting, finishesFor, finishId, finishLabel, fitsFinish, objectiveCandidates, objectiveProblem, OBJECTIVE_KEY, playerObjective, readObjectiveSetting, resolveObjective, type CampaignObjective, type ObjectiveSetting } from '../shared/objective'
+import { runningObjective, chainNow, documentClasses, fixesObjective, offerableWays, passedLeads, waysText, yieldOf, yieldReport, type ChainNow, type ChainStep } from '../shared/chain'
+import { cleanObjectiveSetting, finishesFor, finishId, finishLabel, fitsFinish, objectiveCandidates, objectiveProblem, objectiveTarget, OBJECTIVE_KEY, playerObjective, readObjectiveSetting, resolveObjective, type CampaignObjective, type ObjectiveSetting } from '../shared/objective'
 import type { PlanDraft } from '../shared/aiPlan'
 import { cleanPlan, EMPTY_PLAN, isEmptyPlan, planProgress, planRules, readPlan, ronStepDue, type CampaignPlan, type PlanContext, type PlanProgress, type PlanStep } from '../shared/campaignPlan'
 import { cleanEndDate, tourIsOver, type CampaignSummary } from '../shared/campaign'
@@ -397,17 +397,87 @@ export class MissionService {
   }
 
   // The campaign chain as it stands (chain.ts), while it runs. Undefined otherwise, and always for a single mission.
-  private chainOf(db: DatabaseSync, campaign: CampaignSummary, items: readonly MissionItem[]): ChainNow | undefined {
+  private chainOf(db: DatabaseSync, campaign: CampaignSummary): ChainNow | undefined {
     if (campaign.kind === 'single') return undefined
     const state = this.world.state(campaign.id)
-    return state ? chainNow(getGuidance(campaign.profileId), this.objectiveOf(db, campaign), state, items) : undefined
+    return state ? chainNow(getGuidance(campaign.profileId), this.objectiveOf(db, campaign), state, this.closedSteps(db)) : undefined
+  }
+
+  // The closed missions' chain steps (chain.ts), whatever team played them.
+  private closedSteps(db: DatabaseSync): Mission[] {
+    return this.all(db).filter((m) => m.status === 'closed' && m.chainStep !== undefined)
   }
 
   chain(campaignId: string): ChainNow | undefined {
     const campaign = this.campaigns.get(campaignId)
     if (!campaign) return undefined
-    const items = new BriefingStore(this.campaigns).get(campaignId).missions
-    return this.campaigns.withDb(campaignId, (db) => this.chainOf(db, campaign, items))
+    return this.campaigns.withDb(campaignId, (db) => this.chainOf(db, campaign))
+  }
+
+  // What a closing mission did for the chain (chain.ts ChainStep): only one built to a single lead or tasking of the
+  // chain's stage now, given for this target. Find: one yield (documents of the profile's recipes turned in on any of
+  // its days, else a prisoner, else the mission judged complete). Fix: a report of the team's confirmed by a recon photo
+  // within FIX_METRES of the objective's place. Finish: the mission judged complete.
+  private chainStepOf(campaign: CampaignSummary, mission: Mission, accepted: readonly MissionItem[], complete: boolean, prisoners: number): ChainStep | undefined {
+    const chain = this.chain(campaign.id)
+    const item = accepted.length === 1 ? accepted[0]! : undefined
+    if (!chain || !item || item.stage !== chain.stage || (chain.objective.since !== undefined && item.createdAt < chain.objective.since)) return undefined
+    const base = { item: item.id, stage: chain.stage, ...(chain.objective.since ? { since: chain.objective.since } : {}) }
+    const guidance = getGuidance(campaign.profileId)
+    return this.campaigns.withDb(campaign.id, (db) => {
+      if (chain.stage === 'find') {
+        const classes = documentClasses(guidance)
+        const documents = this.daysOf(db, mission).reduce((n, day) => n + documentsTurnedIn(this.exportOf(db, day.cycle), classes), 0)
+        const yielded = yieldOf({ documents, prisoners, complete })
+        return { ...base, ...(yielded ? { yielded } : {}) }
+      }
+      if (chain.stage === 'fix') {
+        const state = this.world.state(campaign.id)
+        const target = state ? objectiveTarget(chain.objective, state) : undefined
+        const fixed = target !== undefined && this.teamReportsOf(campaign.id, db, mission, true).some((k) => String(k.values.source ?? '').includes(CONFIRMED_BY_PHOTO) && fixesObjective(k.values, target))
+        return { ...base, ...(fixed ? { fixed } : {}) }
+      }
+      return { ...base, ...(complete ? { finished: true } : {}) }
+    })
+  }
+
+  // Files the reports of the yields still without one (chain.ts yieldReport), in the order their missions closed, and
+  // keeps each report's id on its mission. The yield that completed the find points to the objective's square, an
+  // earlier one to the block around it. A yield that came home while the objective had no place yet is filed here
+  // once it has one: this runs at close, when a change is made to the world, and before the staff are asked.
+  // Never throws: a failure here leaves the yield to be filed next time.
+  fileYieldReports(campaignId: string, now = new Date()): number {
+    try {
+      const campaign = this.campaigns.get(campaignId)
+      const state = this.world.state(campaignId)
+      if (!campaign || campaign.kind === 'single' || !state) return 0
+      const objective = runningObjective(this.campaigns.withDb(campaignId, (db) => this.objectiveOf(db, campaign)), state)
+      const target = objective ? objectiveTarget(objective, state) : undefined
+      if (!objective || !target) return 0
+      const guidance = getGuidance(campaign.profileId)
+      const briefing = new BriefingStore(this.campaigns)
+      const steps = this.campaigns.withDb(campaignId, (db) => this.closedSteps(db)).filter((m) => m.closedAt && m.chainStep?.since === objective.since && m.chainStep?.stage === 'find').sort((x, y) => x.closedAt!.localeCompare(y.closedAt!))
+      let yields = 0
+      let filed = 0
+      for (const closed of steps) {
+        const step = closed.chainStep!
+        if (!step.yielded || yields >= objective.yieldsNeeded) continue
+        yields++
+        if (step.report !== undefined) continue
+        const item = briefing.get(campaignId).missions.find((m) => m.id === step.item)
+        const report = yieldReport(guidance, step.yielded, item?.missionType ?? '', target, yields >= objective.yieldsNeeded)
+        if (!report) continue
+        const checked = prepareReport(report, campaign, now, this.timeOf(campaign, closed))
+        if ('problem' in checked) continue
+        const id = Math.max(0, ...briefing.addReport(campaignId, checked.value).reports.map((r) => r.id))
+        this.campaigns.withDb(campaignId, (db) => this.store(db, { ...closed, chainStep: { ...step, report: id } }, now))
+        this.world.note(campaignId, `The mission of cycle ${closed.cycle} brought home a yield toward the campaign objective (${step.yielded}); its report is filed.`, { actor: 'app' }, now)
+        filed++
+      }
+      return filed
+    } catch {
+      return 0
+    }
   }
 
   // Withdraws the open leads and taskings no longer the next step toward the objective (chain.ts passedLeads): of a
@@ -417,8 +487,8 @@ export class MissionService {
     const state = this.world.state(campaignId)
     if (!campaign || campaign.kind === 'single' || !state) return 0
     const briefing = new BriefingStore(this.campaigns)
-    const setting = this.campaigns.withDb(campaignId, (db) => this.objectiveOf(db, campaign))
-    const passed = passedLeads(setting, state, briefing.get(campaignId).missions)
+    const [setting, steps] = this.campaigns.withDb(campaignId, (db) => [this.objectiveOf(db, campaign), this.closedSteps(db)] as const)
+    const passed = passedLeads(setting, state, briefing.get(campaignId).missions, steps)
     for (const item of passed) briefing.updateMission(campaignId, item.id, { status: 'cancelled', response: 'Withdrawn: the unit has moved on to the next step toward the objective.', updatedAt: now.toISOString() })
     return passed.length
   }
@@ -452,7 +522,7 @@ export class MissionService {
       finishes: finishes.map((f) => ({ id: finishId(f), label: finishLabel(f, guidance), ...f })),
       candidates: candidates.map((e) => ({ id: e.id, name: String(e.values.name ?? ''), kind: String(e.values.kind ?? ''), map: String(e.values.map ?? ''), grid: String(e.values.grid ?? ''), fits: finishes.filter((f) => fitsFinish(e, f)).map(finishId) })),
       ...(problem ? { problem } : {}),
-      ...(chain ? { stage: chain.stage } : {}),
+      ...(chain ? { stage: chain.stage, yields: chain.yields } : {}),
       single: campaign.kind === 'single'
     }
   }
@@ -866,7 +936,7 @@ export class MissionService {
     // staff could offer none, so asking would only be billed. With none live here the staff are still asked, and
     // findOpportunities stops without asking the model and says the leads lie on another map, so nothing is planned
     // to no lead.
-    const chain = this.chainOf(db, campaign, items)
+    const chain = this.chainOf(db, campaign)
     const mine = items.filter((m) => isLiveItem(m, firstCycleOf(mission)) && (team === undefined || m.team === undefined || m.team === team)).length
     return { choice: { live, selected, wanted: chain && live > 0 ? Math.min(wanted, Math.max(0, chain.limit - mine)) : wanted } }
   }
@@ -1612,19 +1682,23 @@ export class MissionService {
       })
     }
     const unfinished = [...(outcome.complete ? [] : outcome.unfinished), ...followUnfinished]
-    // A stage the mission passed leaves the other leads of that stage behind (chain.ts).
-    this.withdrawPassed(campaignId, now)
+    // What the mission did for the campaign chain, when it was built to a lead or tasking of the stage it is at.
+    const chainStep = patrol ? undefined : this.chainStepOf(campaign, mission, accepted, outcome.complete, prisoners)
 
     // The mission ends on its own clock; the campaign's clock is the furthest any team has reached.
     const gameTime = laterOf(campaign.gameTime, advanceGameTime(this.timeOf(campaign, mission), debrief.hours))
     // The plan's steps this mission went out to are settled now, finished or not (campaignPlan.ts).
     const planSteps = [...new Set([...accepted, ...played].flatMap((m) => (m.planStep !== undefined ? [m.planStep] : [])))]
     const result = this.step(campaignId, (db, _campaign, current) => {
-      this.store(db, { ...current, status: 'closed', notes: debrief.notes, closedAt: now.toISOString(), ...(planSteps.length > 0 ? { planSteps } : {}), ...(answered.length > 0 ? { debriefAnswers: answered } : {}), ...(landingsFrom(answers).length > 0 ? { landings: landingsFrom(answers) } : {}), ...(unfinished.length > 0 ? { unfinished } : {}), ...(judged.length > 0 ? { judged } : {}) }, now)
+      this.store(db, { ...current, status: 'closed', notes: debrief.notes, closedAt: now.toISOString(), ...(chainStep ? { chainStep } : {}), ...(planSteps.length > 0 ? { planSteps } : {}), ...(answered.length > 0 ? { debriefAnswers: answered } : {}), ...(landingsFrom(answers).length > 0 ? { landings: landingsFrom(answers) } : {}), ...(unfinished.length > 0 ? { unfinished } : {}), ...(judged.length > 0 ? { judged } : {}) }, now)
       db.prepare('UPDATE campaign SET game_time = ?').run(gameTime)
     })
     if (result.ok) {
       this.world.note(campaignId, `Cycle ${mission.cycle} closed. ${debrief.hours} hours pass; it is now ${formatGameTime(gameTime)}.`, { actor: 'human', reason: debrief.notes }, now)
+      // The chain, after the mission is closed, so a failure here never undoes the close: the yield's report, then the
+      // leads of a stage now passed withdrawn.
+      this.fileYieldReports(campaignId, now)
+      this.withdrawPassed(campaignId, now)
       const item = briefer.item
       const own =
         accepted.length === 0

@@ -73,7 +73,12 @@ export function ObjectivePanel({ campaign }: { campaign: CampaignSummary }) {
         <input type="checkbox" checked={form.on} onChange={(e) => void save({ ...form, on: e.target.checked }, false)} /> The campaign works toward an objective
       </label>
       {view.problem && <p className="warning-text">{view.problem}</p>}
-      {view.stage && <p>The chain is at the <strong>{view.stage}</strong> stage: the staff offer only missions of that stage.</p>}
+      {view.stage && (
+        <p>
+          The chain is at the <strong>{view.stage}</strong> stage: the staff offer only missions of that stage.
+          {view.stage === 'find' && current ? ` ${view.yields ?? 0} of ${current.yieldsNeeded} ${current.yieldsNeeded === 1 ? 'yield' : 'yields'} brought home so far.` : ''}
+        </p>
+      )}
       {current && (
         <p>
           Now: <strong>{current.entityName}</strong>, {view.finishes.find((f) => f.id === `${current.finish.missionType}/${current.finish.targetKind}`)?.label ?? current.finish.missionType}
