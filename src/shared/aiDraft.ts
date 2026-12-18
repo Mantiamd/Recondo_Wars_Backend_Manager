@@ -709,6 +709,9 @@ export interface DraftInput {
   ideas?: string[]
   // The briefing officer's open leads or taskings, and the intel reports held, so the mission can follow from them.
   items?: MissionItem[]
+  // The campaign chain (chain.ts): the leads and taskings whose objective has moved away from their place. The
+  // planner places the place as it is now, without him.
+  goneFrom?: number[]
   reports?: IntelReport[]
   // What earlier missions showed, for the rules that depend on it.
   history?: RuleHistory
@@ -800,7 +803,7 @@ export function draftMissionRequest(input: DraftInput): AiRequest {
       status: m.callOut ? 'a call-out the team has answered: plan the mission to this alone' : m.kind === 'leads' && m.status === 'accepted' ? 'selected by the team: plan the mission to this lead' : m.status,
       ...((m.basis ?? []).length > 0 ? { restsOnReports: m.basis!.map((id) => `R${id}`) } : {}),
       ...(input.planSteps?.[m.id] ? { campaignPlanStep: input.planSteps[m.id] } : {}),
-      ...(aboutOf(m) ? { whatItIsAbout: aboutOf(m) } : {})
+      ...(input.goneFrom?.includes(m.id) ? { theObjectiveIsNoLongerHere: prompts.draftMission.objectiveGone } : aboutOf(m) ? { whatItIsAbout: aboutOf(m) } : {})
     })),
     // The newest reports, and every report a lead or tasking rests on.
     intelReportsHeld: reportsForPlanner(input.reports ?? [], input.items ?? []).map((r) => ({ ref: `R${r.id}`, cycle: r.cycle, grade: `${r.reliability}-${r.credibility}`, grid: r.grid, subject: r.subject, body: r.body })),

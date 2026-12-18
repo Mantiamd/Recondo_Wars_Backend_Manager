@@ -153,6 +153,9 @@ export interface ObjectiveView {
   // While the chain runs (chain.ts): the stage it is at, and the yields come home at find so far.
   stage?: 'find' | 'fix' | 'finish'
   yields?: number
+  // Needed at find now (one after the objective moved), and whether the chain is back at find because it moved.
+  needed?: number
+  moved?: boolean
   // A single mission has no objective.
   single: boolean
 }

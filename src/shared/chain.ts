@@ -5,7 +5,9 @@ import { finishLabel, objectiveTarget, type CampaignObjective, type ObjectiveSet
 import { offerableTargets, targetKind } from './recipes'
 import { normalizeGrid } from './rw2/contract'
 import { blockOf, gridWords, squareOf } from './squares'
-import type { WorldRecord, WorldState } from './world'
+import type { ExportDocument } from './rw2/exportDocument'
+import { detectedIn } from './rules'
+import type { WorldEvent, WorldRecord, WorldState } from './world'
 
 // The campaign chain (docs/CAMPAIGN_CHAIN_PROPOSAL.md, build step 2): a campaign with an objective works toward it in
 // three stages, find, fix and finish. Each lead or tasking the staff give while it runs belongs to the stage it was
@@ -43,6 +45,9 @@ export interface ChainStep {
   fixed?: boolean
   // At finish: the lead or tasking judged complete.
   finished?: boolean
+  // At fix or finish, not passed: the objective was no longer within FIX_METRES of where the chain's last report
+  // placed it (the enemy moved it). The chain goes back to find.
+  moved?: boolean
   // The yield report the app filed for it.
   report?: number
 }
@@ -57,22 +62,54 @@ export interface ClosedStep {
 
 // Where the chain stands, worked out from the closed missions' steps in the order they closed (one chain per campaign,
 // every team's missions): find passes once the objective's yieldsNeeded yields have come home, fix on a fix confirmed,
-// finish on the finish judged complete. Only steps of this target count (`since`). `yields` are those counted at find.
-export function chainProgress(missions: readonly ClosedStep[], objective: Pick<CampaignObjective, 'since' | 'yieldsNeeded'>): { stage: Stage | 'done'; yields: number; reports: number[] } {
+// finish on the finish judged complete. A fix or finish that found the objective gone from where the intel placed it
+// (`moved`) sends the chain back to find, which then needs one yield (the user, 18 December 2026); one that failed
+// with the objective still there leaves the stage as it is, for another try. Only steps of this target count
+// (`since`). `yields` and `reports` are those of the find now or last passed; `counted` every yield, with whether it
+// completed its find (its report gives the square); `moved` that the chain is back at find because it moved.
+export interface ChainProgress {
+  stage: Stage | 'done'
+  yields: number
+  needed: number
+  reports: number[]
+  counted: { step: ClosedStep; last: boolean }[]
+  moved: boolean
+}
+
+export function chainProgress(missions: readonly ClosedStep[], objective: Pick<CampaignObjective, 'since' | 'yieldsNeeded'>): ChainProgress {
   let stage: Stage | 'done' = 'find'
   let yields = 0
-  const reports: number[] = []
+  let needed = objective.yieldsNeeded
+  let reports: number[] = []
+  let moved = false
+  const counted: ChainProgress['counted'] = []
   const steps = missions.filter((m) => m.chainStep && m.closedAt && m.chainStep.since === objective.since).sort((a, b) => a.closedAt!.localeCompare(b.closedAt!))
-  for (const { chainStep: step } of steps) {
-    if (!step || stage === 'done' || step.stage !== stage) continue
+  const backToFind = () => {
+    stage = 'find'
+    yields = 0
+    needed = 1
+    reports = []
+    moved = true
+  }
+  for (const closed of steps) {
+    const step = closed.chainStep!
+    if (stage === 'done' || step.stage !== stage) continue
     if (stage === 'find' && step.yielded) {
       yields++
+      moved = false
       if (step.report !== undefined) reports.push(step.report)
-      if (yields >= objective.yieldsNeeded) stage = 'fix'
-    } else if (stage === 'fix' && step.fixed) stage = 'finish'
-    else if (stage === 'finish' && step.finished) stage = 'done'
+      const last = yields >= needed
+      counted.push({ step: closed, last })
+      if (last) stage = 'fix'
+    } else if (stage === 'fix') {
+      if (step.fixed) stage = 'finish'
+      else if (step.moved) backToFind()
+    } else if (stage === 'finish') {
+      if (step.finished) stage = 'done'
+      else if (step.moved) backToFind()
+    }
   }
-  return { stage, yields, reports }
+  return { stage, yields, needed, reports, counted, moved }
 }
 
 export const chainStage = (missions: readonly ClosedStep[], objective: Pick<CampaignObjective, 'since' | 'yieldsNeeded'>): Stage | 'done' => chainProgress(missions, objective).stage
@@ -160,6 +197,80 @@ export function sparesObjective<T extends { change: { op: string; table?: string
   })
 }
 
+// The enemy may move the objective once per chain, and only after the team was detected within DETECTED_NEAR_METRES of
+// it in a mission of this chain (the user, 18 December 2026), so a move is the enemy reacting, not the game dodging.
+export const DETECTED_NEAR_METRES = 1000
+
+const metresApart = (a: string, b: string): number | undefined => {
+  const x = normalizeGrid(a)
+  const y = normalizeGrid(b)
+  if (!x || !y) return undefined
+  return Math.hypot((Number(x.slice(0, 4)) - Number(y.slice(0, 4))) * 10, (Number(x.slice(4)) - Number(y.slice(4))) * 10)
+}
+
+// Whether a day's results show the team detected near a place: an instruction's result marked detected, where the
+// contact's own grid or, with none, the instruction's grid (`grids`, by instruction id) lies within `metres`.
+export function detectedNear(doc: ExportDocument, grids: ReadonlyMap<string, string>, place: string, metres = DETECTED_NEAR_METRES): boolean {
+  for (const [id, fields] of doc.results) {
+    if (!detectedIn(fields)) continue
+    const contacts = Array.isArray(fields.get('contacts')) ? (fields.get('contacts') as unknown[]) : []
+    const at = contacts.flatMap((c) => {
+      const pairs = Array.isArray(c) ? (c as unknown[]).filter((p): p is [string, unknown] => Array.isArray(p) && typeof p[0] === 'string') : []
+      const kind = pairs.find((p) => p[0] === 'kind')?.[1]
+      const grid = pairs.find((p) => p[0] === 'grid')?.[1]
+      return kind === 'detected' && typeof grid === 'string' ? [grid] : []
+    })
+    const where = at.length > 0 ? at : [grids.get(id) ?? '']
+    if (where.some((g) => (metresApart(g, place) ?? Infinity) <= metres)) return true
+  }
+  return false
+}
+
+// Whether the AI moved the objective earlier in this chain: an update by the AI of its entity from one grid to
+// another, since the chain began, and not corrected. Giving it its first place is no move.
+export function movedBefore(events: readonly WorldEvent[], entity: number, since: string | undefined): boolean {
+  return events.some((e) => e.kind === 'update' && e.table === 'entity' && e.recordId === entity && e.actor === 'llm' && e.correctedBy === null && (since === undefined || e.at >= since) && isMove(e.before?.grid, e.after?.grid))
+}
+
+const isMove = (before: unknown, after: unknown): boolean => {
+  const a = normalizeGrid(String(before ?? ''))
+  const b = normalizeGrid(String(after ?? ''))
+  return a !== undefined && b !== undefined && a !== b
+}
+
+// What decides whether the enemy may move the objective now: moved already in this chain, the team detected near it,
+// and a mission under way (a team out, or the night after a day): a move is made between missions only.
+export interface ObjectiveMoves {
+  movedBefore: boolean
+  detectedNear: boolean
+  underWay: boolean
+}
+
+export const mayMoveObjective = (m: ObjectiveMoves, night = false): boolean => !m.movedBefore && m.detectedNear && !m.underWay && !night
+
+// A proposal that would move the objective from its place (to another grid or map), refused unless the enemy may
+// move it now, and then only one in the answer. Its first place is not a move.
+export function holdsObjectiveMove<T extends { change: { op: string; table?: string; id?: number; values?: Record<string, unknown> }; problem?: string }>(checked: T[], objective: CampaignObjective | undefined, target: WorldRecord | undefined, allowed: ObjectiveMoves, night = false): T[] {
+  if (!objective || !target) return checked
+  let moves = 0
+  return checked.map((p) => {
+    const c = p.change
+    if (p.problem || c.op !== 'update' || c.table !== 'entity' || c.id !== target.id) return p
+    const map = c.values?.map
+    const otherMap = typeof map === 'string' && map !== '' && map.toLowerCase() !== String(target.values.map ?? '').toLowerCase() && normalizeGrid(String(target.values.grid ?? '')) !== undefined
+    if (!isMove(target.values.grid, c.values?.grid) && !otherMap) return p
+    const problem = allowed.movedBefore || moves > 0
+      ? 'The campaign objective has already been moved once in this chain.'
+      : allowed.underWay || night
+        ? 'The campaign objective is moved only between missions, never while a team is out.'
+        : !allowed.detectedNear
+          ? 'The enemy moves the campaign objective only after the team was detected near it.'
+          : undefined
+    if (!problem) moves++
+    return problem ? { ...p, problem } : p
+  })
+}
+
 // The ways of a stage the enemy can be given now (recipes.ts offerableTargets): each with only its offerable kinds.
 export function offerableWays(guidance: BriefingGuidance, ways: readonly StageWay[], assets?: readonly { unusedSystems: string[] }[]): StageWay[] {
   return ways.flatMap((w) => {
@@ -176,9 +287,12 @@ export const isOutsideChain = (guidance: BriefingGuidance, missionType: string):
 export interface ChainNow {
   objective: CampaignObjective
   stage: Stage
-  // The yields counted at find so far, and the reports the app filed for them.
+  // The yields counted at find so far and those it needs, the reports the app filed for them, and whether the chain
+  // is back at find because the objective moved.
   yields: number
+  needed: number
   reports: number[]
+  moved: boolean
   ways: StageWay[]
   // The live leads or taskings a team may have.
   limit: number
@@ -187,9 +301,9 @@ export interface ChainNow {
 export function chainNow(guidance: BriefingGuidance, setting: ObjectiveSetting | undefined, state: WorldState, missions: readonly ClosedStep[]): ChainNow | undefined {
   const objective = runningObjective(setting, state)
   if (!objective || !guidance.chain) return undefined
-  const { stage, yields, reports } = chainProgress(missions, objective)
+  const { stage, yields, needed, reports, moved } = chainProgress(missions, objective)
   if (stage === 'done') return undefined
-  return { objective, stage, yields, reports, ways: stageWays(guidance, stage, objective), limit: guidance.chain.maxActive }
+  return { objective, stage, yields, needed, reports, moved, ways: stageWays(guidance, stage, objective), limit: guidance.chain.maxActive }
 }
 
 // Why a lead of that type and kind cannot be offered at the stage the chain is at, or undefined when it can (a type
@@ -220,6 +334,7 @@ export function staffChainView(guidance: BriefingGuidance, chain: ChainNow, word
     theGoalAsHigherGivesIt: words,
     stageNow: chain.stage,
     ...(refs.length > 0 ? { whatTheTeamBroughtHome: refs } : {}),
+    ...(chain.moved ? { theObjectiveHasMoved: prompts.findOpportunities.chainMoved } : {}),
     whatThisStageIs: prompts.findOpportunities.chainStages[chain.stage],
     ...(chain.stage === 'finish' ? { theFinish: finishLabel(chain.objective.finish, guidance) } : {}),
     howToUseIt: prompts.findOpportunities.chain

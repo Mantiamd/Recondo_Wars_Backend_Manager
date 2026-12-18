@@ -76,7 +76,8 @@ export function ObjectivePanel({ campaign }: { campaign: CampaignSummary }) {
       {view.stage && (
         <p>
           The chain is at the <strong>{view.stage}</strong> stage: the staff offer only missions of that stage.
-          {view.stage === 'find' && current ? ` ${view.yields ?? 0} of ${current.yieldsNeeded} ${current.yieldsNeeded === 1 ? 'yield' : 'yields'} brought home so far.` : ''}
+          {view.moved ? ' The objective moved away from where the intel placed it, so the chain is back at find.' : ''}
+          {view.stage === 'find' && current ? ` ${view.yields ?? 0} of ${view.needed ?? current.yieldsNeeded} ${(view.needed ?? current.yieldsNeeded) === 1 ? 'yield' : 'yields'} brought home so far.` : ''}
         </p>
       )}
       {current && (

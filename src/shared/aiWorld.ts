@@ -83,7 +83,7 @@ export interface WorldInput {
   gmPlan?: ReturnType<typeof gmPlanView>
   // The campaign objective (objective.ts gmObjectiveView), while the chain runs and its target is on this turn's maps
   // or has no place yet. For advanceWorld only, like gmPlan: never in the enemy commander's request.
-  gmObjective?: ReturnType<typeof gmObjectiveView>
+  gmObjective?: NonNullable<ReturnType<typeof gmObjectiveView>> & { mayMoveNow?: boolean }
   // The players' fallen left in the field (remains.ts): the team's word and the truth, where the bodies and bags lie
   // and how long. For the game master only, like teamHabits: never in the enemy commander's request, which learns of
   // them only through an enemy belief the game master records.

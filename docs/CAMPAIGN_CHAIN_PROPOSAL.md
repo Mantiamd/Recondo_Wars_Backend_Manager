@@ -289,5 +289,14 @@ working one objective", so the board shows only the two.
    The last yield's report points to the objective's 1 km square, an earlier one to the 2 x 2 block around it in words
    with no grid; a yield that came home before the objective had a place is reported once it has one. While the chain runs the staff may not file under captured documents or prisoner interrogation, are
    shown the yield reports past find, and a world turn may not destroy, withdraw or remove the objective.
-4. **Failures and the moving target:** back to find, "he has moved", and the enemy's limit.
+4. **Failures and the moving target:** back to find, "he has moved", and the enemy's limit. **[built 18 December
+   2026]** The user's choices that day: a fix or finish that fails goes back to find only when the objective has
+   moved away (more than 300 m from where the chain's last yield report placed it); one that failed with it still
+   there stays at its stage for another try, unlike section 4.4. The new find needs one yield. "Near" for the enemy's
+   one move per chain is a detection within 1 km of the objective, by the contact's grid or else the detecting unit's,
+   on a day of any team's mission issued since the chain began; never while a mission is under way or on a night's
+   turn, and the results evaluation is held to the same while the chain runs. Once he has moved, the planner plans a
+   fix or finish to the old place without him and its mission never finishes him. The staff are told it has moved,
+   never where; the after action report does not say so, unlike section 7 (the team sees the place empty for
+   itself).
 5. **Switching Co Chien over:** as decided in section 10.

@@ -28,6 +28,7 @@ import {
   type AiRun,
   type AiUsage,
   type AiView,
+  type CheckedProposal,
   type Proposal,
   type ProposalChange,
   type ProposalJob,
@@ -36,8 +37,8 @@ import {
 import { advanceWorldRequest, askAgainForChoice, askAgainForWork, findOpportunitiesRequest, matchNewBasis, newBasisOf, newestReports, planStepOf, replacedItem, opforTurnRequest, readOpforTurn, readOpportunities, toItem, toReport, type OpportunitiesReply, type WorldInput } from '../shared/aiWorld'
 import { callOutOf, followOnFor, isLiveItem, isOrdinary, prepareCallOut, prepareMission, prepareReport, forTeam, onMap, type MissionItem } from '../shared/briefing'
 import { choiceLabel, getGuidance, isPatrol, missionTypesFor } from '../shared/guidance'
-import { isOutsideChain, runningObjective, sparesObjective, offerableWays, stageProblem, staffChainView, type Stage } from '../shared/chain'
-import { checkObjectiveTarget, finishesFor, finishId, finishLabel, gmObjectiveView, objectiveFromAnswer } from '../shared/objective'
+import { holdsObjectiveMove, isOutsideChain, mayMoveObjective, runningObjective, sparesObjective, offerableWays, stageProblem, staffChainView, type Stage } from '../shared/chain'
+import { checkObjectiveTarget, finishesFor, finishId, finishLabel, gmObjectiveView, objectiveFromAnswer, objectiveTarget } from '../shared/objective'
 import { dayOf, hoursBetween, RON_HOURS, type Mission } from '../shared/mission'
 import { fieldedAt, forbiddenSystems, isObjective, taskType, tooCloseToOtherTeams } from '../shared/rules'
 import { CALL_OUT_TEST_KEY, callOutRequest, readCallOut, toCallOut } from '../shared/aiCallOut'
@@ -374,15 +375,28 @@ export class AiService {
   }
 
   // The campaign plan as the game master's jobs see it: the whole of it and where it stands. Undefined without one.
+  // The chain's hold on the objective over a job's proposals (chain.ts): never ended between missions, and moved only
+  // once a chain, between missions, after the team was detected near it. Nothing while no chain runs.
+  private guardObjective<T extends CheckedProposal>(campaignId: string, state: WorldState, checked: T[], night: boolean): T[] {
+    if (!this.missions.chain(campaignId)) return checked
+    const objective = runningObjective(this.missions.objectiveSetting(campaignId), state)
+    const moves = this.missions.objectiveMoves(campaignId)
+    const spared = sparesObjective(checked, objective)
+    return moves ? holdsObjectiveMove(spared, objective, objective ? objectiveTarget(objective, state) : undefined, moves, night) : spared
+  }
+
   // The campaign objective for the game master's world turn, while the chain runs: only when its target lies on one of
   // the turn's maps or has no place yet (the game master gives it one). Never for the enemy commander.
-  private gmObjective(campaign: CampaignSummary, maps: readonly string[]): ReturnType<typeof gmObjectiveView> {
+  private gmObjective(campaign: CampaignSummary, maps: readonly string[], night: boolean): (NonNullable<ReturnType<typeof gmObjectiveView>> & { mayMoveNow?: boolean }) | undefined {
     const state = this.world.state(campaign.id)
     const setting = this.missions.objectiveSetting(campaign.id)
     if (!state || !runningObjective(setting, state)) return undefined
     const view = gmObjectiveView(setting, state, getGuidance(campaign.profileId))
     const map = String((view && 'map' in view ? view.map : '') ?? '').toLowerCase()
-    return !map || maps.some((m) => m.toLowerCase() === map) ? view : undefined
+    if (!view || (map && !maps.some((m) => m.toLowerCase() === map))) return undefined
+    // Whether the enemy may move it this turn (chain.ts holdsObjectiveMove): never before it has a place.
+    const moves = this.missions.objectiveMoves(campaign.id)
+    return 'grid' in view && view.grid ? { ...view, mayMoveNow: moves !== undefined && mayMoveObjective(moves, night) } : view
   }
 
   private gmPlan(campaign: CampaignSummary): ReturnType<typeof gmPlanView> {
@@ -455,7 +469,7 @@ export class AiService {
       const guidance = getGuidance(campaign.profileId)
       const handled = elsewhere.map((m) => ({ kind: choiceLabel(guidance.missionTypes, m.missionType), ...(m.map ? { map: m.map } : {}), ...(m.grid ? { grid: m.grid } : {}), target: m.target, whatTheTocKnew: m.summary, cameIn: m.createdAt }))
       const gmPlan = this.gmPlan(campaign)
-      const gmObjective = this.gmObjective(campaign, turnMaps)
+      const gmObjective = this.gmObjective(campaign, turnMaps, night !== undefined)
       const forGameMaster = { ...(night ? { ...input, night: { day: dayOf(night) - 1, around: night.instructions.filter((i) => isObjective(taskType(i)) && i.grid).map((i) => i.grid) } } : { ...input, ...(handled.length > 0 ? { callOutsHandledElsewhere: handled } : {}) }), ...(gmPlan ? { gmPlan } : {}), ...(gmObjective ? { gmObjective } : {}) }
       const turn = await this.ask(campaign, opforTurnRequest({ ...input, opforStory: opforStoryOf(this.story.all(campaignId)) }), readOpforTurn, (v) => v.assessment, now)
       if (!turn.ok) return fail(turn.message)
@@ -473,8 +487,8 @@ export class AiService {
       // A strike from the air (strikes.ts): one a turn, never on a night's turn or a site a mission in play is built on.
       const inPlay = new Set(this.missions.operations(campaignId).filter((o) => o.mission.status !== 'closed').flatMap((o) => o.mission.instructions.flatMap((i) => (i.entity === null ? [] : [i.entity]))))
       // And never the campaign objective's end: the team finishes it (chain.ts).
-      const objective = runningObjective(this.missions.objectiveSetting(campaignId), data.state)
-      const checked = sparesObjective(strikeLimits(campaign.profileId, advance.value.changes.map((proposed) => checkProposal(proposed, data, campaign, mapName, [], hours)), data.state, { night: night !== undefined, inPlay }), objective)
+      // It moves at most once a chain, between missions, and only after the team was detected near it.
+      const checked = this.guardObjective(campaignId, data.state, strikeLimits(campaign.profileId, advance.value.changes.map((proposed) => checkProposal(proposed, data, campaign, mapName, [], hours)), data.state, { night: night !== undefined, inPlay }), night !== undefined)
       this.propose(campaign, advance.runId, 'advanceWorld', checked, now)
       this.campaigns.withDb(campaignId, (db) =>
         db.prepare('INSERT INTO setting (key, value) VALUES (?, ?) ON CONFLICT (key) DO UPDATE SET value = excluded.value').run(advancedKey, campaign.gameTime)
@@ -1010,7 +1024,9 @@ export class AiService {
 
       // Each proposal is tried against the world as it stands, without keeping the result, so the user sees now
       // which ones the app would refuse.
-      const checked = evaluation.changes.map((proposed) => checkProposal(proposed, data, campaign, latest.mission.map, latest.rows.map((r) => r.id)))
+      // While the chain runs the evaluation, like the world turn, never ends the objective and moves it only as the
+      // enemy may (chain.ts); once the chain is done it records what became of him freely.
+      const checked = this.guardObjective(campaignId, data.state, evaluation.changes.map((proposed) => checkProposal(proposed, data, campaign, latest.mission.map, latest.rows.map((r) => r.id))), false)
       this.campaigns.withDb(campaignId, (db) => {
         const add = db.prepare("INSERT INTO proposal (run_id, cycle, at, job, change, summary, reason, problem, status) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'pending')")
         for (const p of checked) add.run(runId, latest.mission.cycle, now.toISOString(), request.job, JSON.stringify(p.change), p.summary, p.reason, p.problem ?? '')
@@ -1074,6 +1090,7 @@ export class AiService {
       rules: this.gmRules(campaign, ruleContext(this.clock(campaignId, campaign), [mission.map])),
       ideas: ideaTexts(campaign.profileId, 'gameMaster', { job: 'draftMission', standAlone: campaign.kind === 'single', when: ruleContext(this.clock(campaignId, campaign), [mission.map]) }),
       items: openItems,
+      ...(this.missions.objectiveGoneFrom(campaignId, openItems).length > 0 ? { goneFrom: this.missions.objectiveGoneFrom(campaignId, openItems) } : {}),
       ...planStepsOf(openItems, this.plan(campaignId)),
       ...(followOnToday ? { followOnToday } : {}),
       ...(campaign.kind !== 'single' ? { fallen: this.missions.fallenFor(campaignId, [mission.map], now) } : {}),

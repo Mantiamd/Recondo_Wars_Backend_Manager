@@ -26,7 +26,7 @@ import { inLeadBox, itemBuiltTo, markHolds, markTargets, missingTargets, missing
 import { createHash } from 'node:crypto'
 import type { DatabaseSync } from 'node:sqlite'
 import type { MissionResult, MissionView, ObjectiveResult, ObjectiveView, PlanResult, PlanView, SingleDiscordResult, SingleDiscordView } from '../shared/api'
-import { runningObjective, chainNow, documentClasses, fixesObjective, offerableWays, passedLeads, waysText, yieldOf, yieldReport, type ChainNow, type ChainStep } from '../shared/chain'
+import { chainProgress, detectedNear, movedBefore, runningObjective, chainNow, documentClasses, fixesObjective, offerableWays, passedLeads, waysText, yieldOf, yieldReport, type ChainNow, type ChainStep, type ObjectiveMoves } from '../shared/chain'
 import { cleanObjectiveSetting, finishesFor, finishId, finishLabel, fitsFinish, objectiveCandidates, objectiveProblem, objectiveTarget, OBJECTIVE_KEY, playerObjective, readObjectiveSetting, resolveObjective, type CampaignObjective, type ObjectiveSetting } from '../shared/objective'
 import type { PlanDraft } from '../shared/aiPlan'
 import { cleanPlan, EMPTY_PLAN, isEmptyPlan, planProgress, planRules, readPlan, ronStepDue, type CampaignPlan, type PlanContext, type PlanProgress, type PlanStep } from '../shared/campaignPlan'
@@ -431,13 +431,16 @@ export class MissionService {
         const yielded = yieldOf({ documents, prisoners, complete })
         return { ...base, ...(yielded ? { yielded } : {}) }
       }
+      // Whether the enemy moved the objective away from where the chain's last report placed it: then the mission found
+      // the place without him, and it never finishes him, whatever it was judged.
+      const state = this.world.state(campaign.id)
+      const target = state ? objectiveTarget(chain.objective, state) : undefined
+      const moved = this.objectiveGoneOf(db, campaign)
       if (chain.stage === 'fix') {
-        const state = this.world.state(campaign.id)
-        const target = state ? objectiveTarget(chain.objective, state) : undefined
         const fixed = target !== undefined && this.teamReportsOf(campaign.id, db, mission, true).some((k) => String(k.values.source ?? '').includes(CONFIRMED_BY_PHOTO) && fixesObjective(k.values, target))
-        return { ...base, ...(fixed ? { fixed } : {}) }
+        return { ...base, ...(fixed ? { fixed } : moved ? { moved } : {}) }
       }
-      return { ...base, ...(complete ? { finished: true } : {}) }
+      return { ...base, ...(moved ? { moved } : complete ? { finished: true } : {}) }
     })
   }
 
@@ -456,16 +459,14 @@ export class MissionService {
       if (!objective || !target) return 0
       const guidance = getGuidance(campaign.profileId)
       const briefing = new BriefingStore(this.campaigns)
-      const steps = this.campaigns.withDb(campaignId, (db) => this.closedSteps(db)).filter((m) => m.closedAt && m.chainStep?.since === objective.since && m.chainStep?.stage === 'find').sort((x, y) => x.closedAt!.localeCompare(y.closedAt!))
-      let yields = 0
+      const { counted } = chainProgress(this.campaigns.withDb(campaignId, (db) => this.closedSteps(db)), objective)
       let filed = 0
-      for (const closed of steps) {
+      for (const { step: found, last } of counted) {
+        const closed = found as Mission
         const step = closed.chainStep!
-        if (!step.yielded || yields >= objective.yieldsNeeded) continue
-        yields++
-        if (step.report !== undefined) continue
+        if (!step.yielded || step.report !== undefined) continue
         const item = briefing.get(campaignId).missions.find((m) => m.id === step.item)
-        const report = yieldReport(guidance, step.yielded, item?.missionType ?? '', target, yields >= objective.yieldsNeeded)
+        const report = yieldReport(guidance, step.yielded, item?.missionType ?? '', target, last)
         if (!report) continue
         const checked = prepareReport(report, campaign, now, this.timeOf(campaign, closed))
         if ('problem' in checked) continue
@@ -480,6 +481,53 @@ export class MissionService {
     }
   }
 
+  // Whether the objective has moved away from where the chain's last yield report placed it (more than FIX_METRES),
+  // while the chain is at fix or finish. A mission to a lead of that stage then finds the place without him.
+  private objectiveGoneOf(db: DatabaseSync, campaign: CampaignSummary): boolean {
+    const chain = this.chainOf(db, campaign)
+    if (!chain || chain.stage === 'find') return false
+    const state = this.world.state(campaign.id)
+    const target = state ? objectiveTarget(chain.objective, state) : undefined
+    const placed = new BriefingStore(this.campaigns).get(campaign.id).reports.find((r) => r.id === chain.reports[chain.reports.length - 1])
+    return target !== undefined && placed?.grid !== undefined && placed.grid !== '' && !fixesObjective(placed, target)
+  }
+
+  // The leads and taskings of the chain's stage now (fix or finish) whose place the objective has left: the planner
+  // places no target for them, and their missions are never judged to have finished it.
+  objectiveGoneFrom(campaignId: string, items: readonly MissionItem[]): number[] {
+    const campaign = this.campaigns.get(campaignId)
+    if (!campaign) return []
+    return this.campaigns.withDb(campaignId, (db) => {
+      const chain = this.chainOf(db, campaign)
+      return chain && this.objectiveGoneOf(db, campaign) ? items.filter((m) => m.stage === chain.stage).map((m) => m.id) : []
+    })
+  }
+
+  // What the world turn needs to hold the enemy's one move of the objective (chain.ts holdsObjectiveMove): whether the
+  // AI has moved it already in this chain, and whether a day of any team's mission issued since the chain began, on
+  // the objective's map, saw the team detected within 1 km of where it stands. Undefined while no chain runs.
+  objectiveMoves(campaignId: string): ObjectiveMoves | undefined {
+    const campaign = this.campaigns.get(campaignId)
+    const state = this.world.state(campaignId)
+    if (!campaign || campaign.kind === 'single' || !state) return undefined
+    const objective = runningObjective(this.campaigns.withDb(campaignId, (db) => this.objectiveOf(db, campaign)), state)
+    const target = objective ? objectiveTarget(objective, state) : undefined
+    if (!objective || !target) return undefined
+    const place = String(target.values.grid ?? '')
+    const map = String(target.values.map ?? '').toLowerCase()
+    const detected = this.campaigns.withDb(campaignId, (db) =>
+      this.all(db).some((day) => {
+        if (day.status === 'void' || !day.issuedAt || (objective.since !== undefined && day.issuedAt < objective.since)) return false
+        if (map && String(day.map ?? '').toLowerCase() !== map) return false
+        const doc = this.exportOf(db, day.cycle)
+        return doc !== undefined && detectedNear(doc, new Map(day.instructions.map((i) => [i.id, i.grid])), place)
+      })
+    )
+    // A mission out (a day issued, its results in, or the next day of one waiting): no move while it lasts.
+    const underWay = this.campaigns.withDb(campaignId, (db) => this.all(db).some((m) => m.status === 'issued' || m.status === 'results' || (m.status === 'draft' && dayOf(m) > 1)))
+    return { movedBefore: movedBefore(this.world.events(campaignId), target.id, objective.since), detectedNear: detected, underWay }
+  }
+
   // Withdraws the open leads and taskings no longer the next step toward the objective (chain.ts passedLeads): of a
   // stage the chain has passed, or given before its target was set. A selected one is left to be played.
   withdrawPassed(campaignId: string, now = new Date()): number {
@@ -489,7 +537,10 @@ export class MissionService {
     const briefing = new BriefingStore(this.campaigns)
     const [setting, steps] = this.campaigns.withDb(campaignId, (db) => [this.objectiveOf(db, campaign), this.closedSteps(db)] as const)
     const passed = passedLeads(setting, state, briefing.get(campaignId).missions, steps)
-    for (const item of passed) briefing.updateMission(campaignId, item.id, { status: 'cancelled', response: 'Withdrawn: the unit has moved on to the next step toward the objective.', updatedAt: now.toISOString() })
+    // Back at find because the objective moved: the team found its place empty, so the words can say so.
+    const back = setting?.objective ? chainProgress(steps, setting.objective) : undefined
+    const response = back?.stage === 'find' && back.moved ? 'Withdrawn: the objective is no longer where the unit last had it. The unit goes back to finding where it went.' : 'Withdrawn: the unit has moved on to the next step toward the objective.'
+    for (const item of passed) briefing.updateMission(campaignId, item.id, { status: 'cancelled', response, updatedAt: now.toISOString() })
     return passed.length
   }
 
@@ -522,7 +573,7 @@ export class MissionService {
       finishes: finishes.map((f) => ({ id: finishId(f), label: finishLabel(f, guidance), ...f })),
       candidates: candidates.map((e) => ({ id: e.id, name: String(e.values.name ?? ''), kind: String(e.values.kind ?? ''), map: String(e.values.map ?? ''), grid: String(e.values.grid ?? ''), fits: finishes.filter((f) => fitsFinish(e, f)).map(finishId) })),
       ...(problem ? { problem } : {}),
-      ...(chain ? { stage: chain.stage, yields: chain.yields } : {}),
+      ...(chain ? { stage: chain.stage, yields: chain.yields, needed: chain.needed, ...(chain.moved ? { moved: true } : {}) } : {}),
       single: campaign.kind === 'single'
     }
   }
@@ -1356,7 +1407,9 @@ export class MissionService {
     const carried = new Set((yesterday?.instructions ?? []).map((i) => i.id))
     const newToday = new Set(dayOf(mission) > 1 ? mission.instructions.filter((i) => !carried.has(i.id)).map((i) => i.id) : [])
     const items = new BriefingStore(this.campaigns).get(campaign.id).missions
-    return { wanted: wantedTargets(campaign.profileId, mission, items, markedBefore), newToday }
+    // A lead whose objective has moved away holds no target to place: the team finds the place without him.
+    const gone = new Set(this.objectiveGoneFrom(campaign.id, items))
+    return { wanted: wantedTargets(campaign.profileId, mission, items, markedBefore).filter((w) => !gone.has(w.item)), newToday }
   }
 
   // Every target the mission is built to found and marked, with its recipe laid over it, on every save: the planner's

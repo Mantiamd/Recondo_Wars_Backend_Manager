@@ -16,11 +16,14 @@ import { checkProposal, type ProposedChange } from '../src/shared/aiJobs'
 import { advanceWorldRequest, findOpportunitiesRequest, opforTurnRequest } from '../src/shared/aiWorld'
 import { startingCampaignAssets } from '../src/shared/assets/campaign'
 import type { MissionItem } from '../src/shared/briefing'
-import { chainNow, chainProgress, chainStage, documentClasses, fixesObjective, isOutsideChain, sparesObjective, yieldOf, yieldReport, yieldSources, type ChainStep, type ClosedStep, offerableWays, passedLeads, runningObjective, stageProblem, stageWays, staffChainView, type ChainNow } from '../src/shared/chain'
+import { chainNow, chainProgress, chainStage, detectedNear, documentClasses, fixesObjective, holdsObjectiveMove, isOutsideChain, mayMoveObjective, movedBefore, sparesObjective, yieldOf, yieldReport, yieldSources, type ChainStep, type ClosedStep, offerableWays, passedLeads, runningObjective, stageProblem, stageWays, staffChainView, type ChainNow } from '../src/shared/chain'
 import { getGuidance } from '../src/shared/guidance'
-import { newInstruction } from '../src/shared/mission'
+import { emptyMission, newInstruction } from '../src/shared/mission'
+import { draftMissionRequest } from '../src/shared/aiDraft'
 import { CONFIRMED_BY_PHOTO } from '../src/shared/reconPhotos'
+import { readExport } from '../src/shared/rw2/exportDocument'
 import { reportIsOwn } from '../src/shared/squares'
+import type { WorldEvent } from '../src/shared/world'
 import { gmObjectiveView, objectiveProblem, type CampaignObjective } from '../src/shared/objective'
 import { getProfile } from '../src/shared/profiles'
 import { targetKind } from '../src/shared/recipes'
@@ -79,7 +82,7 @@ describe('where the chain stands', () => {
     // A find that brought nothing home, or a step of a stage not reached yet: nothing passes.
     expect(chainStage([closed(1, {}), closed(2, { stage: 'fix', fixed: true })], one)).toBe('find')
     expect(chainStage([closed(1, { yielded: 'prisoner' })], one)).toBe('fix')
-    expect(chainProgress([closed(1, { yielded: 'prisoner', report: 7 })], { yieldsNeeded: 2 })).toEqual({ stage: 'find', yields: 1, reports: [7] })
+    expect(chainProgress([closed(1, { yielded: 'prisoner', report: 7 })], { yieldsNeeded: 2 })).toMatchObject({ stage: 'find', yields: 1, needed: 2, reports: [7], moved: false })
     expect(chainStage([closed(2, { yielded: 'complete' }), closed(1, { yielded: 'documents' })], { yieldsNeeded: 2 })).toBe('fix')
     // A fix needs a report confirmed near the place; the finish, the mission judged complete.
     expect(chainStage([closed(1, { yielded: 'prisoner' }), closed(2, { stage: 'fix' })], one)).toBe('fix')
@@ -89,6 +92,30 @@ describe('where the chain stands', () => {
     // Only the steps of this target: a new target starts a new chain.
     expect(chainStage([closed(1, { yielded: 'prisoner' }, 'old')], { ...one, since: 'new' })).toBe('find')
     expect(chainStage([closed(1, { yielded: 'prisoner' }, 'new')], { ...one, since: 'new' })).toBe('fix')
+  })
+
+  it('goes back to find, needing one yield, when a fix or finish found the objective moved; stays for another try when not', () => {
+    const two = { yieldsNeeded: 2 }
+    const found = [closed(1, { yielded: 'prisoner', report: 4 }), closed(2, { yielded: 'documents', report: 5 })]
+    expect(chainProgress(found, two)).toMatchObject({ stage: 'fix', reports: [4, 5], moved: false })
+    // A fix that confirmed nothing, the objective still there: another try at fix.
+    expect(chainProgress([...found, closed(3, { stage: 'fix' })], two)).toMatchObject({ stage: 'fix' })
+    // It had moved: back to find, one yield needed, the old reports no longer the chain's.
+    const gone = chainProgress([...found, closed(3, { stage: 'fix', moved: true })], two)
+    expect(gone).toMatchObject({ stage: 'find', yields: 0, needed: 1, reports: [], moved: true })
+    const again = chainProgress([...found, closed(3, { stage: 'fix', moved: true }), closed(4, { yielded: 'complete', report: 9 })], two)
+    expect(again).toMatchObject({ stage: 'fix', yields: 1, reports: [9], moved: false })
+    expect(again.counted.map((c) => c.last)).toEqual([false, true, true])
+    // The same from the finish.
+    const atFinish = [...found, closed(3, { stage: 'fix', fixed: true })]
+    expect(chainProgress([...atFinish, closed(4, { stage: 'finish' })], two)).toMatchObject({ stage: 'finish' })
+    expect(chainProgress([...atFinish, closed(4, { stage: 'finish', moved: true })], two)).toMatchObject({ stage: 'find', needed: 1, moved: true })
+    // The staff hear that it moved, never where to.
+    const seal = getGuidance('seal')
+    const now = chainNow(seal, { on: true, objective: OBJECTIVE }, world(), [closed(1, { yielded: 'prisoner' }), closed(2, { stage: 'fix', moved: true })])!
+    expect(now).toMatchObject({ stage: 'find', moved: true })
+    expect(staffChainView(seal, now, WORDS).theObjectiveHasMoved).toMatch(/has moved/)
+    expect(JSON.stringify(staffChainView(seal, now, WORDS))).not.toContain('0300')
   })
 
   it('withdraws the open leads of a stage passed or of an earlier target, never one selected', () => {
@@ -208,6 +235,59 @@ describe('the objective between missions', () => {
   })
 })
 
+describe('the enemy moving the objective', () => {
+  it('tells the planner the objective is no longer at a lead’s place, in place of what to place there', () => {
+    const lead = item({ id: 9, missionType: 'raid', targetKind: 'namedManAlive', stage: 'finish', status: 'accepted', grid: '0300 0400' })
+    const base = { campaign: { name: 'x', cycle: 2, gameTime: '1968-01-26T06:00', blufor: 'SEAL Teams', enemy: 'Viet Cong' }, mission: emptyMission(2, MAP), assets: startingCampaignAssets('vc'), state: emptyWorld(), profileId: 'seal' as const, items: [lead] }
+    const plain = draftMissionRequest(base).user
+    expect(plain).toContain('"whatItIsAbout"')
+    expect(plain).not.toContain('theObjectiveIsNoLongerHere')
+    const gone = draftMissionRequest({ ...base, goneFrom: [9] }).user
+    expect(gone).toContain('theObjectiveIsNoLongerHere')
+    expect(gone).not.toContain('"whatItIsAbout"')
+  })
+
+  const doc = (rows: string) => readExport(`[["header",[["type","export"],["campaignId","X"],["map","${MAP}"],["cycle",1],["formatVersion",1]]],["results",[${rows}]]]`).doc!
+  const detectedAt = (grid: string) => `["fp_1",[["type","footPatrol"],["kia",0],["groupSize",4],["contacts",[[["kind","detected"],["clock","09:01"],["seconds",62],["grid","${grid}"]]]]]]`
+
+  it('counts a detection within 1 km of the objective, by the contact’s grid or else the unit’s', () => {
+    expect(detectedNear(doc(detectedAt('03500450')), new Map(), '0300 0400')).toBe(true)
+    expect(detectedNear(doc(detectedAt('04200400')), new Map(), '0300 0400')).toBe(false)
+    const flagged = '["fp_2",[["type","footPatrol"],["detected",true]]]'
+    expect(detectedNear(doc(flagged), new Map([['fp_2', '0310 0410']]), '0300 0400')).toBe(true)
+    expect(detectedNear(doc(flagged), new Map([['fp_2', '0900 0900']]), '0300 0400')).toBe(false)
+    expect(detectedNear(doc('["fp_3",[["type","footPatrol"],["kia",0]]]'), new Map([['fp_3', '0300 0400']]), '0300 0400')).toBe(false)
+  })
+
+  it('knows a move from a first place, and holds the enemy to one move after a detection', () => {
+    const event = (over: Partial<WorldEvent>): WorldEvent => ({ id: 1, at: '2026-12-02T00:00:00Z', cycle: 1, kind: 'update', actor: 'llm', table: 'entity', recordId: 1, scope: 'opfor', summary: '', reason: '', before: { grid: '0300 0400' }, after: { grid: '0500 0600' }, corrects: null, correctedBy: null, needsReview: false, ...over }) as WorldEvent
+    expect(movedBefore([event({})], 1, '2026-12-01T00:00:00Z')).toBe(true)
+    expect(movedBefore([event({ before: { grid: '' } })], 1, undefined)).toBe(false)
+    expect(movedBefore([event({ at: '2026-11-01T00:00:00Z' })], 1, '2026-12-01T00:00:00Z')).toBe(false)
+    expect(movedBefore([event({ actor: 'human' })], 1, undefined)).toBe(false)
+    expect(movedBefore([event({ correctedBy: 7 })], 1, undefined)).toBe(false)
+    const target = world().entity[0]!
+    const move = [{ change: { op: 'update', table: 'entity', id: 1, values: { grid: '0500 0600' } } }]
+    const problemOf = (allowed: { movedBefore: boolean; detectedNear: boolean; underWay?: boolean }, night = false) => (holdsObjectiveMove(move, OBJECTIVE, target, { underWay: false, ...allowed }, night)[0] as { problem?: string }).problem
+    expect(problemOf({ movedBefore: false, detectedNear: true })).toBeUndefined()
+    expect(problemOf({ movedBefore: false, detectedNear: false })).toMatch(/only after the team was detected/)
+    expect(problemOf({ movedBefore: true, detectedNear: true })).toMatch(/already been moved once/)
+    // Never while a team is out, or on the night after a day.
+    expect(problemOf({ movedBefore: false, detectedNear: true, underWay: true })).toMatch(/only between missions/)
+    expect(problemOf({ movedBefore: false, detectedNear: true }, true)).toMatch(/only between missions/)
+    expect(mayMoveObjective({ movedBefore: false, detectedNear: true, underWay: false })).toBe(true)
+    expect(mayMoveObjective({ movedBefore: false, detectedNear: true, underWay: false }, true)).toBe(false)
+    // One move in an answer, and a move to another map counts.
+    const two = holdsObjectiveMove([...move, { change: { op: 'update', table: 'entity', id: 1, values: { grid: '0700 0800' } } }], OBJECTIVE, target, { movedBefore: false, detectedNear: true, underWay: false }) as { problem?: string }[]
+    expect(two.map((p) => Boolean(p.problem))).toEqual([false, true])
+    const otherMap = holdsObjectiveMove([{ change: { op: 'update', table: 'entity', id: 1, values: { map: 'rtbf_u_minh_forest', grid: '0300 0400' } } }], OBJECTIVE, target, { movedBefore: true, detectedNear: true, underWay: false })[0] as { problem?: string }
+    expect(otherMap.problem).toMatch(/already been moved once/)
+    // Its first place, or another entity, is no move.
+    const first = holdsObjectiveMove(move, OBJECTIVE, { ...target, values: { ...target.values, grid: '' } }, { movedBefore: true, detectedNear: false, underWay: false })[0] as { problem?: string }
+    expect(first.problem).toBeUndefined()
+  })
+})
+
 describe('the staff’s request while the chain runs', () => {
   const seal = getGuidance('seal')
   const base = {
@@ -288,7 +368,8 @@ describe('the chain in the staff’s job', () => {
       testConnection: async () => ({ ok: true, message: '' }),
       run: async (call): Promise<AiReply> => {
         calls.push(call)
-        return { text: JSON.stringify(staffAnswer), model: 'claude-opus-5-5', usage: { inputTokens: 1, outputTokens: 1, cacheReadTokens: 0, cacheWriteTokens: 0 }, refused: false, toolCalls: [] }
+        const answer = typeof staffAnswer === 'function' ? (staffAnswer as (c: AiCall) => unknown)(call) : staffAnswer
+        return { text: JSON.stringify(answer), model: 'claude-opus-5-5', usage: { inputTokens: 1, outputTokens: 1, cacheReadTokens: 0, cacheWriteTokens: 0 }, refused: false, toolCalls: [] }
       }
     }
     service = new AiService(campaigns, worldStore, missions, { settings: () => ({ ...DEFAULT_AI_SETTINGS, enabled: true }), key: () => 'sk-ant-test-0000000000000000', provider: () => provider, describeError: (e) => (e as Error).message }, maps)
@@ -359,6 +440,23 @@ describe('the chain in the staff’s job', () => {
     const camp = worldStore.state(id)!.entity.find((e) => e.values.name === 'Canal camp')!.id
     expect(missions.setObjective(id, { on: true, objective: { entity: camp, words: 'Destroy the canal camp.', finish: { missionType: 'raid', targetKind: 'site' } } }, new Date(Date.now() + 1000))).toMatchObject({ ok: true, stage: 'find' })
   }, 20000)
+
+  it('holds the world turn to the enemy’s one move, and tells the game master when it may', async () => {
+    expect(missions.setObjective(id, { on: true, objective: { entity: 1, words: WORDS, finish: { missionType: 'raid', targetKind: 'namedManAlive' } } })).toMatchObject({ ok: true })
+    const blank = { entityId: null, name: null, kind: null, areaId: null, grid: null, description: null, status: null, strength: null, number: null, resultId: null, side: null, belief: null, beliefStatus: null, source: null }
+    staffAnswer = (call: AiCall) =>
+      call.request.job === 'opforTurn'
+        ? { assessment: 'They came close.', intents: [] }
+        : { summary: 'The cadre moves.', changes: [{ ...blank, action: 'update_entity', entityId: 1, grid: '0600 0700', reason: 'Seen near the house.' }, { ...blank, action: 'update_entity', entityId: 1, status: 'destroyed', reason: 'Struck.' }] }
+    expect(await service.advanceWorld(id)).toMatchObject({ ok: true })
+    const gm = calls.find((c) => c.request.job === 'advanceWorld')!
+    expect(gm.request.user).toContain('"mayMoveNow": false')
+    expect(calls.find((c) => c.request.job === 'opforTurn')!.request.user).not.toContain('theCampaignObjective')
+    const [move, end] = service.view(id)!.proposals.filter((p) => p.job === 'advanceWorld')
+    // No detection near him yet: no move. Never ended between missions.
+    expect(move!.problem).toMatch(/only after the team was detected/)
+    expect(end!.problem).toMatch(/end the campaign objective/)
+  })
 
   it('never plans to no lead when the team’s leads lie on another map', async () => {
     const two = campaigns.create({ name: 'Two maps', profileId: 'seal', aggressorId: 'vc', maps: [MAP, 'rtbf_u_minh_forest'] }).id
@@ -484,6 +582,44 @@ describe('yields at close', { timeout: 30_000 }, () => {
     const far = () => worldStore.apply(id, { op: 'create', table: 'knowledge', values: { side: 'blufor', belief: 'Armed men.', status: 'reported', source: `Spot report; ${CONFIRMED_BY_PHOTO}`, map: MAP, grid: '0400 0400' } }, { actor: 'player' })
     playLead(41, { missionType: 'listening-post', targetKind: 'watchPoint', stage: 'fix', grid: '0300 0420' }, 'footPatrol', '0300 0425', () => '', far)
     expect(missions.chain(id)).toMatchObject({ stage: 'fix' })
+  })
+
+  it('lets the enemy move it once after a detection near it; the next fix finds it gone, and a new find points to the new place', () => {
+    expect(missions.setObjective(id, { on: true, objective: { entity: 1, words: WORDS, finish: { missionType: 'raid', targetKind: 'namedManAlive' } } }, at(0))).toMatchObject({ ok: true })
+    snatch(1, 1)
+    expect(missions.chain(id)).toMatchObject({ stage: 'fix' })
+    expect(missions.objectiveMoves(id)).toEqual({ movedBefore: false, detectedNear: false, underWay: false })
+    // A listening post seen 140 m from the house: it confirms nothing, and the cadre is still there.
+    const seen = (ins: string) => `["${ins}",[["type","footPatrol"],["kia",0],["groupSize",4],["contacts",[[["kind","detected"],["clock","09:01"],["seconds",62],["grid","03100410"]]]]]]`
+    playLead(10, { missionType: 'listening-post', targetKind: 'watchPoint', stage: 'fix', grid: '0300 0420' }, 'footPatrol', '0300 0425', seen)
+    expect(missions.chain(id)).toMatchObject({ stage: 'fix', moved: false })
+    expect(missions.objectiveMoves(id)).toEqual({ movedBefore: false, detectedNear: true, underWay: false })
+    // The enemy moves him, once.
+    worldStore.apply(id, { op: 'update', table: 'entity', id: 1, values: { grid: '0600 0700' } }, { actor: 'llm' })
+    expect(missions.objectiveMoves(id)).toMatchObject({ movedBefore: true })
+    // The next fix goes to the old place and finds him gone: back to find, one yield.
+    playLead(20, { missionType: 'listening-post', targetKind: 'watchPoint', stage: 'fix', grid: '0300 0420' }, 'footPatrol', '0300 0425', () => '')
+    expect(missions.chain(id)).toMatchObject({ stage: 'find', moved: true, needed: 1, yields: 0 })
+    expect(missions.objective(id)).toMatchObject({ stage: 'find', moved: true, needed: 1 })
+    snatch(30, 1)
+    expect(missions.chain(id)).toMatchObject({ stage: 'fix', moved: false })
+    expect(yieldReports().map((r) => r.grid)).toEqual(expect.arrayContaining(['03000400', '06000700']))
+  })
+
+  it('plans the finish without the man once he has moved, and never finishes him there', () => {
+    expect(missions.setObjective(id, { on: true, objective: { entity: 1, words: WORDS, finish: { missionType: 'raid', targetKind: 'namedManAlive' } } }, at(0))).toMatchObject({ ok: true })
+    snatch(1, 1)
+    stepDone(40, { stage: 'fix', fixed: true })
+    expect(missions.chain(id)).toMatchObject({ stage: 'finish' })
+    worldStore.apply(id, { op: 'update', table: 'entity', id: 1, values: { grid: '0600 0700' } }, { actor: 'llm' })
+    const raid = { missionType: 'raid', targetKind: 'namedManAlive', stage: 'finish' as const, grid: '0300 0400' }
+    expect(missions.objectiveGoneFrom(id, [{ ...item({ id: 99 }), ...raid }])).toEqual([99])
+    // A man the game master placed at the old house anyway is not the lead's target, and nothing is missing.
+    playLead(50, raid, 'hvt', '0300 0400', (ins) => `["${ins}",[["type","hvt"],["hvtState","extracted"]]]`, () => {
+      const out = missions.view(id)!.mission
+      expect(out.instructions[0]!.leadTarget).toBeUndefined()
+    })
+    expect(missions.chain(id)).toMatchObject({ stage: 'find', moved: true, needed: 1 })
   })
 
   it('files the report late when the yield came home before the objective had a place', () => {
