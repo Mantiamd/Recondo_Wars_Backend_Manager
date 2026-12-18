@@ -618,6 +618,13 @@ export function MissionRoom({ campaign, profile, onCampaign, onGo }: Props) {
 
   return (
     <>
+      {mission.objective && (
+        <section className="panel">
+          <h2>Objective</h2>
+          <p className="muted">What the campaign works toward, as higher gives it to the unit.</p>
+          <p style={{ whiteSpace: 'pre-wrap' }}>{mission.objective}</p>
+        </section>
+      )}
       <section className="panel">
         <div className="panel-head">
           <h1>

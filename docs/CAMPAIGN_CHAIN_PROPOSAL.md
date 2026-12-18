@@ -268,7 +268,8 @@ working one objective", so the board shows only the two.
 ## 14. Build order [proposed]
 
 1. **The objective:** the record, the game master's proposal of it, the Campaign Plan screen, the Objective panel on
-   the board and the S-3 Shop, and the order.
+   the board and the S-3 Shop, and the order. **[built 18 December 2026]** Not yet: a plan whose last step is a raid
+   setting `finish` from that step, and the game master's jobs being given the objective (`gmObjectiveView`).
 2. **Stages on leads, and two leads:** the column, the staff told the stage, the limit, and setting aside a lead of
    the wrong stage.
 3. **Yields:** working out find, fix and finish from the results, the app-filed yield report, and the sources taken

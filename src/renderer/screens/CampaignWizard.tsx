@@ -74,6 +74,8 @@ export function CampaignWizard({
   // The players' bases, read from the base mission's export; kept once the campaign exists.
   const [bases, setBases] = useState<PastedBases>({})
   const [mode, setMode] = useState<Mode>('dev')
+  // The campaign chain (docs/CAMPAIGN_CHAIN_PROPOSAL.md): on for a new campaign unless switched off here.
+  const [chain, setChain] = useState(true)
   const [message, setMessage] = useState<string>()
   const [busy, setBusy] = useState(false)
 
@@ -147,10 +149,12 @@ export function CampaignWizard({
     const openAs: Mode = single ? 'dev' : mode
     const filled = single ? await setUpSingle(window.rwbm, result.campaign, setup) : { ok: true as const }
     const basesProblem = await keepPastedBases(result.campaign.id, bases, result.campaign.maps)
+    const chainSet = single ? undefined : await window.rwbm.setCampaignObjective(result.campaign.id, { on: chain })
     // A new campaign has no passwords yet; this tells the app which mode it is open in.
     await window.rwbm.enterCampaign(result.campaign.id, openAs)
     setBusy(false)
     if (!filled.ok) window.alert(`The mission was created, but not everything you entered could be saved: ${filled.message}`)
+    if (chainSet && !chainSet.ok) window.alert(`The campaign was created, but the objective switch could not be saved: ${chainSet.message} Set it on the Campaign Plan screen.`)
     if (basesProblem) window.alert(`The ${what} was created, but its home bases could not be saved: ${basesProblem}`)
     onCreated(result.campaign, openAs)
   }
@@ -490,6 +494,11 @@ export function CampaignWizard({
                 </tbody>
               </table>
               {single && <p className="muted">Nothing is billed yet. The mission is generated on the next screen, when you press its button.</p>}
+              {!single && (
+                <label className="check-line" title="The game master proposes one enemy person or site with the campaign's background; the missions then find it, fix where it is and finish it. Change or switch it off later on the Campaign Plan screen.">
+                  <input type="checkbox" checked={chain} onChange={(e) => setChain(e.target.checked)} /> The campaign works toward one objective (find, fix, finish)
+                </label>
+              )}
               <label className="field" hidden={single}>
                 Open as
                 <select value={mode} onChange={(e) => setMode(e.target.value as Mode)}>

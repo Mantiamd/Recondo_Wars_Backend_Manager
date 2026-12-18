@@ -65,7 +65,7 @@ describe('the agent’s tools', () => {
     const names = agentTools({} as RwbmApi).map((t) => t.name)
     expect(names).toEqual([
       'list_campaigns', 'create_campaign', 'campaign_status', 'get_mission', 'save_mission_draft', 'give_follow_on', 'set_working_team', 'get_world', 'change_world', 'correct_world', 'get_briefing',
-      'get_assets', 'set_assets', 'get_plan', 'draft_plan', 'set_plan', 'discard_plan_draft', 'build_world', 'prepare_mission', 'run_ai_job', 'get_proposals', 'decide_proposal',
+      'get_assets', 'set_assets', 'get_plan', 'draft_plan', 'set_plan', 'discard_plan_draft', 'get_objective', 'set_objective', 'build_world', 'prepare_mission', 'run_ai_job', 'get_proposals', 'decide_proposal',
       'settle_proposals', 'set_autonomy', 'set_cycle_limit', 'set_campaign_end', 'set_enemy_orders', 'get_campaign_record', 'get_journal'
     ])
     for (const word of ['issue', 'export', 'debrief', 'party', 'lead', 'patrol', 'call_out', 'ron', 'close', 'publish', 'password', 'delete', 'key']) expect(names.join(' ')).not.toMatch(new RegExp(`(^|_| )${word}`))

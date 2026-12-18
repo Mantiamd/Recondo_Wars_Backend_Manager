@@ -105,6 +105,13 @@ export interface BriefingGuidance {
   // (strikes.ts). Only a profile with a bomb damage assessment to make of them has it.
   strikes?: StrikeGuidance
   followOn?: FollowOnGuidance
+  // The campaign chain (objective.ts): the mission types and target kinds that may finish a campaign objective.
+  chain?: ChainGuidance
+}
+
+export interface ChainGuidance {
+  about: string
+  finish: { missionType: string; targetKind: string }[]
 }
 
 export interface OrderFormat {

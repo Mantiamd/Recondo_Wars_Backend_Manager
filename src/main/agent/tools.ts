@@ -250,6 +250,24 @@ export function agentTools(api: RwbmApi): AgentTool[] {
       run: async (a) => result(await api.discardPlanDraft(str(a.campaignId)))
     },
     {
+      name: 'get_objective',
+      description: 'The campaign objective (the one enemy person or site the campaign works toward through find, fix and finish): whether it is on, the target, the words the players are told, how it is finished, the enemy people and sites that could be it, and what stands in its way.',
+      inputSchema: schema(),
+      run: async (a) => {
+        const view = await api.campaignObjective(str(a.campaignId))
+        return view ? text(view) : { error: 'That campaign was not found.' }
+      }
+    },
+    {
+      name: 'set_objective',
+      description: 'Sets the campaign objective, checked as the Campaign Plan screen checks it: on (true or false) and, to change it, objective { entity (an enemy entity id from get_objective candidates), words (what the players are told, no grid), finish { missionType, targetKind } (one of get_objective finishes), yieldsNeeded (1 to 5) }. Switching off keeps the objective. Ask the user before replacing one they chose.',
+      inputSchema: schema({ on: { type: 'boolean' }, objective: { type: 'object' } }, ['on']),
+      run: async (a) => {
+        const r = await api.setCampaignObjective(str(a.campaignId), { on: a.on === true, ...(a.objective && typeof a.objective === 'object' ? { objective: { ...(a.objective as object), by: 'user' } } : {}) })
+        return r.ok ? text({ setting: r.setting, ...(r.problem ? { problem: r.problem } : {}) }) : { error: r.message }
+      }
+    },
+    {
       name: 'build_world',
       description: 'Lays out the campaign world on one map and writes its background, as Campaign Setup does (billed; a few minutes).',
       inputSchema: schema({ map: { type: 'string' }, guidance: { type: 'string' } }, ['map']),

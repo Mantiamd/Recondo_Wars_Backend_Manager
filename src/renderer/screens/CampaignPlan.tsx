@@ -11,6 +11,7 @@ import { systemFor, type SettingValue } from '../../shared/rw2/registry'
 import { campaignChanged } from '../Guide'
 import { Busy } from '../Hourglass'
 import { MAX_PLAN_WORDS } from '../../shared/aiPlan'
+import { ObjectivePanel } from './Objective'
 
 // The Campaign Plan (Game Master, docs/CAMPAIGN_PLAN_PROPOSAL.md): an optional list of the taskings the campaign should
 // give in order, with directions and system settings for this campaign alone. It says what is coming, so it is the
@@ -141,6 +142,8 @@ export function CampaignPlanScreen({ campaign }: { campaign: CampaignSummary }) 
           </p>
         )}
       </section>
+
+      <ObjectivePanel campaign={campaign} />
 
       <section className="panel">
         <h1>Draft From Your Words</h1>

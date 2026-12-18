@@ -1317,6 +1317,14 @@ export function BoardView({ board: published, onMark, live, me }: { board: TeamB
         </p>
       </section>
 
+      {board.objective && (
+        <section className="panel">
+          <h2>Objective</h2>
+          <p className="muted">What the campaign works toward, as higher gives it to the unit.</p>
+          <p style={{ whiteSpace: 'pre-wrap' }}>{board.objective}</p>
+        </section>
+      )}
+
       <BoardMap board={board} liveOn={live !== undefined} {...(onMark ? { onMark } : {})} {...(me ? { me } : {})} />
 
 

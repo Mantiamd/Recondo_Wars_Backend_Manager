@@ -188,7 +188,7 @@ export class PlayerAccessService {
   constructor(
     private readonly campaigns: CampaignStore,
     private readonly maps: Pick<MapStore, 'get'>,
-    private readonly missions: Pick<MissionService, 'operations'>,
+    private readonly missions: Pick<MissionService, 'operations' | 'playerObjective'>,
     // The app's setup and which campaigns are shown.
     private readonly site: OpenBoardsService,
     // The app's store; none in the e2e runner and the agent entry, which then have no Player Access.

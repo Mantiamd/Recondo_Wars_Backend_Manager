@@ -10,6 +10,7 @@ import { mapLabel } from './maps'
 import { dayOf, firstCycleOf, formatGameTime, type Mission } from './mission'
 import type { CampaignProfile } from './profiles'
 import { ideasView } from './ideas'
+import { objectiveSchema, type ObjectiveAnswer } from './objective'
 import prompts from './prompts.json'
 import { applyChange, ChangeRefused, find, nameOf, type Change, type WorldData, type WorldState } from './world'
 
@@ -158,6 +159,9 @@ export interface BackstoryInput {
   ideas?: string[]
   // Anything the user wants the background to reflect.
   guidance?: string
+  // The campaign chain is on and has no objective yet (objective.ts): the ways this campaign may be finished, so the
+  // answer proposes one. Absent: the request and its schema are as they always were.
+  objective?: { ways: { finish: string; means: string }[] }
 }
 
 export interface BackstoryReply {
@@ -165,9 +169,21 @@ export interface BackstoryReply {
   forThePlayers: string
   forTheGameMaster: string
   characters: { name: string; side: string; role: string; areaName: string | null; description: string; reason: string }[]
+  // Only when the request asked for one (objectiveFromAnswer reads it).
+  objective?: ObjectiveAnswer
 }
 
 const nullable = (schema: Record<string, unknown>) => ({ anyOf: [schema, { type: 'null' }] })
+
+// The answer's schema, with the objective only when one is asked for.
+function backstorySchema(input: BackstoryInput): Record<string, unknown> {
+  if (!input.objective) return BACKSTORY_SCHEMA
+  return {
+    ...BACKSTORY_SCHEMA,
+    required: [...BACKSTORY_SCHEMA.required, 'objective'],
+    properties: { ...BACKSTORY_SCHEMA.properties, objective: objectiveSchema(input.objective.ways.map((w) => w.finish)) }
+  }
+}
 
 const BACKSTORY_SCHEMA = {
   type: 'object',
@@ -213,9 +229,11 @@ export function writeBackstoryRequest(input: BackstoryInput): AiRequest {
       entities: state.entity.filter((e) => e.values.kind !== 'character').map((e) => ({ name: e.values.name, kind: e.values.kind, side: e.values.side, area: find(state, 'area', e.values.area)?.values.name ?? null, strength: e.values.strength, description: e.values.description })),
       charactersAlreadyInTheCampaign: state.entity.filter((e) => e.values.kind === 'character').map((e) => ({ name: e.values.name, side: e.values.side, description: e.values.description })),
       teams: state.team.filter((t) => t.values.status === 'active').map((t) => nameOf('team', t.values))
-    }
+    },
+    ...(input.objective ? { theCampaignObjective: { ways: input.objective.ways } } : {})
   }
-  return { job: 'writeBackstory', system: prompts.writeBackstory.system.join('\n'), user: `Write the background for the campaign "${input.campaign.name}".\n\n${JSON.stringify(view, null, 1)}`, schema: BACKSTORY_SCHEMA }
+  const system = [...prompts.writeBackstory.system, ...(input.objective ? ['', prompts.writeBackstory.objective] : [])].join('\n')
+  return { job: 'writeBackstory', system, user: `Write the background for the campaign "${input.campaign.name}".\n\n${JSON.stringify(view, null, 1)}`, schema: backstorySchema(input) }
 }
 
 export function readBackstory(reply: string): BackstoryReply | undefined {
@@ -224,7 +242,7 @@ export function readBackstory(reply: string): BackstoryReply | undefined {
     if (!text(v?.title, LIMITS.title) || !text(v.forThePlayers, LIMITS.text) || !text(v.forTheGameMaster, LIMITS.text) || !Array.isArray(v.characters)) return undefined
     const ok = v.characters.every((c) => typeof c === 'object' && c !== null && typeof c.name === 'string' && typeof c.role === 'string' && typeof c.description === 'string' && typeof c.reason === 'string')
     if (!ok) return undefined
-    return { title: text(v.title, LIMITS.title)!, forThePlayers: text(v.forThePlayers, LIMITS.text)!, forTheGameMaster: text(v.forTheGameMaster, LIMITS.text)!, characters: v.characters }
+    return { title: text(v.title, LIMITS.title)!, forThePlayers: text(v.forThePlayers, LIMITS.text)!, forTheGameMaster: text(v.forTheGameMaster, LIMITS.text)!, characters: v.characters, ...(v.objective ? { objective: v.objective } : {}) }
   } catch {
     return undefined
   }

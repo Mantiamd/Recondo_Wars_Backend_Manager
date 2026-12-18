@@ -330,5 +330,11 @@
       "question": "Was the forward air controller or radio relay there when you needed it?",
       "kind": "text"
     }
-  ]
+  ],
+  "chain": {
+    "about": "The campaign chain (docs/CAMPAIGN_CHAIN_PROPOSAL.md): the mission types and target kinds that may finish a campaign objective.",
+    "finish": [
+      { "missionType": "target-acquisition", "targetKind": "strikeTarget" }
+    ]
+  }
 }

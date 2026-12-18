@@ -46,6 +46,8 @@ export interface BriefInput {
   story?: PlayerStory
   // A single mission: no campaign, reports or tasking stand behind the order.
   standAlone?: boolean
+  // The campaign objective in the players' words (objective.ts: playerObjective), while the campaign works toward one.
+  objective?: string
 }
 
 
@@ -150,6 +152,7 @@ export function writeOpordRequest(input: BriefInput): AiRequest {
     map: mapLabel(mission.map),
     missionTitle: mission.title,
     ...(input.standAlone ? { aStandAloneMission: prompts.writeOpord.standAlone } : {}),
+    ...(input.objective ? { theCampaignObjective: { asHigherGivesIt: input.objective, use: prompts.writeOpord.objective } } : {}),
     ...(mission.missionType ? { typeOfMission: choiceLabel(guidance.missionTypes, mission.missionType) } : {}),
     ...(mission.missionType && mission.callOut === undefined && aboutFor(profile.id, mission.missionType, mission.targetKind) ? { whatTheMissionIsAbout: aboutFor(profile.id, mission.missionType, mission.targetKind) } : {}),
     operatingArea: operatingArea(mission) ?? 'not set',

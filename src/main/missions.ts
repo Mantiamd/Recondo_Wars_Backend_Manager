@@ -150,6 +150,8 @@ export function registerMissionIpc(campaigns: CampaignStore, maps: MapStore, sna
   ipcMain.handle('plan:view', (_event, id: unknown) => (isCampaignId(id) ? service.plan(id) : undefined))
   ipcMain.handle('plan:set', (_event, id: unknown, plan: unknown) => (isCampaignId(id) ? service.setPlan(id, plan) : bad))
   ipcMain.handle('plan:discardDraft', (_event, id: unknown) => (isCampaignId(id) ? service.discardPlanDraft(id) : bad))
+  ipcMain.handle('objective:view', (_event, id: unknown) => (isCampaignId(id) ? service.objective(id) : undefined))
+  ipcMain.handle('objective:set', (_event, id: unknown, value: unknown) => (isCampaignId(id) ? service.setObjective(id, value) : bad))
   ipcMain.handle('missions:workingTeam', (_event, id: unknown, team: unknown) => (isCampaignId(id) ? service.setWorkingTeam(id, team) : bad))
   ipcMain.handle('missions:party', (_event, id: unknown, team: unknown, people: unknown, support: unknown) => (isCampaignId(id) ? service.setParty(id, team, people, new Date(), support ?? []) : bad))
   ipcMain.handle('missions:ron', (_event, id: unknown, report: unknown) => (isCampaignId(id) ? service.remainOvernight(id, report) : bad))

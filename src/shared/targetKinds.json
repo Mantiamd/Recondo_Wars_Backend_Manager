@@ -6,28 +6,32 @@
       "forStaff": "One thing at a place that the team is to destroy: a depot, a vehicle park, a gun, a workshop. Never a cache, which is a cache search.",
       "forPlayers": "A target at a place, to be destroyed",
       "orderNever": "Never promise what the target holds beyond what the intel says.",
-      "needs": []
+      "needs": [],
+      "objectiveEntities": ["camp", "installation", "base", "other"]
     },
     "cache": {
       "label": "A cache",
       "forStaff": "A hidden store of weapons, ammunition or rice at a suspected place.",
       "forPlayers": "A suspected cache, to be found and destroyed",
       "orderNever": "Never give the cache's exact place; the team searches the area for it.",
-      "needs": []
+      "needs": [],
+      "objectiveEntities": ["cache"]
     },
     "namedManEither": {
       "label": "A named man, capture or kill",
       "forStaff": "One named man staying at a place: a hamlet, a hut, a camp. The team may capture him or kill him. Never a man on the move with a patrol, a convoy or a boat.",
       "forPlayers": "A named man at a place, to be captured or killed",
       "orderNever": "Never say he travels with a patrol, a convoy or a boat.",
-      "needs": ["homeBase"]
+      "needs": ["homeBase"],
+      "objectiveEntities": ["character"]
     },
     "namedManAlive": {
       "label": "A named man, taken alive",
       "forStaff": "One named man staying at a place: a hamlet, a hut, a camp. The team must bring him back alive. Never a man on the move with a patrol, a convoy or a boat.",
       "forPlayers": "A named man at a place, to be brought back alive",
       "orderNever": "Never say he travels with a patrol, a convoy or a boat.",
-      "needs": ["homeBase"]
+      "needs": ["homeBase"],
+      "objectiveEntities": ["character"]
     },
     "party": {
       "label": "A party on the move",
@@ -126,7 +130,8 @@
       "forStaff": "Americans or friendly soldiers the enemy holds at a camp, to be freed and brought home.",
       "forPlayers": "Prisoners held by the enemy, to be freed and brought home",
       "orderNever": "Never promise how many prisoners are held, or that any is alive.",
-      "needs": ["homeBase"]
+      "needs": ["homeBase"],
+      "objectiveEntities": ["camp", "installation", "other"]
     },
     "blackBox": {
       "label": "A downed SR-71",
@@ -140,7 +145,8 @@
       "forStaff": "An enemy bivouac or logistic hide at a suspected place, for the team to locate and see destroyed: by air or artillery it brings onto it, or by its own hand.",
       "forPlayers": "A suspected bivouac or logistic hide, to be located and destroyed",
       "orderNever": "Never promise that air or artillery will be on hand, and never give the target's exact place.",
-      "needs": []
+      "needs": [],
+      "objectiveEntities": ["camp", "installation", "base", "cache", "other"]
     }
   }
 }

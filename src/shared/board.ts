@@ -57,6 +57,8 @@ export interface BoardSources {
   portraits?: (face: string) => string | undefined
   // The players' pages and The Wall (docs/PLAYER_PAGES_PROPOSAL.md), from the roster; none when not given.
   personnel?: Personnel
+  // The campaign objective in the players' words (objective.ts: playerObjective), while the campaign works toward one.
+  objective?: string
 }
 
 export interface BoardStamp {
@@ -186,6 +188,8 @@ export interface TeamBoard {
   version: number
   publishedAt: string
   campaign: { name: string; profile: string }
+  // What the whole campaign works toward, as higher gives it to the unit (docs/CAMPAIGN_CHAIN_PROPOSAL.md). Words only.
+  objective?: string
   // The team's patch (a PNG data URL).
   team: { id: number; name: string; patch?: string }
   // The team's own clock: its mission's game time when it has one, otherwise the campaign's. gameTimeText is it in
@@ -310,6 +314,7 @@ export function teamBoard(sources: BoardSources, team: number, stamp: BoardStamp
     version: stamp.version,
     publishedAt: stamp.publishedAt,
     campaign: { name: campaign.name, profile: profile.label },
+    ...optional('objective', sources.objective ? blurGrids(sources.objective) : undefined),
     team: { id: team, name: nameOf('team', record.values), ...(sources.patches?.[team] ? { patch: sources.patches[team] } : {}) },
     gameTime: inHand?.time ?? campaign.gameTime,
     gameTimeText: formatGameTime(inHand?.time ?? campaign.gameTime),

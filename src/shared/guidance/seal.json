@@ -451,5 +451,15 @@
       ],
       "prefill": "enemyKilled"
     }
-  ]
+  ],
+  "chain": {
+    "about": "The campaign chain (docs/CAMPAIGN_CHAIN_PROPOSAL.md): the mission types and target kinds that may finish a campaign objective.",
+    "finish": [
+      { "missionType": "raid", "targetKind": "namedManAlive" },
+      { "missionType": "raid", "targetKind": "namedManEither" },
+      { "missionType": "raid", "targetKind": "site" },
+      { "missionType": "cache-search", "targetKind": "cache" },
+      { "missionType": "pow-rescue", "targetKind": "prisonersHeld" }
+    ]
+  }
 }

@@ -25,7 +25,8 @@ import { BriefingStore } from './storage/briefingStore'
 import { inLeadBox, itemBuiltTo, markHolds, markTargets, missingTargets, missingText, OWN_TARGET, placedFor, recipeTarget, wantedTargets, type WantedTarget } from '../shared/leadTarget'
 import { createHash } from 'node:crypto'
 import type { DatabaseSync } from 'node:sqlite'
-import type { MissionResult, MissionView, PlanResult, PlanView, SingleDiscordResult, SingleDiscordView } from '../shared/api'
+import type { MissionResult, MissionView, ObjectiveResult, ObjectiveView, PlanResult, PlanView, SingleDiscordResult, SingleDiscordView } from '../shared/api'
+import { cleanObjectiveSetting, finishesFor, finishId, finishLabel, fitsFinish, objectiveCandidates, objectiveProblem, OBJECTIVE_KEY, playerObjective, readObjectiveSetting, resolveObjective, type CampaignObjective, type ObjectiveSetting } from '../shared/objective'
 import type { PlanDraft } from '../shared/aiPlan'
 import { cleanPlan, EMPTY_PLAN, isEmptyPlan, planProgress, planRules, readPlan, ronStepDue, type CampaignPlan, type PlanContext, type PlanProgress, type PlanStep } from '../shared/campaignPlan'
 import { cleanEndDate, tourIsOver, type CampaignSummary } from '../shared/campaign'
@@ -373,6 +374,86 @@ export class MissionService {
       db.prepare('DELETE FROM setting WHERE key = ?').run(PLAN_DRAFT_KEY)
     })
     return { ok: true, ...this.plan(campaignId)! }
+  }
+
+  // The campaign objective as stored, with a target the game master AI named before it was in the world tied to it
+  // once it is (kept so, so the tie holds if the entity is renamed later). Undefined: the campaign has no chain, as
+  // before; a single mission never has one.
+  private objectiveOf(db: DatabaseSync, campaign: CampaignSummary): ObjectiveSetting | undefined {
+    if (campaign.kind === 'single') return undefined
+    const setting = readObjectiveSetting(this.setting(db, OBJECTIVE_KEY))
+    if (!setting?.objective || setting.objective.entity !== null) return setting
+    const state = this.world.state(campaign.id)
+    const objective = state ? resolveObjective(setting.objective, state) : setting.objective
+    if (objective.entity === null) return setting
+    const tied = { ...setting, objective }
+    this.writeObjective(db, tied)
+    return tied
+  }
+
+  private writeObjective(db: DatabaseSync, setting: ObjectiveSetting): void {
+    db.prepare('INSERT INTO setting (key, value) VALUES (?, ?) ON CONFLICT (key) DO UPDATE SET value = excluded.value').run(OBJECTIVE_KEY, JSON.stringify(setting))
+  }
+
+  // The objective setting for the game master's AI jobs (aiService). Undefined for none.
+  objectiveSetting(campaignId: string): ObjectiveSetting | undefined {
+    const campaign = this.campaigns.get(campaignId)
+    return campaign ? this.campaigns.withDb(campaignId, (db) => this.objectiveOf(db, campaign)) : undefined
+  }
+
+  // The objective in the players' words, for the order, the S-3 Shop and the board. Undefined while there is none.
+  playerObjective(campaignId: string): string | undefined {
+    return playerObjective(this.objectiveSetting(campaignId))
+  }
+
+  // The campaign objective for the Game Master's Campaign Plan screen.
+  objective(campaignId: string): ObjectiveView | undefined {
+    const campaign = this.campaigns.get(campaignId)
+    if (!campaign) return undefined
+    const guidance = getGuidance(campaign.profileId)
+    const finishes = finishesFor(guidance)
+    const state = this.world.state(campaignId)
+    const setting = this.campaigns.withDb(campaignId, (db) => this.objectiveOf(db, campaign)) ?? { on: false }
+    const candidates = state ? objectiveCandidates(state, finishes) : []
+    const problem = state ? objectiveProblem(setting, state) : undefined
+    return {
+      setting,
+      finishes: finishes.map((f) => ({ id: finishId(f), label: finishLabel(f, guidance), ...f })),
+      candidates: candidates.map((e) => ({ id: e.id, name: String(e.values.name ?? ''), kind: String(e.values.kind ?? ''), map: String(e.values.map ?? ''), grid: String(e.values.grid ?? ''), fits: finishes.filter((f) => fitsFinish(e, f)).map(finishId) })),
+      ...(problem ? { problem } : {}),
+      single: campaign.kind === 'single'
+    }
+  }
+
+  // Sets the campaign objective: the switch, and the target, words, finish and yields. The game master's choice.
+  setObjective(campaignId: string, value: unknown): ObjectiveResult {
+    const campaign = this.campaigns.get(campaignId)
+    if (!campaign) return { ok: false, message: 'That campaign was not found.' }
+    if (campaign.kind === 'single') return { ok: false, message: 'A single mission has no campaign objective.' }
+    const state = this.world.state(campaignId)
+    if (!state) return { ok: false, message: 'That campaign was not found.' }
+    const cleaned = cleanObjectiveSetting(value, { guidance: getGuidance(campaign.profileId), state })
+    if ('problem' in cleaned) return { ok: false, message: cleaned.problem }
+    this.campaigns.withDb(campaignId, (db) => {
+      // Switching off without an objective given keeps the one there was, so switching on again brings it back.
+      const kept = cleaned.value.objective ?? this.objectiveOf(db, campaign)?.objective
+      this.writeObjective(db, { on: cleaned.value.on, ...(kept ? { objective: kept } : {}) })
+    })
+    return { ok: true, ...this.objective(campaignId)! }
+  }
+
+  // Keeps the objective the game master AI proposed with the background, only while the chain is on and has none.
+  // Returns whether it was kept.
+  keepAiObjective(campaignId: string, objective: CampaignObjective): boolean {
+    const campaign = this.campaigns.get(campaignId)
+    if (!campaign || campaign.kind === 'single') return false
+    return this.campaigns.withDb(campaignId, (db) => {
+      const setting = this.objectiveOf(db, campaign)
+      if (!setting?.on || setting.objective) return false
+      const state = this.world.state(campaignId)
+      this.writeObjective(db, { on: true, objective: state ? resolveObjective(objective, state) : objective })
+      return true
+    })
   }
 
   // Sets the campaign's end date, or clears it with "". The game master's choice; none by default.
@@ -950,6 +1031,7 @@ export class MissionService {
       ...this.choiceOf(db, campaign, mission, briefing.missions, workingTeam),
       ...this.callOutView(mission, briefing.missions, workingTeam),
       ...this.endOf(db, campaign),
+      ...this.objectiveWords(db, campaign),
       issues,
       ...(missing.length > 0 ? { targetsMissing: missing.length } : {}),
       folder,
@@ -962,6 +1044,11 @@ export class MissionService {
       ...(mission.status === 'issued' || mission.status === 'results' ? { debrief: this.debriefForm(db, campaign, mission) } : {}),
       ...(mission.status === 'issued' || mission.status === 'results' ? this.fallenView(db, campaign, mission) : {})
     }
+  }
+
+  private objectiveWords(db: DatabaseSync, campaign: CampaignSummary): Pick<MissionView, 'objective'> {
+    const words = playerObjective(this.objectiveOf(db, campaign))
+    return words ? { objective: words } : {}
   }
 
   // The team's fallen for After Action (MissionView.fallen): nothing when none are out and the game reports none.

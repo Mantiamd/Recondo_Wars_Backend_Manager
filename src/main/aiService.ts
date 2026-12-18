@@ -36,6 +36,7 @@ import {
 import { advanceWorldRequest, askAgainForChoice, askAgainForWork, findOpportunitiesRequest, matchNewBasis, newBasisOf, planStepOf, replacedItem, opforTurnRequest, readOpforTurn, readOpportunities, toItem, toReport, type OpportunitiesReply, type WorldInput } from '../shared/aiWorld'
 import { callOutOf, followOnFor, isLiveItem, isOrdinary, prepareCallOut, prepareMission, prepareReport, forTeam, onMap, type MissionItem } from '../shared/briefing'
 import { choiceLabel, getGuidance, isPatrol, missionTypesFor } from '../shared/guidance'
+import { checkObjectiveTarget, finishesFor, finishId, finishLabel, objectiveFromAnswer } from '../shared/objective'
 import { dayOf, hoursBetween, RON_HOURS, type Mission } from '../shared/mission'
 import { fieldedAt, forbiddenSystems, isObjective, taskType, tooCloseToOtherTeams } from '../shared/rules'
 import { CALL_OUT_TEST_KEY, callOutRequest, readCallOut, toCallOut } from '../shared/aiCallOut'
@@ -1293,7 +1294,8 @@ export class AiService {
         rules: ruleTexts(campaign.profileId, 'bluforToc', ruleContext(this.clock(campaignId, campaign), [mission.map])),
         ideas: ideaTexts(campaign.profileId, 'bluforToc', { job: 'writeOpord', standAlone: campaign.kind === 'single', when: ruleContext(this.clock(campaignId, campaign), [mission.map]) }),
         story: playerStoryOf(this.story.all(campaignId)),
-        standAlone: campaign.kind === 'single'
+        standAlone: campaign.kind === 'single',
+        ...(this.missions.playerObjective(campaignId) ? { objective: this.missions.playerObjective(campaignId) } : {})
       })
       const { order } = getGuidance(campaign.profileId)
       const asked = await this.ask(campaign, request, (text) => readBrief(text, now, order), (brief) => brief.sections.find((s) => s.heading.startsWith('2.'))?.body ?? brief.title, now)
@@ -1353,9 +1355,14 @@ export class AiService {
     const data = this.world.data(campaignId, now)!
     if (!data.state.entity.some((e) => e.values.side === 'opfor')) return fail('Lay out the campaign world first: the background is written from it.')
 
+    // The campaign chain is on and has no objective yet: the game master proposes one with the background.
+    const objective = this.missions.objectiveSetting(campaignId)
+    const guidanceOf = getGuidance(campaign.profileId)
+    const finishes = objective?.on && !objective.objective ? finishesFor(guidanceOf, this.campaigns.assets(campaignId)) : []
     this.running.add(campaignId)
     try {
       const request = writeBackstoryRequest({
+        ...(finishes.length > 0 ? { objective: { ways: finishes.map((f) => ({ finish: finishId(f), means: finishLabel(f, guidanceOf) })) } } : {}),
         campaign: { name: campaign.name, gameTime: campaign.gameTime, blufor: getProfile(campaign.profileId).label, enemy: getAggressor(campaign.aggressorId).label, maps: campaign.maps },
         profile: getProfile(campaign.profileId),
         assets: this.campaigns.assets(campaignId)!,
@@ -1373,8 +1380,23 @@ export class AiService {
       ])
       const characters = checkCharacters(asked.value, data, campaign)
       this.propose(campaign, asked.runId, 'writeBackstory', characters, now)
-      this.world.note(campaignId, `The AI wrote the campaign background and proposed ${characters.length} characters (about ${formatCost(asked.cost)}).`, { actor: 'llm' }, now)
-      return this.done(campaignId, `The campaign background is written, with ${characters.length} characters proposed (about ${formatCost(asked.cost)}).`)
+      // The objective, held to the world and the characters the app accepted; one that could never be tied is not kept.
+      let objectiveNote = ''
+      if (finishes.length > 0) {
+        const proposed = objectiveFromAnswer(asked.value.objective, finishes)
+        const accepted = characters.filter((c) => !c.problem && 'values' in c.change).map((c) => {
+          const values = (c.change as { values: Record<string, unknown> }).values
+          return { name: String(values.name), side: String(values.side), kind: String(values.kind) }
+        })
+        const checked = proposed ? checkObjectiveTarget(proposed, data.state, accepted) : { problem: 'The answer gave no objective this campaign can use.' }
+        if ('value' in checked && this.missions.keepAiObjective(campaignId, checked.value)) {
+          objectiveNote = ` The objective is ${checked.value.entityName} (${finishLabel(checked.value.finish, guidanceOf)}).`
+        } else if ('problem' in checked) {
+          objectiveNote = ` No objective was kept: ${checked.problem} Choose one on the Campaign Plan screen.`
+        }
+      }
+      this.world.note(campaignId, `The AI wrote the campaign background and proposed ${characters.length} characters (about ${formatCost(asked.cost)}).${objectiveNote}`, { actor: 'llm' }, now)
+      return this.done(campaignId, `The campaign background is written, with ${characters.length} characters proposed (about ${formatCost(asked.cost)}).${objectiveNote}`)
     } finally {
       this.running.delete(campaignId)
     }

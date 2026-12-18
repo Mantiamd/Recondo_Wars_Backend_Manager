@@ -17,6 +17,7 @@ import type { BriefingResult, MissionStatus, NewIntelReport, NewMissionItem } fr
 import type { CampaignSummary, NewCampaign } from './campaign'
 import type { PlanDraft } from './aiPlan'
 import type { CampaignPlan, PlanProgress } from './campaignPlan'
+import type { ObjectiveSetting } from './objective'
 import type { MapImportResult, MapLayers, MapProbe, MapResult, MapSummary, NewMapPlace, RouteMode, RouteResult } from './mapLibrary'
 import type { Point } from './mapSearch'
 import type { ResultSummary } from './rw2/exportDocument'
@@ -123,6 +124,8 @@ export interface MissionView {
   fallen?: { out: { person: number; grid: string; mission: number }[]; leftBodies: number; leftBags: number; recovered: number; guess: number[] }
   // Once the order is written: the file photo of each man the team is sent for (photos.ts), with its image.
   photos?: PhotoView[]
+  // The campaign objective in the players' words (objective.ts: playerObjective), while the campaign works toward one.
+  objective?: string
 }
 
 // `canceled` is set when the user closed a file or folder picker without choosing: nothing happened, nothing to say.
@@ -137,6 +140,20 @@ export interface PlanView {
   draft?: PlanDraft
 }
 export type PlanResult = ({ ok: true } & PlanView) | { ok: false; message: string }
+
+// The campaign objective (objective.ts, docs/CAMPAIGN_CHAIN_PROPOSAL.md) as the Game Master's Campaign Plan screen
+// sees it: the setting, the ways this unit may finish a campaign, the enemy's people and sites that could be the
+// target, and why it cannot be worked to now. Never part of MissionView (the players get `objective` words only).
+export interface ObjectiveView {
+  setting: ObjectiveSetting
+  finishes: { id: string; label: string; missionType: string; targetKind: string }[]
+  // Each candidate with the finishes (ids) it fits.
+  candidates: { id: number; name: string; kind: string; map: string; grid: string; fits: string[] }[]
+  problem?: string
+  // A single mission has no objective.
+  single: boolean
+}
+export type ObjectiveResult = ({ ok: true } & ObjectiveView) | { ok: false; message: string }
 
 // A single mission's Discord webhook as the window sees it: the end of its id, or nothing when none is kept.
 export interface SingleDiscordView {
@@ -196,6 +213,9 @@ export interface RwbmApi {
   campaignPlan: (id: string) => Promise<PlanView | undefined>
   setCampaignPlan: (id: string, plan: CampaignPlan) => Promise<PlanResult>
   discardPlanDraft: (id: string) => Promise<PlanResult>
+  // The campaign objective (Game Master only): read it, or set it (on or off, the target, the words, the finish).
+  campaignObjective: (id: string) => Promise<ObjectiveView | undefined>
+  setCampaignObjective: (id: string, value: unknown) => Promise<ObjectiveResult>
   // The team remains overnight: the day ends, the clock moves, and the same mission is made ready for the next
   // day with what was done kept done. No debrief; the tasking stays open.
   ronMission: (id: string, report: RonReport) => Promise<MissionResult>

@@ -251,6 +251,7 @@
   "writeOpord": {
     "standAlone": "This is a single mission with no campaign behind it: there are no intel reports, no tasking and no earlier operations to draw on. Write the order from the type of mission, the tasks the team is sent to do, the operating area, the weather and the team. In the situation paragraph say what little is held and that nothing further is known; do not invent a history.",
     "whoGoesNotChosen": "Not chosen yet: who goes is settled on the day of the mission. Address the order to the team by name, write it for whatever number the task needs, and name no one as going, by name or rank. Where a paragraph needs a man for a job (point, radio, a demolition party), give the job, not the man.",
+    "objective": "theCampaignObjective is what the whole campaign works toward, as higher gives it to the unit. Give it in the commander's intent as the purpose this mission serves, in those words or close to them, and say how this mission moves the unit toward it. Never add to it: no grid, no place, and nothing of where the target is or how it is guarded beyond the words given.",
     "system": [
       "You are writing the order a special operations team is given before a mission, in a persistent military campaign set in the Vietnam War. The request names the unit, who issues the order and to whom, and the form that unit's orders took. Your job is to write that order as it would have been written then.",
       "",
@@ -340,7 +341,8 @@
       "ideasToDrawOn, when present, are ideas the campaign's author gathered from their own notes and reading. They are not rules and do not outrank your judgement, unlike the author's rules: draw on one where it suits this campaign and this moment, change it freely, and leave the rest. Do not try to use them all, and do not build the campaign to match them. Where an idea gives an example, it shows a style only: never reuse its names, places or details.",
       "",
       "The request may carry rules from the campaign's author. They come from the person who runs this campaign and outrank your own judgement: follow every one of them, and where a rule stops you doing something the request seems to want, keep the rule and say so."
-    ]
+    ],
+    "objective": "The campaign objective (theCampaignObjective, when present). Choose the one enemy person or site this whole campaign works toward: the campaign runs in three stages, finding intelligence on it, fixing where it is, and finishing it, so make it something the threads you lay down can lead to. Its target is one of the enemy's entities in theTrueWorld or an enemy character in your answer, given by its exact name, of a kind its finish allows (a named man is a character). Choose the finish from theCampaignObjective.ways. Its words are what higher gives the unit as its objective, one or two sentences the players read: describe the target as the command would know it (by role, and by name only if the command would know the name), with no grid and nothing the command could not know. Let the players' background lead toward the same goal, and say in your own background how the campaign's threads point to it."
   },
   "writeDigest": {
     "system": [
