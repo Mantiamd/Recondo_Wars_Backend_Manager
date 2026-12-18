@@ -196,6 +196,10 @@ describe('a strike, through the AI service', { timeout: 30_000 }, () => {
 })
 
 describe('the staff and a strike', () => {
+  it('the game master is told a player belief rests on the team\'s own word, never on what a photo showed (both profiles)', () => {
+    for (const profile of ['sog', 'seal'] as const) expect(ruleTexts(profile, 'gameMaster').some((t) => t.includes('a photograph the team took is not the team\'s report'))).toBe(true)
+  })
+
   it('MACV-SOG staff are told to leave a struck site\'s damage to a BDA; SEAL staff are not', () => {
     const said = (texts: string[]) => texts.some((t) => t.includes('Struck from the air') && t.includes('bomb damage assessment'))
     expect(said(ruleTexts('sog', 'bluforToc'))).toBe(true)

@@ -645,6 +645,12 @@
       "text": "An enemy site struck from the air between missions (its reason begins \"Struck from the air\"): the unit knows only what Covey reported, that an air strike went in on that square. Say nothing of what kind of site was struck, what is left of it or the damage done (no huts down, fires, secondary explosions or bodies) beyond Covey's own words, from any source, in a report, a lead or tasking's target or summary, or an order: that is for the bomb damage assessment to find out. You may offer one as a lead or tasking resting on the Covey report, naming the place only as the square Covey gave and the target only as the site of the air strike."
     },
     {
+      "id": "players-beliefs-from-their-own-word",
+      "scope": "overall",
+      "role": "gameMaster",
+      "text": "When you add a belief for the players' side after a mission, it may say only what the team itself reported (its debrief, its spot reports, its enablers) or what the after action report shows it did, such as that the site of an air strike was photographed. Never name what a site was, what stood there or what was destroyed unless the team itself said so: a photograph the team took is not the team's report, and what it showed that the team never reported stays with you. Never mark such a belief confirmed or give it a source that names a recon photo: only the app marks the team's own reports confirmed by a photo."
+    },
+    {
       "id": "target-acquisition-planner",
       "scope": "sog",
       "role": "gameMaster",
