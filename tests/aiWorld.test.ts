@@ -98,6 +98,8 @@ describe('what each role is shown', () => {
     expect(followUp.user).toContain('"unfinishedFromTheLastMission"')
     expect(followUp.user).toContain('partly done (1 of 2)')
     expect(followUp.system).toContain('Make your first lead or tasking the follow-up')
+    // Leads follow what the unit knows: the truth never holds back the next step of the team's own intel.
+    expect(followUp.system).toContain('What the unit knows, not what is true.')
     const request = findOpportunitiesRequest({ ...input(0), guidance: getGuidance('sog'), briefer: getProfile('sog').briefer, reports: [], items: [], room: 1 })
     expect(request.user).not.toContain('unfinishedFromTheLastMission')
     expect(request.job).toBe('findOpportunities')
