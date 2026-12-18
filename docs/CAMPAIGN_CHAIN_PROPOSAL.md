@@ -1,6 +1,6 @@
 # Proposal: the campaign chain (find, fix, finish)
 
-Not built. From the user's direction of 18 December 2026, after the Co Chien campaign: "everything is very
+Not built. Its six questions were settled on 18 December 2026 (section 13). From the user's direction of 18 December 2026, after the Co Chien campaign: "everything is very
 scatterbrained and not really connecting… everyone is kinda lost." It says how a campaign would run toward one goal,
 with each mission's result opening the next, and at most two leads on offer.
 
@@ -70,9 +70,12 @@ Who sees what:
 - **The enemy commander** is never told the team's objective. He learns he is hunted only through his own beliefs, as
   now.
 
-Who picks it is question 1 (section 13). Suggested: the game master AI proposes it when it lays out the world (from
-the people and sites it made), and the user can change it on the Campaign Plan screen. A plan whose last step is a
-raid sets `finish` from that step.
+Who picks it [decided 18 December]: the game master AI proposes it when it lays out the world (from the people and
+sites it made), and the user can change it on the Campaign Plan screen. A plan whose last step is a raid sets `finish`
+from that step.
+
+How many yields the find stage needs is set per campaign [decided 18 December]: `yieldsNeeded` on the objective,
+default 1, shown on the Campaign Plan screen.
 
 ## 4. The chain [proposed]
 
@@ -94,7 +97,8 @@ each stage may use, as data in `guidance/<profile>.json`:
 
 The app judges these itself. A stage passing is **not** the same as the recipe's judge: an ambush is complete only
 when every man is killed [decided 16 December], but the find passes as soon as the ledger comes home.
-- **Find passes** on a yield the game confirms on any of the mission's days:
+- **Find passes** once the campaign's `yieldsNeeded` yields have come home (section 3; default 1). A yield is one the
+  game confirms on any of the mission's days:
   - documents turned in at an Intel Turn-In: a turn-in visit's `items` holding a recipe's document class, such as
     `rw_inv_ledger` [code: `afterAction.ts` reads `turnIns` → `items` as class and count; the class says what it is,
     not which party it came from];
@@ -112,9 +116,13 @@ When a find passes, **the app files the report the yield gives**, as it files th
 `strikeReport`]:
 - **Its source** comes from what came home: "Captured documents" for a ledger, "POW interrogation" for a prisoner,
   the source's own network for a meet. MACV-SOG gains the first two sources (it has neither today).
-- **It points at** the square of the objective's place as the world has it then (the truth, since the documents or
-  the prisoner would know), and never more than the square.
-- **Its words** are question 4 (section 13).
+- **It points at** the objective's place as the world has it then (the truth, since the documents or the prisoner
+  would know). The last yield the find needs gives the 1 km square. An earlier one, when `yieldsNeeded` is more than
+  1, gives only a wider area: the 2 x 2 block of squares around it, as the mortar hunt's area is given [code:
+  `blockOf`]. Never more than the square.
+- **Its words** [decided 18 December] are written by the game master AI: what the documents, the prisoner or the
+  source would plausibly give, in character. The app fixes the source, the grade and the area, and refuses words that
+  give more than that area (`blurGrids`, and a check that no other grid or place name beyond the area is given).
 
 The staff are then told the stage is `fix` and must offer it resting on that report (`basis`), in the square it gives.
 
@@ -134,7 +142,8 @@ as the sensor source did [code: `staffSources` in `aiWorld.ts`]. Only a real yie
 
 - **SEAL Teams: at most two leads**, both of the current stage, two ways to the same next piece. `maxActive` goes from
   5 to 2; `minOnOffer` 2 stays, so the team always has a choice of two.
-- **MACV-SOG: one tasking**, as now (`maxActive` 1, assigned one target at a time [decided 2 December]). Question 2.
+- **MACV-SOG: one tasking**, as now (`maxActive` 1, assigned one target at a time [decided 2 December; kept 18
+  December]).
 - **Still outside the count, as now** [code]:
   - a call-out (an emergency, not part of the chain; section 8);
   - a follow-on (given in the field);
@@ -163,8 +172,9 @@ as the sensor source did [code: `staffSources` in `aiWorld.ts`]. Only a real yie
 
 This is what went wrong in Co Chien: the man moved between the fix and the finish, and nobody heard.
 - **The enemy may move the objective** between missions, through the game master's world turn as any entity
-  [code: `advanceWorld`]. Suggested limit (question 5): **once per chain, and only after the team was detected near
-  it**, so it is the enemy reacting, not the game dodging.
+  [code: `advanceWorld`], **once per chain, and only after the team was detected near it** [decided 18 December], so
+  it is the enemy reacting, not the game dodging. The app holds it: `checkProposal` refuses a second move, or one
+  with no detection near the objective's place in an earlier mission's results [proposed].
 - **The players hear it only by finding out.** The finish lead stays where the team last had him (9b7decb). The raid
   finds the place empty or thinly held, the after action report says so, and the stage goes back to `find` with "he
   has moved" as the news.
@@ -184,7 +194,8 @@ This is what went wrong in Co Chien: the man moved between the fix and the finis
 
 - **A campaign without an objective runs exactly as before.** The tests that hold "a campaign without a plan runs as
   before" stay true.
-- **New campaigns:** the wizard offers an objective, on by default (question 6).
+- **New campaigns:** the wizard has the game master AI propose an objective as it lays out the world, on by default;
+  the user may change it or switch it off there [decided 18 December].
 - **Old campaigns:** none until one is set on the Campaign Plan screen. Their open leads are left to run out.
 - **Single missions:** none.
 - **With a campaign plan:** the plan's last step can be the finish, its length paces the chain, and its directions
@@ -237,19 +248,19 @@ working one objective", so the board shows only the two.
   to make the photos for a scripted recon (the E2E session's code), or the chain is tested through a fix in Arma
   runs only.
 
-## 13. Questions for you
+## 13. Questions settled 18 December 2026
 
-Each has a suggested answer, so "yes to all" is a full answer.
-1. **Who picks the objective?** Suggested: the game master AI proposes it when it lays out the world, and you can
-   change it on the Campaign Plan screen.
-2. **MACV-SOG keeps one assigned tasking at a time?** Suggested: yes. Only SEAL Teams choose between two.
-3. **How many yields before the fix?** Suggested: one. The plan's length paces the campaign, not the number of
-   clues.
-4. **Who writes the yield report's words?** Suggested: the game master AI writes them, under a rule (what the
-   documents or prisoner would plausibly give, nothing else). The app fixes the source, the grade and the square, and
-   refuses words that name more than the square.
-5. **May the enemy move the objective?** Suggested: once per chain, and only after the team was detected near it.
-6. **On by default for new campaigns?** Suggested: yes. Old campaigns only when you set an objective.
+1. **Who picks the objective:** the game master AI proposes it when it lays out the world, and the user can change
+   it on the Campaign Plan screen.
+2. **MACV-SOG:** keeps one assigned tasking at a time. Only SEAL Teams choose between two.
+3. **Yields before the fix:** set per campaign (`yieldsNeeded`, default 1). Earlier yields give a wider area, the
+   last the square (section 4.3).
+4. **The yield report's words:** the game master AI writes them, under a rule; the app fixes the source, the grade
+   and the area, and refuses more.
+5. **The enemy moving the objective:** once per chain, and only after the team was detected near it.
+6. **New campaigns:** on by default. Old campaigns only when the user sets an objective.
+
+Still open: how to finish Co Chien (section 10).
 
 ## 14. Build order [proposed]
 
