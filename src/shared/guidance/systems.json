@@ -129,7 +129,7 @@
       "standsFor": "An American team photographing enemy assets.",
       "enemyKnows": "The Americans send teams to watch and photograph your sites. You know only that your assets are there, not when they are being watched.",
       "seal": "Allowed, but not the usual SEAL mission, which is direct action. Use it now and then, where documenting something is worth a patrol: a boat landing or loading point, a site before a raid on it, what a strike left behind.",
-      "settings": { "overall": { "spawnMode": "trigger" } }
+      "settings": { "overall": { "spawnMode": "trigger", "debug": true }, "seal": { "maxDistance": 300 } }
     },
     "reinforcements": {
       "standsFor": "The enemy's quick reaction once an American team is detected.",
