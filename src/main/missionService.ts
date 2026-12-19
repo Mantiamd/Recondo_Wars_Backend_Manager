@@ -1,4 +1,4 @@
-import { isPatrolTeam, nameOf, type WorldRecord } from '../shared/world'
+import { find, isPatrolTeam, nameOf, type WorldRecord } from '../shared/world'
 import { claimOfReport, CONFIRMED_BY_PHOTO, photosConfirm, reconLines, reconPhotosFrom, reconView, type PhotoRoll, type ReconView } from '../shared/reconPhotos'
 import { blurGrids, itemGrid, squaredReport } from '../shared/squares'
 import { targetKind } from '../shared/recipes'
@@ -10,6 +10,7 @@ import { playersDetectedIn, type RuleHistory, ruleContext } from '../shared/rule
 import { landingsFrom, teamHabits, type TeamHabits } from '../shared/habits'
 import { entitySites, recentMissions, type PastMission } from '../shared/variety'
 import { castOf, type CastEntry } from '../shared/cast'
+import { CHARACTER_FACES, faceForCharacter, leadCharacter, leadPerson, readCharacterFaces, withCharacterFaces, type LeadPerson } from '../shared/leadMan'
 import { orderPhotos, photoViews } from '../shared/photos'
 import { portraitOf } from './portraits'
 import { cleanWebhook, webhookHint, type WebhookFile } from './discord'
@@ -876,9 +877,43 @@ export class MissionService {
 
   // Who each character face has been in the campaign's missions, and what became of him (cast.ts). The mission in
   // hand is left out: its people are in its own draft.
+  // The faces the app gave characters before any mission had them (leadMan.ts) are in it too.
   castFor(campaignId: string): Map<string, CastEntry> {
     const campaign = this.campaigns.get(campaignId)
-    return campaign ? this.campaigns.withDb(campaignId, (db) => castOf(this.all(db), this.load(db, campaign), (cycle) => this.exportOf(db, cycle))) : new Map()
+    if (!campaign) return new Map()
+    const state = this.world.state(campaignId)
+    const characterOf = (id: number) => {
+      const e = state ? find(state, 'entity', id) : undefined
+      return e && e.values.kind === 'character' ? { id, name: String(e.values.name ?? '') } : undefined
+    }
+    return this.campaigns.withDb(campaignId, (db) =>
+      withCharacterFaces(castOf(this.all(db), this.load(db, campaign), (cycle) => this.exportOf(db, cycle)), readCharacterFaces(this.setting(db, CHARACTER_FACES)), characterOf)
+    )
+  }
+
+  // The man each lead about a campaign character is about, by item id: his name, role and file photo. The first
+  // time he is shown he is given a free HVT face, kept in the campaign file so every mission gives him the same one.
+  leadPeople(campaignId: string, items: MissionItem[]): Record<number, LeadPerson> {
+    const campaign = this.campaigns.get(campaignId)
+    const state = campaign && campaign.kind !== 'single' ? this.world.state(campaignId) : undefined
+    if (!state) return {}
+    const objective = runningObjective(this.objectiveSetting(campaignId), state)
+    const about = items.flatMap((i) => {
+      const character = leadCharacter(i, objective, state)
+      return character ? [{ id: i.id, character }] : []
+    })
+    if (about.length === 0) return {}
+    const character = about[0]!.character
+    const chosen = faceForCharacter(character, this.castFor(campaignId))
+    if (!chosen) return {}
+    if (!chosen.known) {
+      this.campaigns.withDb(campaignId, (db) => {
+        const faces = { ...readCharacterFaces(this.setting(db, CHARACTER_FACES)), [character.id]: chosen.face }
+        db.prepare('INSERT INTO setting (key, value) VALUES (?, ?) ON CONFLICT (key) DO UPDATE SET value = excluded.value').run(CHARACTER_FACES, JSON.stringify(faces))
+      })
+    }
+    const person = leadPerson(character, chosen.face, portraitOf)
+    return Object.fromEntries(about.map((a) => [a.id, person]))
   }
 
   private context(campaign: CampaignSummary, history?: RuleHistory): MissionContext {

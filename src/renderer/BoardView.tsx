@@ -1279,6 +1279,22 @@ function BoardMap({ board, onMark, liveOn, me }: { board: TeamBoard; onMark?: Se
   )
 }
 
+// The man a lead is about (a campaign character): his file photo when there is one, his name and role. Shared by
+// the board, the S-3 Shop and the Briefing screen; it takes only what the board carries.
+export function LeadMan({ who }: { who?: { name: string; role: string; caption: string; image?: string } }) {
+  if (!who) return null
+  return (
+    <figure className="lead-man">
+      {who.image && <img src={who.image} alt={`Photograph of ${who.name}`} />}
+      <figcaption>
+        <strong>{who.name}</strong>
+        {who.role && <span>{who.role}</span>}
+        {who.image && <em>{who.caption}</em>}
+      </figcaption>
+    </figure>
+  )
+}
+
 // The order's photographs: a file photo of each man the team is sent for, with his name, role and where the photo
 // came from. Shared by the S-3 Shop (screens/Brief.tsx) and the board; it takes only what the board carries.
 export function OrderPhotos({ photos }: { photos: { name: string; role: string; caption: string; image: string }[] }) {
@@ -1368,6 +1384,7 @@ export function BoardView({ board: published, onMark, live, me }: { board: TeamB
                 {item.type}: {item.target}
               </h3>
               {item.about && <p>{item.about.charAt(0).toUpperCase() + item.about.slice(1)}</p>}
+              <LeadMan who={item.who} />
               <p className="muted">
                 {item.status}
                 {item.grid ? `, ${gridWords(item.grid)}` : ''}

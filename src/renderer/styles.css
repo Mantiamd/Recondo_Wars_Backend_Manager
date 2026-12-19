@@ -2280,3 +2280,27 @@ input.short {
   font-size: 9px;
   fill: rgba(15, 30, 50, 0.85);
 }
+
+/* The man a lead is about: his file photo beside his name and role. */
+.lead-man {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  margin: 8px 0;
+}
+.lead-man img {
+  display: block;
+  width: 120px;
+  height: auto;
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.35);
+}
+.lead-man figcaption {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  font-size: 13px;
+  line-height: 1.35;
+}
+.lead-man figcaption em {
+  color: var(--muted);
+}

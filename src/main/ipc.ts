@@ -1,4 +1,6 @@
 import { teamOnAnswer, type Stage } from '../shared/chain'
+import type { MissionItem } from '../shared/briefing'
+import type { LeadPerson } from '../shared/leadMan'
 import { app, BrowserWindow, dialog, ipcMain, shell } from 'electron'
 import type { AssetsResult, CampaignResult, DeleteResult, ExportExpectationInput, HomeBasesResult, WorldResult, WorldView } from '../shared/api'
 import { takeHomeBases } from '../shared/homeBases'
@@ -40,8 +42,9 @@ export interface RosterHooks {
 
 // `actor` is who the world's hand edits are recorded as: the person at the window, or the agent entry's Claude agent.
 // `stageFor` gives a lead or tasking made by hand the campaign chain's stage it fits (MissionService.stageFor); without
-// it, as for the e2e runner, a hand-made one has none.
-export function registerIpc(campaigns: CampaignStore, workingTeam: (campaignId: string) => number | undefined, leadCycle: (campaignId: string) => number, roster?: RosterHooks, actor: 'human' | 'agent' = 'human', stageFor?: (campaignId: string, item: { missionType?: unknown; targetKind?: unknown; planStep?: unknown }) => Stage | undefined): AccessService {
+// it, as for the e2e runner, a hand-made one has none. `leadPeople` gives the man a lead about a campaign character
+// shows (MissionService.leadPeople).
+export function registerIpc(campaigns: CampaignStore, workingTeam: (campaignId: string) => number | undefined, leadCycle: (campaignId: string) => number, roster?: RosterHooks, actor: 'human' | 'agent' = 'human', stageFor?: (campaignId: string, item: { missionType?: unknown; targetKind?: unknown; planStep?: unknown }) => Stage | undefined, leadPeople?: (campaignId: string, items: MissionItem[]) => Record<number, LeadPerson>): AccessService {
   ipcMain.handle('app:version', () => app.getVersion())
 
   ipcMain.handle('campaigns:list', () => campaigns.list())
@@ -228,7 +231,8 @@ export function registerIpc(campaigns: CampaignStore, workingTeam: (campaignId: 
       if (item?.stage === undefined) return store.updateMission(id, itemId, change)
       return store.updateMission(id, itemId, { ...change, team: teamOnAnswer(item, change.status, workingTeam(id)) })
     },
-    remove: (id, kind, itemId) => store.remove(id, kind, itemId)
+    remove: (id, kind, itemId) => store.remove(id, kind, itemId),
+    ...(leadPeople ? { people: leadPeople } : {})
   })
   ipcMain.handle('briefing:get', (_e, id) => briefing.getBriefing(id))
   ipcMain.handle('briefing:addReport', (_e, id, report) => briefing.addIntelReport(id, report))

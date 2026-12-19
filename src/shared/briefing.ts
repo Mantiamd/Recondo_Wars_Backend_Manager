@@ -1,3 +1,4 @@
+import type { LeadPerson } from './leadMan'
 import type { CampaignSummary } from './campaign'
 import { getGuidance, type BriefingGuidance } from './guidance'
 import { getProfile, type BrieferRole } from './profiles'
@@ -161,6 +162,8 @@ export interface BriefingData {
 // What the briefing screens are given: the items, and the cycle a lead is judged at (see isStale).
 export interface BriefingView extends BriefingData {
   leadCycle: number
+  // The man each lead about a campaign character is about, by item id (leadMan.ts): his name, role and file photo.
+  people?: Record<number, LeadPerson>
 }
 export type BriefingResult = { ok: true; briefing: BriefingView } | { ok: false; message: string }
 

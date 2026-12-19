@@ -1,4 +1,4 @@
-import { faceOf, peopleOf } from './cast'
+import { faceOf, peopleOf, type CastPerson } from './cast'
 import data from './faces.json'
 import type { Mission, MissionInstruction } from './mission'
 import { isPlayerTask } from './tasks'
@@ -49,13 +49,20 @@ export function orderPhotos(mission: Mission, holds: MarkHolds = noMarks): Order
     .filter((i) => inTheOrder(i, holds))
     .flatMap((i) =>
       (i.people ?? []).flatMap((p) => {
-        const face = faceOf(p.face)
-        if (!face || !namedInOrder(i, p, holds) || !faceSent(i, p.face)) return []
-        const use = `${peopleOf(face)}.${p.as}`
-        const portraits = LOOKS[use] ? [`${p.face}_${LOOKS[use]}`, p.face] : [p.face]
-        return [{ face: p.face, portraits, name: p.name, role: p.role, caption: SOURCES[use] ?? 'From his file' }]
+        if (!namedInOrder(i, p, holds) || !faceSent(i, p.face)) return []
+        const photo = personPhoto(p)
+        return photo ? [photo] : []
       })
     )
+}
+
+// One man's file photo: the portraits to try, the one his use wants first, and the caption for his use.
+export function personPhoto(p: Pick<CastPerson, 'face' | 'name' | 'role' | 'as'>): OrderPhoto | undefined {
+  const face = faceOf(p.face)
+  if (!face) return undefined
+  const use = `${peopleOf(face)}.${p.as}`
+  const portraits = LOOKS[use] ? [`${p.face}_${LOOKS[use]}`, p.face] : [p.face]
+  return { face: p.face, portraits, name: p.name, role: p.role, caption: SOURCES[use] ?? 'From his file' }
 }
 
 // A photo as the screens and the boards are given it: the image itself (a data URL), never the face.

@@ -17,7 +17,7 @@ const DEFAULT_WORLD_SIZE = 20480
 
 // Everything a team board is built from, gathered from the campaign file (docs/PLAYER_ACCESS_PROPOSAL.md section
 // 4). The board itself is built and filtered in shared/board.ts; this only reads.
-export function boardSources(campaigns: CampaignStore, maps: Pick<MapStore, 'get'>, missions: Pick<MissionService, 'operations' | 'playerObjective'>, campaignId: string): BoardSources | undefined {
+export function boardSources(campaigns: CampaignStore, maps: Pick<MapStore, 'get'>, missions: Pick<MissionService, 'operations' | 'playerObjective'> & Partial<Pick<MissionService, 'leadPeople'>>, campaignId: string): BoardSources | undefined {
   const campaign = campaigns.get(campaignId)
   const state = campaign && new WorldStore(campaigns).state(campaignId)
   if (!campaign || !state) return undefined
@@ -41,6 +41,7 @@ export function boardSources(campaigns: CampaignStore, maps: Pick<MapStore, 'get
     archivedDays: toc.archivedDays(campaignId),
     story: new StoryStore(campaigns).all(campaignId),
     portraits: portraitOf,
+    ...(missions.leadPeople ? { leadPeople: missions.leadPeople(campaignId, items) } : {}),
     ...(missions.playerObjective(campaignId) ? { objective: missions.playerObjective(campaignId) } : {})
   }
 }

@@ -28,6 +28,8 @@ import { mapLabel } from '../../shared/maps'
 import type { CampaignProfile } from '../../shared/profiles'
 import type { Mode } from '../navigation'
 import { BUTTONS } from '../../shared/guide'
+import { LeadMan } from '../BoardView'
+import type { LeadPerson } from '../../shared/leadMan'
 
 // The briefing officer's sub-sections (decision D17): reports under the S-2 Shop, leads or taskings under the S-3
 // Shop. In Dev mode reports and missions are written by hand (later by the AI); in Player mode the team reads them
@@ -240,7 +242,9 @@ const ACTION_LABELS: Record<'leads' | 'tasking', Partial<Record<MissionStatus, s
 // The team answers; the briefer (Dev mode) reissues, closes or cancels.
 const PLAYER_ACTIONS: MissionStatus[] = ['accepted', 'declined']
 
-function MissionCard({ item, leadCycle, guidance, mode, teamName, mine, intel, canSelect, onRespond, onDelete, onShowOnMap }: {
+function MissionCard({ item, leadCycle, guidance, mode, teamName, mine, intel, who, canSelect, onRespond, onDelete, onShowOnMap }: {
+  // The man it is about, when he is a campaign character (leadMan.ts).
+  who?: LeadPerson
   onShowOnMap?: (noteKey: string) => void
   // The reports it rests on, one line each (intelLines).
   intel: string[]
@@ -296,6 +300,7 @@ function MissionCard({ item, leadCycle, guidance, mode, teamName, mine, intel, c
           <OnMap grid={item.grid} noteKey={`item:${item.id}`} onShowOnMap={onShowOnMap} />
         </p>
       )}
+      <LeadMan who={who} />
       <p className="brief-body">{coarse(mode) ? blurGrids(item.summary) : item.summary}</p>
       <IntelBehind lines={coarse(mode) ? intel.map(blurGrids) : intel} />
       {item.response && <p className="brief-response">Team: {coarse(mode) ? blurGrids(item.response) : item.response}</p>}
@@ -412,6 +417,7 @@ export function BriefingMissions({ campaign, profile, mode, title, onShowOnMap }
             teamName={teams.length > 1 && item.team !== undefined ? teams.find((t) => t.id === item.team)?.name : undefined}
             mine={forTeam(item, working)}
             intel={intelLines(item, briefing.reports, { gameTime: now, cycle: briefing.leadCycle })}
+            who={briefing.people?.[item.id]}
             canSelect={choosing}
             onRespond={(status, note) => respond(item.id, status, note)}
             onDelete={() => remove(item.id)}

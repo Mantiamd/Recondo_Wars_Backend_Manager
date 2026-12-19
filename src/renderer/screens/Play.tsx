@@ -29,6 +29,7 @@ import { AiSettings, CampaignPasswords } from './Settings'
 import { PostOrderButton, ShowOnSite } from './OpenBoards'
 import { Busy } from '../Hourglass'
 import { SCREENS, screenLabel } from '../navigation'
+import { LeadMan } from '../BoardView'
 
 // The player's three screens (decision B19): Campaign Setup, the S-3 Shop where the mission is received and sent
 // to the game, and After Action. The user plays in the missions, so none of these shows what the enemy has or
@@ -525,6 +526,7 @@ function LeadChoice({ campaign, mission, onChanged }: { campaign: CampaignSummar
             <span>· {blurGrids(item.target)}</span>
             {playersGrid(item.grid) && <span className="muted">· grid square {playersGrid(item.grid)}</span>}
           </header>
+          <LeadMan who={briefing.people?.[item.id]} />
           <p className="brief-body">{blurGrids(item.summary)}</p>
           <IntelBehind lines={intelLines(item, briefing.reports, { gameTime: mission.time, cycle: briefing.leadCycle }).map(blurGrids)} />
           {!planned && (

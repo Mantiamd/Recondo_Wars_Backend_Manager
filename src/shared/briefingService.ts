@@ -1,6 +1,7 @@
 import type { RwbmApi } from './api'
 import { prepareMission, prepareReport, prepareResponse, type BriefingData, type BriefingResult, type IntelReport, type MissionItem } from './briefing'
 import { isCampaignId, type CampaignSummary } from './campaign'
+import type { LeadPerson } from './leadMan'
 
 // The briefing part of the API, written once over a storage interface so the Electron main process (SQLite) and the
 // browser preview (memory) behave the same. Every input is checked here; storage only reads and writes.
@@ -14,6 +15,8 @@ export interface BriefingRepo {
   addMission(campaignId: string, item: Omit<MissionItem, 'id'>): BriefingData
   updateMission(campaignId: string, id: number, change: Pick<MissionItem, 'status' | 'response' | 'updatedAt'>): BriefingData
   remove(campaignId: string, kind: 'report' | 'mission', id: number): BriefingData
+  // The man each lead about a campaign character is about (leadMan.ts); none in the browser preview.
+  people?(campaignId: string, items: MissionItem[]): Record<number, LeadPerson>
 }
 
 export type BriefingApi = Pick<RwbmApi, 'getBriefing' | 'addIntelReport' | 'addMissionItem' | 'respondToMission' | 'removeBriefingItem'>
@@ -31,7 +34,10 @@ export function briefingApi(repo: BriefingRepo): BriefingApi {
       return fail(`Could not read or save the campaign: ${(e as Error).message}`)
     }
   }
-  const ok = (campaignId: string, briefing: BriefingData): BriefingResult => ({ ok: true, briefing: { ...briefing, leadCycle: repo.leadCycle(campaignId) } })
+  const ok = (campaignId: string, briefing: BriefingData): BriefingResult => {
+    const people = repo.people?.(campaignId, briefing.missions)
+    return { ok: true, briefing: { ...briefing, leadCycle: repo.leadCycle(campaignId), ...(people && Object.keys(people).length > 0 ? { people } : {}) } }
+  }
 
   return {
     getBriefing: (id) => withCampaign(id, (c) => ok(c.id, repo.get(c.id))),

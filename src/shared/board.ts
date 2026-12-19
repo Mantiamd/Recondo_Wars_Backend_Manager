@@ -1,3 +1,4 @@
+import type { LeadPerson } from './leadMan'
 import type { AfterActionReport } from './afterAction'
 import { journalOf, type StoryEntry } from './aiStory'
 import { followOnHeard, forTeam, grade, intelLines, isActive, missionTypesBuiltTo, statusLabel, type IntelReport, type MissionItem } from './briefing'
@@ -59,6 +60,8 @@ export interface BoardSources {
   personnel?: Personnel
   // The campaign objective in the players' words (objective.ts: playerObjective), while the campaign works toward one.
   objective?: string
+  // The man each lead about a campaign character is about, by item id (MissionService.leadPeople).
+  leadPeople?: Record<number, LeadPerson>
 }
 
 export interface BoardStamp {
@@ -98,6 +101,8 @@ export interface BoardItem {
   intel?: string[]
   // A call-out: an emergency that replaces the team's planned mission.
   callOut?: true
+  // The man a lead about a campaign character is about: his name, role and file photo (leadMan.ts). Never his face.
+  who?: { name: string; role: string; caption: string; image?: string }
 }
 
 export interface BoardReport {
@@ -268,6 +273,10 @@ export function missionsOfTeam(operations: TocOperation[], team: number, _state:
 
 const missionTitle = (mission: Mission): string => mission.brief?.title || mission.title || `Mission, cycle ${firstCycleOf(mission)}`
 
+// Only these fields of the man a lead is about reach a board.
+const whoOf = (p: LeadPerson | undefined): Pick<BoardItem, 'who'> =>
+  p ? { who: { name: p.name, role: p.role, caption: p.caption, ...(p.image ? { image: p.image } : {}) } } : {}
+
 export function teamBoard(sources: BoardSources, team: number, stamp: BoardStamp): TeamBoard | undefined {
   const { campaign, profile, guidance, state } = sources
   const record = state.team.find((t) => t.id === team)
@@ -337,6 +346,7 @@ export function teamBoard(sources: BoardSources, team: number, stamp: BoardStamp
       ...(item.expiresCycle !== undefined ? { expiresCycle: item.expiresCycle } : {}),
       ...optional('response', item.response ? blurGrids(item.response) : undefined),
       ...(item.callOut ? { callOut: true as const } : {}),
+      ...whoOf(sources.leadPeople?.[item.id]),
       ...(intelLines(item, sources.reports, { gameTime: inHand?.time ?? campaign.gameTime, cycle: leadCycle }).length > 0 ? { intel: intelLines(item, sources.reports, { gameTime: inHand?.time ?? campaign.gameTime, cycle: leadCycle }).map(blurGrids) } : {})
     })),
     // A report gives its 1 km square, save a sensor reading or an enabler's report, the unit's own (squares.ts).
