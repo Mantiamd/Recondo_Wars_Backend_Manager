@@ -23,7 +23,7 @@ import { normalizeGrid } from './rw2/contract'
 import { systemFor, type SettingValue } from './rw2/registry'
 import { authorSettings, guidanceFor, supplementSettings } from './systemGuidance'
 import { aaGunsOf, gunSites, STATIC_DEFENSE } from './staticDefense'
-import { castView, withDraft, type CastEntry } from './cast'
+import { castView, withDraft, type CastEntry, type Character } from './cast'
 import { answerSchema, answersOf, answersView, applyAnswers, conversationOf, type DraftedAnswers, type DraftedInformant, type DraftedStage } from './answers'
 import type { PastMission } from './variety'
 import { find, isGoal, type WorldState } from './world'
@@ -59,6 +59,7 @@ const fielded = (assets: CampaignAssets, id: string): boolean => {
   return assets.length === 0 || assets.some((f) => !f.unusedSystems.includes(type))
 }
 
+const HVT = 'hvt'
 const PHOTOGRAPH = 'photograph'
 const BOAT_ROUTE = 'boatRoute'
 const CIVILIANS = 'civilianActivity'
@@ -898,6 +899,9 @@ export function readDraft(text: string): DraftReply | undefined {
 // filled from the campaign's enemy assets; the model supplies only what, where and whose. Anything it names that
 // the app does not know is left out and listed, never guessed at.
 export interface DraftOptions {
+  // The campaign objective's man, when the mission is built to finishing him (AiService): an HVT the planner gave no
+  // character of its own is him, when the plan holds only one such HVT.
+  objectiveMan?: Character
   // Picks each Static Defense gun and each Kit Carson informant; tests pass their own.
   random?: () => number
   // The map's fields near a point, for Civilian Activity.
@@ -987,6 +991,14 @@ export function draftToMission(reply: DraftReply, current: Mission, assets: Camp
       background.add({ system: CIVILIANS, name: v.name ? `${v.name} villagers` : `Villagers at ${gridOf(v.pos)}`, grid: gridOf(v.pos), targetGrid: null, faction: assets[0]?.faction ?? null, tier: null, entityId: null, reason: villageRule.reason })
     }
   }
+  // The world character each man with a face stands for (cast.ts): the entity the planner named, when it is a
+  // character, or the objective's man for the one HVT that names none.
+  const characterOf = (d: DraftedInstruction): Character | undefined => {
+    const e = find(state, 'entity', d.entityId)
+    return e && e.values.kind === 'character' && (d.system !== HVT || e.values.side === 'opfor') ? { id: e.id, name: String(e.values.name ?? '') } : undefined
+  }
+  const unnamedHvts = reply.instructions.filter((d) => d.system === HVT && !characterOf(d))
+  const objectiveMan = options.objectiveMan && unnamedHvts.length === 1 && !reply.instructions.some((d) => characterOf(d)?.id === options.objectiveMan!.id) ? unnamedHvts[0] : undefined
   for (const drafted of [...reply.instructions, ...background]) {
     const name = drafted.name?.trim() || drafted.system
     if (!allowed.some((s) => s.id === drafted.system)) {
@@ -1251,7 +1263,8 @@ export function draftToMission(reply: DraftReply, current: Mission, assets: Camp
       continue
     }
     const answers = steered ? { ...route, waypoints: steered.waypoints, haltAt: steered.haltAt } : roads ? { ...drafted, ...roads.answers } : trucks ? { ...drafted, stages: trucks.stages } : wet ? { ...drafted, stages: wet.stages } : route
-    const answered = applyAnswers(type, answers, { profileId, grid, overrides: made.overrides, random, composition: compositionById, fields: options.fields, nearWater: options.nearWater, cast, taken })
+    const character = drafted === objectiveMan ? options.objectiveMan : characterOf(drafted)
+    const answered = applyAnswers(type, answers, { profileId, grid, overrides: made.overrides, random, composition: compositionById, fields: options.fields, nearWater: options.nearWater, cast, taken, ...(character ? { character } : {}) })
     if (answered.fatal) {
       dropped.push(`${name}: ${answered.fatal}.`)
       continue
@@ -1278,7 +1291,7 @@ export function draftToMission(reply: DraftReply, current: Mission, assets: Camp
       ...(answered.people ? { people: answered.people } : {}),
       label: name.slice(0, 120),
       grid,
-      entity: find(state, 'entity', drafted.entityId) ? drafted.entityId : null,
+      entity: drafted === objectiveMan ? options.objectiveMan!.id : find(state, 'entity', drafted.entityId) ? drafted.entityId : null,
       // The author's chosen settings for this system (guidance/systems.json), never the model's.
       overrides: { ...(scenery ? {} : made.overrides), ...author(type), ...(placed?.overrides ?? {}), ...(scenery ? GENERIC_COMPOSITION.settings : {}), ...answered.overrides, ...(target && system.settings.some((s) => s.key === 'targetGrid') ? { targetGrid: target } : {}) },
       note: drafted.reason.trim()

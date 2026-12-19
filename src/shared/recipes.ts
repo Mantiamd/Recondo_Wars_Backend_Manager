@@ -43,7 +43,7 @@ export interface TargetKind {
   needs: Need[]
   // false: the kind needs no grid of its own (the fallen lie where the game keeps them). Every other kind needs one.
   grid?: false
-  // The kinds of world entity a campaign objective of this kind may be (objective.ts): a named man is a character, a
+  // The kinds of world entity a campaign objective of this kind may be (objective.ts): an HVT is a character, a
   // site a camp or an installation. Absent: the kind never finishes a campaign.
   objectiveEntities?: string[]
 }

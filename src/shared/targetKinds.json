@@ -18,26 +18,26 @@
       "objectiveEntities": ["cache"]
     },
     "namedManEither": {
-      "label": "A named man, capture or kill",
-      "forStaff": "One named man staying at a place: a hamlet, a hut, a camp. The team may capture him or kill him. Never a man on the move with a patrol, a convoy or a boat.",
-      "forPlayers": "A named man at a place, to be captured or killed",
+      "label": "An HVT, capture or kill",
+      "forStaff": "One High Value Target (HVT), a man the enemy values, staying at a place: a hamlet, a hut, a camp. The team may capture him or kill him. Never a man on the move with a patrol, a convoy or a boat.",
+      "forPlayers": "A High Value Target (HVT) at a place, to be captured or killed",
       "orderNever": "Never say he travels with a patrol, a convoy or a boat.",
       "needs": ["homeBase"],
       "objectiveEntities": ["character"]
     },
     "namedManAlive": {
-      "label": "A named man, taken alive",
-      "forStaff": "One named man staying at a place: a hamlet, a hut, a camp. The team must bring him back alive. Never a man on the move with a patrol, a convoy or a boat.",
-      "forPlayers": "A named man at a place, to be brought back alive",
+      "label": "An HVT, taken alive",
+      "forStaff": "One High Value Target (HVT), a man the enemy values, staying at a place: a hamlet, a hut, a camp. The team must bring him back alive. Never a man on the move with a patrol, a convoy or a boat.",
+      "forPlayers": "A High Value Target (HVT) at a place, to be brought back alive",
       "orderNever": "Never say he travels with a patrol, a convoy or a boat.",
       "needs": ["homeBase"],
       "objectiveEntities": ["character"]
     },
     "party": {
       "label": "A party on the move",
-      "forStaff": "A small group of enemy soldiers walking a trail. Never a named man with it, and never porters or an escort for someone.",
+      "forStaff": "A small group of enemy soldiers walking a trail. Never an HVT with it, and never porters or an escort for someone.",
       "forPlayers": "An enemy party moving on foot along a trail",
-      "orderNever": "Never say a named man, an officer, a courier or porters travel with the party.",
+      "orderNever": "Never say an HVT, an officer, a courier or porters travel with the party.",
       "needs": ["trail"]
     },
     "boats": {
@@ -70,7 +70,7 @@
     },
     "anySoldier": {
       "label": "Any soldier, taken alive",
-      "forStaff": "Enemy soldiers moving or posted in an area, one of whom the team is to take alive. No named man.",
+      "forStaff": "Enemy soldiers moving or posted in an area, one of whom the team is to take alive. No HVT.",
       "forPlayers": "Enemy soldiers in an area, one to be brought back alive",
       "orderNever": "Never name the man to be taken or promise what he knows.",
       "needs": []

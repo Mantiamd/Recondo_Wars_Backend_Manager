@@ -125,7 +125,7 @@
         {
           "kind": "namedManAlive",
           "systems": ["hvt"],
-          "task": "Capture the named man and bring him back alive",
+          "task": "Capture the HVT and bring him back alive",
           "judges": ["prisoners"]
         }
       ]
@@ -143,13 +143,13 @@
         {
           "kind": "namedManEither",
           "systems": ["hvt"],
-          "task": "Capture or kill the named man",
+          "task": "Capture or kill the HVT",
           "judges": ["hvtEither"]
         },
         {
           "kind": "namedManAlive",
           "systems": ["hvt"],
-          "task": "Capture the named man and bring him back alive",
+          "task": "Capture the HVT and bring him back alive",
           "judges": ["hvtAlive"]
         }
       ]

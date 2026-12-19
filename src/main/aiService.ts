@@ -1083,6 +1083,11 @@ export class AiService {
     const state = this.world.state(campaignId, now)!
     const history = this.missions.historyFor(campaignId)
     const settings = this.access.settings()
+    // The campaign objective's man, when the mission is built to finishing him: the HVT the plan places for him keeps
+    // his name and his one face (cast.ts).
+    const objective = runningObjective(this.missions.objectiveSetting(campaignId), state)
+    const theMan = objective && objective.entity !== null ? find(state, 'entity', objective.entity) : undefined
+    const objectiveMan = theMan && theMan.values.kind === 'character' && openItems.length === 1 && openItems[0]!.stage === 'finish' && this.missions.objectiveGoneFrom(campaignId, openItems).length === 0 ? { id: theMan.id, name: String(theMan.values.name ?? '') } : undefined
     const input: DraftInput = {
       campaign: { name: campaign.name, cycle: mission.cycle, gameTime: this.clock(campaignId, campaign), blufor: getProfile(campaign.profileId).label, enemy: getAggressor(campaign.aggressorId).label },
       team: this.teamName(campaignId, now),
@@ -1187,6 +1192,7 @@ export class AiService {
         roadside: (losses, how, stage, seed) => this.mapTools.roadside(mission.map, losses, how, stage, seed),
         sites: this.missions.sitesFor(campaignId),
         cast: this.missions.castFor(campaignId),
+        ...(objectiveMan ? { objectiveMan } : {}),
         worldSize: map.worldSize
       })
       // In a mortar hunt the mortar the team is sent for is its task (tasks.ts). A call-out plan without what the

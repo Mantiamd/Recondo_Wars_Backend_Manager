@@ -1,4 +1,4 @@
-import { choosePerson, prisonerClasses, type CastEntry, type CastPerson, type Chosen } from './cast'
+import { choosePerson, prisonerClasses, type CastEntry, type CastPerson, type Character, type Chosen } from './cast'
 import type { Composition } from './compositions'
 import catalog from './missionCatalog.json'
 import type { FieldRow, Point } from './mapSearch'
@@ -186,6 +186,9 @@ export interface AnswerContext {
   // The campaign's cast (cast.ts), and the faces already in this mission, so each face stays one person.
   cast?: Map<string, CastEntry>
   taken?: Set<string>
+  // The world character this instruction's own man is (an HVT or an informant the campaign has named): he keeps
+  // that character's name and one face for the whole campaign (cast.ts).
+  character?: Character
 }
 
 export interface Answered {
@@ -241,8 +244,8 @@ export function applyAnswers(system: string, answers: DraftedAnswers, ctx: Answe
   const taken = ctx.taken ?? new Set<string>()
   const people: CastPerson[] = []
   // Who fills a place, kept on the instruction, with why the planner's choice was not taken when it was not.
-  const chooseFor = (slot: Parameters<typeof choosePerson>[0], asked: Parameters<typeof choosePerson>[1], who: string): Chosen => {
-    const chosen = choosePerson(slot, asked, cast, taken, ctx.random)
+  const chooseFor = (slot: Parameters<typeof choosePerson>[0], asked: Parameters<typeof choosePerson>[1], who: string, character?: Character): Chosen => {
+    const chosen = choosePerson(slot, asked, cast, taken, ctx.random, character)
     if (chosen.problem) out.problems.push(`${who}: ${chosen.problem}`)
     if (chosen.person) people.push(chosen.person)
     return chosen
@@ -273,7 +276,7 @@ export function applyAnswers(system: string, answers: DraftedAnswers, ctx: Answe
     else {
       const informants = INFORMANTS.length > 0 ? INFORMANTS : []
       if (informants.length > 0) out.overrides.class = informants[Math.floor(ctx.random() * informants.length) % informants.length]!
-      const chosen = chooseFor({ system }, informant.person ? informant : whoOf(answers), 'the informant')
+      const chosen = chooseFor({ system }, informant.person ? informant : whoOf(answers), 'the informant', ctx.character)
       const name = chosen.person?.name ?? (informant.name?.trim().slice(0, 60) || '')
       if (!name) out.fatal = 'no face is left for the informant'
       else {
@@ -289,7 +292,7 @@ export function applyAnswers(system: string, answers: DraftedAnswers, ctx: Answe
   const personKeys = system === 'hvt' ? ['hvtName', 'hvtFace', 'hvtSpeaker'] : system === 'brightlight' ? ['pilotName', 'pilotFace', 'pilotSpeaker'] : undefined
   if (personKeys) {
     const [nameKey, faceKey, speakerKey] = personKeys as [string, string, string]
-    const chosen = chooseFor({ system }, whoOf(answers), system === 'hvt' ? 'the HVT' : 'the airman')
+    const chosen = chooseFor({ system }, whoOf(answers), system === 'hvt' ? 'the HVT' : 'the airman', system === 'hvt' ? ctx.character : undefined)
     if (chosen.person && has(system, nameKey)) out.overrides[nameKey] = chosen.person.name
     if (chosen.face && has(system, faceKey)) out.overrides[faceKey] = chosen.face.face
     if (chosen.speaker && has(system, speakerKey)) out.overrides[speakerKey] = chosen.speaker

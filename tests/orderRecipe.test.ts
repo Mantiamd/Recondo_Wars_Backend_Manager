@@ -58,7 +58,7 @@ describe('the order and the lead’s target', () => {
     const request = writeOpordRequest(input(m, [lead({})]))
     const tasks = tasksOf(request.user)
     expect(tasks).toEqual([
-      { task: 'Kill every man of the party', about: 'An enemy party moving on foot along a trail', neverPromise: expect.stringMatching(/Never say a named man/), name: 'The tax party on the dike trail', grid: '0408' }
+      { task: 'Kill every man of the party', about: 'An enemy party moving on foot along a trail', neverPromise: expect.stringMatching(/Never say an HVT/), name: 'The tax party on the dike trail', grid: '0408' }
     ])
     // Never the planner's name for it, its grid or what builds it.
     expect(request.user).not.toContain('paymaster')
@@ -74,8 +74,8 @@ describe('the order and the lead’s target', () => {
       const m = mission((m) => [placed(m, 'hvt', 'The district chief', '0452 0848', { leadTarget: 7, people: [{ face: 'x', name: 'Nguyen Van Ba', role: 'district chief', as: 'hvt' }] })])
       return tasksOf(writeOpordRequest(input(m, [lead({ missionType: 'raid', targetKind: kind })])).user)[0]!
     }
-    expect(hvt('namedManEither')).toMatchObject({ task: 'Capture or kill the named man', what: 'HVT', name: 'The district chief', grid: '0408', who: [{ name: 'Nguyen Van Ba', role: 'district chief' }] })
-    expect(hvt('namedManAlive')).toMatchObject({ task: 'Capture the named man and bring him back alive' })
+    expect(hvt('namedManEither')).toMatchObject({ task: 'Capture or kill the HVT', what: 'HVT', name: 'The district chief', grid: '0408', who: [{ name: 'Nguyen Van Ba', role: 'district chief' }] })
+    expect(hvt('namedManAlive')).toMatchObject({ task: 'Capture the HVT and bring him back alive' })
   })
 
   it('names a source meet’s informant with his photo, but never an informant beside the team’s task', () => {
@@ -119,7 +119,7 @@ describe('the order and the lead’s target', () => {
     leaks(writeOpordRequest({ ...input({ ...mission((m) => [party(m, { leadTarget: OWN_TARGET })]), missionType: 'raid', targetKind: 'site' }, []), standAlone: true }))
     // A task with a stale mark keeps its own words, not the recipe's.
     const hvt = mission((m) => [placed(m, 'hvt', 'The chief', '0452 0848', { leadTarget: 7 })])
-    expect(tasksOf(writeOpordRequest(input(hvt, [lead({ missionType: 'raid', targetKind: 'namedManEither', status: 'cancelled' })])).user)[0]).toMatchObject({ task: expect.not.stringMatching(/named man/) })
+    expect(tasksOf(writeOpordRequest(input(hvt, [lead({ missionType: 'raid', targetKind: 'namedManEither', status: 'cancelled' })])).user)[0]).toMatchObject({ task: expect.not.stringMatching(/the HVT/) })
   })
 
   // In the real flow a follow-on whose target is no player task is still withdrawn at issue until step 5's judges, since

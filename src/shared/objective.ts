@@ -20,7 +20,7 @@ export const MAX_YIELDS = 5
 const WORDS_MAX = 500
 const NAME_MAX = 200
 
-// The mission type and target kind of the mission that finishes the objective: a raid on a named man, a cache search.
+// The mission type and target kind of the mission that finishes the objective: a raid on an HVT, a cache search.
 export interface ObjectiveFinish {
   missionType: string
   targetKind: string
@@ -55,7 +55,7 @@ const same = (a: unknown, b: string) => typeof a === 'string' && a.trim().toLowe
 
 // The ways a campaign of this profile may be finished, from its guidance (`chain.finish`): only a type the profile
 // has, with that kind in its recipe and a kind that can be an objective. With assets, only those the enemy can be given
-// now (a raid on a named man needs the HVT).
+// now (a raid on an HVT needs the HVT system).
 export function finishesFor(guidance: BriefingGuidance, assets?: readonly { unusedSystems: string[] }[]): ObjectiveFinish[] {
   return (guidance.chain?.finish ?? []).filter((f) => {
     const type = guidance.missionTypes.find((t) => t.id === f.missionType)
@@ -66,7 +66,7 @@ export function finishesFor(guidance: BriefingGuidance, assets?: readonly { unus
 
 export const finishId = (f: ObjectiveFinish): string => `${f.missionType}/${f.targetKind}`
 
-// "Raid: a named man at a place, to be brought back alive".
+// "Raid: a High Value Target (HVT) at a place, to be brought back alive".
 export function finishLabel(f: ObjectiveFinish, guidance: BriefingGuidance): string {
   const type = guidance.missionTypes.find((t) => t.id === f.missionType)?.label ?? f.missionType
   const kind = targetKind(f.targetKind)?.forPlayers ?? f.targetKind

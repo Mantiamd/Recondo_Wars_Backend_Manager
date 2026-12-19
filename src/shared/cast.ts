@@ -33,6 +33,9 @@ export interface CastPerson {
   // What he is in this campaign, in the game master's words: "Captain, USAF, F-4 back-seater".
   role: string
   as: CastAs
+  // The world character he is (an entity of kind character), when the mission's man is one the campaign has named:
+  // he keeps that character's name and, once given one, this face for the whole campaign.
+  entity?: number
 }
 
 // held: a prisoner still held. missing: a downed airman not brought out. atLarge: an HVT neither taken nor killed.
@@ -186,10 +189,23 @@ export function shortRole(text: string): string {
   return (word > 0 ? head.slice(0, word) : role.slice(0, ROLE_MAX)).trim()
 }
 
+// A world character a mission's man stands for: his entity id and the name the campaign gave him.
+export interface Character {
+  id: number
+  name: string
+}
+
+// "Tu Lanh, District Finance Cadre": the name is before the first comma, his role after it.
+export const characterName = (name: string): string => name.split(',')[0]!.trim().slice(0, 60)
+export const characterRole = (name: string): string => shortRole(name.split(',').slice(1).join(',').trim())
+
 // Who fills a slot: the planner's person when he may be (a free face of the right sets, or one of the cast who may
 // come back as this), otherwise a free face picked by the app, one of the preferred age when there is one. `taken`
 // holds the faces already in this mission; the chosen one is added to it.
-export function choosePerson(slot: Slot, asked: { person?: string | null; role?: string | null }, cast: Map<string, CastEntry>, taken: Set<string>, random: () => number): Chosen {
+export function choosePerson(slot: Slot, asked: { person?: string | null; role?: string | null }, cast: Map<string, CastEntry>, taken: Set<string>, random: () => number, named?: Character): Chosen {
+  // A face of the cast that is a character is that character whoever asks for it: his name comes with it.
+  const returning = asked.person ? cast.get(asked.person.trim()) : undefined
+  const character = named ?? (returning?.entity !== undefined ? { id: returning.entity, name: returning.name } : undefined)
   const use = USES[slot.system]
   if (!use) return { speaker: '' }
   const allowed = facesFor(slot)
@@ -198,9 +214,25 @@ export function choosePerson(slot: Slot, asked: { person?: string | null; role?:
   let problem: string | undefined
   const take = (face: Face, roleOf: string): Chosen => {
     taken.add(face.face)
-    return { face, person: { face: face.face, name: face.name, role: roleOf, as: use.as }, speaker: voiceOf(face), ...(problem ? { problem } : {}) }
+    const named = character ? { name: characterName(character.name), entity: character.id } : { name: face.name }
+    return { face, person: { face: face.face, ...named, role: roleOf || (character ? characterRole(character.name) : ''), as: use.as }, speaker: voiceOf(face), ...(problem ? { problem } : {}) }
   }
-  if (wanted) {
+  // A character the campaign has named keeps his own name and, once he has one, his own face. The first time he is
+  // needed he is given a free face: the planner's when it may be his, or one the app picks. The cast's other men are
+  // never his.
+  if (character) {
+    const his = [...cast.values()].find((c) => c.entity === character.id)
+    const face = his ? faceOf(his.face) : undefined
+    if (face) {
+      if (taken.has(face.face)) return { speaker: '', problem: `${characterName(character.name)} is already in this mission` }
+      if (his!.busy) problem = `${characterName(character.name)} is in another mission that is not over`
+      return take(face, role || his!.role)
+    }
+    const asFace = wanted ? faceOf(wanted) : undefined
+    if (asFace && allowed.includes(asFace) && !cast.has(asFace.face) && !taken.has(asFace.face)) return take(asFace, role)
+    if (wanted) problem = `'${wanted}' cannot be ${characterName(character.name)}'s face`
+  }
+  if (wanted && !character) {
     const face = faceOf(wanted)
     const known = cast.get(wanted)
     if (!face) problem = `'${wanted}' is not one of the people`
@@ -216,7 +248,7 @@ export function choosePerson(slot: Slot, asked: { person?: string | null; role?:
   const ofAge = min !== undefined && max !== undefined ? free.filter((f) => f.age >= min && f.age <= max) : []
   const pool = ofAge.length > 0 ? ofAge : free
   const face = pool[Math.floor(random() * pool.length) % pool.length]!
-  if (problem) problem = `${problem}, so ${face.name} is used`
+  if (problem) problem = character ? `${problem}, so the app chose his face` : `${problem}, so ${face.name} is used`
   return take(face, role)
 }
 

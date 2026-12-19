@@ -505,7 +505,7 @@ describe('the living world, run by the AI service', () => {
       JSON.stringify({
         reports: [],
         items: [
-          lead('raid', 'Hamlet chief', '04000400', 'A named man, taken alive'),
+          lead('raid', 'Hamlet chief', '04000400', 'An HVT, taken alive'),
           lead('raid', 'Ferry', '04000400', 'boats'),
           // Recorded before kinds were asked for: a type with one kind takes it, one with several its first.
           lead('ambush', 'Trail party', '04000400'),
