@@ -271,7 +271,7 @@
     "withinKm": 3
   },
   "rules": {
-    "maxActive": 5,
+    "maxActive": 2,
     "leadLifetimeCycles": 2,
     "minOnOffer": 2
   },

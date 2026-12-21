@@ -60,7 +60,7 @@ describe('the chain’s stages, as data', () => {
     for (const type of chain.outside) expect(guidance.missionTypes.some((t) => t.id === type), type).toBe(true)
     expect(chain.maxActive).toBe(profile === 'seal' ? 2 : 1)
     // The guidance's own limit is left as it was: a campaign with no chain runs as before.
-    expect(guidance.rules.maxActive).toBe(profile === 'seal' ? 5 : 1)
+    expect(guidance.rules.maxActive).toBe(profile === 'seal' ? 2 : 1)
   })
 })
 

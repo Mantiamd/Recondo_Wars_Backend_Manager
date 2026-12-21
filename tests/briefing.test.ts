@@ -142,8 +142,9 @@ describe('leads and taskings', () => {
   it('caps SEAL leads at the guidance limit, not counting stale ones', () => {
     const c = campaign('seal', 0)
     const lead = asItem((prepareMission(mission({ missionType: 'raid' }), c, [], 0) as { value: Omit<MissionItem, 'id'> }).value)
-    const five = Array.from({ length: 5 }, (_, i) => ({ ...lead, id: i + 1 }))
-    expect(issueBlocked(c, five, undefined, 0)).toMatch(/5 active leads/)
+    // Two at most (the user, 20 December 2026).
+    const five = Array.from({ length: 2 }, (_, i) => ({ ...lead, id: i + 1 }))
+    expect(issueBlocked(c, five, undefined, 0)).toMatch(/2 active leads/)
     expect(issueBlocked(campaign('seal', 3), five, undefined, 3)).toBeUndefined()
     // A passed lead frees its slot, but a pushed-back SOG tasking still waits on the Ops Officer.
     expect(issueBlocked(c, five.map((l, i) => (i === 0 ? { ...l, status: 'declined' as const } : l)), undefined, 0)).toBeUndefined()
@@ -205,13 +206,14 @@ describe('briefing storage and API', () => {
   })
 
   it('keeps the target kind a lead is about, by id or label, and refuses one not of its type', async () => {
-    const byId = await api.addMissionItem(id, { ...mission({ missionType: 'raid', map: 'rtbf_tien_giang' }), targetKind: 'namedManAlive' })
+    // Each for a team of its own, so SEAL's limit of two per team never stands in the way.
+    const byId = await api.addMissionItem(id, { ...mission({ missionType: 'raid', map: 'rtbf_tien_giang' }), team: 1, targetKind: 'namedManAlive' })
     expect(byId.ok && byId.briefing.missions[0]!.targetKind).toBe('namedManAlive')
-    const byLabel = await api.addMissionItem(id, { ...mission({ missionType: 'raid', target: 'Hut', map: 'rtbf_tien_giang' }), targetKind: 'a target to destroy' })
+    const byLabel = await api.addMissionItem(id, { ...mission({ missionType: 'raid', target: 'Hut', map: 'rtbf_tien_giang' }), team: 2, targetKind: 'a target to destroy' })
     expect(byLabel.ok && byLabel.briefing.missions.find((m) => m.target === 'Hut')!.targetKind).toBe('site')
-    expect(await api.addMissionItem(id, { ...mission({ missionType: 'raid', map: 'rtbf_tien_giang' }), targetKind: 'boats' })).toMatchObject({ ok: false, message: 'Choose a target kind of that type of mission.' })
+    expect(await api.addMissionItem(id, { ...mission({ missionType: 'raid', map: 'rtbf_tien_giang' }), team: 3, targetKind: 'boats' })).toMatchObject({ ok: false, message: 'Choose a target kind of that type of mission.' })
     // None given: none kept (a lead from before kinds, or typed by hand with none).
-    const none = await api.addMissionItem(id, mission({ missionType: 'raid', target: 'Plain', map: 'rtbf_tien_giang' }))
+    const none = await api.addMissionItem(id, { ...mission({ missionType: 'raid', target: 'Plain', map: 'rtbf_tien_giang' }), team: 4 })
     expect(none.ok && none.briefing.missions.find((m) => m.target === 'Plain')!.targetKind).toBeUndefined()
   })
 

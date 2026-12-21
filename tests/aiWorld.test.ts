@@ -522,13 +522,14 @@ describe('the living world, run by the AI service', () => {
       ['New lead: Hamlet chief', ''],
       ['New lead: Ferry', expect.stringContaining('A Raid lead can be about only: ')],
       ['New lead: Trail party', ''],
-      ['New lead: Bunker', ''],
+      // SEAL holds two at most: the third that fits has no room.
+      ['New lead: Bunker', 'There is room for only 2 more leads.'],
       ['New lead: Sampans', 'Boats on a waterway needs water near its grid that boats can reach from the map\'s edge, and none is within 1000 m.'],
       ['New lead: Somewhere', 'A party on the move needs a grid.']
     ])
     service.approveAll(seal, at(2))
     const kinds = Object.fromEntries(new BriefingStore(campaigns).get(seal).missions.map((m) => [m.target, m.targetKind]))
-    expect(kinds).toEqual({ 'Hamlet chief': 'namedManAlive', 'Trail party': 'party', Bunker: 'site' })
+    expect(kinds).toEqual({ 'Hamlet chief': 'namedManAlive', 'Trail party': 'party' })
 
     // A kind the enemy cannot be given now (no HVT fielded) is refused as itself, never taken for the raid's other kind.
     calls.length = 0
@@ -573,9 +574,8 @@ describe('the living world, run by the AI service', () => {
     service.approveAll(seal, at(2))
     const briefing = new BriefingStore(campaigns)
     const hamlet = briefing.get(seal).missions.find((m) => m.target === 'Hamlet')!
-    // Fill the NILO's room to the limit, so only a replacement could get in.
-    for (const t of ['A', 'B', 'C']) briefing.addMission(seal, { kind: 'leads', cycle: 0, missionType: 'raid', target: t, summary: 's', map: 'rtbf_tien_giang', grid: '09000900', expiresCycle: 5, status: 'open', createdAt: '', updatedAt: '' })
-    expect(briefing.get(seal).missions.filter((m) => m.status === 'open')).toHaveLength(5)
+    // The NILO's room is full at two, so only a replacement could get in.
+    expect(briefing.get(seal).missions.filter((m) => m.status === 'open')).toHaveLength(2)
 
     answers.findOpportunities = (call) => {
       expect(call.request.user).toContain(`"id": ${hamlet.id}`)
@@ -587,7 +587,7 @@ describe('the living world, run by the AI service', () => {
       ['Intel report: Fresh sighting', ''],
       [`New lead: Hamlet, sharper (replaces #${hamlet.id})`, ''],
       // An id that is no open lead of the team's is ignored: this one needs room, and there is none.
-      ['New lead: Elsewhere', 'The NILO already has 5 active leads (the guidance allows 5).']
+      ['New lead: Elsewhere', 'The NILO already has 2 active leads (the guidance allows 2).']
     ])
     service.approveAll(seal, at(4))
     const after = briefing.get(seal).missions
