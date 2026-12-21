@@ -1509,10 +1509,14 @@ export class MissionService {
     // The after action line: a target that is a player task gets its judged outcome where the judge is more than the
     // task itself; any other a line of its own, by the lead's words at the lead's square, never the planner's name.
     const words = { outcome: outcome.complete ? ('done' as const) : ('notDone' as const), outcomeText: outcome.complete ? 'Done' : 'Not done' }
+    const leadWords = item ? blurGrids(item.target) : (targetKind(recipe.kind)?.forPlayers ?? recipe.kind)
     if (target && isPlayerTask(target)) {
-      if (!recipe.judges.every((j) => j === 'task')) judged.push({ task: recipe.task, name: target.label, grid: target.hunted ? '' : gridOf(target.grid), ...words, replaces: { name: target.label, grid: target.hunted ? '' : gridOf(target.grid) } })
+      // Always a line, so the task is named by the lead's words: the planner's name for it may say what the team was
+      // never told (an air strike site named for what was struck).
+      const grid = target.hunted ? '' : gridOf(target.grid)
+      judged.push({ task: recipe.task, name: leadWords, grid, ...words, keepOutcome: recipe.judges.every((j) => j === 'task'), replaces: { name: target.label, grid } })
     } else if (recipe.task) {
-      judged.push({ task: recipe.task, name: item ? blurGrids(item.target) : (targetKind(recipe.kind)?.forPlayers ?? recipe.kind), grid: item ? itemGrid(item, getGuidance(campaign.profileId)) : '', ...words })
+      judged.push({ task: recipe.task, name: leadWords, grid: item ? itemGrid(item, getGuidance(campaign.profileId)) : '', ...words })
     }
     return outcome
   }

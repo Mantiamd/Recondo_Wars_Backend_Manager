@@ -351,6 +351,8 @@ export interface JudgedLine {
   outcome: 'done' | 'notDone'
   outcomeText: string
   replaces?: { name: string; grid: string }
+  // The replaced task keeps its own outcome (a recipe judged by the task alone): only its name becomes the lead's.
+  keepOutcome?: boolean
 }
 
 // Whether a day's result shows a group wiped out: every man killed (`kia` reaching `groupSize`), or status `wiped`.

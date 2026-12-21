@@ -123,6 +123,17 @@ describe('the judges', () => {
     expect(report.tasks[0]!.outcome).toBe('done')
     expect(withJudged(report, undefined)).toBe(report)
   })
+
+  it('names a marked player task by the lead’s words, keeping its own outcome when the task alone judges it', () => {
+    // E2E 21 Dec: the planner named a BDA's photograph "Air strike site at the landing dumps", and the after action
+    // report gave the players what was struck.
+    const report = { tasks: [{ task: 'Find and photograph the target', name: 'Air strike site at the landing dumps', grid: '16060668', outcome: 'done', outcomeText: 'Done', details: [] }] }
+    const out = withJudged(report, [
+      { task: 'Photograph the site', name: 'The site of the air strike in 1606', grid: '16060668', outcome: 'notDone', outcomeText: 'Not done', keepOutcome: true, replaces: { name: 'Air strike site at the landing dumps', grid: '16060668' } }
+    ])
+    expect(out.tasks).toEqual([{ task: 'Find and photograph the target', name: 'The site of the air strike in 1606', grid: '16060668', outcome: 'done', outcomeText: 'Done', details: [] }])
+    expect(JSON.stringify(out)).not.toContain('dumps')
+  })
 })
 
 describe('the judges at close', { timeout: 30_000 }, () => {
@@ -233,7 +244,8 @@ describe('the judges at close', { timeout: 30_000 }, () => {
     expect(store.get(id).missions.find((m) => m.id === raid.id)!.status).toBe('complete')
     const lines = missions.view(id)!.afterAction!.report.tasks
     expect(lines).toHaveLength(1)
-    expect(lines[0]).toMatchObject({ name: 'Chief Tran', outcome: 'done' })
+    // Named by the lead's words, as the order names it, never the planner's name.
+    expect(lines[0]).toMatchObject({ name: 'The district chief', outcome: 'done' })
   })
 
   // Step 6's new types, judged by their task as RW_2 completes it: a POW site is rescued once no prisoner is left held

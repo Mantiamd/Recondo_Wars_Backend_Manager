@@ -124,7 +124,7 @@ export function withJudged<R extends { tasks: { task: string; name: string; grid
   const tasks = report.tasks.map((t) => ({ ...t }))
   for (const line of lines) {
     const own = line.replaces ? tasks.find((t) => t.name === line.replaces!.name && t.grid === line.replaces!.grid) : undefined
-    if (own) Object.assign(own, { outcome: line.outcome, outcomeText: line.outcomeText })
+    if (own) Object.assign(own, line.keepOutcome ? { name: line.name } : { name: line.name, outcome: line.outcome, outcomeText: line.outcomeText })
     else tasks.push({ task: line.task, name: line.name, grid: line.grid, outcome: line.outcome, outcomeText: line.outcomeText, details: [] })
   }
   return { ...report, tasks }
