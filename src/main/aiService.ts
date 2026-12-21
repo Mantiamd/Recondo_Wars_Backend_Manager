@@ -530,12 +530,12 @@ export class AiService {
     // While the chain runs its limit is the whole campaign's: every team's leads count (the user, 18 December 2026).
     const mine = have.missions.filter((m) => isLiveItem(m, leadCycle) && (chain !== undefined || forTeam(m, team)))
     const mapName = this.missions.view(campaignId)!.mission.map
-    // The limit is the team's, over every map; but a team whose leads all lie on other maps has room for one on the map
-    // of its next mission, since none of the others can be its next mission. While the campaign chain runs, the chain's
-    // limit holds and there is no such room: the next step is wherever the chain points.
-    const room = chain ? Math.max(0, chain.limit - mine.length) : Math.max(0, guidance.rules.maxActive - mine.length, mine.some((m) => onMap(m, mapName)) ? 0 : 1)
-    if (chain && room === 0 && !mine.some((m) => onMap(m, mapName))) {
-      return fail(`The campaign already has its ${chain.limit === 1 ? briefer.item : `${chain.limit} ${briefer.itemPlural}`}, on another map. Choose that map for the next mission in the S-3 Shop.`)
+    // The limit is the team's over every map (the chain's, the whole campaign's), with no extra room for a team whose
+    // leads all lie on other maps (the user, 20 December 2026): its next mission goes to the map they are on.
+    const limit = chain ? chain.limit : guidance.rules.maxActive
+    const room = Math.max(0, limit - mine.length)
+    if (room === 0 && !mine.some((m) => onMap(m, mapName))) {
+      return fail(`The ${chain ? 'campaign' : 'team'} already has its ${limit === 1 ? briefer.item : `${limit} ${briefer.itemPlural}`}, on another map. Choose that map for the next mission in the S-3 Shop.`)
     }
     const tasked = have.missions.filter((m) => isLiveItem(m, leadCycle) && m.team !== undefined && m.team !== team)
     const out = this.missions.otherTeams(campaignId)

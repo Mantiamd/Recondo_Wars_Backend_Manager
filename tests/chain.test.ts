@@ -507,6 +507,20 @@ describe('the chain in the staff’s job', () => {
     expect(end!.problem).toMatch(/end the campaign objective/)
   })
 
+  it('gives no extra room without the chain when the team’s leads lie on another map', async () => {
+    const two = campaigns.create({ name: 'Two maps', profileId: 'seal', aggressorId: 'vc', maps: [MAP, 'rtbf_u_minh_forest'] }).id
+    const briefing = new BriefingStore(campaigns)
+    const at = new Date(Date.now() + 1000).toISOString()
+    for (const n of [1, 2]) briefing.addMission(two, { kind: 'leads', cycle: 1, missionType: 'source-meet', targetKind: 'informant', target: `Source ${n}`, map: 'rtbf_u_minh_forest', grid: '0500 0600', summary: 'x', status: 'open', createdAt: at, updatedAt: at })
+    // The team holds its two (the guidance's limit), both on the other map: none more is asked of the model.
+    expect(await service.findOpportunities(two)).toMatchObject({ ok: false, message: expect.stringContaining('The team already has its 2 leads, on another map') })
+    expect(calls).toHaveLength(0)
+    // One here and one there: nothing more is wanted, so the staff are not asked.
+    briefing.updateMission(two, briefing.get(two).missions[0]!.id, { status: 'cancelled', updatedAt: at })
+    briefing.addMission(two, { kind: 'leads', cycle: 1, missionType: 'source-meet', targetKind: 'informant', target: 'Source here', map: MAP, grid: '0500 0600', summary: 'x', status: 'open', createdAt: at, updatedAt: at })
+    expect(missions.view(two)!.choice).toMatchObject({ live: 1, wanted: 0 })
+  })
+
   it('never plans to no lead when the team’s leads lie on another map', async () => {
     const two = campaigns.create({ name: 'Two maps', profileId: 'seal', aggressorId: 'vc', maps: [MAP, 'rtbf_u_minh_forest'] }).id
     worldStore.apply(two, { op: 'create', table: 'entity', values: { name: 'Tu Lanh', kind: 'character', side: 'opfor', theater: 1, map: MAP, grid: '0300 0400', status: 'active' } }, { actor: 'human' })

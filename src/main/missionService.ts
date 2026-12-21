@@ -1099,14 +1099,15 @@ export class MissionService {
     const selected = here.some((m) => m.status === 'accepted')
     const asked = live > 0 && this.setting(db, LEADS_ASKED) === leadsAskedFor(mission, team)
     const wanted = selected || asked ? 0 : Math.max(0, (getGuidance(campaign.profileId).rules.minOnOffer ?? 1) - live)
-    // While the campaign chain runs, no more are wanted than the chain's limit leaves room for, over every map: the
-    // staff could offer none, so asking would only be billed. With none live here the staff are still asked, and
-    // findOpportunities stops without asking the model and says the leads lie on another map, so nothing is planned
-    // to no lead.
+    // No more are wanted than the limit leaves room for, over every map: the staff could offer none, so asking would
+    // only be billed. With none live here the staff are still asked, and findOpportunities stops without asking the
+    // model and says the leads lie on another map, so nothing is planned to no lead.
     const chain = this.chainOf(db, campaign)
-    // The chain's limit is the whole campaign's, every team's leads together (the user, 18 December 2026).
-    const mine = items.filter((m) => isLiveItem(m, firstCycleOf(mission))).length
-    return { choice: { live, selected, wanted: chain && live > 0 ? Math.min(wanted, Math.max(0, chain.limit - mine)) : wanted } }
+    // The chain's limit is the whole campaign's, every team's leads together (the user, 18 December 2026); without the
+    // chain the guidance's is the team's.
+    const limit = chain ? chain.limit : getGuidance(campaign.profileId).rules.maxActive
+    const mine = items.filter((m) => isLiveItem(m, firstCycleOf(mission)) && (chain !== undefined || team === undefined || m.team === undefined || m.team === team)).length
+    return { choice: { live, selected, wanted: live > 0 ? Math.min(wanted, Math.max(0, limit - mine)) : wanted } }
   }
 
   // The briefing officer has been asked for leads for the working team's mission in hand (see choiceOf).
