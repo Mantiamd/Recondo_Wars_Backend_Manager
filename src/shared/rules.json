@@ -230,6 +230,12 @@
       "text": "Use a Foot Patrol only where there are roads, trails or paths, and never on a road a Convoy in the same mission uses."
     },
     {
+      "id": "aircraft-noticed",
+      "scope": "overall",
+      "role": "gameMaster",
+      "text": "When you judge what the enemy noticed, a player aircraft (any helicopter or plane: insertion, extraction, resupply, gunship or observation) that flies over, circles, hovers or lands within 500 metres of an enemy position at night, or within 800 metres by day, is noticed by the enemy there: record it as an enemy belief saying what they saw or heard, roughly where and when. An aircraft that stayed farther away than that is not noticed from the aircraft alone. An enemy position is any enemy person, sentry, unit, site or camp, in the world or placed in the mission. Night is from evening twilight to morning twilight. Measure from the grids in the results and the team's debrief; where nothing places the aircraft, do not assume it came close."
+    },
+    {
       "id": "convoy-edge-to-edge",
       "scope": "overall",
       "role": "gameMaster",
