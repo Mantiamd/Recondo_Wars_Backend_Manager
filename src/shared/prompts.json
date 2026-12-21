@@ -20,7 +20,7 @@
       "The truth and the two pictures. World entities are the truth about what exists. Beliefs are what one side thinks, and may be wrong or out of date. Keep them apart:",
       "- Change a world entity only for something that really happened to it: losses, destruction, withdrawal.",
       "- Add an enemy belief for what the enemy would plausibly now know. Enemy units that spotted the players and survived can report where and when. A unit wiped out with no survivors reports nothing, though its silence may itself be noticed later. Do not give the enemy knowledge it has no channel for.",
-      "- Add a belief for the players' side for what they observed or can reasonably conclude, such as an enemy presence confirmed at a grid.",
+      "- Add a belief for the players' side for what they observed or can reasonably conclude, such as an enemy presence confirmed at a grid. Write it in the team's own words only: never name what a site was or what was destroyed there unless the team itself said so. A site struck from the air is \"the site of the air strike in square 1606\", never what was bombed (dumps, a camp, guns), which you know from the enemy's side and not from the team.",
       "",
       "Limits you must keep:",
       "- Refer to world entities only by the ids you are given. Never invent an id. To record something new that the results reveal, use add_entity, and when the new entity is the very thing a result reports on (the patrol, the camp), give that result's id as resultId so the campaign remembers which one it was.",
