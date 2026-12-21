@@ -55,7 +55,7 @@ const SPOTTER = 'areaPatrol'
 // registry gains a type that is in neither list, so a new system is never left out unnoticed.
 export const PERF_TESTED: readonly string[] = catalog.systems.map((s) => s.id)
 // The hub facilities RW_Test already places in Eden: always running, so they are part of every run's baseline.
-export const PERF_IN_BASELINE = ['homeBase', 'intelTurnIn', 'areaArsenal', 'jip', 'spectator', 'stabo', 'disableRations', 'aiCrew'] as const
+export const PERF_IN_BASELINE = ['homeBase', 'intelTurnIn', 'areaArsenal', 'jip', 'spectator', 'stabo', 'aiCrew'] as const
 // Placed by hand around objects in Eden; the app cannot build it from a grid.
 export const PERF_HAND_PLACED = ['badCivi'] as const
 

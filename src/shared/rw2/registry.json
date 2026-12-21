@@ -4631,61 +4631,6 @@
       ]
     },
     {
-      "id": "disableRations",
-      "kind": "instruction",
-      "label": "Disable ACE Rations",
-      "category": "Core",
-      "module": "RW_Core_DisableRations",
-      "description": "Players inside the area do not get hungry or thirsty. This is in addition to the Player Options class exemption, which applies everywhere. Areas can also be created from rw_import.txt with disableRations instructions.",
-      "importNotes": "Import instruction handler for type \"disableRations\". Requires \"id\" and an 8-digit \"grid\". Every other setting is optional and falls back to its default.",
-      "fields": [
-        "grid",
-        "id"
-      ],
-      "settings": [
-        {
-          "key": "debug",
-          "eden": "Debug",
-          "type": "bool",
-          "default": false,
-          "label": "Debug",
-          "help": "Log the setup to the server RPT and draw the area on the debug map. Admins show the markers with the rwdebug chat command or the ACE menu."
-        },
-        {
-          "key": "width",
-          "eden": "Width",
-          "type": "number",
-          "default": 100,
-          "label": "Width",
-          "help": "Meters across the module. The area is centred on the module and turns with it."
-        },
-        {
-          "key": "length",
-          "eden": "Length",
-          "type": "number",
-          "default": 100,
-          "label": "Length",
-          "help": "Meters along the direction the module faces."
-        },
-        {
-          "key": "height",
-          "eden": "Height",
-          "type": "number",
-          "default": 25,
-          "label": "Height",
-          "help": "Meters above the module. Players below the module are outside it."
-        },
-        {
-          "key": "direction",
-          "eden": "Direction",
-          "type": "number",
-          "default": 0,
-          "label": "",
-          "help": ""
-        }
-      ]
-    },
-    {
       "id": "footPatrol",
       "kind": "instruction",
       "label": "Foot Patrol",
@@ -5641,8 +5586,8 @@
       "label": "Home Base",
       "category": "Core",
       "module": "RW_Core_HomeBase",
-      "description": "A base centred on this module. A handcuffed HVT or prisoner inside the turn-in radius is extracted. A radio call inside the exclusion radius still drains the battery and does not send a patrol or hunters, and nobody leaves footprints there for trackers. RW systems pick no spawn spots of their own inside the exclusion radius: no civilians, traps, animals or reinforcements appear there. An objective, camp, patrol area or similar instruction placed inside it is moved just outside with a warning. Routes go round it and RW units found inside are sent back out except Mounted QRF and Reinforcements and prisoners. Sync an object so players can turn intel in there with ACE. Bases can also be created from rw_import.txt with homeBase instructions, which name that object with referenceObject.",
-      "importNotes": "Import instruction handler for type \"homeBase\". Requires \"id\" and an 8-digit \"grid\". Every other setting is optional and falls back to its default. referenceObject names the Eden object used as the intel turn-in.",
+      "description": "A base centred on this module. A handcuffed HVT or prisoner inside the turn-in radius is extracted. A radio call inside the exclusion radius still drains the battery and does not send a patrol or hunters, and nobody leaves footprints there for trackers. RW systems pick no spawn spots of their own inside the exclusion radius: no civilians, traps, animals or reinforcements appear there. An objective, camp, patrol area or similar instruction placed inside it is moved just outside with a warning. Routes go round it and RW units found inside are sent back out except Mounted QRF and Reinforcements and prisoners. With Disable rations on (the default) players inside the exclusion radius do not get hungry or thirsty. Sync an object so players can turn intel in there with ACE. Bases can also be created from rw_import.txt with homeBase instructions, which name that object with referenceObject.",
+      "importNotes": "Import instruction handler for type \"homeBase\". Requires \"id\" and an 8-digit \"grid\". Every other setting is optional and falls back to its default. referenceObject names the Eden object used as the intel turn-in. disableRations (default true) pauses ACE hunger and thirst inside the exclusion cylinder.",
       "fields": [
         "grid",
         "id"
@@ -5679,6 +5624,14 @@
           "default": 50,
           "label": "Height",
           "help": "Meters above the module. Units below the module are outside both cylinders."
+        },
+        {
+          "key": "disableRations",
+          "eden": "DisableRations",
+          "type": "bool",
+          "default": true,
+          "label": "Disable rations",
+          "help": "On: players inside the exclusion radius do not get hungry or thirsty. Their food and water stay where they are and are not refilled. Outside the base rations work as normal. The Player Options class exemption still applies everywhere."
         },
         {
           "key": "referenceObject",

@@ -224,7 +224,6 @@
     "covertDisguise": { "manualOnly": true },
     "aiCrew": { "manualOnly": true },
     "areaArsenal": { "manualOnly": true },
-    "disableRations": { "manualOnly": true },
     "homeBase": { "manualOnly": true },
     "jip": { "manualOnly": true },
     "spectator": { "manualOnly": true },
