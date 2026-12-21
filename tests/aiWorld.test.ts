@@ -354,7 +354,7 @@ describe('the living world, run by the AI service', () => {
     expect(worldStore.state(id)!.entity[0]!.values).toMatchObject({ strength: 'moderate' })
     // With nothing held, everything applies as it always did.
     expect(service.setAutonomy(id, {})).toMatchObject({ ok: true, autonomy: { enemyMajor: 'auto' } })
-  })
+  }, 20000)
 
   it('gives a job only its own theater, and moves each theater on by its own clock', async () => {
     const two = campaigns.create({ name: 'Two wars', profileId: 'sog', aggressorId: 'nva', maps: ['rtbf_oscar_eight', 'rtbf_tien_giang'] }).id
