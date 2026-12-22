@@ -228,8 +228,9 @@
     "maxMove": 500
   },
   "stashByTrail": {
-    "about": "A Logistics Route stop beside a carry leg: RW_2 sends the porters along the trail, track or hidden path nearest each of the leg's points within the route's snapRadius (fn_lrPlan), and straight where a point has none. A stop with none that near is moved to the nearest point within maxMove, in rings step metres apart, that has one with margin metres to spare; a stash beside a boat leg only to a point that still has its water near enough (stashOnWater). One with no such point stays and is listed.",
+    "about": "A Logistics Route stop beside a carry leg: RW_2 sends the porters along the trail, track or hidden path nearest each of the leg's points within the route's snapRadius (fn_lrPlan), and straight where a point has none. A stop with none that near is moved to the nearest point within maxMove, in rings step metres apart, that has one with movedMargin metres to spare (a point the first ring that passes only just passes, so it is given room against what the index leaves out: E2E 22 December 2026, a stash moved to 191 m of a trail had no trail in RW_2), or failing that margin; a stash beside a boat leg only to a point that still has its water near enough (stashOnWater). One with no such point stays and is listed.",
     "margin": 10,
+    "movedMargin": 60,
     "step": 25,
     "maxMove": 500
   },

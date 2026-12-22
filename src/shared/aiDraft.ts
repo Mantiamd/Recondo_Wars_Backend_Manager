@@ -454,7 +454,7 @@ const CARRY_TRAILS = ['TRAIL', 'TRACK', 'HIDE'] as const
 // with no such point within maxMove is left where it is and listed: the porters walk straight from it, which RW_2 only
 // warns of.
 export function stopsByTrails(stages: DraftedStage[], settings: Record<string, unknown>, nearRoad: NearRoadLookup, nearWater?: NearWaterLookup, joins?: RoadsJoinLookup): { stages: DraftedStage[]; notes: string[] } | undefined {
-  const { margin, step, maxMove } = catalog.stashByTrail
+  const { margin, movedMargin, step, maxMove } = catalog.stashByTrail
   const setting = (key: string, fallback: number) => {
     const set = settings[key]
     if (typeof set === 'number' && set >= 0) return set
@@ -465,7 +465,7 @@ export function stopsByTrails(stages: DraftedStage[], settings: Record<string, u
   const water = catalog.stashOnWater.margin
   const out = stages.map((s) => ({ ...s, waypoints: s.waypoints ? [...s.waypoints] : s.waypoints }))
   const notes: string[] = []
-  const onTrail = (p: Point) => nearRoad(p, CARRY_TRAILS, snap - margin) !== undefined
+  const onTrail = (p: Point, spare = margin) => nearRoad(p, CARRY_TRAILS, snap - spare) !== undefined
   for (let i = 0; i < out.length; i++) {
     const stop = out[i]!
     const [before, after] = [out[i - 1]?.type, out[i + 1]?.type]
@@ -482,7 +482,7 @@ export function stopsByTrails(stages: DraftedStage[], settings: Record<string, u
       return gridToPoint(grid)
     }
     const nexts = [nextOf(i - 1, true), nextOf(i + 1, false)].filter((p): p is Point => p !== undefined)
-    const joined = (p: Point) => !joins || nexts.every((q) => joins(p, q, CARRY_TRAILS, snap - margin))
+    const joined = (p: Point, spare = margin) => !joins || nexts.every((q) => joins(p, q, CARRY_TRAILS, snap - spare))
     if (onTrail(at) && joined(at)) continue
     const byBoat = before === 'boat' || after === 'boat'
     const wet = (p: Point) => {
@@ -491,14 +491,20 @@ export function stopsByTrails(stages: DraftedStage[], settings: Record<string, u
       const w = nearWater(p, reach)
       return w !== undefined && w.distance - w.least / 2 <= reach - water
     }
-    let found: Point | undefined
-    for (let r = step; r <= maxMove && !found; r += step) {
-      const count = Math.max(8, Math.ceil((2 * Math.PI * r) / step))
-      for (let k = 0; k < count && !found; k++) {
-        const p: Point = [at[0] + r * Math.cos((2 * Math.PI * k) / count), at[1] + r * Math.sin((2 * Math.PI * k) / count)]
-        if (onTrail(p) && wet(p) && joined(p)) found = p
+    // The grid written, not the ring point, is what RW_2 reads. The first ring point that passes only just passes, so a
+    // moved stop is first given movedMargin to spare, and only margin when nothing within maxMove has that.
+    const search = (spare: number): Point | undefined => {
+      for (let r = step; r <= maxMove; r += step) {
+        const count = Math.max(8, Math.ceil((2 * Math.PI * r) / step))
+        for (let k = 0; k < count; k++) {
+          const p = gridToPoint(gridOf([Math.round(at[0] + r * Math.cos((2 * Math.PI * k) / count)), Math.round(at[1] + r * Math.sin((2 * Math.PI * k) / count))]))!
+          if (onTrail(p, spare) && wet(p) && joined(p, spare)) return p
+        }
       }
+      return undefined
     }
+    const roomy = search(Math.max(margin, movedMargin ?? margin))
+    const found = roomy ?? search(margin)
     const what = byBoat ? 'with its water still near enough' : 'there'
     if (!found) {
       notes.push(`the ${stop.type} at stage ${i + 1} (${was}) has no trail within ${snap} m that joins its porters' way, and none ${what} within ${maxMove} m, so its porters walk straight to the trail`)
@@ -511,7 +517,8 @@ export function stopsByTrails(stages: DraftedStage[], settings: Record<string, u
       if (leg?.type === 'carry' && leg.waypoints?.some((w) => normalizeGrid(w) === was)) out[n] = { ...leg, waypoints: leg.waypoints.map((w) => (normalizeGrid(w) === was ? grid : w)) }
     }
     const moved = Math.round(Math.hypot(at[0] - found[0], at[1] - found[1]))
-    notes.push(`the ${stop.type} at stage ${i + 1} moved ${moved} m from ${was} to ${grid}, within ${snap} m of a trail that joins its porters' way${byBoat ? ' and still by its water' : ''}, since RW_2's porters walk straight from a stop with none that near`)
+    const edge = roomy ? '' : `, though only just (no point ${what} within ${maxMove} m has ${movedMargin} m to spare, so RW_2 may still have its porters walk straight from it)`
+    notes.push(`the ${stop.type} at stage ${i + 1} moved ${moved} m from ${was} to ${grid}, within ${snap} m of a trail that joins its porters' way${byBoat ? ' and still by its water' : ''}${edge}, since RW_2's porters walk straight from a stop with none that near`)
   }
   return notes.length > 0 ? { stages: out, notes } : undefined
 }

@@ -12,7 +12,7 @@ import { CampaignStore } from '../src/main/storage/campaignStore'
 import { MapStore } from '../src/main/storage/mapStore'
 import { WorldStore } from '../src/main/storage/worldStore'
 import { DEFAULT_AI_SETTINGS } from '../src/shared/ai'
-import { draftMissionRequest, DRAFTABLE, draftToMission, gridToPoint, MAP_TOOLS, missedTargetsFor, steeredAlong, steeredRoute, readDraft, runMapTool, type DraftReply, type MapLookups } from '../src/shared/aiDraft'
+import { draftMissionRequest, DRAFTABLE, draftToMission, gridToPoint, MAP_TOOLS, missedTargetsFor, steeredAlong, stopsByTrails, steeredRoute, readDraft, runMapTool, type DraftReply, type MapLookups } from '../src/shared/aiDraft'
 import { startingCampaignAssets } from '../src/shared/assets/campaign'
 import { compositionById } from '../src/shared/compositions'
 import { checkMission, emptyMission } from '../src/shared/mission'
@@ -366,6 +366,31 @@ describe('drafting on a real map', () => {
   })
   afterAll(() => rmSync(dir, { recursive: true, force: true }))
 
+  it('moves a stash onto a trail with room to spare, and says when it can only just', () => {
+    // E2E 22 December 2026, Oscar Eight: a stash the app moved to 191 m of a trail (snapRadius 200) got RW_2's "stage 5
+    // has no trail for part of its way". A moved stop is now given 60 m to spare, measured at the grid written.
+    const tools = new MapTools(maps)
+    const map = 'rtbf_oscar_eight'
+    const s = (type: string, grid: string, waypoints: string[] = [], from = '', to = '') => ({ type, from, to, grid, waypoints, composition: '', waitSeconds: 0 })
+    const stages = [
+      s('boat', '', ['11050050', '11160149', '11250220', '11360281', '11520345', '11730393', '12600412', '13110444', '13670484'], 'edge'),
+      s('stash', '13740484'),
+      s('carry', '', ['13640504', '14220522', '14690548', '15000580', '15300614', '15700646', '16140664', '16460660']),
+      s('drop', '16460660'),
+      s('carry', '', ['16460660', '16530657', '16580654']),
+      s('stash', '16430631'),
+      s('boat', '', ['16430631', '16600624', '16990599', '17450574', '18130556', '18780543', '19120535', '19940520', '20140518'], '', 'edge')
+    ]
+    const trails = ['TRAIL', 'TRACK', 'HIDE']
+    const moved = stopsByTrails(stages, {}, (p, kinds, within) => tools.nearRoad(map, p, kinds, within), (p, within) => tools.nearWater(map, p, within), (a, b, kinds, within) => tools.roadsJoin(map, a, b, kinds, within))!
+    const fromTrail = (grid: string) => tools.nearRoad(map, gridToPoint(grid)!, trails, 1000)!.distance
+    expect(fromTrail(moved.stages[1]!.grid!)).toBeLessThanOrEqual(140)
+    expect(moved.notes[0]).not.toMatch(/only just/)
+    // Here the trail and the river never come within 140 m and 50 m of one point: the stash is moved as before, and said.
+    expect(fromTrail(moved.stages[5]!.grid!)).toBeLessThanOrEqual(190)
+    expect(moved.notes[1]).toMatch(/only just/)
+  })
+
   it('keeps a road watch’s supply line over 5 km only by the stash the app moved, and says why it left out one the planner made too long', () => {
     // E2E 22 December 2026, Oscar Eight: both plans' only traffic for a road watch at 09670718 was left out. The second
     // plan's carry leg was 4.9 km as drafted, and 5.05 km once its stash was moved 148 m to the river bank.
@@ -409,12 +434,12 @@ describe('drafting on a real map', () => {
     expect(kept.dropped.join(' ')).toMatch(/Night porter file: kept, though its carry leg at stage 3 is 5\.\d km/)
     const left = draftToMission(draft(first), current, assets, emptyWorld(), 'sog', undefined, options)
     expect(left.mission.instructions).toEqual([])
-    expect(left.leftOut).toEqual([{ system: 'logisticsRoute', name: 'Night porter file', reason: expect.stringMatching(/^its carry leg at stage 5 is 5\.1 km along the trails/) }])
+    expect(left.leftOut).toEqual([{ system: 'logisticsRoute', name: 'Night porter file', reason: expect.stringMatching(/^its carry leg at stage 5 is 5\.\d km along the trails/) }])
     // The planner asked again hears why, after the target it missed.
     const wanted = { label: 'Road watch on the river trail', kind: 'roadTraffic', grid: '09670718', target: { systems: ['convoy', 'logisticsRoute'] } } as unknown as Parameters<typeof missedTargetsFor>[0][number]
     const missed = missedTargetsFor([wanted], [...left.leftOut, { system: 'footPatrol', name: 'Patrol', reason: 'something else' }])
     expect(missed).toHaveLength(2)
-    expect(missed[1]).toMatch(/^You placed “Night porter file” for it, but the app left it out of the plan, because its carry leg at stage 5 is 5\.1 km/)
+    expect(missed[1]).toMatch(/^You placed “Night porter file” for it, but the app left it out of the plan, because its carry leg at stage 5 is 5\.\d km/)
   })
 
   it('answers each tool in a form the model can read, small enough to send', () => {
