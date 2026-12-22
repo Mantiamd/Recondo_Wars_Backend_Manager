@@ -45,6 +45,8 @@ import { directivesFor, EXIT_CODES, expectedAfter, NO_RESULT, parseRpt, resultsF
 import { recordHookScript, rptChecks } from '../../shared/e2e/rptChecks'
 import { analysePerf, judgeRow, parsePerf, perfMarkdown, perfRowName, type PerfAnalysis } from '../../shared/e2e/perf'
 import { gridOf } from '../../shared/mapSearch'
+import { enemyPositions } from '../../shared/landings'
+import { closeAnswers, FALSE_WORDS, feintPlan, landingChecks, rowsOf, type FeintPlan } from '../../shared/e2e/feints'
 import { perfCoverage, perfDraft, perfMapOf, type PerfCoverage } from '../../shared/e2e/perfMission'
 import { compositionsIn } from '../../shared/compositions'
 import { countSent, nextInRotation, rotationGuidance, rotationLibrary, type CompositionCounts } from '../../shared/e2e/compositionRotation'
@@ -120,6 +122,10 @@ interface Options {
   // the next import on the map must send both back, and RW_2 put them in place. `die` needs a multiplayer run, so with
   // --game rw2 the runner plays on a local dedicated server (-Dedicated).
   remains: boolean
+  // --feints: on the night out of the first mission the test team reports a real and a feint landing near enemy
+  // positions and one of each far off, and one more feint far off at close (shared/e2e/feints.ts); the closed
+  // mission's landings, the enemy's beliefs and the after action report are checked against the app's rules.
+  feints: boolean
   // --detect: on every day with a Static Defense in spawn mode `detected`, the test player is revealed at its first
   // site after the tour (directive `contact`), and its result must show it detected and its guns spawned.
   detect: boolean
@@ -212,6 +218,7 @@ function options(argv: string[]): Options {
     emplace: flag('emplace'),
     sensor: flag('sensor'),
     remains: flag('remains'),
+    feints: flag('feints'),
     detect: flag('detect'),
     setRon: flag('set-ron'),
     record: flag('record') ? resolve(arg('record') && !arg('record')!.startsWith('--') ? arg('record')! : (process.env.DREWSKI_REPLAY_PATH ?? '')) : undefined,
@@ -321,9 +328,9 @@ function markdown(r: Report): string {
   lines.push(r.perf ? `# Performance test ${r.runId}` : `# End-to-end campaign test ${r.runId}`, '')
   const gameName: Record<string, string> = { rw2: 'RW_2 in Arma (test-run.ps1 -Mode import)', 'rw2-server': 'RW_2 on the dedicated server (test-run.ps1 -PrepareOnly, SFTP and RCon)', simulated: 'simulated (no Arma)' }
   lines.push(`- Game: **${gameName[r.options.game] ?? r.options.game}**`)
+  if (r.options.record) lines.push(`- **Recorded** with the Drewski Replay recorder (${r.options.record}): the recorder adds load, so this run's performance figures are not for ranking.`)
   lines.push(`- Campaign: ${r.campaignName ?? '-'} (${r.campaignId ?? '-'}), ${r.options.profile} vs ${r.options.aggressor} on ${(r.options.maps ?? [r.options.map]).join(', ')}${(r.options.maps ?? []).length > 1 ? ` (${r.options.maps.length} maps in one campaign)` : ''}`)
   lines.push(`- Started ${r.started}, finished ${r.finished ?? '-'}`)
-  if (r.options.record) lines.push(`- **Recorded** with the Drewski Replay recorder (${r.options.record}): the recorder adds load, so this run's performance figures are not for ranking.`)
   lines.push(`- AI cost: $${r.totalCost.toFixed(2)} (cap $${r.options.cap})`)
   lines.push(`- Checks: ${count('pass')} pass, ${count('fail')} fail, ${count('warn')} warn, ${count('info')} info`)
   if (r.stopped) lines.push('', `**The run stopped early:** ${r.stopped}`)
@@ -525,8 +532,6 @@ async function main(): Promise<number> {
       return stop(`Cannot log in to the server's files (${server.files.protocol}): ${(e as Error).message}`)
     }
   }
-  const python = findPython()
-  const canStaticCheck = existsSync(staticCheck) && /--import/.test(readFileSync(staticCheck, 'utf8')) && python !== undefined
   // --record: the hook that installs the recorder into each mission copy.
   let missionHook: string | undefined
   if (opt.record !== undefined && (opt.game === 'rw2' || opt.game === 'rw2-server') && !opt.handoff && !opt.take) {
@@ -537,6 +542,8 @@ async function main(): Promise<number> {
     writeFileSync(missionHook, recordHookScript(installer))
     if (!opt.resume) report.setup.push({ level: 'info', what: `Recording with the Drewski Replay recorder from ${opt.record} (RW_2's runner hook installs it into each mission copy).` })
   } else if (opt.record !== undefined && !opt.resume) report.setup.push({ level: 'warn', what: '--record works only with --game rw2 or rw2-server; nothing is recorded.' })
+  const python = findPython()
+  const canStaticCheck = existsSync(staticCheck) && /--import/.test(readFileSync(staticCheck, 'utf8')) && python !== undefined
   if (!opt.resume) report.setup.push({ level: 'info', what: canStaticCheck ? `RW_2's static check will check each import (${python}).` : "RW_2's static check cannot check a single import yet (no --import option, or no Python); skipped." })
 
   // The campaign in play: set below for a campaign run, by perfRun for a performance run. issueSession and playIssued
@@ -803,6 +810,9 @@ async function main(): Promise<number> {
 
   // ---- The missions, as a loop over the mission's own state, so a run picks up wherever it stopped.
   let take = opt.take
+  let feints: FeintPlan | undefined
+  let feintPrefill: { insertion: number; feint: number } | undefined
+  let feintNight: { beliefs: number[]; at: string } | undefined
   for (let guard = 0; guard < 50; guard++) {
     const view = (await api.mission(id))!
     const m = view.mission
@@ -957,16 +967,18 @@ async function main(): Promise<number> {
     if (m.status === 'results') {
       if (await capReached()) return cap()
       if (!lastDay) {
-        const night = await stage(`Mission ${missionNo}: remain overnight after day ${day}`, (say) => remainOvernight(api, id, { people: party.map((p) => ({ id: p, status: 'active' })), hours: 24 }, say))
+        const landings = opt.feints && missionNo === 1 && day === 1 ? await planFeints() : undefined
+        const night = await stage(`Mission ${missionNo}: remain overnight after day ${day}`, (say) => remainOvernight(api, id, { people: party.map((p) => ({ id: p, status: 'active' })), hours: 24, ...(landings ? { landings } : {}) }, say))
         if (!night.ok) return stop(`The RON failed: ${night.message}`)
         if (opt.followOn && missionNo === 1 && day === 1) await forcedFollowOn(opt.followOn)
       } else {
-        const answers = view.debrief?.prefill
+        const prefill = view.debrief?.prefill
+        const answers = opt.feints && missionNo === 1 && feints ? feintCloseAnswers(prefill) : prefill
         const closed = await stage(`Mission ${missionNo}: debrief and close`, (say) =>
           closeCycle(api, id, { notes: 'E2E test debrief.', people: party.map((p) => ({ id: p, status: 'active' })), entities: [], hours: 24, ...(answers ? { answers } : {}) }, say)
         )
         if (!closed.ok) return stop(`The mission could not be closed: ${closed.message}`)
-        report.after.push({ missionNo, checks: await afterChecks(missionNo, current!, report.wrecksBefore[missionNo] ?? 0) })
+        report.after.push({ missionNo, checks: [...(await afterChecks(missionNo, current!, report.wrecksBefore[missionNo] ?? 0)), ...(opt.feints && missionNo === 1 && feints ? await feintChecks() : [])] })
         save()
       }
       continue
@@ -1351,13 +1363,13 @@ async function main(): Promise<number> {
     s.gameOutcome = results?.outcome
     const rpt = parseRpt(rptText)
     s.rpt = rpt
-    // Each contact is there to set off the instruction at its grid (perfMission.ts puts it there).
-    const contactFor = Object.fromEntries(s.directives.filter(([v]) => v === 'contact').flatMap(([, grid]) => mission.instructions.filter((i) => i.grid === grid).slice(0, 1).map((i) => [grid, { id: i.id, type: i.type }])))
-    s.perf = analysePerf(parsePerf(rptText), contactFor)
     // RW_2's own lines in the host's RPT: the export copies After Action reads, the spawn lines, and the recording.
     if (opt.game !== 'simulated') {
       for (const c of rptChecks({ rpt: rptText, campaignId: id, cycle: mission.cycle, sent: sentIds, runnerExport: fileExport, recorded: missionHook !== undefined }).checks) check(c.level, c.what, c.detail)
     }
+    // Each contact is there to set off the instruction at its grid (perfMission.ts puts it there).
+    const contactFor = Object.fromEntries(s.directives.filter(([v]) => v === 'contact').flatMap(([, grid]) => mission.instructions.filter((i) => i.grid === grid).slice(0, 1).map((i) => [grid, { id: i.id, type: i.type }])))
+    s.perf = analysePerf(parsePerf(rptText), contactFor)
     if (s.perf.source !== 'none') {
       const r = s.perf.run
       check('info', `Server performance (${s.perf.source === 'runner' ? "runner's samples" : 'Performance Monitor, rough'}): FPS average ${r.fpsAvg ?? '-'}, lowest ${r.fpsMin ?? '-'}, at most ${r.peakAi ?? '-'} AI and ${r.peakVehicles ?? '-'} vehicles.`)
@@ -1753,6 +1765,62 @@ async function main(): Promise<number> {
     return checks
   }
 
+  // ---- The feint landing test (--feints).
+  async function planFeints() {
+    const view = (await api.mission(id))!
+    const st = (await api.world(id))!.state
+    const map = view.mission.map
+    // The app's own list of who could have seen a landing, from the day's export: a group wiped out that day, or never
+    // brought up, is no position, so the near landings go beside someone left alive to tell of them.
+    const doc = campaigns.withDb(id, (db) => {
+      const row = db.prepare("SELECT text FROM exchange_log WHERE cycle = ? AND direction = 'export' ORDER BY id DESC LIMIT 1").get(view.mission.cycle) as { text: string } | undefined
+      return row ? readExport(row.text).doc : undefined
+    })
+    const positions = enemyPositions(st, view.mission, doc, 1).filter((p) => /^[0-9]{8}$/.test(p.grid))
+    const size = maps.get(map)?.worldSize ?? 10240
+    feints = feintPlan(positions, size)
+    feintNight = { beliefs: st.knowledge.map((k) => k.id), at: new Date().toISOString() }
+    if (feints.problem) {
+      log(`  Feints: ${feints.problem}; no landings given.`)
+      return undefined
+    }
+    log(`  Feints: giving ${feints.expected.filter((e) => e.day === 1).map((e) => `${e.use} ${e.grid} (${e.near ? 'near' : 'far'})`).join(', ')}.`)
+    return feints.night
+  }
+  function feintCloseAnswers(prefill: Parameters<typeof closeAnswers>[0]) {
+    feintPrefill = { insertion: rowsOf(prefill, 'insertionPoints').length, feint: rowsOf(prefill, 'feintPoints').length }
+    return closeAnswers(prefill, feints!)
+  }
+  async function feintChecks() {
+    const out: { level: Level; what: string }[] = []
+    const plan = feints as FeintPlan
+    if (plan.problem) return [{ level: 'warn' as Level, what: `Feints: not tested (${plan.problem}).` }]
+    const pf = feintPrefill
+    out.push({ level: pf && pf.insertion === 2 && pf.feint === 2 ? 'pass' : 'fail', what: `Feints: day 2's debrief was pre-filled with ${pf?.insertion ?? 0} insertion(s) and ${pf?.feint ?? 0} feint(s) from the night, want 2 and 2.` })
+    const mine = missions.operations(id).map((o) => o.mission).filter((m) => m.status === 'closed' && !m.ron && m.landings).sort((a, b) => (b.closedAt ?? '').localeCompare(a.closedAt ?? ''))[0]
+    out.push(...landingChecks(mine?.landings, plan))
+    const st = (await api.world(id))!.state
+    const before = new Set(feintNight?.beliefs ?? [])
+    const fresh = st.knowledge.filter((k) => !before.has(k.id) && k.values.side === 'opfor')
+    fresh.forEach((k) => out.push({ level: 'info', what: `Feints: new enemy belief ${k.id} (${k.values.status}, ${k.values.grid || 'no grid'}): ${k.values.belief} [${k.values.source}]` }))
+    const nearGrids = plan.expected.filter((e) => e.near).map((e) => e.grid.slice(0, 4) + e.grid.slice(4, 8))
+    const aboutLanding = fresh.filter((k) => /land|insert|helicopter|aircraft|touch|hover/i.test(String(k.values.belief)))
+    out.push({ level: aboutLanding.length > 0 ? 'pass' : 'warn', what: `Feints: ${aboutLanding.length} new enemy belief(s) speak of a landing or aircraft (near landings at ${nearGrids.join(', ')}).` })
+    const leaks = [
+      ...st.knowledge.filter((k) => k.values.side === 'opfor' && FALSE_WORDS.test(`${k.values.belief} ${k.values.source}`)).map((k) => `belief ${k.id}`),
+      ...st.entity.filter((e) => e.values.side === 'opfor' && FALSE_WORDS.test(`${e.values.name} ${e.values.description ?? ''}`)).map((e) => `entity ${e.id}`)
+    ]
+    const ai = await api.aiView(id)
+    const opforRuns = (ai?.runs ?? []).filter((r) => r.job === 'opforTurn' && r.at >= (feintNight?.at ?? ''))
+    opforRuns.filter((r) => FALSE_WORDS.test(r.prompt)).forEach((r) => leaks.push(`opforTurn run ${r.id}`))
+    out.push({ level: leaks.length === 0 ? 'pass' : 'fail', what: `Feints: nothing of the enemy's side says a landing was false (${opforRuns.length} enemy turn(s) read)${leaks.length ? `: ${leaks.join(', ')}` : ''}.` })
+    const aar = (await api.mission(id))!.afterAction
+    const flown = aar?.report.feints ?? []
+    const text = JSON.stringify(aar?.report ?? {})
+    out.push({ level: flown.length > 0 && !/seenBy|nearestEnemyPositions/.test(text) ? 'pass' : 'fail', what: `Feints: the after action report says ${flown.length ? flown.join(' / ') : 'nothing of feints'}, and names nobody who saw them.` })
+    return out
+  }
+
   // ---- The words the players and the game master were given, for reading.
   async function readsLike(): Promise<void> {
     report.orders = []
@@ -1786,12 +1854,12 @@ async function main(): Promise<number> {
     const args = ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', runner, '-Mode', 'import', '-ImportFile', importFile, '-RunId', rid]
     if (directivesFile) args.push('-DirectivesFile', directivesFile)
     if (perfFile) args.push('-PerfFile', perfFile)
+    if (missionHook) args.push('-MissionHook', missionHook)
     if (extraMinutes > 0) args.push('-TimeoutMin', String(10 + Math.ceil(0.5 * count) + extraMinutes))
     if (opt.noBuild) args.push('-NoBuild')
-    if (opt.preset) args.push('-Preset', opt.preset)
     // The test player's death ends a single-player mission, so a run that kills him plays on a local dedicated server.
     if (opt.remains) args.push('-Dedicated')
-    if (missionHook) args.push('-MissionHook', missionHook)
+    if (opt.preset) args.push('-Preset', opt.preset)
     log(`  Starting RW_2's runner (about ${Math.round(3 + 0.5 * count)} min or more): ${rid}`)
     const out = await new Promise<{ code: number; stdout: string }>((done) => {
       const child = spawn('powershell.exe', args, { cwd: opt.rw2, windowsHide: true })
@@ -1819,10 +1887,10 @@ async function main(): Promise<number> {
     const args = ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', runner, '-Mode', 'import', '-PrepareOnly', '-ImportFile', importFile, '-RunId', rid]
     if (directivesFile) args.push('-DirectivesFile', directivesFile)
     if (perfFile) args.push('-PerfFile', perfFile)
+    if (missionHook) args.push('-MissionHook', missionHook)
     if (opt.noBuild) args.push('-NoBuild')
     const prepared = spawnSync('powershell.exe', args, { cwd: opt.rw2, encoding: 'utf8', windowsHide: true })
     writeFileSync(join(folder, 'runner_stdout.txt'), `${prepared.stdout ?? ''}\n${prepared.stderr ?? ''}`)
-    if (missionHook) args.push('-MissionHook', missionHook)
     const runFolder = runFolderOf(prepared.stdout ?? '')
     if (prepared.status !== 0 || !runFolder || !existsSync(runFolder)) return { problem: `RW_2's runner could not prepare the mission (exit ${prepared.status}). See runner_stdout.txt.` }
     const missionName = readdirSync(runFolder).find((n) => n.toLowerCase().endsWith(`.${world.toLowerCase()}`) && statSync(join(runFolder, n)).isDirectory())
