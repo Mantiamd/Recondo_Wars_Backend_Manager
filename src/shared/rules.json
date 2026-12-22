@@ -233,7 +233,13 @@
       "id": "aircraft-noticed",
       "scope": "overall",
       "role": "gameMaster",
-      "text": "When you judge what the enemy noticed, a player aircraft (any helicopter or plane: insertion, extraction, resupply, gunship or observation) that flies over, circles, hovers or lands within 500 metres of an enemy position at night, or within 800 metres by day, is noticed by the enemy there: record it as an enemy belief saying what they saw or heard, roughly where and when. An aircraft that stayed farther away than that is not noticed from the aircraft alone. An enemy position is any enemy person, sentry, unit, site or camp, in the world or placed in the mission. Night is from evening twilight to morning twilight. Measure from the grids in the results and the team's debrief; where nothing places the aircraft, do not assume it came close."
+      "text": "When you judge what the enemy noticed, a player aircraft (any helicopter or plane: insertion, extraction, resupply or any other) that lands or hovers (touching down, or holding over one spot for a ladder, rope or STABO pickup or drop) within 500 metres of an enemy position at night, or within 800 metres by day, is noticed by the enemy there: record it as an enemy belief saying what they saw or heard, roughly where and when. A landing or hover farther away than that is not noticed from the aircraft alone. An aircraft in flight is judged by the rule on aircraft in flight, not this one. An enemy position is any enemy person, sentry, unit, site or camp, in the world or placed in the mission. Night is from evening twilight to morning twilight. Measure from the grids in the results and the team's debrief; where nothing places the aircraft, do not assume it came close."
+    },
+    {
+      "id": "aircraft-in-flight-routine",
+      "scope": "overall",
+      "role": "gameMaster",
+      "text": "American aircraft in flight are routine to the enemy: helicopters and planes fly over every day, and one passing, circling or loitering over the area never by itself tells the enemy a team is near. Only a player aircraft in flight (helicopter or plane) that came within 150 metres of an enemy position and below 200 metres above the ground alarms the enemy there; then record it as an enemy belief saying what they saw or heard, roughly where and when. Anything farther or higher records nothing about the aircraft. Where nothing says how high it flew, count it as above 200 metres. Landings and hovers are judged by the rule on landings, not this one. Measure from the grids in the results and the team's debrief; never assume an aircraft came closer than they show."
     },
     {
       "id": "convoy-edge-to-edge",
