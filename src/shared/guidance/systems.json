@@ -223,6 +223,7 @@
     },
     "covertDisguise": { "manualOnly": true },
     "aiCrew": { "manualOnly": true },
+    "mobileAA": { "manualOnly": true },
     "areaArsenal": { "manualOnly": true },
     "homeBase": { "manualOnly": true },
     "jip": { "manualOnly": true },

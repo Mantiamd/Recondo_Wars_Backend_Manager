@@ -88,7 +88,8 @@
       "kind": "unit",
       "description": "Gunners for heavy machine guns and anti-aircraft guns.",
       "settings": [
-        "staticDefense.crewClassnames"
+        "staticDefense.crewClassnames",
+        "mobileAA.crewClassnames"
       ]
     },
     {
@@ -136,7 +137,8 @@
       "kind": "weapon",
       "description": "Low-calibre crewed AA guns and heavy machine guns on AA mounts. Static Defense sites get one of these most of the time; this list is also the mod's own fallback for a site with no gun named.",
       "settings": [
-        "staticDefense.gunClassnames"
+        "staticDefense.gunClassnames",
+        "mobileAA.gunClass"
       ]
     },
     {

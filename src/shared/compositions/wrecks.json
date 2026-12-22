@@ -125,7 +125,7 @@
     "gun": {
       "label": "gun or mortar",
       "plural": "guns or mortars",
-      "live": ["vn_o_nva_static_mortar_type53", "vn_o_nva_static_dshkm_high_01", "vn_o_nva_static_dshkm_high_02", "vn_o_nva_static_zgu1_01", "vn_o_nva_static_zpu4", "vn_o_nva_static_d44_01", "vn_o_nva_static_rpd_high", "vn_o_nva_static_type56rr", "uns_ZPU2_NVA", "uns_S60_NVA", "uns_Type74_NVA", "uns_ZU23_NVA"],
+      "live": ["vn_o_nva_static_mortar_type53", "vn_o_nva_static_dshkm_high_01", "vn_o_nva_static_dshkm_high_02", "vn_o_vc_static_dshkm_high_02", "vn_o_nva_static_zgu1_01", "vn_o_nva_static_zpu4", "vn_o_nva_static_d44_01", "vn_o_nva_static_rpd_high", "vn_o_nva_static_type56rr", "uns_ZPU2_NVA", "uns_S60_NVA", "uns_Type74_NVA", "uns_ZU23_NVA"],
       "wreck": [],
       "size": 5,
       "burn": 1,

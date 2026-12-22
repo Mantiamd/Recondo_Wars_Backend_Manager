@@ -1164,7 +1164,7 @@
       "label": "Booby Trap Area",
       "category": "Systems",
       "module": "RW_Core_BoobyTrapArea",
-      "description": "An area where booby traps can be placed. When a player of the trigger side comes within the trigger radius, a number of traps between the minimum and maximum is scattered inside the circle. A spot in water, on a steep slope, within 5 m of a building or within 2 m of another trap is skipped. The mines are east mines, so players set them off and east units can walk through them. A detonated or disarmed trap stays gone. Reports in the export how many were placed, detonated and disarmed. Areas can also be created from rw_import.txt with boobyTrapArea instructions.",
+      "description": "An area where booby traps can be placed. When a player of the trigger side comes within the trigger radius, a number of traps between the minimum and maximum is scattered inside the circle. A spot in water, on a steep slope, within 5 m of a building or within 2 m of another trap is skipped. Every side but the trigger side is told where the traps are, so enemy and civilian AI walk round them; any unit that steps on one still sets it off. A detonated or disarmed trap stays gone. Reports in the export how many were placed, detonated and disarmed. Areas can also be created from rw_import.txt with boobyTrapArea instructions.",
       "importNotes": "Import instruction handler for type \"boobyTrapArea\". Requires \"id\" and an 8-digit \"grid\" at the area centre; every other Booby Trap Area setting is optional and falls back to its default.",
       "fields": [
         "grid",
@@ -1191,7 +1191,7 @@
             "civilian"
           ],
           "label": "Trigger side",
-          "help": "Players of this side arm the area by coming close. The mines are east mines so OPFOR does not set them off."
+          "help": "Players of this side arm the area by coming close. Every other side knows where the traps are so their AI walk round them. Any unit that steps on one still sets it off."
         },
         {
           "key": "radius",
@@ -6946,6 +6946,234 @@
           "default": false,
           "label": "Detect AI",
           "help": "Off detects only players of the trigger side. On also detects their AI units. On costs more performance."
+        },
+        {
+          "key": "intelChance",
+          "eden": "IntelChance",
+          "type": "number",
+          "default": 0,
+          "group": "intelDropSettings",
+          "label": "Intel chance",
+          "help": "Percent chance from 0 to 100 that each carrier spawns with one intel item. 0 turns intel off."
+        },
+        {
+          "key": "intelCarriers",
+          "eden": "IntelCarriers",
+          "type": "list",
+          "default": [],
+          "group": "intelDropSettings",
+          "label": "Intel carriers",
+          "help": "Unit classnames that can carry intel. Empty lets every unit this module spawns carry it. Separate with commas or new lines."
+        },
+        {
+          "key": "intelItems",
+          "eden": "IntelItems",
+          "type": "list",
+          "default": [
+            "rw_inv_enemy_map_01",
+            "rw_inv_enemy_map_02",
+            "rw_inv_enemy_map_03",
+            "rw_inv_enemy_map_04",
+            "rw_inv_enemy_map_05",
+            "rw_inv_enemy_map_06",
+            "rw_inv_enemy_map_07",
+            "rw_inv_enemy_map_08",
+            "rw_inv_enemy_map_09",
+            "rw_inv_enemy_map_10",
+            "rw_inv_infil_card_1",
+            "rw_inv_infil_card_2",
+            "rw_inv_infil_card_3",
+            "rw_inv_infil_card_4",
+            "rw_inv_ledger",
+            "rw_inv_officer_id_1",
+            "rw_inv_officer_id_2",
+            "rw_inv_officer_id_3",
+            "rw_inv_officer_id_4",
+            "rw_inv_page"
+          ],
+          "group": "intelDropSettings",
+          "label": "Intel items",
+          "help": "Item or magazine classnames players turn in at an Intel Turn-In. Each carrier gets one at random. Repeat a classname to make it more likely. Use magazines that no weapon loads or the AI may fire them. Separate with commas or spaces or new lines."
+        }
+      ]
+    },
+    {
+      "id": "mobileAA",
+      "kind": "instruction",
+      "label": "Mobile AA Crews",
+      "category": "Objectives",
+      "module": "RW_Core_MobileAA",
+      "description": "Objective. Spawns an AA gun crew at mission start that walks between firing positions around this module, sets up its gun and fires at the aircraft it detects. The first shot from a position gives it away: after the relocate delay the crew packs the gun and moves on, firing until then. Positions in the open are preferred. Smarter AA runs the gun when that module is placed. Under fire from the ground or when they see a ground enemy close they leave the gun and fight, then resume after the resume time. The last man alive stays on the gun if it is up. The objective is complete when the whole crew is dead. Reports rounds fired, positions, moves, guns lost, the aircraft fired at and shot down, and the crew detections, losses and kills. A crew eliminated in an earlier cycle is not spawned again. Objectives can also be created from rw_import.txt with mobileAA instructions.",
+      "importNotes": "Import instruction handler for type \"mobileAA\". Requires \"id\" and an 8-digit \"grid\". Every other Mobile AA setting is optional and falls back to its default.",
+      "fields": [
+        "grid",
+        "id"
+      ],
+      "settings": [
+        {
+          "key": "debug",
+          "eden": "Debug",
+          "type": "bool",
+          "default": false,
+          "label": "Debug",
+          "help": "Log the setup and the firing to the server RPT and draw its debug map markers. Admins show the markers with the rwdebug chat command or the ACE menu."
+        },
+        {
+          "key": "status",
+          "eden": "Status",
+          "type": "text",
+          "default": "pending",
+          "allowed": [
+            "pending",
+            "spawned",
+            "engaged",
+            "eliminated"
+          ],
+          "label": "",
+          "help": ""
+        },
+        {
+          "key": "crewSide",
+          "eden": "CrewSide",
+          "type": "text",
+          "default": "east",
+          "allowed": [
+            "east",
+            "west",
+            "independent",
+            "civilian"
+          ],
+          "label": "Crew side",
+          "help": "Side the crew fights for."
+        },
+        {
+          "key": "crewClassnames",
+          "eden": "CrewClassnames",
+          "type": "list",
+          "default": [
+            "O_hssn_nlf68_gunner_dshkm",
+            "O_hssn_nlf68_asstgunner_hmg"
+          ],
+          "label": "Crew classnames",
+          "help": "Infantry classnames for the crew. One man per classname and up to three. The first is the gunner. Separate with spaces or new lines."
+        },
+        {
+          "key": "gunClass",
+          "eden": "GunClass",
+          "type": "text",
+          "default": "vn_o_vc_static_dshkm_high_02",
+          "label": "Gun classname",
+          "help": "Static weapon spawned at each firing position."
+        },
+        {
+          "key": "setupTime",
+          "eden": "SetupTime",
+          "type": "number",
+          "default": 30,
+          "label": "Setup time",
+          "help": "Seconds the crew takes to set the gun up before it can fire."
+        },
+        {
+          "key": "relocateDelay",
+          "eden": "RelocateDelay",
+          "type": "number",
+          "default": 30,
+          "label": "Relocate delay",
+          "help": "Seconds after the first shot from a position before the crew packs up and moves. They keep firing until then. Any shot counts."
+        },
+        {
+          "key": "idleMove",
+          "eden": "IdleMove",
+          "type": "number",
+          "default": 0,
+          "label": "Idle move",
+          "help": "Seconds a gun that has not fired stays before the crew moves anyway. 0 keeps it there until it fires."
+        },
+        {
+          "key": "packTime",
+          "eden": "PackTime",
+          "type": "number",
+          "default": 30,
+          "label": "Pack time",
+          "help": "Seconds the crew takes to pack the gun before it moves."
+        },
+        {
+          "key": "moveMin",
+          "eden": "MoveMin",
+          "type": "number",
+          "default": 200,
+          "label": "Minimum move",
+          "help": "Meters. Closest a firing position may be to the module. Minimum 50."
+        },
+        {
+          "key": "moveMax",
+          "eden": "MoveMax",
+          "type": "number",
+          "default": 800,
+          "label": "Maximum move",
+          "help": "Meters. Farthest a firing position may be from the module."
+        },
+        {
+          "key": "hopMin",
+          "eden": "HopMin",
+          "type": "number",
+          "default": 150,
+          "label": "Minimum hop",
+          "help": "Meters. The next position is at least this far from the last one."
+        },
+        {
+          "key": "resumeTime",
+          "eden": "ResumeTime",
+          "type": "number",
+          "default": 120,
+          "label": "Resume time",
+          "help": "Seconds the crew keeps fighting a ground enemy before it moves again. The wait restarts while an enemy is still close."
+        },
+        {
+          "key": "engageRadius",
+          "eden": "EngageRadius",
+          "type": "number",
+          "default": 150,
+          "label": "Engage radius",
+          "help": "Meters. An enemy on the ground within this distance that the crew knows about makes them leave the gun and fight. Aircraft do not. Minimum 25."
+        },
+        {
+          "key": "spawnDelay",
+          "eden": "SpawnDelay",
+          "type": "number",
+          "default": 0,
+          "label": "Spawn delay",
+          "help": "Seconds after mission start before the crew spawns."
+        },
+        {
+          "key": "triggerSide",
+          "eden": "TriggerSide",
+          "type": "text",
+          "default": "west",
+          "allowed": [
+            "east",
+            "west",
+            "independent",
+            "civilian"
+          ],
+          "label": "Enemy side",
+          "help": "The enemy the crew detects and whose kills it counts."
+        },
+        {
+          "key": "detectionThreshold",
+          "eden": "DetectionThreshold",
+          "type": "number",
+          "default": 1.5,
+          "label": "Detection threshold",
+          "help": "The crew counts as having seen an enemy once it knows about one this well. The scale is 0 to 4."
+        },
+        {
+          "key": "detectAi",
+          "eden": "DetectAI",
+          "type": "bool",
+          "default": false,
+          "label": "Detect AI",
+          "help": "Off detects only players of the enemy side. On also detects their AI units."
         },
         {
           "key": "intelChance",
