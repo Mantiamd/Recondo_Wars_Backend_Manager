@@ -7,6 +7,7 @@ import { warning, type Issue } from './rw2/issues'
 import { systemFor, type SettingValue } from './rw2/registry'
 import { countryLabel, countryOf, mapLabel } from './maps'
 import data from './rules.json'
+import missionCatalog from './missionCatalog.json'
 import { isPlayerTask } from './tasks'
 
 // The campaign author's rules for the AI. Three roles, each a different seat at the table:
@@ -205,7 +206,8 @@ export function forbiddenSystems(profileId: ProfileId, history?: RuleHistory, ru
 }
 
 // An objective, for the rules, is anything in the mod's own Objectives group: a camp, a target, a convoy.
-export const isObjective = (type: string): boolean => systemFor('instruction', type)?.category === 'Objectives'
+// Mobile AA (missionCatalog notObjectives) is in that group but is an enemy asset, never what a mission is about.
+export const isObjective = (type: string): boolean => systemFor('instruction', type)?.category === 'Objectives' && !missionCatalog.notObjectives.includes(type)
 
 // The system an instruction counts as when asking what is an objective or what the team was sent to do. A Generic
 // Composition (`scenery`) is sent to the game as an objective but is neither: it counts as nothing.

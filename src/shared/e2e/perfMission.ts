@@ -34,6 +34,7 @@ const GROUND: Record<string, Ground> = {
   logisticsRoute: 'edgeRoad',
   camp: 'flat',
   mobileMortar: 'flat',
+  mobileAA: 'flat',
   destroy: 'flat',
   destroyComms: 'flat',
   staticDefense: 'flat',
@@ -56,9 +57,8 @@ const SPOTTER = 'areaPatrol'
 export const PERF_TESTED: readonly string[] = catalog.systems.map((s) => s.id)
 // The hub facilities RW_Test already places in Eden: always running, so they are part of every run's baseline.
 export const PERF_IN_BASELINE = ['homeBase', 'intelTurnIn', 'areaArsenal', 'jip', 'spectator', 'stabo', 'aiCrew'] as const
-// Placed by hand around objects in Eden; the app cannot build it from a grid. mobileAA (RW_2 0.9.32) is here only
-// until the user decides whether the AI may draft it and it gets a missionCatalog.json entry.
-export const PERF_HAND_PLACED = ['badCivi', 'mobileAA'] as const
+// Placed by hand around objects in Eden; the app cannot build it from a grid.
+export const PERF_HAND_PLACED = ['badCivi'] as const
 
 export interface PerfCoverage {
   id: string

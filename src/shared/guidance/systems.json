@@ -223,7 +223,14 @@
     },
     "covertDisguise": { "manualOnly": true },
     "aiCrew": { "manualOnly": true },
-    "mobileAA": { "manualOnly": true },
+    "mobileAA": {
+      "standsFor": "An anti-aircraft gun crew that fires on American aircraft, then packs the gun up and moves to a new firing spot before it can be found.",
+      "use": "In both MACV-SOG and SEAL Teams campaigns, where American aircraft will fly. It spawns at mission start and roams between firing spots 200 to 800 m from its grid.",
+      "notes": "Smarter AA is placed in every mission and runs its gun. Usually one in a mission.",
+      "enemyKnows": "Your mobile AA crews shoot at American aircraft and move on before they can be found.",
+      "seal": "Often far from the objectives, where the team's aircraft come and go, rather than beside them.",
+      "settings": { "overall": { "spawnDelay": 0 } }
+    },
     "areaArsenal": { "manualOnly": true },
     "homeBase": { "manualOnly": true },
     "jip": { "manualOnly": true },

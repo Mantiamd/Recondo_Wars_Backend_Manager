@@ -51,6 +51,10 @@
       "placement": "Flat ground within mortar range of its target. Needs targetGrid: what it shells."
     },
     {
+      "id": "mobileAA",
+      "placement": "Open ground where American aircraft fly: the crew walks between firing spots 200 to 800 m from this grid, so keep that ring clear of the players' bases. Not a player task: nothing to destroy here."
+    },
+    {
       "id": "destroy",
       "placement": "Flat ground. An objective for the players to destroy: an ammunition cache by default."
     },
@@ -210,7 +214,9 @@
   "dryGridNote": "Systems RW_2 skips when their grid is on water that are not sites of their own (objectives and compositions are already moved): the app moves each to the nearest flat site of the Map Index clear of roads, trails, water and buildings, since RW_2 measured those on dry ground and the water list misses ponds and low hollows.",
   "dryGrid": ["areaPatrol"],
   "dryRingNote": "Systems RW_2 moves about a ring round their site (a Mobile Mortar rolls its firing positions between its minKey and maxKey settings from the site, and refuses one on water or one the crew cannot walk to). Of the dry flat sites the app may move such a system to, it picks the one with the most flat, dry ground in that ring the crew can reach without crossing a waterway (overnight 2026-12-02: a mortar on Tien Giang whose ring was cut up by canals found no firing position).",
-  "dryRing": { "systems": ["mobileMortar"], "minKey": "moveMin", "maxKey": "moveMax" },
+  "notObjectivesNote": "Systems in the mod's Objectives group that the app never counts as an objective (rules, other teams' grids, the variety memory, the planner's isAnObjective): an enemy asset in the area, not something a mission is about. They are still placed on clear ground like one (ownSiteRadius).",
+  "notObjectives": ["mobileAA"],
+  "dryRing": { "systems": ["mobileMortar", "mobileAA"], "minKey": "moveMin", "maxKey": "moveMax" },
   "onRoadNote": "Systems RW_2 builds on the road nearest their grid, within their snapRadius, over their roadTypes (a Wiretap's poles go along it), and skips when there is none: the app moves the grid onto the nearest road of those types when it is more than half the snap radius off, up to maxMove metres, and leaves the instruction out when there is none that near (overnight 2026-11-26: a wiretap 167 m from Oscar Eight's nearest trail).",
   "onRoad": { "systems": ["wiretap"], "maxMove": 500 },
   "onChannelNote": "Systems RW_2 builds on a river channel only of a certain width, measured where it stands (a Waterway Ambush: 4 to 55 m, RW_fnc_wyReach in fn_wyCreate), and skips otherwise: the app moves the grid onto the nearest waterway whose whole Map Index width lies inside that range (maxWidth at most maxWidth, minWidth at least minWidth), up to maxMove metres, and leaves the instruction out when there is none (overnight 2026-11-26: a 58 m channel on U Minh).",

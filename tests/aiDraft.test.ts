@@ -16,6 +16,7 @@ import { draftMissionRequest, DRAFTABLE, draftToMission, gridToPoint, MAP_TOOLS,
 import { startingCampaignAssets } from '../src/shared/assets/campaign'
 import { compositionById } from '../src/shared/compositions'
 import { checkMission, emptyMission } from '../src/shared/mission'
+import { isObjective } from '../src/shared/rules'
 import { systemFor } from '../src/shared/rw2/registry'
 import { emptyWorld } from '../src/shared/world'
 import { roadChain as chainOn } from '../src/shared/mapSearch'
@@ -245,6 +246,21 @@ describe('turning a draft into a mission', () => {
       ['camp', undefined, null, '']
     ])
     expect(dropped).toEqual(["Prisoners: the AI may not draft 'stabo'.", "Magic: the AI may not draft 'teleporter'."])
+  })
+
+  it('Mobile AA: drafted in both profiles with the module’s own crew and gun, and never counted as an objective', () => {
+    // The user, 21 December 2026: the AI may place it, SEAL often far from the objectives, spawned at mission start,
+    // with the classnames the module has by default.
+    for (const profile of ['seal', 'sog'] as const) {
+      const { mission, dropped } = draftToMission(reply([{ system: 'mobileAA', name: 'AA crew', grid: '11500950' }]), current, assets, state, profile)
+      expect(dropped, profile).toEqual([])
+      const aa = mission.instructions.find((i) => i.type === 'mobileAA')!
+      expect(aa.overrides.crewClassnames, profile).toBeUndefined()
+      expect(aa.overrides.gunClass, profile).toBeUndefined()
+      expect(aa.overrides.spawnDelay, profile).toBe(0)
+    }
+    expect(isObjective('mobileAA')).toBe(false)
+    expect(isObjective('mobileMortar')).toBe(true)
   })
 
   it('Static Defense: one site per gun, each gun named by the app, all checked as one instruction', () => {

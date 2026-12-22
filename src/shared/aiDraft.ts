@@ -519,7 +519,7 @@ export function stopsByTrails(stages: DraftedStage[], settings: Record<string, u
 // The radius of the mod's own site for an objective with no composition from the library, or undefined for one
 // that is left where it is: not an objective, or one that belongs on a road or waterway (missionCatalog onRoutes).
 export function ownSiteRadius(type: string, overrides: Record<string, unknown>): number | undefined {
-  if (!isObjective(type) || catalog.onRoutes.includes(type)) return undefined
+  if (!(isObjective(type) || catalog.notObjectives.includes(type)) || catalog.onRoutes.includes(type)) return undefined
   const set = Number(overrides.clearRadius ?? systemFor('instruction', type)?.settings.find((x) => x.key === 'clearRadius')?.default)
   return Number.isFinite(set) && set > 0 ? set : catalog.ownSiteRadius
 }
