@@ -8,8 +8,8 @@ import { firstCycleOf } from '../shared/mission'
 import { StoryStore } from './storage/storyStore'
 import { checkSetup, readSetup, resolveAreaName, setupCampaignRequest } from '../shared/aiSetup'
 import { mapLabel } from '../shared/maps'
-import { draftMissionRequest, draftToMission, gridToPoint, readDraft, roadKindsOf, runJoinedMapTool, runMapTool, type DraftInput, type MapLookups } from '../shared/aiDraft'
-import { missingText, placedFor } from '../shared/leadTarget'
+import { draftMissionRequest, draftToMission, gridToPoint, missedTargetsFor, readDraft, roadKindsOf, runJoinedMapTool, runMapTool, type DraftInput, type MapLookups } from '../shared/aiDraft'
+import { placedFor } from '../shared/leadTarget'
 import { KIND_REACH, kindFrom, kindMapProblem, offerableTargets, targetKind, type KindLookups } from '../shared/recipes'
 import { systemFor } from '../shared/rw2/registry'
 import { joinedMapsView } from '../shared/mapLayout'
@@ -1177,7 +1177,7 @@ export class AiService {
       if (!draft && kept) break
       if (!draft) return fail(`${error} It cost about ${formatCost(cost)}. The full exchange is in the AI Decision History.`)
 
-      const { mission: drafted, dropped } = draftToMission(draft, mission, assets, state, campaign.profileId, history, {
+      const { mission: drafted, dropped, leftOut } = draftToMission(draft, mission, assets, state, campaign.profileId, history, {
         ...(this.plan(campaignId) ? { campaignSettings: this.plan(campaignId)!.settings } : {}),
         fields: lookups.fields,
         offRoad: lookups.offRoad,
@@ -1225,7 +1225,7 @@ export class AiService {
       }
       secondKept = kept !== undefined
       kept = { saved, drafted, dropped, toSave, missing: missing.length }
-      missed = missing.map(missingText)
+      missed = missedTargetsFor(missing, leftOut)
       if (missed.length === 0 || placed === 0 || !this.canAskAgain(campaignId)) break
       }
       const { saved, drafted, dropped } = kept!

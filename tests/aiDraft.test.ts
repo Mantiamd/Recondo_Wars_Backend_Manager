@@ -12,14 +12,14 @@ import { CampaignStore } from '../src/main/storage/campaignStore'
 import { MapStore } from '../src/main/storage/mapStore'
 import { WorldStore } from '../src/main/storage/worldStore'
 import { DEFAULT_AI_SETTINGS } from '../src/shared/ai'
-import { draftMissionRequest, DRAFTABLE, draftToMission, gridToPoint, MAP_TOOLS, steeredAlong, steeredRoute, readDraft, runMapTool, type DraftReply, type MapLookups } from '../src/shared/aiDraft'
+import { draftMissionRequest, DRAFTABLE, draftToMission, gridToPoint, MAP_TOOLS, missedTargetsFor, steeredAlong, steeredRoute, readDraft, runMapTool, type DraftReply, type MapLookups } from '../src/shared/aiDraft'
 import { startingCampaignAssets } from '../src/shared/assets/campaign'
 import { compositionById } from '../src/shared/compositions'
 import { checkMission, emptyMission } from '../src/shared/mission'
 import { isObjective } from '../src/shared/rules'
 import { systemFor } from '../src/shared/rw2/registry'
 import { emptyWorld } from '../src/shared/world'
-import { roadChain as chainOn } from '../src/shared/mapSearch'
+import { roadChain as chainOn, type Point } from '../src/shared/mapSearch'
 
 const assets = startingCampaignAssets('nva_vc')
 
@@ -365,6 +365,57 @@ describe('drafting on a real map', () => {
     }
   })
   afterAll(() => rmSync(dir, { recursive: true, force: true }))
+
+  it('keeps a road watch’s supply line over 5 km only by the stash the app moved, and says why it left out one the planner made too long', () => {
+    // E2E 22 December 2026, Oscar Eight: both plans' only traffic for a road watch at 09670718 was left out. The second
+    // plan's carry leg was 4.9 km as drafted, and 5.05 km once its stash was moved 148 m to the river bank.
+    const tools = new MapTools(maps)
+    const map = 'rtbf_oscar_eight'
+    const s = (type: string, grid: string, waypoints: string[] = [], from = '', to = '') => ({ type, from, to, grid, waypoints, composition: '', waitSeconds: 0 })
+    const up = ['11860425', '11820439', '11640470', '11410503', '11300512', '11080522', '10840535', '10590555', '10100614', '09610652']
+    const second = [
+      s('boat', '', ['11060058', '11120101', '11220195', '11340269', '11490333', '11610371', '12100409'], 'edge'),
+      s('stash', '12720438'),
+      s('carry', '', ['12450431', ...up]),
+      s('drop', '09670718'),
+      s('carry', '', [...up].reverse()),
+      s('stash', '12450431'),
+      s('boat', '', ['13090441', '13670484', '14030493', '14590516', '15440597', '15960633', '16370634', '16990599', '17450574', '17790565', '18780543', '19940520'], '', 'edge')
+    ]
+    const first = [
+      s('boat', '', ['11110098', '11170160', '11250220', '11340269', '11480322', '11610370', '11730393', '12100409'], 'edge'),
+      s('stash', '12100409'),
+      s('carry', '', ['12090428', '11860425', '11820439', '11640470', '11410503', '11300512', '11080522', '10840535', '10590555', '10100614', '09610652', '09670718']),
+      s('drop', '09670718'),
+      s('carry', '', ['09670718', '09910631', '10590555', '11000526', '11300512', '11510490', '11820439', '11960427', '12720438']),
+      s('stash', '12820421'),
+      s('boat', '', ['12820421', '13310464', '13690483', '14030493', '14560514', '15000549', '15610611', '16160640', '16540627', '16990599', '17340580', '17670568', '18130556', '18980539', '19940520'], '', 'edge')
+    ]
+    const options = {
+      footPath: (a: Point, b: Point) => { const r = tools.route(map, a, b, 'foot'); return r ? r.distance + r.start.offset + r.end.offset : undefined },
+      nearWater: (pos: Point, within: number) => tools.nearWater(map, pos, within),
+      nearRoad: (pos: Point, kinds: readonly string[], within: number) => tools.nearRoad(map, pos, kinds, within),
+      roadsJoin: (a: Point, b: Point, kinds: readonly string[], within: number) => tools.roadsJoin(map, a, b, kinds, within)
+    }
+    const draft = (stages: typeof first): DraftReply => ({
+      title: 'Counting feet',
+      concept: 'A road watch.',
+      instructions: [{ system: 'logisticsRoute', name: 'Night porter file', grid: '09670718', targetGrid: null, faction: 'nva', tier: null, entityId: null, reason: 'The traffic.', stages } as DraftReply['instructions'][number]]
+    })
+    const current = emptyMission(4, map)
+    const kept = draftToMission(draft(second), current, assets, emptyWorld(), 'sog', undefined, options)
+    expect(kept.leftOut).toEqual([])
+    expect(kept.mission.instructions.map((i) => i.type)).toEqual(['logisticsRoute'])
+    expect(kept.dropped.join(' ')).toMatch(/Night porter file: kept, though its carry leg at stage 3 is 5\.\d km/)
+    const left = draftToMission(draft(first), current, assets, emptyWorld(), 'sog', undefined, options)
+    expect(left.mission.instructions).toEqual([])
+    expect(left.leftOut).toEqual([{ system: 'logisticsRoute', name: 'Night porter file', reason: expect.stringMatching(/^its carry leg at stage 5 is 5\.1 km along the trails/) }])
+    // The planner asked again hears why, after the target it missed.
+    const wanted = { label: 'Road watch on the river trail', kind: 'roadTraffic', grid: '09670718', target: { systems: ['convoy', 'logisticsRoute'] } } as unknown as Parameters<typeof missedTargetsFor>[0][number]
+    const missed = missedTargetsFor([wanted], [...left.leftOut, { system: 'footPatrol', name: 'Patrol', reason: 'something else' }])
+    expect(missed).toHaveLength(2)
+    expect(missed[1]).toMatch(/^You placed “Night porter file” for it, but the app left it out of the plan, because its carry leg at stage 5 is 5\.1 km/)
+  })
 
   it('answers each tool in a form the model can read, small enough to send', () => {
     expect(gridToPoint('1091 0805')).toEqual([10915, 8055])

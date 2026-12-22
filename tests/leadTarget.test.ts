@@ -285,6 +285,20 @@ describe('the lead’s target in a campaign', { timeout: 30_000 }, () => {
     expect(missions.view(id)!.targetsMissing).toBe(1)
   })
 
+  it('tells the planner asked again why the app left out what it placed for the target', async () => {
+    // E2E 22 December 2026: a road watch's only traffic, a Logistics Route, was left out for a carry leg too long, and
+    // the second plan was never told so.
+    const briefing = new BriefingStore(campaigns)
+    briefing.updateMission(id, leadId(), { status: 'cancelled', updatedAt: '' })
+    briefing.addMission(id, { kind: 'leads', cycle: 1, missionType: 'pow-snatch', targetKind: 'anySoldier', target: 'A porter from the night file', grid: '0450 0850', summary: 's', status: 'accepted', createdAt: '', updatedAt: '' })
+    const line = JSON.stringify({ title: 'Snatch', concept: 'c', instructions: [{ system: 'logisticsRoute', name: 'The night file', grid: '0450 0850', targetGrid: null, faction: 'vc', tier: null, entityId: null, reason: 'r', stages: [{ type: 'carry', from: 'edge', to: 'edge', grid: '', waypoints: [], composition: '', waitSeconds: 0 }] }, { system: 'footPatrol', name: 'A patrol far off', grid: '0900 0200', targetGrid: null, faction: 'vc', tier: null, entityId: null, reason: 'r' }] })
+    plans.push(line, line)
+    expect(await service.draftMission(id, at(1))).toMatchObject({ ok: true })
+    expect(calls).toHaveLength(2)
+    expect(calls[0]!.request.user).not.toContain('left it out of the plan')
+    expect(calls[1]!.request.user).toMatch(/You placed “The night file” for it, but the app left it out of the plan, because its supply line will not run: it must start with a boat or truck leg from the map edge/)
+  })
+
   it('keeps the first plan when the second call fails, and never asks again over an empty plan', async () => {
     plans.push(plan('destroy', '0900 0200'))
     expect(await service.draftMission(id, at(1))).toMatchObject({ ok: true, message: expect.stringMatching(/the first is kept/) })

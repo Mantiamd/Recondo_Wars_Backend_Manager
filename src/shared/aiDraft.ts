@@ -16,7 +16,7 @@ import { forbiddenSystems, isObjective, type RuleHistory } from './rules'
 import { baseProblem, insideBase, keptFromBases, outOfBases, spreadOf } from './homeBases'
 import { newInstruction, type Mission } from './mission'
 import { ideasView } from './ideas'
-import { targetForPlanner } from './leadTarget'
+import { missingText, targetForPlanner, type WantedTarget } from './leadTarget'
 import { acrossTheEdges, joinedMapsView } from './mapLayout'
 import prompts from './prompts.json'
 import { normalizeGrid } from './rw2/contract'
@@ -1033,7 +1033,20 @@ function startOf(answer: unknown, current: Mission): { startTime?: string } {
   return current.startTime ? { startTime: current.startTime } : {}
 }
 
-export function draftToMission(reply: DraftReply, current: Mission, assets: CampaignAssets, state: WorldState, profileId?: ProfileId, history?: RuleHistory, options: DraftOptions = {}): { mission: Mission; dropped: string[] } {
+// An instruction draftToMission left out of the plan: its system, the planner's name for it, and why.
+export type LeftOut = { system: string; name: string; reason: string }
+
+// What the planner is told when it is asked again for the targets its plan missed (yourFirstPlanMissed): each target
+// missed, and after it whatever the app left out of the plan that would have built it, with the reason, so the second
+// plan can place one that holds (a road watch's only traffic, a Logistics Route, left out for a carry leg too long).
+export function missedTargetsFor(missing: WantedTarget[], leftOut: LeftOut[]): string[] {
+  return missing.flatMap((w) => [
+    missingText(w),
+    ...leftOut.filter((l) => w.target.systems.includes(l.system)).map((l) => prompts.draftMission.leftOutTarget.replace('{name}', l.name).replace('{reason}', l.reason))
+  ])
+}
+
+export function draftToMission(reply: DraftReply, current: Mission, assets: CampaignAssets, state: WorldState, profileId?: ProfileId, history?: RuleHistory, options: DraftOptions = {}): { mission: Mission; dropped: string[]; leftOut: LeftOut[] } {
   const random = options.random ?? Math.random
   const now = options.now ?? current.time ?? ''
   // The settings an instruction of a system takes before the app's own: the author's, then the campaign plan's.
@@ -1049,6 +1062,12 @@ export function draftToMission(reply: DraftReply, current: Mission, assets: Camp
     ? { ...current, concept: reply.concept.trim(), instructions: [...current.instructions] }
     : withWeather({ ...current, title: reply.title.trim().slice(0, 120), concept: reply.concept.trim(), instructions: [], ...(forecast ? { forecast } : {}), ...startOf(reply.startTime, current) })
   const dropped: string[] = []
+  // What was left out of the plan, and why, for the planner to hear when it is asked again (AiService).
+  const leftOut: LeftOut[] = []
+  const leaveOut = (system: string, name: string, reason: string) => {
+    leftOut.push({ system, name, reason })
+    dropped.push(`${name}: left out, because ${reason}.`)
+  }
   // The character faces already in the mission (a later day carries its people), so none is given twice.
   const taken = new Set(mission.instructions.flatMap((i) => (i.people ?? []).map((p) => p.face)))
   // A draft being revised: the men it already holds may be given again, keeping their roles.
@@ -1192,7 +1211,7 @@ export function draftToMission(reply: DraftReply, current: Mission, assets: Camp
     const forPhoto = options.photographSites && type === PHOTOGRAPH && !namedFits && !handMadeWreck
     const picked = forPhoto ? photographSite(assets, profileId, lastSite, random) : undefined
     if (forPhoto && !picked) {
-      dropped.push(`${name}: left out, because a Photograph needs a site from the library and none may be used in this campaign.`)
+      leaveOut(type, name, `a Photograph needs a site from the library and none may be used in this campaign`)
       continue
     }
     if (picked) dropped.push(`${name}: ${drafted.composition ? `the composition '${drafted.composition}' ${namedSite ? 'does not fit a Photograph in this campaign' : 'is not in the library'}` : 'no site was named'}, so it stands on '${picked.name}' (${picked.id}).`)
@@ -1218,7 +1237,7 @@ export function draftToMission(reply: DraftReply, current: Mission, assets: Camp
     if (bases.length > 0 && keptFromBases({ type, scenery }) && !catalog.onRoutes.includes(type)) {
       const out = outOfBases(grid, bases, reach, options.worldSize)
       if (out === undefined) {
-        dropped.push(`${name}: left out, because ${grid} is too near a base of the players and no spot clear of it is on the map.`)
+        leaveOut(type, name, `${grid} is too near a base of the players and no spot clear of it is on the map`)
         continue
       }
       if (out !== grid) dropped.push(`${name}: moved from ${grid} to ${out}, so it and its men keep clear of the players' base${bases.length > 1 ? 's' : ''}.`)
@@ -1254,7 +1273,7 @@ export function draftToMission(reply: DraftReply, current: Mission, assets: Camp
     if (options.nearRoad && catalog.onRoad.systems.includes(type)) {
       const road = onRoad(grid, { ...Object.fromEntries((systemFor('instruction', type)?.settings ?? []).map((x) => [x.key, x.default])), ...made.overrides, ...author(type) }, options.nearRoad)
       if ('fatal' in road) {
-        dropped.push(`${name}: left out, because ${road.fatal}.`)
+        leaveOut(type, name, `${road.fatal}`)
         continue
       }
       if (road.moved) {
@@ -1268,7 +1287,7 @@ export function draftToMission(reply: DraftReply, current: Mission, assets: Camp
       const { minWidth, maxWidth, maxMove } = catalog.onChannel
       const water = at ? options.nearChannel(at, minWidth, maxWidth, maxMove) : undefined
       if (at && !water) {
-        dropped.push(`${name}: left out, because RW_2 needs a channel ${minWidth} to ${maxWidth} m wide and none lies within ${maxMove} m of ${grid}.`)
+        leaveOut(type, name, `RW_2 needs a channel ${minWidth} to ${maxWidth} m wide and none lies within ${maxMove} m of ${grid}`)
         continue
       }
       if (water && water.distance > 10) {
@@ -1284,7 +1303,7 @@ export function draftToMission(reply: DraftReply, current: Mission, assets: Camp
       const radius = Number(settings.radius) || 150
       const homes = at ? options.nearHomes(at, radius, catalog.onHomes.maxMove) : undefined
       if (at && !homes) {
-        dropped.push(`${name}: left out, because RW_2 needs a home within ${radius} m of it and the map shows none within ${catalog.onHomes.maxMove} m of ${grid}.`)
+        leaveOut(type, name, `RW_2 needs a home within ${radius} m of it and the map shows none within ${catalog.onHomes.maxMove} m of ${grid}`)
         continue
       }
       if (homes && homes.distance > 0) {
@@ -1301,7 +1320,7 @@ export function draftToMission(reply: DraftReply, current: Mission, assets: Camp
     // A Boat Route in from the map edge and out by it, along the water.
     const ends = options.edgeWater && type === BOAT_ROUTE ? edgeEnds(drafted, grid, options.edgeWater, (p) => !insideBase(gridOf(p), bases), options.worldSize) : undefined
     if (ends && 'fatal' in ends) {
-      dropped.push(`${name}: left out, because ${ends.fatal}.`)
+      leaveOut(type, name, `${ends.fatal}`)
       continue
     }
     const route: DraftedInstruction = ends ? { ...drafted, ...ends.answers } : drafted
@@ -1313,7 +1332,7 @@ export function draftToMission(reply: DraftReply, current: Mission, assets: Camp
     // A convoy's start, points and end all on one stretch of road, or RW_2 skips it.
     const roads = options.roadChain && catalog.roadChain.systems.includes(type) ? onRoadChain(drafted, grid, { ...made.overrides, ...author(type) }, options.roadChain) : undefined
     if (roads && 'fatal' in roads) {
-      dropped.push(`${name}: left out, because ${roads.fatal}.`)
+      leaveOut(type, name, `${roads.fatal}`)
       continue
     }
     if (roads) dropped.push(...roads.notes.map((n) => `${name}: ${n}.`))
@@ -1321,7 +1340,7 @@ export function draftToMission(reply: DraftReply, current: Mission, assets: Camp
     const lineSettings = { ...made.overrides, ...author(type) }
     const wet = options.nearWater && catalog.roadChain.stages.includes(type) && (drafted.stages ?? []).length > 0 ? stashesOnWater(drafted.stages ?? [], lineSettings, options.nearWater) : undefined
     if (wet && 'fatal' in wet) {
-      dropped.push(`${name}: left out, because ${wet.fatal}.`)
+      leaveOut(type, name, `${wet.fatal}`)
       continue
     }
     if (wet) dropped.push(...wet.notes.map((n) => `${name}: ${n}.`))
@@ -1332,20 +1351,26 @@ export function draftToMission(reply: DraftReply, current: Mission, assets: Camp
     // Its truck legs likewise on roads, and out by another side of the map than it came in by.
     const trucks = options.roadChain && catalog.roadChain.stages.includes(type) && lineStages.length > 0 ? stagesOnRoads(lineStages, lineSettings, options.roadChain) : undefined
     if (trucks && 'fatal' in trucks) {
-      dropped.push(`${name}: left out, because ${trucks.fatal}.`)
+      leaveOut(type, name, `${trucks.fatal}`)
       continue
     }
     if (trucks) dropped.push(...trucks.notes.map((n) => `${name}: ${n}.`))
-    // Its carry legs short enough for porters to finish in a night.
-    const longCarry = catalog.roadChain.stages.includes(type) && lineStages.length > 0 ? carryLegsTooLong(trucks ? trucks.stages : lineStages, options.footPath ?? (() => undefined)) : undefined
-    if (longCarry) {
-      dropped.push(`${name}: left out, because ${longCarry}.`)
+    // Its carry legs short enough for porters to finish in a night. A leg within the limit as the planner drafted it,
+    // and over it only because the app moved a stop beside it (a stash to its water's bank, a stop onto a trail or a
+    // road), is kept: the line is the planner's, and the few metres are the app's (e2e 22 December 2026, a road watch's
+    // only traffic left out for a stash moved 148 m to the bank).
+    const walk = options.footPath ?? (() => undefined)
+    const longCarry = catalog.roadChain.stages.includes(type) && lineStages.length > 0 ? carryLegsTooLong(trucks ? trucks.stages : lineStages, walk) : undefined
+    if (longCarry && carryLegsTooLong(drafted.stages ?? [], walk)) {
+      leaveOut(type, name, longCarry)
       continue
     }
+    if (longCarry) dropped.push(`${name}: kept, though ${longCarry}, since it was within that as planned and is over only by the stops the app moved.`)
     const answers = steered ? { ...route, waypoints: steered.waypoints, haltAt: steered.haltAt } : roads ? { ...drafted, ...roads.answers } : trucks ? { ...drafted, stages: trucks.stages } : trailed || wet ? { ...drafted, stages: lineStages } : route
     const character = drafted === objectiveMan ? options.objectiveMan : characterOf(drafted)
     const answered = applyAnswers(type, answers, { profileId, grid, overrides: made.overrides, random, composition: compositionById, fields: options.fields, nearWater: options.nearWater, cast, taken, ...(character ? { character } : {}) })
     if (answered.fatal) {
+      leftOut.push({ system: type, name, reason: answered.fatal })
       dropped.push(`${name}: ${answered.fatal}.`)
       continue
     }
@@ -1360,7 +1385,7 @@ export function draftToMission(reply: DraftReply, current: Mission, assets: Camp
     // Anything still starting inside a base (a route's start or stop, or a site moved back in) is left out.
     const inBase = baseProblem({ type, scenery, grid, extra: answered.extra, overrides: answered.overrides }, bases)
     if (inBase) {
-      dropped.push(`${name}: left out, because ${inBase}.`)
+      leaveOut(type, name, `${inBase}`)
       continue
     }
     mission.instructions.push({
@@ -1396,5 +1421,5 @@ export function draftToMission(reply: DraftReply, current: Mission, assets: Camp
     at.extra = { ...at.extra, conversation, ...(items !== '[]' ? { items } : {}) }
     dropped.push(...problems.map((p) => `${at.label}: ${p}.`))
   }
-  return { mission, dropped }
+  return { mission, dropped, leftOut }
 }

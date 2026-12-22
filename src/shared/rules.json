@@ -458,7 +458,7 @@
       "id": "carry-legs-short",
       "scope": "overall",
       "role": "gameMaster",
-      "text": "Porters on foot cover little ground in a night. Keep every carry leg of a Logistics Route within 5 kilometres along the trails, measured with route on foot from the stop before it, through its waypoints, to the stop after it; let boats and trucks cover the long distances. The app leaves out a supply line with a longer carry leg."
+      "text": "Porters on foot cover little ground in a night. Keep every carry leg of a Logistics Route within 5 kilometres along the trails, measured with route on foot from the stop before it, through each of its waypoints in turn, to the stop after it. Measure every carry leg, the return leg too, and leave a few hundred metres to spare: the app moves a stash beside a boat leg to the bank of its water, and a stop onto a trail, before it measures. Let boats and trucks cover the long distances. The app leaves out a supply line with a longer carry leg."
     },
     {
       "id": "trucks-off-road",
