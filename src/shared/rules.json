@@ -242,6 +242,12 @@
       "text": "American aircraft in flight are routine to the enemy: helicopters and planes fly over every day, and one passing, circling or loitering over the area never by itself tells the enemy a team is near. Only a player aircraft in flight (helicopter or plane) that came within 150 metres of an enemy position and below 200 metres above the ground alarms the enemy there; then record it as an enemy belief saying what they saw or heard, roughly where and when. Anything farther or higher records nothing about the aircraft. Where nothing says how high it flew, count it as above 200 metres. Landings and hovers are judged by the rule on landings, not this one. Measure from the grids in the results and the team's debrief; never assume an aircraft came closer than they show."
     },
     {
+      "id": "landings-as-the-enemy-saw-them",
+      "scope": "overall",
+      "role": "gameMaster",
+      "text": "The players' pilots may fly feint landings: an aircraft touches down or hovers and puts nobody in, to draw the enemy away from the real landing. The enemy cannot tell a feint from a real landing. For each landing the enemy noticed, real or feint, record one enemy belief of only what was seen or heard: that an aircraft came down there, roughly when, and that troops may have come with it. Give the grid both in the belief's grid and in its words. Word it the same way for both kinds, and never call a landing false, a feint, a decoy or a trick in an enemy belief, its source, or the description of anything of the enemy's. A landing the enemy did not notice records nothing. What the enemy then does (a search, a blocking party, watchers) goes toward the landings it noticed, even when that leads it away from the team. When teamHabits has falseLandings, the enemy may come to suspect that some American landings are tricks: record that suspicion once, in general, with no grid and no landing named."
+    },
+    {
       "id": "convoy-edge-to-edge",
       "scope": "overall",
       "role": "gameMaster",

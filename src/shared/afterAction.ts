@@ -56,6 +56,8 @@ export interface AfterActionReport {
   // What the recon photos the team turned in show (RW_2 0.9.29, reconPhotos; reconPhotos.ts): kinds and counts only,
   // never a class, faction or grid. Over a mission of several days it is worked out again from every day's photos.
   recon?: string[]
+  // Feint landings the debrief gave (landings.ts): that they were flown, never whether the enemy took them for real.
+  feints?: string[]
 }
 
 
@@ -376,4 +378,4 @@ export function taskingOutcome(mission: Mission, report: AfterActionReport | und
 }
 
 export const isEmptyReport = (report: AfterActionReport): boolean =>
-  report.tasks.length === 0 && report.broughtBack.length === 0 && report.told.length === 0 && report.enemyKilled === 0 && report.civiliansKilled === 0 && !report.prisoners?.length && !report.air?.length && !report.planted?.length && !report.remainsHome?.length
+  report.tasks.length === 0 && report.broughtBack.length === 0 && report.told.length === 0 && report.enemyKilled === 0 && report.civiliansKilled === 0 && !report.prisoners?.length && !report.air?.length && !report.planted?.length && !report.remainsHome?.length && !report.feints?.length

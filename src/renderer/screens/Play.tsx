@@ -15,6 +15,7 @@ import { getProfile, type CampaignProfile } from '../../shared/profiles'
 import { buildWorld, closeCycle, prepareMission, remainOvernight, type RunResult } from '../../shared/runThrough'
 import { isPatrolTeam, isSupportTeam, nameOf, theaterOfMap, WORLD } from '../../shared/world'
 import { campaignChanged } from '../Guide'
+import { LANDING_QUESTIONS } from '../../shared/habits'
 import { DebriefForm } from '../DebriefForm'
 import { RosterInCampaign } from '../RosterInCampaign'
 import { TeamPatch, usePatches } from '../TeamPatch'
@@ -954,6 +955,14 @@ function ReportPanel({
           ))}
         </>
       )}
+      {(report.feints ?? []).length > 0 && (
+        <>
+          <h3>Feint landings</h3>
+          {report.feints!.map((line, i) => (
+            <div key={i}>{line}</div>
+          ))}
+        </>
+      )}
       {(report.air ?? []).length > 0 && (
         <>
           <h3>Air support</h3>
@@ -1149,7 +1158,11 @@ export function AfterAction({ campaign, onCampaign, onGo }: Props) {
     if (next) setWorld(next)
     await reload()
   }
-  const ron = async () => after(await run((say) => remainOvernight(window.rwbm, campaign.id, { people: reported(), hours: night }, say)))
+  // The landing questions a night's report asks too, since the enemy acts tonight on what it saw today. The team is still
+  // out, so where it came out is not asked; any row given for it goes along.
+  const landingForm = mission.debrief && { ...mission.debrief, questions: mission.debrief.questions.filter((q) => ['in', 'feint'].includes(LANDING_QUESTIONS[q.id] ?? '')) }
+  const landings = Object.fromEntries(Object.keys(LANDING_QUESTIONS).flatMap((id) => (answers[id] ? [[id, answers[id]]] : [])))
+  const ron = async () => after(await run((say) => remainOvernight(window.rwbm, campaign.id, { people: reported(), hours: night, landings }, say)))
   const close = async () => after(await run((say) => closeCycle(window.rwbm, campaign.id, { notes, people: reported(), entities: [], hours, answers, ...(broughtHome.length > 0 ? { broughtHome } : {}) }, say)))
 
   if (!inPlay) {
@@ -1315,7 +1328,8 @@ export function AfterAction({ campaign, onCampaign, onGo }: Props) {
         <section className="panel">
           <h1>3. Debrief</h1>
           <p className="muted">
-            Fill this in when the team comes home; if it remains overnight, leave it for the last day. Every question is optional. What you saw becomes spot
+            Fill this in when the team comes home; if it remains overnight, leave it for the last day, except where aircraft landed (asked again under How the
+            day ends). Every question is optional. What you saw becomes spot
             reports on the S-2 Shop, and what you destroyed is remembered: its wreckage is there when anyone passes that way again. The game master reads all of
             it with the results.{mission.results.length > 0 ? ' What the game confirmed of your own tasks is filled in already; change it if it is wrong.' : ''}
           </p>
@@ -1339,6 +1353,14 @@ export function AfterAction({ campaign, onCampaign, onGo }: Props) {
               <span>Hours from the start of this day to the start of the next (24 is the same time tomorrow)</span>
               <input type="number" min={1} value={night} onChange={(e) => setNight(Number(e.target.value))} />
             </label>
+            {landingForm && landingForm.questions.length > 0 && (
+              <>
+                <p className="muted">
+                  Where aircraft landed so far, real and feint. Tonight the enemy acts on the landings it noticed. What you give here is already filled in when you debrief.
+                </p>
+                <DebriefForm form={landingForm} value={answers} onChange={setAnswers} />
+              </>
+            )}
             <div className="button-row">
               <button onClick={() => void ron()} disabled={busy !== undefined || !hasResults || !(night >= 1)}>
                 {BUTTONS.ron}

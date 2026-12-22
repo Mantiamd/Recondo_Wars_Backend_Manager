@@ -1,5 +1,6 @@
 import type { ReconView } from './reconPhotos'
 import { habitsView, type TeamHabits } from './habits'
+import { landingsView } from './landings'
 import type { AiModelId } from './ai'
 import type { Autonomy } from './autonomy'
 import type { NewIntelReport, NewMissionItem } from './briefing'
@@ -357,6 +358,7 @@ export function evaluateResultsRequest(input: EvaluationInput): AiRequest {
       ...(mission.ron ? { theTeamRemainsInTheField: true, dayOfTheMission: mission.day ?? 1 } : {}),
       ...((input.enablerReports ?? []).length > 0 ? { reportsFromEnablers: input.enablerReports } : {}),
       ...(input.recon ? { reconPhotos: input.recon } : {}),
+      ...landingsView(mission),
       // The players' own people as the debrief left them: who came back in what state.
       ...(mission.team !== undefined && find(state, 'team', mission.team) ? { theTeamThatWentOut: nameOf('team', find(state, 'team', mission.team)!.values) } : {}),
       rosterAfterTheDebrief: state.person.map((p) => ({ name: nameOf('person', p.values), rank: p.values.rank, status: p.values.status, ...(mission.party ? { wentOnTheMission: mission.party.includes(p.id) } : {}), ...(mission.support?.includes(p.id) ? { inSupportOfTheMission: true } : {}) })),

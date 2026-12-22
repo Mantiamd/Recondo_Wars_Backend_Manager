@@ -63,6 +63,7 @@ import { BriefingStore } from './storage/briefingStore'
 import type { MapStore } from './storage/mapStore'
 import type { CampaignStore } from './storage/campaignStore'
 import type { WorldStore } from './storage/worldStore'
+import { guardFeints } from '../shared/landings'
 import { anyStruck, isStrike, onlyOnAStrike, strikeLimits, strikeReport, wreckNear } from '../shared/strikes'
 
 // The AI orchestrator. It builds what the model is given, calls it, keeps the whole exchange, checks every change
@@ -488,7 +489,8 @@ export class AiService {
       const inPlay = new Set(this.missions.operations(campaignId).filter((o) => o.mission.status !== 'closed').flatMap((o) => o.mission.instructions.flatMap((i) => (i.entity === null ? [] : [i.entity]))))
       // And never the campaign objective's end: the team finishes it (chain.ts).
       // It moves at most once a chain, between missions, and only after the team was detected near it.
-      const checked = this.guardObjective(campaignId, data.state, strikeLimits(campaign.profileId, advance.value.changes.map((proposed) => checkProposal(proposed, data, campaign, mapName, [], hours)), data.state, { night: night !== undefined, inPlay }), night !== undefined)
+      // Nor does the enemy learn that a landing was a feint (landings.ts).
+      const checked = guardFeints(this.guardObjective(campaignId, data.state, strikeLimits(campaign.profileId, advance.value.changes.map((proposed) => checkProposal(proposed, data, campaign, mapName, [], hours)), data.state, { night: night !== undefined, inPlay }), night !== undefined), data.state, input.teamHabits?.falseLandings !== undefined)
       this.propose(campaign, advance.runId, 'advanceWorld', checked, now)
       this.campaigns.withDb(campaignId, (db) =>
         db.prepare('INSERT INTO setting (key, value) VALUES (?, ?) ON CONFLICT (key) DO UPDATE SET value = excluded.value').run(advancedKey, campaign.gameTime)
@@ -991,6 +993,7 @@ export class AiService {
     const data = this.world.data(campaignId, now)!
     const theaterView = this.scoped(campaignId, latest.mission.map, now)
     const settings = this.access.settings()
+    const teamHabits = this.missions.habitsFor(campaignId, this.worldWhen(campaignId, campaign, latest.mission.time ?? campaign.gameTime, latest.mission.map).maps)
     const request = evaluateResultsRequest({
       campaign: { name: campaign.name, cycle: latest.mission.cycle, gameTime: latest.mission.time ?? campaign.gameTime, blufor: getProfile(campaign.profileId).label, enemy: getAggressor(campaign.aggressorId).label, ...(theaterView.theater ? { theater: theaterView.theater } : {}) },
       ...(joinedMapsView(campaign.maps) ? { joinedMaps: joinedMapsView(campaign.maps) } : {}),
@@ -1001,7 +1004,7 @@ export class AiService {
       state: theaterView.state,
       rules: this.gmRules(campaign, ruleContext(latest.mission.time ?? campaign.gameTime, [latest.mission.map])),
       ideas: ideaTexts(campaign.profileId, 'gameMaster', { job: 'evaluateResults', when: ruleContext(latest.mission.time ?? campaign.gameTime, [latest.mission.map]) }),
-      teamHabits: this.missions.habitsFor(campaignId, this.worldWhen(campaignId, campaign, latest.mission.time ?? campaign.gameTime, latest.mission.map).maps),
+      teamHabits,
       recon: this.missions.reconFor(campaignId, latest.mission),
       story: gmStoryOf(this.story.all(campaignId))
     })
@@ -1031,7 +1034,8 @@ export class AiService {
       // which ones the app would refuse.
       // While the chain runs the evaluation, like the world turn, never ends the objective and moves it only as the
       // enemy may (chain.ts); once the chain is done it records what became of him freely.
-      const checked = this.guardObjective(campaignId, data.state, evaluation.changes.map((proposed) => checkProposal(proposed, data, campaign, latest.mission.map, latest.rows.map((r) => r.id))), false)
+      // Nor does the enemy learn that a landing was a feint (landings.ts).
+      const checked = guardFeints(this.guardObjective(campaignId, data.state, evaluation.changes.map((proposed) => checkProposal(proposed, data, campaign, latest.mission.map, latest.rows.map((r) => r.id))), false), data.state, teamHabits.falseLandings !== undefined)
       this.campaigns.withDb(campaignId, (db) => {
         const add = db.prepare("INSERT INTO proposal (run_id, cycle, at, job, change, summary, reason, problem, status) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'pending')")
         for (const p of checked) add.run(runId, latest.mission.cycle, now.toISOString(), request.job, JSON.stringify(p.change), p.summary, p.reason, p.problem ?? '')

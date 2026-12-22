@@ -1,9 +1,10 @@
 {
-  "about": "How the app counts the players' habits (habits.ts): the landing points each debrief gave, over the unit's last missionsRemembered finished missions. Points within sameSpotMetres on the same map count as one place. A time of day the unit keeps to is reported when at least patternAtLeast insertions (or extractions) gave a time and at least patternShare of them fall in one band. The bands are hours [from, to): first light, last light; day lies between them, night outside.",
+  "about": "How the app counts the players' habits (habits.ts): the landing points each debrief gave, over the unit's last missionsRemembered finished missions. Points within sameSpotMetres on the same map count as one place. A time of day the unit keeps to is reported when at least patternAtLeast insertions (or extractions) gave a time and at least patternShare of them fall in one band. The bands are hours [from, to): first light, last light; day lies between them, night outside. Feint landings are counted apart: they are reported once the enemy noticed one on at least feintMissionsAtLeast of those missions, when it may begin to suspect that some landings are tricks.",
   "missionsRemembered": 10,
   "sameSpotMetres": 300,
   "patternAtLeast": 3,
   "patternShare": 0.75,
+  "feintMissionsAtLeast": 3,
   "timesOfDay": {
     "firstLight": [5, 7],
     "lastLight": [17, 19]

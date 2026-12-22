@@ -7,7 +7,8 @@ import { normalizeGrid } from '../shared/rw2/contract'
 import { baseZones } from '../shared/homeBases'
 import { operationsOf } from '../shared/tocMap'
 import { playersDetectedIn, type RuleHistory, ruleContext } from '../shared/rules'
-import { landingsFrom, teamHabits, type TeamHabits } from '../shared/habits'
+import { landingsFrom, teamHabits, type Landing, type TeamHabits } from '../shared/habits'
+import { enemyPositions, feintLines, judgeLandings, landingRows } from '../shared/landings'
 import { entitySites, recentMissions, type PastMission } from '../shared/variety'
 import { castOf, type CastEntry } from '../shared/cast'
 import { CHARACTER_FACES, faceForCharacter, leadCharacter, leadPerson, readCharacterFaces, withCharacterFaces, type LeadPerson } from '../shared/leadMan'
@@ -1199,6 +1200,8 @@ export class MissionService {
     const recon = reconLines(this.photosOf(db, last))
     if (recon.length > 0) merged.recon = recon
     else delete merged.recon
+    const feints = feintLines(last.landings)
+    if (feints.length > 0) merged.feints = feints
     // How the targets the mission was built to were judged at its close (judges.ts).
     return withJudged(merged, last.judged)
   }
@@ -1360,10 +1363,25 @@ export class MissionService {
     const questions = questionsFor(campaign.profileId, this.typesBuiltTo(campaign.id, mission))
     return {
       questions,
-      prefill: debriefPrefill(questions, mission, this.exportOf(db, mission.cycle), this.operationReport(db, mission)),
+      // The landings given on the nights before are there already, so the last debrief only adds to them.
+      prefill: { ...debriefPrefill(questions, mission, this.exportOf(db, mission.cycle), this.operationReport(db, mission)), ...landingRows(this.earlierLandings(db, mission)) },
       things: DESTROYED_THINGS,
       hows: Object.entries(HOW_WORDS).map(([id, label]) => ({ id, label }))
     }
+  }
+
+  // Every landing the mission's days before this one gave: each night's report holds all so far, so the newest has them.
+  private earlierLandings(db: DatabaseSync, mission: Mission): Landing[] {
+    return this.daysOf(db, mission).filter((m) => m.cycle < mission.cycle && m.landings !== undefined).at(-1)?.landings ?? []
+  }
+
+  // The landings a debrief or a night's report gave, each with its day and which enemy positions noticed it.
+  private judgedLandings(campaign: CampaignSummary, mission: Mission, answers: DebriefAnswers): Landing[] {
+    const given = landingsFrom(answers)
+    const state = this.world.state(campaign.id)
+    if (given.length === 0 || !state) return given
+    const { doc, earlier } = this.campaigns.withDb(campaign.id, (db) => ({ doc: this.exportOf(db, mission.cycle), earlier: this.earlierLandings(db, mission) }))
+    return judgeLandings(given, earlier, dayOf(mission), enemyPositions(state, mission, doc, campaign.maps.length))
   }
 
   // What the team reported in its debrief, into the world: a spot report for everything it saw or destroyed, and
@@ -1795,6 +1813,7 @@ export class MissionService {
     this.keepDebrief(campaignId, mission, answers, campaign.profileId, this.timeOf(campaign, mission), now)
     this.confirmReports(campaignId, mission, this.campaigns.withDb(campaignId, (db) => this.photosOf(db, mission)), now)
     const answered = answeredQuestions(questions, answers)
+    const landings = this.judgedLandings(campaign, mission, answers)
 
     // The tasking the mission was built to is complete only when the game confirmed every task done. Otherwise it is
     // closed as unfinished, so the briefing officer has room to issue a follow-up for what is left.
@@ -1865,7 +1884,7 @@ export class MissionService {
     // The plan's steps this mission went out to are settled now, finished or not (campaignPlan.ts).
     const planSteps = [...new Set([...accepted, ...played].flatMap((m) => (m.planStep !== undefined ? [m.planStep] : [])))]
     const result = this.step(campaignId, (db, _campaign, current) => {
-      this.store(db, { ...current, status: 'closed', notes: debrief.notes, closedAt: now.toISOString(), ...(chainStep ? { chainStep } : {}), ...(planSteps.length > 0 ? { planSteps } : {}), ...(answered.length > 0 ? { debriefAnswers: answered } : {}), ...(landingsFrom(answers).length > 0 ? { landings: landingsFrom(answers) } : {}), ...(unfinished.length > 0 ? { unfinished } : {}), ...(judged.length > 0 ? { judged } : {}) }, now)
+      this.store(db, { ...current, status: 'closed', notes: debrief.notes, closedAt: now.toISOString(), ...(chainStep ? { chainStep } : {}), ...(planSteps.length > 0 ? { planSteps } : {}), ...(answered.length > 0 ? { debriefAnswers: answered } : {}), ...(landings.length > 0 ? { landings } : {}), ...(unfinished.length > 0 ? { unfinished } : {}), ...(judged.length > 0 ? { judged } : {}) }, now)
       db.prepare('UPDATE campaign SET game_time = ?').run(gameTime)
     })
     if (result.ok) {
@@ -1908,6 +1927,8 @@ export class MissionService {
       if (!applied.ok) return fail(`The report stopped at a person: ${applied.message}`)
     }
     this.keepWrecks(campaignId, mission, this.timeOf(campaign, mission), now)
+    // Kept even when none are left, so rows taken out tonight do not come back from the night before.
+    const landings = report.landings && this.judgedLandings(campaign, mission, cleanAnswers(report.landings, questionsFor(campaign.profileId).filter((q) => q.kind === 'points')))
 
     const morning = advanceGameTime(this.timeOf(campaign, mission), report.hours)
     const gameTime = laterOf(campaign.gameTime, morning)
@@ -1915,7 +1936,7 @@ export class MissionService {
       // The next day takes the next cycle number free: another team's mission may hold the one after this.
       const free = Number((db.prepare('SELECT MAX(cycle) AS n FROM mission').get() as { n: number }).n) + 1
       const next = this.withWreckScenery(campaignId, nextDay(current, this.exportOf(db, current.cycle), free, { hours: report.hours, time: morning }), morning)
-      this.store(db, { ...current, status: 'closed', ron: true, closedAt: now.toISOString() }, now)
+      this.store(db, { ...current, status: 'closed', ron: true, closedAt: now.toISOString(), ...(landings ? { landings } : {}) }, now)
       this.store(db, next, now)
       db.prepare('UPDATE campaign SET game_time = ?').run(gameTime)
     })

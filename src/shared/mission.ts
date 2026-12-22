@@ -118,7 +118,8 @@ export interface Mission {
   // The team's answers to the debrief's questions (debrief.ts), as question and answer in plain words. Set when the
   // mission closes. The team's own account.
   debriefAnswers?: AnsweredQuestion[]
-  // Where, when and how the team went in and came out, from the debrief (habits.ts). Set when the mission closes.
+  // Where, when and how the team went in and came out, and the feints flown, from the debrief (habits.ts), each with who
+  // noticed it (landings.ts). Set when the mission closes, and on a day ended by a RON with every landing so far.
   // The game master counts the unit's habits from them; they are never given to the enemy commander.
   landings?: Landing[]
   // Set when the cycle closed with the team's tasks not all done: what is left, for the briefing officer's
@@ -339,7 +340,7 @@ export function nextDay(mission: Mission, doc: ExportDocument | undefined, cycle
   const emplaced = emplacedFrom(doc)
   // Likewise the RON saves: only the ones made that day are in its export, and RW_2 never exports a save again.
   const ronSaves = ronSavesFrom(doc)
-  const { issuedAt: _i, resultsAt: _r, closedAt: _c, ron: _ron, unfinished: _u, judged: _jd, nightWorked: _n, emplaced: _e, ronSaves: _s, sensors: _sn, remains: _rm, spawns: _sp, followOnAsked: _f, ...rest } = mission
+  const { issuedAt: _i, resultsAt: _r, closedAt: _c, ron: _ron, unfinished: _u, judged: _jd, nightWorked: _n, emplaced: _e, ronSaves: _s, sensors: _sn, remains: _rm, spawns: _sp, followOnAsked: _f, landings: _l, ...rest } = mission
   return withWeather({ ...rest, cycle, status: 'draft', day: dayOf(mission) + 1, firstCycle: firstCycleOf(mission), notes: '', instructions, ...(emplaced ? { emplaced } : {}), ...(ronSaves ? { ronSaves } : {}), ...(night ? { time: night.time, nightHours: night.hours } : {}) }, night?.time)
 }
 
@@ -368,6 +369,9 @@ export interface RonReport {
   // `left`: the team left him in the field (remains.ts): he is recorded MIA until his remains are brought home.
   people: { id: number; status: string; left?: LeftInField }[]
   hours: number
+  // The landings so far, as answers to the debrief's landing questions: the enemy acts on what it saw this very night,
+  // long before the debrief. Every landing of the mission, not only this day's. Not given: none are recorded.
+  landings?: DebriefAnswers
 }
 
 // A day: the next day starts at the same time of day as this one did.
@@ -379,7 +383,9 @@ export function cleanRon(value: unknown): RonReport | undefined {
   if (typeof v.hours !== 'number' || !(v.hours >= 1 && v.hours <= MAX_HOURS)) return undefined
   if (!Array.isArray(v.people) || !v.people.every((p) => typeof p === 'object' && p !== null && Number.isInteger((p as { id: unknown }).id) && typeof (p as { status: unknown }).status === 'string')) return undefined
   const people = cleanPeople(v.people as RonReport['people'])
-  return people ? { hours: v.hours, people } : undefined
+  // The answers themselves are cleaned against the questions by the service (cleanAnswers).
+  const landings = typeof v.landings === 'object' && v.landings !== null ? (v.landings as DebriefAnswers) : undefined
+  return people ? { hours: v.hours, people, ...(landings ? { landings } : {}) } : undefined
 }
 
 // The people of a RON report or a debrief with each `left` cleaned: undefined when one cannot be read.

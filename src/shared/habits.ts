@@ -8,8 +8,12 @@ import habits from './habits.json'
 // mission as `Mission.landings`. The enemy learned from exactly this: the same landing zones, the same times. The app
 // only counts; the game master is handed the summary and decides what the enemy noticed, and how, and records it as
 // an enemy belief through the usual proposals. The enemy commander never sees this summary, only the beliefs.
+//
+// Feint landings (`feintPoints`; the user, 2026-12-21: more for the pilots to do) are kept beside the real ones and
+// never counted as places the unit goes in: nobody did. How often the enemy noticed one is counted apart.
 
-export type LandingUse = 'in' | 'out'
+// feint: an aircraft touched down or hovered to deceive the enemy and put nobody in.
+export type LandingUse = 'in' | 'out' | 'feint'
 
 export interface Landing {
   use: LandingUse
@@ -19,18 +23,33 @@ export interface Landing {
   grid: string
   // As the team wrote it ("0530", "05:30", "first light").
   time: string
+  // The day of the mission it was flown on, so a night out's evaluation is given that day's landings only.
+  day?: number
+  // The enemy positions near enough to notice it, nearest first (landings.ts): empty when none was, not set when the
+  // app does not judge it (a boat, on foot). The enemy's side: for the game master only, never a player view.
+  seenBy?: { name: string; metres: number }[]
 }
 
-export const LANDINGS_KEPT = 12
+export const LANDINGS_KEPT = 24
 
-// The landing points of one debrief's answers: rows of the two questions with a grid.
+// The debrief questions the landings are read from, and what each one's rows are.
+export const LANDING_QUESTIONS: Record<string, LandingUse> = { insertionPoints: 'in', feintPoints: 'feint', extractionPoints: 'out' }
+
+// The landing points of one debrief's answers: rows of those questions with a grid.
 export function landingsFrom(answers: Record<string, { rows?: Record<string, string | number>[] } | undefined>): Landing[] {
   const rows = (id: string, use: LandingUse): Landing[] =>
     (answers[id]?.rows ?? []).flatMap((r) => {
       const grid = normalizeGrid(String(r.grid ?? ''))
       return grid ? [{ use, method: String(r.method ?? '').slice(0, 60), grid, time: String(r.time ?? '').slice(0, 30) }] : []
     })
-  return [...rows('insertionPoints', 'in'), ...rows('extractionPoints', 'out')].slice(0, LANDINGS_KEPT)
+  return Object.entries(LANDING_QUESTIONS).flatMap(([id, use]) => rows(id, use)).slice(0, LANDINGS_KEPT)
+}
+
+// The hour of a written time: "0530", "05:30", "0530H", "0530hrs"; never a year ("1968": no minute above 59).
+export function hourOf(time: string): number | undefined {
+  const m = time.match(/(?:^|\D)(\d{1,2}):?(\d{2})(?!\d)/)
+  if (!m || Number(m[1]) > 23 || Number(m[2]) > 59) return undefined
+  return Number(m[1])
 }
 
 export type TimeOfDay = 'first light' | 'day' | 'last light' | 'night'
@@ -41,11 +60,8 @@ export function timeOfDay(time: string): TimeOfDay | undefined {
   if (/first light|dawn|sunrise|bmnt/.test(t)) return 'first light'
   if (/last light|dusk|sunset|eent/.test(t)) return 'last light'
   if (/night|midnight/.test(t)) return 'night'
-  // "0530", "05:30", "0530H", "0530hrs"; never a year ("1968": no minute above 59).
-  const m = t.match(/(?:^|\D)(\d{1,2}):?(\d{2})(?!\d)/)
-  if (!m) return undefined
-  const hour = Number(m[1])
-  if (hour > 23 || Number(m[2]) > 59) return undefined
+  const hour = hourOf(t)
+  if (hour === undefined) return undefined
   const bands = habits.timesOfDay
   if (hour >= bands.firstLight[0]! && hour < bands.firstLight[1]!) return 'first light'
   if (hour >= bands.lastLight[0]! && hour < bands.lastLight[1]!) return 'last light'
@@ -70,6 +86,8 @@ export interface TeamHabits {
   places: HabitPlace[]
   // Times of day the unit keeps to.
   patterns: string[]
+  // Said once the enemy has noticed feint landings on enough of those missions to wonder about them (habits.json).
+  falseLandings?: string
 }
 
 const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`
@@ -88,6 +106,7 @@ export function teamHabits(all: Mission[], maps?: readonly string[]): TeamHabits
   const places: (Omit<HabitPlace, 'summary'> & { at: [number, number] })[] = []
   for (const mission of recent) {
     for (const l of mission.landings ?? []) {
+      if (l.use === 'feint') continue
       const at = point(l.grid)
       const near = places.find((p) => p.map === mission.map && Math.hypot(p.at[0] - at[0], p.at[1] - at[1]) <= habits.sameSpotMetres)
       const use = { mission: firstCycleOf(mission), use: l.use, method: l.method, ...(timeOfDay(l.time) ? { timeOfDay: timeOfDay(l.time) } : {}) }
@@ -123,9 +142,19 @@ export function teamHabits(all: Mission[], maps?: readonly string[]): TeamHabits
       patterns.push(`${top[1]} of the unit's last ${times.length} ${use === 'in' ? 'insertions' : 'extractions'} with a time given were at ${top[0]}.`)
     }
   }
-  return { missions: recent.length, places: repeated, patterns }
+  // Only the ones it noticed: a feint nobody saw teaches the enemy nothing.
+  const noticed = recent.map((m) => (m.landings ?? []).filter((l) => l.use === 'feint' && (l.seenBy ?? []).length > 0).length).filter((n) => n > 0)
+  const falseLandings =
+    noticed.length >= habits.feintMissionsAtLeast
+      ? `On ${noticed.length} of the unit's last ${recent.length} missions the enemy noticed a landing that put nobody in (${plural(noticed.reduce((a, b) => a + b, 0), 'such landing')} in all).`
+      : undefined
+  return { missions: recent.length, places: repeated, patterns, ...(falseLandings ? { falseLandings } : {}) }
 }
 
 // The part of a game master's request that carries the habits: left out when there is nothing repeated.
-export const habitsView = (h: TeamHabits | undefined): { teamHabits?: { missionsLookedAt: number; places: { map: string; grid: string; summary: string }[]; patterns: string[] } } =>
-  h && (h.places.length > 0 || h.patterns.length > 0) ? { teamHabits: { missionsLookedAt: h.missions, places: h.places.map((p) => ({ map: p.map, grid: p.grid, summary: p.summary })), patterns: h.patterns } } : {}
+export const habitsView = (
+  h: TeamHabits | undefined
+): { teamHabits?: { missionsLookedAt: number; places: { map: string; grid: string; summary: string }[]; patterns: string[]; falseLandings?: string } } =>
+  h && (h.places.length > 0 || h.patterns.length > 0 || h.falseLandings)
+    ? { teamHabits: { missionsLookedAt: h.missions, places: h.places.map((p) => ({ map: p.map, grid: p.grid, summary: p.summary })), patterns: h.patterns, ...(h.falseLandings ? { falseLandings: h.falseLandings } : {}) } }
+    : {}

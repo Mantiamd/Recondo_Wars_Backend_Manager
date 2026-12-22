@@ -152,9 +152,16 @@ While you play, the **S-2 Shop** holds the intel your side has, and the **Operat
 2. Copy all of that text.
 3. In the app, open **Campaign → After Action**, paste it into the box and press **Save Results**.
 4. Then choose one:
-   - **The team remains overnight (RON)**: set the hours until the next day starts and press **Remain Overnight**. The enemy acts overnight on what it learned, and the next day of the same mission is made ready. Go back to the S-3 Shop and send the next day to the game as before.
+   - **The team remains overnight (RON)**: set the hours until the next day starts and press **Remain Overnight**. The enemy acts overnight on what it learned, and the next day of the same mission is made ready. Go back to the S-3 Shop and send the next day to the game as before. First list where aircraft landed so far, real and feint: the enemy acts on those tonight.
    - **The team returns to base**: fill in the team's **debrief** (some answers are already filled in from the results), then press **Close Cycle N**. You get the **after action report**, and the unit journal is written.
 5. When you're ready, go back to the S-3 Shop for the next mission.
+
+**Feint landings.** Pilots can touch down or hover at false landing zones, with nobody getting off, to draw the enemy away from the real one. Nothing has to be set up: fly them, then list each one under **Feint landings** in the debrief (the aircraft, the grid, the time).
+
+- A landing is noticed when an enemy position is within 800 m by day, or 500 m at night (18:00 to 06:00, or when no time is given). Real landings are measured the same way.
+- The enemy believes what it saw, an aircraft coming down, and is never told which landing was real. It reacts from the next night or the next mission on, not while you are still playing.
+- A feint too far from any enemy does nothing. Feints noticed on three or more of the last ten missions may make the enemy suspicious.
+- The after action report says how many feints were flown, never whether they worked.
 
 ---
 

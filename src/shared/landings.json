@@ -1,0 +1,11 @@
+{
+  "about": "How the app works out which of the players' landings the enemy noticed (landings.ts), real and feint alike. The distances are the author's rule aircraft-noticed in rules.json (a test keeps the two the same): nightMetres from nightFrom to nightTo o'clock (evening to morning twilight, so first and last light count as night), dayMetres otherwise; a landing with no time that can be read is measured at nightMetres. notPositions are systems whose grid is not where men stand: the middle of a zone they answer in, traffic that only passes, or traps with nobody at them. otherWays are words for a way in or out that is no aircraft landing or hovering, so the rule does not judge it, unless one of aircraftWords is there too. namesKept is how many of the nearest positions are kept for the game master.",
+  "nightMetres": 500,
+  "dayMetres": 800,
+  "nightFrom": 18,
+  "nightTo": 6,
+  "notPositions": ["tracker", "reinforcements", "mountedQrf", "boobyTrapArea", "convoy", "boatRoute", "logisticsRoute"],
+  "otherWays": ["boat", "boats", "sampan", "junk", "raft", "canoe", "pbr", "stab", "lssc", "mssc", "foot", "walk", "walked", "march", "marched", "overland", "swim", "swam", "truck", "trucks", "jeep", "vehicle", "vehicles", "halo", "haho", "parachute"],
+  "aircraftWords": ["helicopter", "helicopters", "helo", "heli", "chopper", "slick", "slicks", "huey", "aircraft", "uh-1", "ch-34", "ch-46", "ch-47", "ch-53"],
+  "namesKept": 3
+}
