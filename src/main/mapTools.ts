@@ -11,6 +11,7 @@ import {
   gridOf,
   homesSpot,
   nearest,
+  networkParts,
   offRoadSpot,
   onFlatSite,
   nearestClearSpot,
@@ -49,19 +50,27 @@ const round = (points: Point[]): Point[] => points.map(([x, y]) => [Math.round(x
 // another, what the whole map holds. The Map Library screen uses it now; the campaign engine's map tools will
 // call the same methods. A terrain is read from its file once and kept until its data is imported again.
 export class MapTools {
-  private readonly loaded = new Map<string, { stamp: string; terrain: Terrain }>()
+  private readonly loaded = new Map<string, { stamp: string; terrain: Terrain; checkedAt: number; imports: number }>()
 
   constructor(private readonly maps: MapStore) {}
 
   terrain(worldName: string): Terrain | undefined {
+    const key = worldName.toLowerCase()
+    // A placement asks hundreds of times in a row: the map's file is looked at again only when this app imported a
+    // map since, or a second has passed (another copy of the app may have imported it).
+    const kept = this.loaded.get(key)
+    const now = Date.now()
+    if (kept && kept.imports === this.maps.imports && now - kept.checkedAt < 1000) return kept.terrain
     const map = this.maps.get(worldName)
     if (!map) return undefined
-    const key = worldName.toLowerCase()
     const stamp = map.sections.map((s) => `${s.name}@${s.importedAt}`).join()
     const cached = this.loaded.get(key)
-    if (cached?.stamp === stamp) return cached.terrain
+    if (cached?.stamp === stamp) {
+      this.loaded.set(key, { ...cached, checkedAt: now, imports: this.maps.imports })
+      return cached.terrain
+    }
     const terrain = this.maps.terrain(worldName)
-    if (terrain) this.loaded.set(key, { stamp, terrain })
+    if (terrain) this.loaded.set(key, { stamp, terrain, checkedAt: now, imports: this.maps.imports })
     return terrain
   }
 
@@ -263,6 +272,26 @@ export class MapTools {
     const found = terrain ? nearest(terrain.lists['roads.lines'] ?? [], pos, { kinds: [...kinds], maxDistance: within, limit: 1 })[0] : undefined
     return found ? { pos: found.pos, distance: found.distance } : undefined
   }
+
+  // Whether the nearest road of these kinds within `within` metres of a and of b are joined, as RW_2 routes a carry
+  // leg's porters between two points (fn_lrPlan: rnSnap each, then rnRoute between the two). False when either has
+  // none, or the map is unknown.
+  roadsJoin(worldName: string, a: Point, b: Point, kinds: readonly string[], within: number): boolean {
+    const terrain = this.terrain(worldName)
+    if (!terrain) return false
+    const key = `${worldName}|${[...kinds].sort().join(',')}`
+    let network = this.networks.get(key)
+    if (!network || network.terrain !== terrain) {
+      const lines = (terrain.lists['roads.lines'] ?? []).filter((l) => l.kind !== undefined && kinds.includes(l.kind))
+      network = { terrain, lines, partOf: networkParts(lines) }
+      this.networks.set(key, network)
+    }
+    const [na, nb] = [nearest(network.lines, a, { maxDistance: within, limit: 1 })[0], nearest(network.lines, b, { maxDistance: within, limit: 1 })[0]]
+    if (!na || !nb) return false
+    const [pa, pb] = [network.partOf(na.feature), network.partOf(nb.feature)]
+    return pa !== undefined && pa === pb
+  }
+  private readonly networks = new Map<string, { terrain: unknown; lines: MapFeature[]; partOf: (line: MapFeature) => string | undefined }>()
 
   // The nearest point, within `within` metres, on a waterway whose whole width (the Map Index's minWidth to maxWidth)
   // lies between these, for a system RW_2 builds only on a channel of that width. RW_2 measures the water around the

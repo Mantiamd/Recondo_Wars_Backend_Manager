@@ -111,11 +111,28 @@ export interface NearestOptions {
   where?: (f: MapFeature) => boolean
 }
 
+// Each line's bounding box, kept once per feature, so a search within a distance passes over the lines too far off
+// without measuring them (a placement may ask hundreds of times round one point).
+const boxes = new WeakMap<MapFeature, readonly [number, number, number, number] | null>()
+function boxOf(f: MapFeature): readonly [number, number, number, number] | null {
+  let box = boxes.get(f)
+  if (box === undefined) {
+    const points = pointsOf(f)
+    box = points.length === 0 ? null : [Math.min(...points.map((q) => q[0])), Math.min(...points.map((q) => q[1])), Math.max(...points.map((q) => q[0])), Math.max(...points.map((q) => q[1]))]
+    boxes.set(f, box)
+  }
+  return box
+}
+
 // The closest features to a point, nearest first.
 export function nearest(features: MapFeature[], p: Point, { kinds, maxDistance = Infinity, limit = 5, where }: NearestOptions = {}): Found[] {
   const found: Found[] = []
   for (const feature of features) {
     if (kinds && (feature.kind === undefined || !kinds.includes(feature.kind))) continue
+    if (Number.isFinite(maxDistance)) {
+      const box = boxOf(feature)
+      if (box && (p[0] < box[0] - maxDistance || p[0] > box[2] + maxDistance || p[1] < box[1] - maxDistance || p[1] > box[3] + maxDistance)) continue
+    }
     if (where && !where(feature)) continue
     const points = pointsOf(feature)
     const pos = points.length > 0 ? snapToLine(points, p)?.point : positionOf(feature)
@@ -498,6 +515,15 @@ function edgesOf(lines: MapFeature[], allow?: (line: MapFeature) => boolean): Ed
     edges.push({ feature, points, length: lengthOf(points), a: String(a), b: String(b) })
   }
   return edges
+}
+
+// Which part of the network each line belongs to (lines of one part are joined, end to end), for asking many times
+// whether two lines join without routing between them each time. Undefined for a line not in the network.
+export function networkParts(lines: MapFeature[], allow?: (line: MapFeature) => boolean): (line: MapFeature) => string | undefined {
+  const edges = edgesOf(lines, allow)
+  const part = partsOf(edges)
+  const byLine = new Map(edges.map((e) => [e.feature, part(e.a)]))
+  return (line) => byLine.get(line)
 }
 
 export function findRoute(lines: MapFeature[], from: Point, to: Point, { allow, maxSnap = 1000 }: RouteOptions = {}): Route | undefined {

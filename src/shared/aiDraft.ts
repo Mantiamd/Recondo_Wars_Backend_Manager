@@ -189,6 +189,8 @@ export type RoadChainLookup = (from: Point | 'edge', anchor: Point, stops: Point
 
 // The point on the nearest road of these kinds within so many metres (MapTools.nearRoad); undefined when none.
 export type NearRoadLookup = (pos: Point, kinds: readonly string[], within: number) => { pos: Point; distance: number } | undefined
+// Whether the nearest road of these kinds within so many metres of each point are joined (MapTools.roadsJoin).
+export type RoadsJoinLookup = (a: Point, b: Point, kinds: readonly string[], within: number) => boolean
 
 // RW_2's road type words (RW_fnc_rnParseTypes) as the Map Index's kinds.
 const ROAD_KINDS: Record<string, string> = { trail: 'TRAIL', track: 'TRACK', road: 'ROAD', mainroad: 'MAIN ROAD', hidden: 'HIDE' }
@@ -437,6 +439,79 @@ export function stashesOnWater(stages: DraftedStage[], settings: Record<string, 
     }
     const moved = Math.round(Math.hypot(at[0] - gridToPoint(grid)![0], at[1] - gridToPoint(grid)![1]))
     notes.push(`the stash at stage ${i + 1} moved ${moved} m from ${was} to ${grid}, to the bank of the water its boat comes by, since RW_2 needs water within ${reach} m of it`)
+  }
+  return notes.length > 0 ? { stages: out, notes } : undefined
+}
+
+// The kinds of road RW_2's porters walk (fn_lrPlan _trailTypes).
+const CARRY_TRAILS = ['TRAIL', 'TRACK', 'HIDE'] as const
+
+// For a Logistics Route: every stop beside a carry leg within reach of a trail, as RW_2 wants it (fn_lrPlan snaps each
+// of a carry leg's points to the nearest trail, track or hidden path within snapRadius, and the porters walk straight
+// where there is none). A stop beside a truck leg is left alone (it belongs on the road). One that is not near enough
+// is moved to the nearest point, ring by ring, that is (catalog.stashByTrail), a stash beside a boat leg only where its
+// water is still near enough as stashesOnWater wants it; the carry leg's waypoint at the old grid moves with it. A stop
+// with no such point within maxMove is left where it is and listed: the porters walk straight from it, which RW_2 only
+// warns of.
+export function stopsByTrails(stages: DraftedStage[], settings: Record<string, unknown>, nearRoad: NearRoadLookup, nearWater?: NearWaterLookup, joins?: RoadsJoinLookup): { stages: DraftedStage[]; notes: string[] } | undefined {
+  const { margin, step, maxMove } = catalog.stashByTrail
+  const setting = (key: string, fallback: number) => {
+    const set = settings[key]
+    if (typeof set === 'number' && set >= 0) return set
+    return Number(systemFor('instruction', 'logisticsRoute')?.settings.find((s) => s.key === key)?.default ?? fallback)
+  }
+  const snap = setting('snapRadius', 200)
+  const reach = setting('waterSnapRadius', 50)
+  const water = catalog.stashOnWater.margin
+  const out = stages.map((s) => ({ ...s, waypoints: s.waypoints ? [...s.waypoints] : s.waypoints }))
+  const notes: string[] = []
+  const onTrail = (p: Point) => nearRoad(p, CARRY_TRAILS, snap - margin) !== undefined
+  for (let i = 0; i < out.length; i++) {
+    const stop = out[i]!
+    const [before, after] = [out[i - 1]?.type, out[i + 1]?.type]
+    if (LEG_TYPES.includes(String(stop.type)) || (before !== 'carry' && after !== 'carry') || before === 'truck' || after === 'truck') continue
+    const was = normalizeGrid(stop.grid ?? '')
+    const at = was ? gridToPoint(was) : undefined
+    if (!was || !at) continue
+    // The next point of each carry leg beside it, the way the porters go from it or come to it.
+    const nextOf = (n: number, last: boolean): Point | undefined => {
+      const leg = out[n]
+      if (leg?.type !== 'carry') return undefined
+      const points = (leg.waypoints ?? []).filter((w) => normalizeGrid(w) !== was)
+      const grid = (last ? points.at(-1) : points[0]) ?? out[last ? n - 1 : n + 1]?.grid ?? ''
+      return gridToPoint(grid)
+    }
+    const nexts = [nextOf(i - 1, true), nextOf(i + 1, false)].filter((p): p is Point => p !== undefined)
+    const joined = (p: Point) => !joins || nexts.every((q) => joins(p, q, CARRY_TRAILS, snap - margin))
+    if (onTrail(at) && joined(at)) continue
+    const byBoat = before === 'boat' || after === 'boat'
+    const wet = (p: Point) => {
+      if (!byBoat) return true
+      if (!nearWater) return false
+      const w = nearWater(p, reach)
+      return w !== undefined && w.distance - w.least / 2 <= reach - water
+    }
+    let found: Point | undefined
+    for (let r = step; r <= maxMove && !found; r += step) {
+      const count = Math.max(8, Math.ceil((2 * Math.PI * r) / step))
+      for (let k = 0; k < count && !found; k++) {
+        const p: Point = [at[0] + r * Math.cos((2 * Math.PI * k) / count), at[1] + r * Math.sin((2 * Math.PI * k) / count)]
+        if (onTrail(p) && wet(p) && joined(p)) found = p
+      }
+    }
+    const what = byBoat ? 'with its water still near enough' : 'there'
+    if (!found) {
+      notes.push(`the ${stop.type} at stage ${i + 1} (${was}) has no trail within ${snap} m that joins its porters' way, and none ${what} within ${maxMove} m, so its porters walk straight to the trail`)
+      continue
+    }
+    const grid = gridOf([Math.round(found[0]), Math.round(found[1])])
+    out[i] = { ...stop, grid }
+    for (const n of [i - 1, i + 1]) {
+      const leg = out[n]
+      if (leg?.type === 'carry' && leg.waypoints?.some((w) => normalizeGrid(w) === was)) out[n] = { ...leg, waypoints: leg.waypoints.map((w) => (normalizeGrid(w) === was ? grid : w)) }
+    }
+    const moved = Math.round(Math.hypot(at[0] - found[0], at[1] - found[1]))
+    notes.push(`the ${stop.type} at stage ${i + 1} moved ${moved} m from ${was} to ${grid}, within ${snap} m of a trail that joins its porters' way${byBoat ? ' and still by its water' : ''}, since RW_2's porters walk straight from a stop with none that near`)
   }
   return notes.length > 0 ? { stages: out, notes } : undefined
 }
@@ -918,6 +993,8 @@ export interface DraftOptions {
   roadChain?: RoadChainLookup
   // The nearest road of these kinds within so many metres (MapTools.nearRoad; missionCatalog onRoad).
   nearRoad?: NearRoadLookup
+  // Whether two points' nearest trails are joined (MapTools.roadsJoin), for a Logistics Route's carry legs.
+  roadsJoin?: RoadsJoinLookup
   // The nearest waterway within so many metres (MapTools.nearWater), for a Logistics Route's stashes beside a boat leg.
   nearWater?: NearWaterLookup
   // The nearest waterway of a width between two values within so many metres (MapTools.nearChannel; missionCatalog onChannel).
@@ -1248,7 +1325,10 @@ export function draftToMission(reply: DraftReply, current: Mission, assets: Camp
       continue
     }
     if (wet) dropped.push(...wet.notes.map((n) => `${name}: ${n}.`))
-    const lineStages = wet ? wet.stages : (drafted.stages ?? [])
+    // Its stops beside a carry leg within reach of a trail, or the porters walk straight from them.
+    const trailed = options.nearRoad && catalog.roadChain.stages.includes(type) && (drafted.stages ?? []).length > 0 ? stopsByTrails(wet ? wet.stages : (drafted.stages ?? []), lineSettings, options.nearRoad, options.nearWater, options.roadsJoin) : undefined
+    if (trailed) dropped.push(...trailed.notes.map((n) => `${name}: ${n}.`))
+    const lineStages = trailed ? trailed.stages : wet ? wet.stages : (drafted.stages ?? [])
     // Its truck legs likewise on roads, and out by another side of the map than it came in by.
     const trucks = options.roadChain && catalog.roadChain.stages.includes(type) && lineStages.length > 0 ? stagesOnRoads(lineStages, lineSettings, options.roadChain) : undefined
     if (trucks && 'fatal' in trucks) {
@@ -1262,7 +1342,7 @@ export function draftToMission(reply: DraftReply, current: Mission, assets: Camp
       dropped.push(`${name}: left out, because ${longCarry}.`)
       continue
     }
-    const answers = steered ? { ...route, waypoints: steered.waypoints, haltAt: steered.haltAt } : roads ? { ...drafted, ...roads.answers } : trucks ? { ...drafted, stages: trucks.stages } : wet ? { ...drafted, stages: wet.stages } : route
+    const answers = steered ? { ...route, waypoints: steered.waypoints, haltAt: steered.haltAt } : roads ? { ...drafted, ...roads.answers } : trucks ? { ...drafted, stages: trucks.stages } : trailed || wet ? { ...drafted, stages: lineStages } : route
     const character = drafted === objectiveMan ? options.objectiveMan : characterOf(drafted)
     const answered = applyAnswers(type, answers, { profileId, grid, overrides: made.overrides, random, composition: compositionById, fields: options.fields, nearWater: options.nearWater, cast, taken, ...(character ? { character } : {}) })
     if (answered.fatal) {

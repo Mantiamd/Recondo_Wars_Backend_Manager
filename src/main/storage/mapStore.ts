@@ -112,6 +112,9 @@ function readSummary(db: DatabaseSync): MapSummary | undefined {
 }
 
 export class MapStore {
+  // How many imports this store has made, so a reader that keeps a map's terrain can tell at once that it changed.
+  imports = 0
+
   constructor(private readonly dir: string) {
     mkdirSync(dir, { recursive: true })
   }
@@ -165,6 +168,7 @@ export class MapStore {
   // Stores a document already read with readMapIndex. A full Map Index replaces everything known about the
   // terrain; a single section replaces only that section. Notes are kept either way.
   importIndex(doc: MapIndexDoc, source: { fileName: string; text: string }, now = new Date()): MapSummary {
+    this.imports++
     const existing = this.get(doc.map)
     if (existing && !doc.complete && existing.worldSize !== doc.worldSize) {
       throw new Error(`This file says the map is ${doc.worldSize} m across, but the stored map is ${existing.worldSize} m. Import the full Map Index instead.`)

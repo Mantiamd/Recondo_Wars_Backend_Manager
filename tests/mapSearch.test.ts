@@ -6,7 +6,7 @@ import { seedBundledMaps } from '../src/main/mapLibrary'
 import { MapTools } from '../src/main/mapTools'
 import { MapStore } from '../src/main/storage/mapStore'
 import { cleanPlace } from '../src/shared/mapLibrary'
-import { carryLegsTooLong, gridToPoint, onRoad, stagesOnRoads, stashesOnWater, type NearWaterLookup, type RoadChainLookup } from '../src/shared/aiDraft'
+import { carryLegsTooLong, gridToPoint, onRoad, stagesOnRoads, stashesOnWater, stopsByTrails, type NearWaterLookup, type RoadChainLookup } from '../src/shared/aiDraft'
 import type { DraftedStage } from '../src/shared/answers'
 import { bearing, distance, distanceTo, findRoute, flatSitesNear, gridOf, nearest, nearestClearSpot, nearestFlatClearSpot, offRoadSpot, onFlatSite, positionOf, roadChain, siteClearOf, summarizeArea, summarizeSquares, type Point, type Terrain } from '../src/shared/mapSearch'
 import type { MapFeature } from '../src/shared/rw2/mapIndex'
@@ -465,6 +465,46 @@ describe('the official maps', () => {
     }
     expect(moved.stages[2]!.waypoints![0]).toBe(moved.stages[1]!.grid)
     expect(moved.stages[4]!.waypoints!.at(-1)).toBe(moved.stages[5]!.grid)
+  })
+
+  it('Oscar Eight: the stashes of the SOG run of 21 December 2026 go where the porters find a trail and the boat its water', () => {
+    // RW_2: "stage 3 has no trail for part of its way, so the mules walk straight there" (and stage 5): both stashes
+    // stood on the river bank with no trail within its 200 m.
+    const s = (type: string, grid: string | null, waypoints: string[] | null = null): DraftedStage => ({ type, from: null, to: null, grid, waypoints, composition: null, waitSeconds: null })
+    const there = ['16540656', '16780641', '16900641', '16960630', '17000626', '17210612', '17330603', '17380600', '17470596', '17620592', '17880587', '18000586']
+    const stages = [
+      s('boat', null, ['11020018', '15610611', '16280638', '16460630']),
+      s('stash', '16460630'),
+      s('carry', null, there),
+      s('drop', '18000586'),
+      s('carry', null, ['18000586', ...[...there].reverse().slice(1, -1), '16460635']),
+      s('stash', '16460635'),
+      s('boat', null, ['16460630', '19450527'])
+    ]
+    const nearRoad = (pos: Point, kinds: readonly string[], within: number) => tools.nearRoad('rtbf_oscar_eight', pos, kinds, within)
+    const nearWater: NearWaterLookup = (pos, within) => tools.nearWater('rtbf_oscar_eight', pos, within)
+    const joins = (a: Point, b: Point, kinds: readonly string[], within: number) => tools.roadsJoin('rtbf_oscar_eight', a, b, kinds, within)
+    const trails = ['TRAIL', 'TRACK', 'HIDE']
+    // As drafted: no trail within 200 m of either stash.
+    expect(nearRoad(gridToPoint('16460630')!, trails, 200)).toBeUndefined()
+    const moved = stopsByTrails(stages, {}, nearRoad, nearWater, joins)
+    if (!moved) throw new Error('nothing moved')
+    expect(moved.notes, moved.notes.join(' | ')).toHaveLength(2)
+    expect(moved.notes.join(' ')).not.toMatch(/walk straight to the trail/)
+    for (const [i, next] of [[1, '16540656'], [5, '16780641']] as const) {
+      const at = gridToPoint(moved.stages[i]!.grid!)!
+      // Within RW_2's 200 m of a trail that joins the next point of the porters' way, as RW_2 routes them.
+      expect(joins(at, gridToPoint(next)!, trails, 200), moved.stages[i]!.grid!).toBe(true)
+      const water = nearWater(at, 500)!
+      expect(water.distance - water.least / 2, moved.stages[i]!.grid!).toBeLessThanOrEqual(40)
+    }
+    // The drop between the two carry legs is on its trail already, and stays.
+    expect(moved.stages[3]!.grid).toBe('18000586')
+    expect(moved.stages[4]!.waypoints!.at(-1)).toBe(moved.stages[5]!.grid)
+    // A stop beside a truck leg is the road's, never moved here.
+    expect(stopsByTrails([s('truck', null, ['16460630']), s('drop', '16460630'), s('carry', null, ['18000586'])], {}, nearRoad, nearWater, joins)).toBeUndefined()
+    // A stop already by a trail that joins the porters' way stays.
+    expect(stopsByTrails([s('carry', null, ['17880587']), s('drop', '18000586'), s('carry', null, ['17880587'])], {}, nearRoad, nearWater, joins)).toBeUndefined()
   })
 
   it('Oscar Eight: the carry legs of the SOG run of 9 December 2026 were far too long, those of 8 December short enough', () => {
