@@ -152,7 +152,10 @@ export function AggressorScreen({ campaign }: Props) {
   )
 }
 
-export function TaskOrganizationScreen({ campaign, profile }: Props & { profile: CampaignProfile }) {
+// In Player mode a list names nothing the players do not know of, and leaves out the fields that could only do so.
+const PLAYERS = (mode: Mode, hide: readonly string[]) => (mode === 'player' ? { forPlayers: true, hide } : {})
+
+export function TaskOrganizationScreen({ campaign, mode, profile }: Props & { profile: CampaignProfile }) {
   const [view, setView] = useWorld(campaign)
   const patches = usePatches(campaign.id, view)
   if (!view) return <div className="panel">Loading…</div>
@@ -176,6 +179,7 @@ export function TaskOrganizationScreen({ campaign, profile }: Props & { profile:
         table="entity"
         title="Bases and assets"
         fixed={{ side: 'blufor' }}
+        {...PLAYERS(mode, ['area'])}
         intro={`Your side's places and support: ${profile.terms.base}, launch sites, aircraft and the like.`}
       />
     </>
@@ -244,6 +248,7 @@ export function KnowledgeScreen({ campaign, profile, mode }: Props & { profile: 
           fixed={{ side }}
           words={{ item: 'Spot report', add: `Submit Spot Report to ${officeTitle}`, save: `Submit to ${officeTitle}` }}
           fieldText={SPOT_REPORT_TEXT}
+          {...PLAYERS(mode, ['subject'])}
           formHead={<SaluteHints />}
           intro={`What your side knows about the enemy: every item ${office} holds, from your team's spot reports and debriefs, intel reports, and what each mission showed. An item may be wrong or out of date; its grade says how far to trust it. The ${profile.briefer.title} writes your orders from what is here. Saw something the game could not report? Submit a spot report.`}
         />

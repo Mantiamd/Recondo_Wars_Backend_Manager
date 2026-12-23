@@ -176,6 +176,13 @@ export const WORLD: Record<WorldTable, TableDef> = {
   }
 }
 
+// Whether a record may be named on a screen the players see. The world holds the truth, so the enemy's entities, what the
+// enemy believes and the game master's areas never are; the players' own side is.
+export function playersMayName(table: WorldTable, record: { values: Record<string, FieldValue> }): boolean {
+  if (table === 'entity' || table === 'knowledge') return record.values.side === 'blufor'
+  return table !== 'area'
+}
+
 export interface WorldRecord {
   id: number
   values: Record<string, FieldValue>

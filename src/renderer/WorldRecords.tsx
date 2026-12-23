@@ -4,7 +4,7 @@ import type { CampaignSummary } from '../shared/campaign'
 import { titleCase } from '../shared/titleCase'
 import { mapLabel } from '../shared/maps'
 import { campaignChanged } from './Guide'
-import { find, nameOf, WORLD, type FieldDef, type FieldValue, type WorldRecord, type WorldTable } from '../shared/world'
+import { find, nameOf, playersMayName, WORLD, type FieldDef, type FieldValue, type WorldRecord, type WorldTable } from '../shared/world'
 import { TeamPatch } from './TeamPatch'
 
 // One list-and-form editor for any kind of world record. The fields, their choices and their help text all come
@@ -38,12 +38,12 @@ export interface ListWords {
   save?: string
 }
 
-function cell(field: FieldDef, value: FieldValue | undefined, view: WorldView, text?: FieldText): string {
+function cell(field: FieldDef, value: FieldValue | undefined, view: WorldView, forPlayers: boolean, text?: FieldText): string {
   if (value === undefined || value === null || value === '' || (Array.isArray(value) && value.length === 0)) return ''
   if (field.type === 'choice' && text?.choiceLabels?.[String(value)]) return text.choiceLabels[String(value)]!
   if (field.type === 'ref') {
     const record = find(view.state, field.ref!, value)
-    return record ? nameOf(field.ref!, record.values) : ''
+    return record && (!forPlayers || playersMayName(field.ref!, record)) ? nameOf(field.ref!, record.values) : ''
   }
   if (field.type === 'map') return mapLabel(String(value))
   if (field.type === 'maps') return (value as string[]).map(mapLabel).join(', ')
@@ -59,6 +59,7 @@ function FieldInput({
   onChange,
   view,
   campaign,
+  forPlayers,
   self,
   text
 }: {
@@ -67,6 +68,7 @@ function FieldInput({
   onChange: (value: FieldValue) => void
   view: WorldView
   campaign: CampaignSummary
+  forPlayers: boolean
   self?: { table: WorldTable; id: number }
   text?: FieldText
 }) {
@@ -95,7 +97,7 @@ function FieldInput({
         <select value={value === null || value === undefined ? '' : String(value)} onChange={(e) => onChange(e.target.value === '' ? null : Number(e.target.value))}>
           {!field.required && <option value="">—</option>}
           {view.state[field.ref!]
-            .filter((r) => !(self && self.table === field.ref && self.id === r.id))
+            .filter((r) => !(self && self.table === field.ref && self.id === r.id) && (!forPlayers || playersMayName(field.ref!, r)))
             .map((r) => (
               <option key={r.id} value={r.id}>
                 {nameOf(field.ref!, r.values)}
@@ -151,7 +153,9 @@ export function WorldRecords({
   formHead,
   patches,
   except,
-  only
+  only,
+  hide,
+  forPlayers = false
 }: {
   campaign: CampaignSummary
   view: WorldView
@@ -173,10 +177,14 @@ export function WorldRecords({
   except?: Record<string, FieldValue>
   // Only these fields are shown and edited, in the table's order (an enemy goal needs no grid or strength).
   only?: readonly string[]
+  // Fields left off the list and the form; a record keeps what it has in them.
+  hide?: readonly string[]
+  // Shown in Player mode: no field names a record the players do not know of (playersMayName).
+  forPlayers?: boolean
 }) {
   const def = WORLD[table]
   // The roster's links are the app's own (world.ts `app`): never on the form, never sent from it.
-  const fields = def.fields.filter((f) => !f.app && !(f.key in fixed) && (!only || only.includes(f.key)))
+  const fields = def.fields.filter((f) => !f.app && !(f.key in fixed) && (!only || only.includes(f.key)) && !hide?.includes(f.key))
   const records = view.state[table].filter((r) => Object.entries(fixed).every(([key, value]) => r.values[key] === value) && !Object.entries(except ?? {}).some(([key, value]) => r.values[key] === value))
   const [selected, setSelected] = useState<number | 'new'>()
   const [draft, setDraft] = useState<Record<string, FieldValue>>({})
@@ -258,7 +266,7 @@ export function WorldRecords({
                 {columns.map((f) => (
                   <td key={f.key}>
                     {patches && <TeamPatch src={patches[Number(table === 'team' && f.key === 'name' ? r.id : f.type === 'ref' && f.ref === 'team' ? r.values[f.key] : NaN)]} />}
-                    {cell(f, r.values[f.key], view, fieldText[f.key])}
+                    {cell(f, r.values[f.key], view, forPlayers, fieldText[f.key])}
                   </td>
                 ))}
               </tr>
@@ -284,6 +292,7 @@ export function WorldRecords({
                   onChange={(value) => setDraft({ ...draft, [f.key]: value })}
                   view={view}
                   campaign={campaign}
+                  forPlayers={forPlayers}
                   self={current && { table, id: current.id }}
                   text={fieldText[f.key]}
                 />
