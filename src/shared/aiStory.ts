@@ -89,6 +89,10 @@ export const RECENT_MISSIONS = 3
 
 const newest = (entries: StoryEntry[]) => [...entries].sort((a, b) => b.cycle - a.cycle || b.id - a.id)
 
+// The running account last written. With several teams a mission of an earlier cycle may finish after a later one, and
+// its account, which was written from the later one's, is then the one that holds both.
+const lastWritten = (entries: StoryEntry[]) => [...entries].sort((a, b) => b.createdAt.localeCompare(a.createdAt) || b.cycle - a.cycle || b.id - a.id)[0]
+
 export function journalOf(entries: StoryEntry[]): Journal {
   const mine = entries.filter((e) => e.view === 'blufor')
   return { background: mine.find((e) => e.kind === 'backstory'), entries: newest(mine.filter((e) => e.kind === 'mission')) }
@@ -99,7 +103,7 @@ export function recordOf(entries: StoryEntry[]): CampaignRecord {
   const enemy = entries.filter((e) => e.view === 'opfor')
   return {
     background: mine.find((e) => e.kind === 'backstory'),
-    campaignSoFar: newest(mine.filter((e) => e.kind === 'campaign'))[0],
+    campaignSoFar: lastWritten(mine.filter((e) => e.kind === 'campaign')),
     missions: newest(mine.filter((e) => e.kind === 'mission')),
     enemyPlan: newest(enemy.filter((e) => e.kind === 'plan'))[0],
     enemyTurns: newest(enemy.filter((e) => e.kind === 'turn'))

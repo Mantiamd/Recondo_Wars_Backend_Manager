@@ -69,6 +69,15 @@ describe('the story as it is kept and handed on', () => {
     expect(storyView(undefined)).toEqual({})
   })
 
+  it('takes the running account written last, when a team finishes an earlier mission after a later one', () => {
+    const late = [
+      entry({ id: 1, kind: 'campaign', view: 'gm', cycle: 5, text: 'Alpha’s mission of cycle 5', createdAt: '2026-12-01T10:00:00.000Z' }),
+      entry({ id: 2, kind: 'campaign', view: 'gm', cycle: 4, text: 'Alpha’s of cycle 5, then Bravo’s of cycle 4', createdAt: '2026-12-02T10:00:00.000Z' })
+    ]
+    expect(gmStoryOf(late)!.campaignSoFar).toBe('Alpha’s of cycle 5, then Bravo’s of cycle 4')
+    expect(recordOf([...late].reverse()).campaignSoFar!.id).toBe(2)
+  })
+
   it('hands the enemy commander only what it wrote itself', () => {
     const enemy = [
       ...entries,
