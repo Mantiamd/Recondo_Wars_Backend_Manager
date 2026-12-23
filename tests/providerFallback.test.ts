@@ -49,6 +49,17 @@ describe('a server-side fallback in a reply (2026-11-26: two orders glued from t
     expect(answer.text).toBe('{"title":"Order"}')
   })
 
+  it('takes nothing from an answer that never fitted its form, or was cut off', async () => {
+    const stopped = (stop_reason: string) => ({ model: 'claude-opus-5-6', stop_reason, usage, content: [{ type: 'text', text: '{"title":"Ord' }] })
+    const withTools = { ...call, request: { ...call.request, tools: [{ name: 'look', description: 'd', schema: {} }] } }
+    for (const asked of [call, withTools]) {
+      reply = stopped('schema_enforcement_failed')
+      expect((await anthropicProvider.run(asked as never)).problem).toMatch(/did not fit the form/)
+      reply = stopped('model_context_window_exceeded')
+      expect((await anthropicProvider.run(asked as never)).problem).toMatch(/cut off/)
+    }
+  })
+
   it('leaves a reply with no switch as it was', async () => {
     reply = { model: 'claude-opus-5-5', stop_reason: 'end_turn', usage, content: [{ type: 'text', text: '{"a":' }, { type: 'text', text: '1}' }] }
     expect((await anthropicProvider.run(call as never)).text).toBe('{"a":1}')

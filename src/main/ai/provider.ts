@@ -25,6 +25,13 @@ export interface AiCall {
 // The most tool rounds one job may take before it is stopped, so a model that keeps looking cannot run up a bill.
 export const MAX_TOOL_ROUNDS = 16
 
+// The ways a reply can stop with nothing in it that may be used, and what the user is told.
+const UNUSABLE: Partial<Record<string, string>> = {
+  max_tokens: 'The answer was cut off before it finished.',
+  model_context_window_exceeded: 'The answer was cut off before it finished.',
+  schema_enforcement_failed: 'The model\'s answer did not fit the form it was asked for, so nothing was taken from it. Asking again usually works.'
+}
+
 export interface AiReply {
   text: string
   // The model that answered. It differs from the one asked for when a fallback took over.
@@ -84,7 +91,7 @@ async function runWithTools({ apiKey, model, effort, request, runTool }: AiCall)
     const text = message.content.flatMap((block) => (block.type === 'text' ? [block.text] : [])).join('')
     const done = (problem?: string, refused = false): AiReply => ({ text, model: answeredBy, usage, refused, toolCalls, ...(problem ? { problem } : {}) })
     if (message.stop_reason === 'refusal') return done(`The model declined this request${message.stop_details?.explanation ? `: ${message.stop_details.explanation}` : '.'}`, true)
-    if (message.stop_reason === 'max_tokens') return done('The answer was cut off before it finished.')
+    if (message.stop_reason && UNUSABLE[message.stop_reason]) return done(UNUSABLE[message.stop_reason])
     if (message.stop_reason !== 'tool_use') return done()
     if (round >= MAX_TOOL_ROUNDS) return done(`The model was still looking things up after ${MAX_TOOL_ROUNDS} rounds, so it was stopped.`)
 
@@ -158,9 +165,10 @@ export const anthropicProvider: AiProvider = {
       return { text, model: message.model, usage, refused: false, toolCalls: [], problem: 'The model declined partway through its answer and another model took over, so nothing was taken from it. Asking again usually works.' }
     }
     if (message.stop_reason === 'refusal') {
-      return { text, model: message.model, usage, refused: true, toolCalls: [], problem: `The model declined this request${message.stop_details?.explanation ? `: ${message.stop_details.explanation}` : '.'}` }
+      const why = message.stop_details?.type === 'refusal' ? message.stop_details.explanation : undefined
+      return { text, model: message.model, usage, refused: true, toolCalls: [], problem: `The model declined this request${why ? `: ${why}` : '.'}` }
     }
-    if (message.stop_reason === 'max_tokens') return { text, model: message.model, usage, refused: false, toolCalls: [], problem: 'The answer was cut off before it finished.' }
+    if (message.stop_reason && UNUSABLE[message.stop_reason]) return { text, model: message.model, usage, refused: false, toolCalls: [], problem: UNUSABLE[message.stop_reason] }
     return { text, model: message.model, usage, refused: false, toolCalls: [] }
   }
 }
