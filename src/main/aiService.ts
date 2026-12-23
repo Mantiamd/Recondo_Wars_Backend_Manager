@@ -34,7 +34,7 @@ import {
   type ProposalJob,
   type RunStatus
 } from '../shared/aiJobs'
-import { advanceWorldRequest, askAgainForChoice, askAgainForWork, findOpportunitiesRequest, matchNewBasis, newBasisOf, newestReports, planStepOf, replacedItem, opforTurnRequest, readOpforTurn, readOpportunities, toItem, toReport, type OpportunitiesReply, type WorldInput } from '../shared/aiWorld'
+import { advanceWorldRequest, askAgainForChoice, askAgainForWork, findOpportunitiesRequest, matchNewBasis, newBasisOf, newestReports, planStepOf, replacedItem, opforTurnRequest, readOpforTurn, type OpforReply, readOpportunities, toItem, toReport, type OpportunitiesReply, type WorldInput } from '../shared/aiWorld'
 import { callOutOf, followOnFor, isLiveItem, isOrdinary, prepareCallOut, prepareMission, prepareReport, forTeam, onMap, type MissionItem } from '../shared/briefing'
 import { choiceLabel, getGuidance, isPatrol, missionTypesFor } from '../shared/guidance'
 import { holdsObjectiveMove, isOutsideChain, mayMoveObjective, runningObjective, sparesObjective, offerableWays, stageProblem, staffChainView, type Stage } from '../shared/chain'
@@ -81,6 +81,9 @@ export interface AiAccess {
 }
 
 const LIMIT_KEY = 'ai.cycleLimit'
+// The enemy commander's turn when the world could not be advanced after it: kept, so the next try does not pay for it
+// again. JSON: `for` says which turn it was, `value` is the answer.
+const ENEMY_TURN_KEY = 'ai.enemyTurnKept'
 // The game time the world was last advanced to, so the next advance covers only the time since.
 const ADVANCED_KEY = 'ai.worldAdvancedTo'
 // Which responsibilities apply on their own and which are held for the game master (shared/autonomy.ts).
@@ -94,6 +97,7 @@ interface RunRow {
   id: number
   at: string
   cycle: number
+  billed_cycle: number | null
   job: AiJob
   model: string
   effort: string
@@ -130,6 +134,7 @@ const toRun = (r: RunRow): AiRun => ({
   id: r.id,
   at: r.at,
   cycle: r.cycle,
+  billedCycle: r.billed_cycle ?? r.cycle,
   job: r.job,
   model: r.model,
   effort: r.effort,
@@ -295,17 +300,35 @@ export class AiService {
     return theater ? `${ADVANCED_KEY}:t${theater.id}` : ADVANCED_KEY
   }
 
+  // The enemy commander's turn kept from a try that got no further, when it was for this very turn.
+  private keptEnemyTurn(campaignId: string, turnFor: string): OpforReply | undefined {
+    const kept = this.setting(campaignId, ENEMY_TURN_KEY)
+    if (!kept) return undefined
+    const { for: was, value } = JSON.parse(kept) as { for: string; value: unknown }
+    return was === turnFor ? readOpforTurn(JSON.stringify(value)) : undefined
+  }
+
   // Why a job cannot start right now, or undefined when it can.
   private blocked(campaignId: string): string | undefined {
     const notReady = this.notReady()
     if (notReady) return notReady
     if (this.running.has(campaignId)) return 'The AI is already working on this campaign. Wait for it to finish.'
-    const view = this.view(campaignId)
-    if (!view) return 'That campaign was not found.'
-    if (view.cycleLimit !== null && view.cycleCost >= view.cycleLimit) {
-      return `This cycle has reached its spending limit (${formatCost(view.cycleCost)} of ${formatCost(view.cycleLimit)}). Raise the limit to run the AI again.`
-    }
-    return undefined
+    if (!this.campaigns.get(campaignId)) return 'That campaign was not found.'
+    return this.overLimit(campaignId)
+  }
+
+  // Why nothing more may be spent this cycle, or undefined. Asked before every call to the model, not only when a job
+  // starts: one job may make several.
+  private overLimit(campaignId: string): string | undefined {
+    const campaign = this.campaigns.get(campaignId)
+    if (!campaign) return undefined
+    return this.campaigns.withDb(campaignId, (db) => {
+      const limit = this.limit(db)
+      if (limit === null) return undefined
+      const { spent } = db.prepare('SELECT COALESCE(SUM(cost), 0) AS spent FROM ai_run WHERE COALESCE(billed_cycle, cycle) = ?').get(campaign.cycle) as { spent: number }
+      const cost = Math.round(spent * 10_000) / 10_000
+      return cost >= limit ? `This cycle has reached its spending limit (${formatCost(cost)} of ${formatCost(limit)}). Raise the limit to run the AI again.` : undefined
+    })
   }
 
   // Makes one call for a job and keeps the whole exchange. Returns what the model answered, read into shape, or
@@ -318,6 +341,8 @@ export class AiService {
     now: Date,
     lookups?: MapLookups | ((map: string) => MapLookups | string)
   ): Promise<{ ok: true; value: T; runId: number; cost: number } | { ok: false; message: string }> {
+    const over = this.overLimit(campaign.id)
+    if (over) return { ok: false, message: over }
     const settings = this.access.settings()
     const base = { at: now.toISOString(), cycle: campaign.cycle, job: request.job, effort: settings.effort, prompt: `${request.system}\n\n---\n\n${request.user}` }
     const started = Date.now()
@@ -475,8 +500,12 @@ export class AiService {
       const gmPlan = this.gmPlan(campaign)
       const gmObjective = this.gmObjective(campaign, turnMaps, night !== undefined)
       const forGameMaster = { ...(night ? { ...input, night: { day: dayOf(night) - 1, around: night.instructions.filter((i) => isObjective(taskType(i)) && i.grid).map((i) => i.grid) } } : { ...input, ...(handled.length > 0 ? { callOutsHandledElsewhere: handled } : {}) }), ...(gmPlan ? { gmPlan } : {}), ...(gmObjective ? { gmObjective } : {}) }
-      const turn = await this.ask(campaign, opforTurnRequest({ ...input, opforStory: opforStoryOf(this.story.all(campaignId)) }), readOpforTurn, (v) => v.assessment, now)
+      // A turn already decided for these very hours, when the world could not be advanced after it, is taken as it is.
+      const turnFor = [advancedKey, last ?? '', campaign.gameTime, night?.cycle ?? '', input.enemyOrders ?? ''].join('|')
+      const decided = this.keptEnemyTurn(campaignId, turnFor)
+      const turn = decided ? { ok: true as const, value: decided, cost: 0 } : await this.ask(campaign, opforTurnRequest({ ...input, opforStory: opforStoryOf(this.story.all(campaignId)) }), readOpforTurn, (v) => v.assessment, now)
       if (!turn.ok) return fail(turn.message)
+      this.campaigns.withDb(campaignId, (db) => db.prepare('INSERT INTO setting (key, value) VALUES (?, ?) ON CONFLICT (key) DO UPDATE SET value = excluded.value').run(ENEMY_TURN_KEY, JSON.stringify({ for: turnFor, value: turn.value })))
       // The commander's own account of this turn is kept as its memory. It was written from what the enemy knows.
       const kept = { view: 'opfor' as const, cycle: campaign.cycle, gameTime: campaign.gameTime, createdAt: now.toISOString() }
       const orders = turn.value.intents.map((i) => `- ${i.description}`).join('\n')
@@ -498,6 +527,7 @@ export class AiService {
       this.campaigns.withDb(campaignId, (db) =>
         db.prepare('INSERT INTO setting (key, value) VALUES (?, ?) ON CONFLICT (key) DO UPDATE SET value = excluded.value').run(advancedKey, campaign.gameTime)
       )
+      this.campaigns.withDb(campaignId, (db) => db.prepare('DELETE FROM setting WHERE key = ?').run(ENEMY_TURN_KEY))
       if (night) this.missions.markNightWorked(campaignId, now)
       // Handed to the game master once: what it proposed is what came of them.
       for (const m of elsewhere) this.briefing.updateMission(campaignId, m.id, { status: m.status, response: m.response, callOut: { handledElsewhere: 'done' }, updatedAt: now.toISOString() })
@@ -922,7 +952,7 @@ export class AiService {
         runs,
         proposals,
         cycle: campaign.cycle,
-        cycleCost: Math.round(runs.filter((r) => r.cycle === campaign.cycle).reduce((sum, r) => sum + r.cost, 0) * 10_000) / 10_000,
+        cycleCost: Math.round(runs.filter((r) => r.billedCycle === campaign.cycle).reduce((sum, r) => sum + r.cost, 0) * 10_000) / 10_000,
         cycleLimit: this.limit(db),
         autonomy,
         held: state ? proposals.filter((p) => p.status === 'pending' && !p.problem && isHeld(p, state, autonomy)).length : 0
@@ -946,17 +976,21 @@ export class AiService {
     return this.done(campaignId)
   }
 
-  private record(campaign: CampaignSummary, run: Omit<AiRun, 'id'>): number {
+  // A run is filed under the cycle it is about and billed to the one the campaign is in: the results of a team's mission
+  // are evaluated under that mission's cycle, which another team may have left behind.
+  private record(campaign: CampaignSummary, run: Omit<AiRun, 'id' | 'billedCycle'>): number {
+    const billed = this.campaigns.get(campaign.id)?.cycle ?? campaign.cycle
     return this.campaigns.withDb(campaign.id, (db) =>
       Number(
         db
           .prepare(
-            `INSERT INTO ai_run (at, cycle, job, model, effort, status, input_tokens, output_tokens, cache_read_tokens, cache_write_tokens, cost, duration_ms, prompt, reply, summary, error)
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+            `INSERT INTO ai_run (at, cycle, billed_cycle, job, model, effort, status, input_tokens, output_tokens, cache_read_tokens, cache_write_tokens, cost, duration_ms, prompt, reply, summary, error)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
           )
           .run(
             run.at,
             run.cycle,
+            billed,
             run.job,
             run.model,
             run.effort,
@@ -986,10 +1020,8 @@ export class AiService {
 
     const latest = this.missions.latestResults(campaignId)
     if (!latest || latest.rows.length === 0) return fail('There are no pasted results to evaluate yet.')
-    const before = this.view(campaignId)!
-    if (before.cycleLimit !== null && before.cycleCost >= before.cycleLimit) {
-      return fail(`This cycle has reached its spending limit (${formatCost(before.cycleCost)} of ${formatCost(before.cycleLimit)}). Raise the limit to run the AI again.`)
-    }
+    const over = this.overLimit(campaignId)
+    if (over) return fail(over)
     const pending = this.inTheWay(campaignId).filter((p) => p.cycle === latest.mission.cycle).length
     if (pending > 0) return fail(`Decide the ${pending} proposals already waiting for this cycle before asking again.`)
 
@@ -1081,10 +1113,8 @@ export class AiService {
     const followOnToday = followOn && !placedFor(followOn.id, mission.instructions) ? { item: followOn, ...(followOnAbout ? { about: followOnAbout } : {}) } : undefined
     const map = this.maps.get(mission.map)
     if (!map) return fail(`The AI places things from map data, and ${mission.map} is not in the Map Library yet. Import its Map Index first.`)
-    const before = this.view(campaignId)!
-    if (before.cycleLimit !== null && before.cycleCost >= before.cycleLimit) {
-      return fail(`This cycle has reached its spending limit (${formatCost(before.cycleCost)} of ${formatCost(before.cycleLimit)}). Raise the limit to run the AI again.`)
-    }
+    const over = this.overLimit(campaignId)
+    if (over) return fail(over)
 
     const assets = this.campaigns.assets(campaignId)!
     const state = this.world.state(campaignId, now)!
@@ -1265,8 +1295,7 @@ export class AiService {
 
   // Whether the planner may be asked once more: not past the cycle's spending limit.
   private canAskAgain(campaignId: string): boolean {
-    const view = this.view(campaignId)
-    return view !== undefined && (view.cycleLimit === null || view.cycleCost < view.cycleLimit)
+    return this.overLimit(campaignId) === undefined
   }
 
   // Lays out a starting picture for one of the campaign's maps: named areas and the enemy's forces and sites in

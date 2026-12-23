@@ -271,7 +271,11 @@ const MIGRATIONS: string[] = [
   `ALTER TABLE mission_item ADD COLUMN target_kind TEXT`,
   // 22: the stage of the campaign chain a lead or tasking was given in (shared/chain.ts): find, fix or finish. Empty on
   // those from before, and on any given while no chain runs.
-  `ALTER TABLE mission_item ADD COLUMN stage TEXT`
+  `ALTER TABLE mission_item ADD COLUMN stage TEXT`,
+  // 23: the cycle the campaign was in when an AI run was paid for, which the spending limit counts. The run's own cycle is
+  // the one it is about: a team's results may be evaluated after another team has moved the campaign on. Empty on those
+  // from before, which count for their own.
+  `ALTER TABLE ai_run ADD COLUMN billed_cycle INTEGER`
 ]
 
 function writeAssets(db: DatabaseSync, assets: CampaignAssets, stamp: string): void {

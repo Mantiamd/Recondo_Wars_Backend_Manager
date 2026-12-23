@@ -80,7 +80,7 @@ export interface CostSummary {
 
 const cents = (dollars: number) => Math.round(dollars * 10_000) / 10_000
 
-export function costSummary(runs: Pick<AiRun, 'cycle' | 'job' | 'cost'>[]): CostSummary {
+export function costSummary(runs: Pick<AiRun, 'billedCycle' | 'job' | 'cost'>[]): CostSummary {
   const cycles = new Map<number, { cost: number; calls: number }>()
   const jobs = new Map<AiJob, { cost: number; calls: number }>()
   const add = <K>(map: Map<K, { cost: number; calls: number }>, key: K, cost: number) => {
@@ -88,7 +88,7 @@ export function costSummary(runs: Pick<AiRun, 'cycle' | 'job' | 'cost'>[]): Cost
     map.set(key, { cost: have.cost + cost, calls: have.calls + 1 })
   }
   for (const run of runs) {
-    add(cycles, run.cycle, run.cost)
+    add(cycles, run.billedCycle, run.cost)
     add(jobs, run.job, run.cost)
   }
   const total = cents(runs.reduce((sum, r) => sum + r.cost, 0))
@@ -513,7 +513,9 @@ export type RunStatus = 'ok' | 'failed' | 'refused'
 export interface AiRun {
   id: number
   at: string
+  // The cycle it is about, and the one the campaign was in when it was paid for, which the spending limit counts.
   cycle: number
+  billedCycle: number
   job: AiJob
   model: string
   effort: string

@@ -55,11 +55,11 @@ describe('who decides what', () => {
 describe('what the AI has cost', () => {
   it('adds the runs up by cycle and by job, and says what a usual cycle costs', () => {
     const runs = [
-      { cycle: 0, job: 'setupCampaign' as const, cost: 0.4 },
-      { cycle: 1, job: 'draftMission' as const, cost: 0.2 },
-      { cycle: 1, job: 'writeOpord' as const, cost: 0.1 },
-      { cycle: 2, job: 'draftMission' as const, cost: 0.3 },
-      { cycle: 3, job: 'opforTurn' as const, cost: 0 }
+      { billedCycle: 0, job: 'setupCampaign' as const, cost: 0.4 },
+      { billedCycle: 1, job: 'draftMission' as const, cost: 0.2 },
+      { billedCycle: 1, job: 'writeOpord' as const, cost: 0.1 },
+      { billedCycle: 2, job: 'draftMission' as const, cost: 0.3 },
+      { billedCycle: 3, job: 'opforTurn' as const, cost: 0 }
     ]
     expect(costSummary(runs)).toEqual({
       total: 1,

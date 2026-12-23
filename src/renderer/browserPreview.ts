@@ -151,7 +151,7 @@ export function installBrowserPreview(): void {
       runs: held.runs,
       proposals: held.proposals,
       cycle: campaign.cycle,
-      cycleCost: held.runs.filter((r) => r.cycle === campaign.cycle).reduce((sum, r) => sum + r.cost, 0),
+      cycleCost: held.runs.filter((r) => r.billedCycle === campaign.cycle).reduce((sum, r) => sum + r.cost, 0),
       cycleLimit: held.limit
     }
   }
@@ -348,7 +348,7 @@ export function installBrowserPreview(): void {
       ])
       const reply = JSON.stringify({ summary: 'Browser preview: a canned account. The patrol made contact and the results were recorded.', changes })
       const usage = { inputTokens: 2400, outputTokens: 600, cacheReadTokens: 0, cacheWriteTokens: 0 }
-      const run: AiRun = { id: held.runs.length + 1, at: new Date().toISOString(), cycle: view.mission.cycle, job: 'evaluateResults', model: 'browser-preview', effort: 'medium', status: 'ok', usage, cost: estimateCost('claude-opus-5-5', usage), durationMs: 1200, prompt: `${request.system}\n\n---\n\n${request.user}`, reply, summary: readEvaluation(reply)!.summary, error: '' }
+      const run: AiRun = { id: held.runs.length + 1, at: new Date().toISOString(), cycle: view.mission.cycle, billedCycle: view.campaign.cycle, job: 'evaluateResults', model: 'browser-preview', effort: 'medium', status: 'ok', usage, cost: estimateCost('claude-opus-5-5', usage), durationMs: 1200, prompt: `${request.system}\n\n---\n\n${request.user}`, reply, summary: readEvaluation(reply)!.summary, error: '' }
       held.runs.unshift(run)
       for (const proposed of changes) {
         const checked = checkProposal(proposed, data, campaign, view.mission.map)
