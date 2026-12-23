@@ -30,6 +30,7 @@ import type { Mode } from '../navigation'
 import { BUTTONS } from '../../shared/guide'
 import { LeadMan } from '../BoardView'
 import type { LeadPerson } from '../../shared/leadMan'
+import { useUnsaved } from '../unsaved'
 
 // The briefing officer's sub-sections (decision D17): reports under the S-2 Shop, leads or taskings under the S-3
 // Shop. In Dev mode reports and missions are written by hand (later by the AI); in Player mode the team reads them
@@ -134,6 +135,7 @@ export function BriefingReports({ campaign, profile, mode, onShowOnMap }: Screen
   const [map, setMap] = useState(campaign.maps[0] ?? '')
   const [grid, setGrid] = useState('')
   const [body, setBody] = useState('')
+  useUnsaved('a report', [subject, grid, body].some((t) => t.trim() !== ''))
 
   const file = async () => {
     const ok = apply(await window.rwbm.addIntelReport(campaign.id, { subject, source, reliability, credibility, map, grid, body }))
@@ -263,6 +265,7 @@ function MissionCard({ item, leadCycle, guidance, mode, teamName, mine, intel, w
 }) {
   const [noteFor, setNoteFor] = useState<MissionStatus>()
   const [note, setNote] = useState('')
+  useUnsaved('your answer to a ' + (item.kind === 'leads' ? 'lead' : 'tasking'), noteFor !== undefined && note.trim() !== '')
   // Only the team it is for answers it.
   const actions = mine ? allowedResponses(item, leadCycle).filter((s) => (mode === 'dev' || PLAYER_ACTIONS.includes(s)) && (s !== 'accepted' || item.kind !== 'leads' || canSelect)) : []
   const status = statusLabel(item, leadCycle)
@@ -368,6 +371,7 @@ export function BriefingMissions({ campaign, profile, mode, title, onShowOnMap }
   const [choosing, setChoosing] = useState(false)
   // The working team's mission, to leave out a follow-on the team has not heard of yet (no FRAGO).
   const [inHand, setInHand] = useState<Mission>()
+  useUnsaved(`a ${briefer.item}`, [target, grid, summary].some((t) => t.trim() !== ''))
   useEffect(() => {
     void window.rwbm.mission(campaign.id).then((view) => {
       setTeams(view?.teams ?? [])

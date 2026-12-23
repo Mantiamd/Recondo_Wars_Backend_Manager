@@ -32,6 +32,7 @@ import { EvaluateResults } from './AiScreens'
 import { despawnWords } from '../../shared/rw2/spawnLines'
 import { BriefPanel, FollowOnPanel } from './Brief'
 import { Busy } from '../Hourglass'
+import { useUnsaved } from '../unsaved'
 
 // Operations: one cycle of the campaign, start to finish. Build the mission and write rw_import.txt, play it in
 // Arma, paste the #rwexport text back, debrief, and close the cycle. Nothing here calls the AI: this is the loop
@@ -305,6 +306,9 @@ export function Operations({ campaign, profile, onCampaign }: { campaign: Campai
   const [debrief, setDebrief] = useState<Debrief>({ notes: '', people: [], entities: [], hours: DEFAULT_HOURS })
   const [openRow, setOpenRow] = useState<string>()
   const [drafting, setDrafting] = useState(false)
+  useUnsaved('the mission draft', dirty)
+  useUnsaved('the pasted results', paste.trim() !== '')
+  useUnsaved('the debrief', debrief.notes.trim() !== '' || debrief.people.length > 0 || debrief.entities.length > 0)
 
   const refreshWorld = () => void window.rwbm.world(campaign.id).then((w) => setWorld(w?.state))
   useEffect(() => {

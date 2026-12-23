@@ -30,6 +30,7 @@ import { TocMap } from './screens/TocMap'
 import { CampaignRecordScreen, UnitJournal } from './screens/Journal'
 import { PersonnelScreen } from './screens/Personnel'
 import { clearNotes, SWITCH_WAIT, useRuns } from './runs'
+import { mayLeave } from './unsaved'
 import { loadTheme, saveTheme, THEMES, type Theme } from './theme'
 
 function ThemePicker({ theme, onChange }: { theme: Theme; onChange: (theme: Theme) => void }) {
@@ -64,10 +65,12 @@ export function App() {
   const [mapFocus, setMapFocus] = useState<string>()
   // Going to a screen by its own name; the map then opens on the whole sheet.
   const go = (id: string) => {
+    if (id !== screenId && !mayLeave()) return
     setMapFocus(undefined)
     setScreenId(id)
   }
   const showOnMap = (noteKey: string) => {
+    if (!mayLeave()) return
     setMapFocus(noteKey)
     setScreenId('tocmap')
   }
@@ -180,6 +183,8 @@ export function App() {
 
   const changeMode = async (next: Mode) => {
     if (next === mode) return
+    // The game master's screens close in Player mode.
+    if (next === 'player' && !mayLeave()) return
     setUnlock(undefined)
     if (next === 'dev') {
       // Dev mode reveals the enemy's plans and the true world, so leaving Player mode is deliberate: it takes the
@@ -207,6 +212,7 @@ export function App() {
   }
 
   const switchCampaign = () => {
+    if (!mayLeave()) return
     void window.rwbm.leaveCampaign(campaign.id)
     setUnlock(undefined)
     setCampaign(undefined)
@@ -241,7 +247,9 @@ export function App() {
               disabled={busy !== undefined}
               title={busy !== undefined ? SWITCH_WAIT : undefined}
               onChange={async (e) => {
-                const result = await window.rwbm.setWorkingTeam(campaign.id, Number(e.target.value))
+                const team = Number(e.target.value)
+                if (!mayLeave()) return
+                const result = await window.rwbm.setWorkingTeam(campaign.id, team)
                 setTeamNote(result.ok ? undefined : result.message)
                 if (!result.ok) return
                 clearNotes(campaign.id)

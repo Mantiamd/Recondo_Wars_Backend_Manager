@@ -10,6 +10,7 @@ import { getProfile, type CampaignProfile } from '../../shared/profiles'
 import { Busy } from '../Hourglass'
 import { OrderPhotos } from '../BoardView'
 import type { PhotoView } from '../../shared/photos'
+import { useUnsaved } from '../unsaved'
 
 // The mission brief: what the team reads before it goes. The game master can write or edit it by hand in the
 // Mission Builder; the S-3 Shop (screens/Play.tsx) shows the same brief to the team.
@@ -76,6 +77,7 @@ export function BriefPanel({
   const [editing, setEditing] = useState<MissionBrief>()
   const [message, setMessage] = useState<{ ok: boolean; text: string }>()
   const name = getGuidance(campaign.profileId).order.document
+  useUnsaved(`the ${name}`, editing !== undefined && JSON.stringify(editing) !== JSON.stringify(brief))
 
   const write = async () => {
     setMessage(undefined)
@@ -192,6 +194,7 @@ export function FollowOnPanel({ campaign, mission, beforeWriting, reload }: { ca
   const guidance = getGuidance(campaign.profileId)
   const types = guidance.missionTypes.filter((t) => !t.noLead && !t.callOutOnly)
   const [form, setForm] = useState({ missionType: types[0]?.id ?? '', targetKind: '', target: '', grid: '', summary: '' })
+  useUnsaved('the follow-on', [form.target, form.grid, form.summary].some((t) => t.trim() !== ''))
   // What it is about: one of the type's target kinds (recipes.ts), the first until another is chosen.
   const kindsOfType = types.find((t) => t.id === form.missionType)?.targets ?? []
   const kindChosen = kindsOfType.some((k) => k.kind === form.targetKind) ? form.targetKind : (kindsOfType[0]?.kind ?? '')
@@ -207,8 +210,9 @@ export function FollowOnPanel({ campaign, mission, beforeWriting, reload }: { ca
   const tasks = followOn ? mission.instructions.filter((i) => i.followOn === followOn.id) : []
   const draft = mission.status === 'draft'
   const typeLabel = (id: string) => guidance.missionTypes.find((t) => t.id === id)?.label ?? id
-  const after = async (result: { ok: boolean; message?: string }, done: string) => {
+  const after = async (result: { ok: boolean; message?: string }, done: string, then?: () => void) => {
     if (!result.ok) return setMessage({ ok: false, text: result.message ?? 'It could not be done.' })
+    then?.()
     await reload()
     await load()
     setMessage({ ok: true, text: result.message ?? done })
@@ -287,7 +291,7 @@ export function FollowOnPanel({ campaign, mission, beforeWriting, reload }: { ca
             <textarea rows={2} value={form.summary} maxLength={2000} onChange={(e) => setForm({ ...form, summary: e.target.value })} />
           </label>
           <div className="button-row">
-            <button disabled={!form.target.trim() || !form.summary.trim()} onClick={async () => (await beforeWriting()) && after(await window.rwbm.giveFollowOn(campaign.id, { ...form, targetKind: kindChosen }), 'The follow-on is given.')}>
+            <button disabled={!form.target.trim() || !form.summary.trim()} onClick={async () => (await beforeWriting()) && after(await window.rwbm.giveFollowOn(campaign.id, { ...form, targetKind: kindChosen }), 'The follow-on is given.', () => setForm({ ...form, target: '', grid: '', summary: '' }))}>
               Give the Team This Follow-on
             </button>
           </div>

@@ -3,6 +3,7 @@ import { getAggressor } from '../../shared/aggressors'
 import { startingCampaignAssets, type CampaignAssets } from '../../shared/assets/campaign'
 import type { CampaignSummary } from '../../shared/campaign'
 import { AssetEditor, badClassnames } from '../AssetEditor'
+import { useUnsaved } from '../unsaved'
 
 // Enemy Assets: this campaign's copy of its enemy's classnames, variants and unused systems, first set in the
 // Campaign Creation Wizard. Changes apply to missions made after they are saved.
@@ -19,8 +20,9 @@ export function EnemyAssets({ campaign }: { campaign: CampaignSummary }) {
     })
   }, [campaign.id])
 
-  if (!assets || !saved) return <div className="panel">Loading…</div>
   const changed = JSON.stringify(assets) !== JSON.stringify(saved)
+  useUnsaved('the enemy assets', changed)
+  if (!assets || !saved) return <div className="panel">Loading…</div>
 
   const save = async () => {
     const result = await window.rwbm.setCampaignAssets(campaign.id, assets)

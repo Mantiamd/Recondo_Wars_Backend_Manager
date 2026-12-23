@@ -4,6 +4,7 @@ import type { CampaignSummary } from '../../shared/campaign'
 import { mapLabel } from '../../shared/maps'
 import { MAX_YIELDS } from '../../shared/objective'
 import { campaignChanged } from '../Guide'
+import { useUnsaved } from '../unsaved'
 
 // The campaign objective on the Campaign Plan screen (Game Master, docs/CAMPAIGN_CHAIN_PROPOSAL.md): whether the
 // campaign works toward one target through find, fix and finish, and which. The game master AI proposes it with the
@@ -32,6 +33,8 @@ export function ObjectivePanel({ campaign }: { campaign: CampaignSummary }) {
   const [view, setView] = useState<ObjectiveView>()
   const [form, setForm] = useState<Form>()
   const [note, setNote] = useState<{ ok: boolean; text: string }>()
+
+  useUnsaved('the campaign objective', view !== undefined && form !== undefined && JSON.stringify(form) !== JSON.stringify(formOf(view)))
 
   const load = async () => {
     const v = await window.rwbm.campaignObjective(campaign.id)

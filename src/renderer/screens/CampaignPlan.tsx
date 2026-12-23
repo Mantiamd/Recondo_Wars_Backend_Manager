@@ -12,6 +12,7 @@ import { campaignChanged } from '../Guide'
 import { Busy } from '../Hourglass'
 import { MAX_PLAN_WORDS } from '../../shared/aiPlan'
 import { ObjectivePanel } from './Objective'
+import { useUnsaved } from '../unsaved'
 
 // The Campaign Plan (Game Master, docs/CAMPAIGN_PLAN_PROPOSAL.md): an optional list of the taskings the campaign should
 // give in order, with directions and system settings for this campaign alone. It says what is coming, so it is the
@@ -58,6 +59,9 @@ export function CampaignPlanScreen({ campaign }: { campaign: CampaignSummary }) 
   const [words, setWords] = useState('')
   const [drafting, setDrafting] = useState(false)
   const [wordsNote, setWordsNote] = useState<{ ok: boolean; text: string }>()
+
+  useUnsaved('the campaign plan', view !== undefined && JSON.stringify(draft) !== JSON.stringify(toDraft(view.plan)))
+  useUnsaved('your words for the plan', words.trim() !== '' && words !== view?.draft?.words)
 
   const load = async () => {
     const [v, a] = await Promise.all([window.rwbm.campaignPlan(campaign.id), window.rwbm.campaignAssets(campaign.id)])

@@ -25,6 +25,7 @@ import { AiSettings } from './Settings'
 import { TocMap } from './TocMap'
 import { ShowOnSite } from './OpenBoards'
 import { fieldedAt, ruleContext } from '../../shared/rules'
+import { mayLeave, useUnsaved } from '../unsaved'
 
 // A single mission's own window (shared/single.ts). It has no Player and Dev modes: the order is what you see, and
 // where the enemy is stays out of sight until you ask for it, so the person who generated the mission can play it.
@@ -63,6 +64,11 @@ function MissionTab({ campaign, profile, onCampaign, onTab }: { campaign: Campai
   useEffect(() => {
     void window.rwbm.campaignAssets(campaign.id).then(setAssets)
   }, [campaign.id])
+  const asked = mission?.mission
+  useUnsaved(
+    'what you asked of the mission',
+    asked !== undefined && ((type !== undefined && type !== (asked.missionType ?? '')) || (kindChosen !== undefined && kindChosen !== asked.targetKind) || (notes !== undefined && notes.trim() !== asked.guidance.trim()))
+  )
 
   if (!mission || !ai || !world) return <div className="panel">Loading…</div>
 
@@ -392,6 +398,7 @@ export function SingleMissionShell({
   }, [campaign.id])
 
   const go = (next: TabId) => {
+    if (next === tab || !mayLeave()) return
     if (next === 'placements' && !revealed) {
       if (!window.confirm(REVEAL_QUESTION)) return
       setRevealed(true)
@@ -414,7 +421,7 @@ export function SingleMissionShell({
           <img className="emblem-sm" src={logoFor(getAggressor(campaign.aggressorId).emblem).emblem} alt="" />
           {getAggressor(campaign.aggressorId).label}
         </span>
-        <button className="link" onClick={onLeave}>
+        <button className="link" onClick={() => mayLeave() && onLeave()}>
           Main Menu
         </button>
         <span className="spacer" />
@@ -437,7 +444,7 @@ export function SingleMissionShell({
         {tab === 'mission' ? (
           <MissionTab campaign={campaign} profile={profile} onCampaign={onCampaign} onTab={go} />
         ) : tab === 'map' ? (
-          <TocMap campaign={campaign} profile={profile} mode="player" onGo={() => setTab('mission')} />
+          <TocMap campaign={campaign} profile={profile} mode="player" onGo={() => go('mission')} />
         ) : tab === 'placements' ? (
           <Operations campaign={campaign} profile={profile} onCampaign={onCampaign} />
         ) : (

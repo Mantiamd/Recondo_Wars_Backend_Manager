@@ -10,7 +10,7 @@ import { choiceLabel, getGuidance, isPatrol, PATROL } from '../../shared/guidanc
 import { kindWords } from '../../shared/recipes'
 import { blurGrids, gridWords, itemGrid, playersGrid } from '../../shared/squares'
 import { mapLabel } from '../../shared/maps'
-import { dayOf, DEFAULT_HOURS, firstCycleOf, formatGameTime, partyOf, RON_HOURS, supportOf, WEATHER_LABELS, weatherOn } from '../../shared/mission'
+import { dayOf, firstCycleOf, formatGameTime, partyOf, supportOf, WEATHER_LABELS, weatherOn } from '../../shared/mission'
 import { getProfile, type CampaignProfile } from '../../shared/profiles'
 import { buildWorld, closeCycle, prepareMission, remainOvernight, type RunResult } from '../../shared/runThrough'
 import { isPatrolTeam, isSupportTeam, nameOf, theaterOfMap, WORLD } from '../../shared/world'
@@ -31,7 +31,9 @@ import { PostOrderButton, ShowOnSite } from './OpenBoards'
 import { Busy } from '../Hourglass'
 import { clearNotes, SWITCH_WAIT, useRun, useRuns, type Note } from '../runs'
 import { SCREENS, screenLabel } from '../navigation'
+import { useAfterActionDraft } from '../afterActionDraft'
 import { LeadMan } from '../BoardView'
+import { mayLeave, useUnsaved } from '../unsaved'
 
 // The player's three screens (decision B19): Campaign Setup, the S-3 Shop where the mission is received and sent
 // to the game, and After Action. The user plays in the missions, so none of these shows what the enemy has or
@@ -322,6 +324,9 @@ function PartyPicker({
   const [note, setNote] = useState<Note>()
   const same = (a: number[], b: number[]) => JSON.stringify([...a].sort()) === JSON.stringify([...b].sort())
   const saved = m.team === team && same(m.party ?? [], party) && same(m.support ?? [], support)
+  // The ticks it opens with are the app's own until someone changes one.
+  const [touched, setTouched] = useState(false)
+  useUnsaved('who is going', touched && !saved && locked === undefined)
 
   if (teams.length === 0) {
     return <p className="warning-text">No active team in the task organization. Add one under Team Room → Task Organization.</p>
@@ -329,8 +334,14 @@ function PartyPicker({
   const own = fit.filter((p) => p.values.team === team)
   const flyers = fit.filter((p) => supportTeams.has(p.values.team as number))
   const others = fit.filter((p) => p.values.team !== team && !flyers.includes(p))
-  const tick = (id: number, on: boolean) => setParty(on ? [...party, id] : party.filter((p) => p !== id))
-  const tickSupport = (id: number, on: boolean) => setSupport(on ? [...support, id] : support.filter((p) => p !== id))
+  const tick = (id: number, on: boolean) => {
+    setTouched(true)
+    setParty(on ? [...party, id] : party.filter((p) => p !== id))
+  }
+  const tickSupport = (id: number, on: boolean) => {
+    setTouched(true)
+    setSupport(on ? [...support, id] : support.filter((p) => p !== id))
+  }
   const row = (p: (typeof fit)[number], inSupport = false) => (
     <label key={p.id}>
       <input
@@ -356,7 +367,7 @@ function PartyPicker({
       onWorld?.(fresh)
     }
     const person = fresh?.state.person.find((p) => p.values.member === memberId)
-    if (person) setParty([...party, person.id])
+    if (person) tick(person.id, true)
     void window.rwbm.roster().then(setRoster)
     campaignChanged()
   }
@@ -382,6 +393,7 @@ function PartyPicker({
           title={mission.workingTeam !== undefined && teams.length > 1 ? 'Switch teams with “Working as” at the top of the window.' : undefined}
           onChange={(e) => {
             const id = Number(e.target.value)
+            setTouched(true)
             setTeam(id)
             setParty(membersOf(id))
           }}
@@ -456,6 +468,7 @@ function OtherTeams({ mission, campaign, busy, onSwitched }: { mission: MissionV
             disabled={busy}
             title={busy ? SWITCH_WAIT : undefined}
             onClick={async () => {
+              if (!mayLeave()) return
               const result = await window.rwbm.setWorkingTeam(campaign.id, t.id)
               setProblem(result.ok ? undefined : result.message)
               if (result.ok) {
@@ -982,6 +995,7 @@ function EnablerReport({ campaign, map }: { campaign: CampaignSummary; map: stri
   const [reliability, setReliability] = useState<Reliability>('B')
   const [credibility, setCredibility] = useState<Credibility>(2)
   const [note, setNote] = useState<Note>()
+  useUnsaved('a report from an enabler', [subject, grid, body].some((t) => t.trim() !== ''))
   if (sources.length === 0) return null
 
   const send = async () => {
@@ -1066,26 +1080,13 @@ export function AfterAction({ campaign, onCampaign, onGo }: Props) {
   const [world, setWorld] = useWorld(campaign)
   const [paste, setPaste] = useState('')
   const [pasteNote, setPasteNote] = useState<Note>()
-  // Who came back in what state: shared by the overnight report and the debrief.
-  const [changed, setChanged] = useState<{ id: number; status: string }[]>([])
-  // Who the team left in the field, with the grid it gives (remains.ts), and whose remains it brought home (undefined
-  // until the team changes it: then what the app ticked from the game's count).
-  const [left, setLeft] = useState<Record<number, string>>({})
-  const [home, setHome] = useState<number[]>()
-  const [notes, setNotes] = useState('')
-  const [hours, setHours] = useState(DEFAULT_HOURS)
-  const [night, setNight] = useState(RON_HOURS)
   const [reason, setReason] = useState('')
-  // The debrief's answers, started from what the game confirmed of the team's own tasks once the results are in.
-  const [answers, setAnswers] = useState<DebriefAnswers>({})
-  const [prefilled, setPrefilled] = useState<string>()
+  const [draft, setDraft, dropDraft] = useAfterActionDraft(campaign.id, mission)
+  const { changed, left, home, notes, hours, night, answers } = draft
+  const setLeft = (next: Record<number, string>) => setDraft({ left: next })
+  const setAnswers = (next: DebriefAnswers) => setDraft({ answers: next })
+  useUnsaved('the pasted results', paste.trim() !== '')
   const { busy, note, setNote, run } = useRun(campaign.id, 'after')
-  const prefillKey = mission ? `${mission.mission.cycle}@${mission.resultsPastedAt ?? ''}` : undefined
-  useEffect(() => {
-    if (!mission?.debrief || prefillKey === prefilled) return
-    setAnswers((now) => ({ ...mission.debrief!.prefill, ...now }))
-    setPrefilled(prefillKey)
-  }, [prefillKey])
   if (!mission || !world) return <div className="panel">Loading…</div>
 
   const m = mission.mission
@@ -1096,8 +1097,10 @@ export function AfterAction({ campaign, onCampaign, onGo }: Props) {
   const people = [...new Set([...partyOf(m, world.state.person), ...supportOf(m, world.state.person)])].filter((p) => p.values.status === 'active' || p.values.status === 'wounded')
   const statusOf = (id: number, now: string) => changed.find((p) => p.id === id)?.status ?? now
   const setPerson = (id: number, status: string, now: string) => {
-    setChanged([...changed.filter((p) => p.id !== id), ...(status === now ? [] : [{ id, status }])])
-    if (!LOST.includes(status) && id in left) setLeft(Object.fromEntries(Object.entries(left).filter(([k]) => Number(k) !== id)))
+    setDraft({
+      changed: [...changed.filter((p) => p.id !== id), ...(status === now ? [] : [{ id, status }])],
+      ...(!LOST.includes(status) && id in left ? { left: Object.fromEntries(Object.entries(left).filter(([k]) => Number(k) !== id)) } : {})
+    })
   }
   // The people as they go to the overnight report and the debrief: each one left in the field with the grid given.
   // Only of those who went: someone unticked above after a casualty was entered was not there.
@@ -1129,13 +1132,7 @@ export function AfterAction({ campaign, onCampaign, onGo }: Props) {
   }
   const after = async (result: RunResult | undefined) => {
     if (result?.campaign) onCampaign(result.campaign)
-    if (result?.ok) {
-      setChanged([])
-      setLeft({})
-      setHome(undefined)
-      setNotes('')
-      setAnswers({})
-    }
+    if (result?.ok) dropDraft()
     const next = await window.rwbm.world(campaign.id)
     if (next) setWorld(next)
     await reload()
@@ -1294,7 +1291,7 @@ export function AfterAction({ campaign, onCampaign, onGo }: Props) {
                     <input
                       type="checkbox"
                       checked={broughtHome.includes(f.person)}
-                      onChange={(e) => setHome(e.target.checked ? [...broughtHome, f.person] : broughtHome.filter((id) => id !== f.person))}
+                      onChange={(e) => setDraft({ home: e.target.checked ? [...broughtHome, f.person] : broughtHome.filter((id) => id !== f.person) })}
                     />{' '}
                     {person ? `${String(person.values.rank ?? '')} ${nameOf('person', person.values)}`.trim() : `Person ${f.person}`}
                     {f.grid ? `, left at ${f.grid.slice(0, 4)} ${f.grid.slice(4)}` : ''}
@@ -1333,7 +1330,7 @@ export function AfterAction({ campaign, onCampaign, onGo }: Props) {
             </p>
             <label className="field">
               <span>Hours from the start of this day to the start of the next (24 is the same time tomorrow)</span>
-              <input type="number" min={1} value={night} onChange={(e) => setNight(Number(e.target.value))} />
+              <input type="number" min={1} value={night} onChange={(e) => setDraft({ night: Number(e.target.value) })} />
             </label>
             {landingForm && landingForm.questions.length > 0 && (
               <>
@@ -1362,13 +1359,13 @@ export function AfterAction({ campaign, onCampaign, onGo }: Props) {
               <textarea
                 rows={4}
                 value={notes}
-                onChange={(e) => setNotes(e.target.value)}
+                onChange={(e) => setDraft({ notes: e.target.value })}
                 placeholder="e.g. Inserted at first light, tapped the line, compromised on exfil by a patrol from the north. Left two claymores on the trail."
               />
             </label>
             <label className="field">
               <span>Hours until the next mission</span>
-              <input type="number" min={1} value={hours} onChange={(e) => setHours(Number(e.target.value))} />
+              <input type="number" min={1} value={hours} onChange={(e) => setDraft({ hours: Number(e.target.value) })} />
             </label>
             <div className="button-row">
               <button onClick={() => void close()} disabled={busy !== undefined || !(hours >= 1)}>
@@ -1389,6 +1386,7 @@ export function AfterAction({ campaign, onCampaign, onGo }: Props) {
               onClick={async () => {
                 const result = await window.rwbm.voidMission(campaign.id, reason)
                 if (!result.ok) return setNote({ ok: false, text: result.message })
+                dropDraft()
                 onCampaign(result.campaign)
                 await reload()
                 campaignChanged()

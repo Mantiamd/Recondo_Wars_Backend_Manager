@@ -6,6 +6,7 @@ import { mapLabel } from '../shared/maps'
 import { campaignChanged } from './Guide'
 import { find, nameOf, playersMayName, WORLD, type FieldDef, type FieldValue, type WorldRecord, type WorldTable } from '../shared/world'
 import { TeamPatch } from './TeamPatch'
+import { mayLeave, useUnsaved } from './unsaved'
 
 // One list-and-form editor for any kind of world record. The fields, their choices and their help text all come
 // from the record descriptions in shared/world.ts, and every save goes through the change service, so each edit
@@ -188,12 +189,20 @@ export function WorldRecords({
   const records = view.state[table].filter((r) => Object.entries(fixed).every(([key, value]) => r.values[key] === value) && !Object.entries(except ?? {}).some(([key, value]) => r.values[key] === value))
   const [selected, setSelected] = useState<number | 'new'>()
   const [draft, setDraft] = useState<Record<string, FieldValue>>({})
+  // What a new record's form started with, before anything was typed.
+  const [start, setStart] = useState<Record<string, FieldValue>>({})
   const [reason, setReason] = useState('')
   const [message, setMessage] = useState<string>()
   const [confirmRemove, setConfirmRemove] = useState(false)
   const current = typeof selected === 'number' ? records.find((r) => r.id === selected) : undefined
 
+  const differs = (from: Record<string, FieldValue>) => fields.some((f) => JSON.stringify(draft[f.key] ?? null) !== JSON.stringify(from[f.key] ?? null))
+  const typed = selected === 'new' ? differs(start) : current !== undefined && differs(current.values)
+  useUnsaved(`${words.item ?? def.label} (${title ?? def.plural})`, typed)
+
   const open = (record: WorldRecord | 'new') => {
+    // Another row would take the place of what was typed; the open one is left as it is.
+    if (typed && ((record === 'new' ? 'new' : record.id) === selected || !mayLeave())) return
     setMessage(undefined)
     setReason('')
     setConfirmRemove(false)
@@ -206,6 +215,7 @@ export function WorldRecords({
         if (f.required && f.type === 'map') start[f.key] = campaign.maps[0] ?? ''
       }
       setDraft(start)
+      setStart(start)
       setSelected('new')
     } else {
       setDraft({ ...record.values })
@@ -238,7 +248,7 @@ export function WorldRecords({
     done(await window.rwbm.changeWorld(campaign.id, { op: 'remove', table, id: current.id }, reason), () => setSelected(undefined))
   }
 
-  const changed = selected === 'new' || (current !== undefined && fields.some((f) => JSON.stringify(draft[f.key] ?? null) !== JSON.stringify(current.values[f.key] ?? null)))
+  const changed = selected === 'new' || typed
   const columns = fields.filter((f) => f.list)
 
   return (

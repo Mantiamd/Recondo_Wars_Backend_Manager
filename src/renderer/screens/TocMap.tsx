@@ -28,6 +28,7 @@ import { SymbolIcon } from '../MapSymbol'
 import { Protractor, protractorAt, ProtractorControls, PROTRACTOR_HINT, snapToGrid, gridLines, type MPoint, type ProtractorState } from '../Protractor'
 import { mapSheet, setSheet } from '../mapImages'
 import { SCREENS, screenLabel, type Mode } from '../navigation'
+import { useUnsaved } from '../unsaved'
 
 // The Tactical Operations Map: the map on the wall of the TOC. The sheet is the base. Every grid the team has been
 // given hangs on it as a paper note on a push pin; clicking a note opens its card (who, what, when, where). Anyone
@@ -306,6 +307,7 @@ function NoteCard({
   const source = NOTE_SOURCES.find((s) => s.id === note.source)!
   const screen = note.screen ? SCREENS.find((s) => s.id === note.screen) : undefined
   const [reply, setReply] = useState('')
+  useUnsaved('a reply', reply.trim() !== '')
   const day = campaignDay(note.gameTime, dayOne)
   return (
     <aside className="toc-card" aria-label="Note details">
@@ -542,6 +544,8 @@ export function TocMap({ campaign, profile, mode, focus, onGo }: { campaign: Cam
   const readout = useRef<HTMLSpanElement>(null)
   const drag = useRef<Drag | undefined>(undefined)
   const wantFocus = useRef(focus)
+  const pinned = draft?.id === undefined ? undefined : view?.notes.find((n) => n.pin?.id === draft.id)?.pin
+  useUnsaved('a note for the map', draft !== undefined && (draft.title.trim() !== (pinned?.title ?? '') || draft.body.trim() !== (pinned?.body ?? '')))
 
   useEffect(() => {
     let current = true

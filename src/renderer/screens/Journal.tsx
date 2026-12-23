@@ -8,6 +8,7 @@ import type { CampaignProfile } from '../../shared/profiles'
 import { campaignChanged } from '../Guide'
 import { Busy } from '../Hourglass'
 import type { Mode } from '../navigation'
+import { useUnsaved } from '../unsaved'
 
 // The campaign's story, on two screens that must not be confused.
 //
@@ -23,6 +24,7 @@ const when = (entry: StoryEntry) => (isGameTime(entry.gameTime) ? formatGameTime
 function Entry({ campaignId, entry, label, onSaved }: { campaignId: string; entry: StoryEntry; label?: string; onSaved?: () => Promise<void> }) {
   const [editing, setEditing] = useState<{ title: string; text: string }>()
   const [problem, setProblem] = useState<string>()
+  useUnsaved(`the entry “${entry.title}”`, editing !== undefined && (editing.title !== entry.title || editing.text !== entry.text))
 
   const save = async () => {
     if (!editing) return
@@ -80,6 +82,7 @@ function Entry({ campaignId, entry, label, onSaved }: { campaignId: string; entr
 function EnemyOrders({ campaignId, orders, onSaved }: { campaignId: string; orders: string | undefined; onSaved: () => Promise<void> }) {
   const [editing, setEditing] = useState<string>()
   const [problem, setProblem] = useState<string>()
+  useUnsaved('the enemy’s orders from higher', editing !== undefined && editing !== (orders ?? ''))
 
   const save = async (text: string) => {
     const result = await window.rwbm.setEnemyOrders(campaignId, text)
