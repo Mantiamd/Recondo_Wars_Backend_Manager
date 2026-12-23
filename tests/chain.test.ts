@@ -26,6 +26,7 @@ import { reportIsOwn } from '../src/shared/squares'
 import type { WorldEvent } from '../src/shared/world'
 import { gmObjectiveView, objectiveProblem, type CampaignObjective } from '../src/shared/objective'
 import { getProfile } from '../src/shared/profiles'
+import { prepareMission } from '../src/shared/runThrough'
 import { targetKind } from '../src/shared/recipes'
 import { emptyWorld, type WorldState } from '../src/shared/world'
 
@@ -519,6 +520,31 @@ describe('the chain in the staff’s job', () => {
     briefing.updateMission(two, briefing.get(two).missions[0]!.id, { status: 'cancelled', updatedAt: at })
     briefing.addMission(two, { kind: 'leads', cycle: 1, missionType: 'source-meet', targetKind: 'informant', target: 'Source here', map: MAP, grid: '0500 0600', summary: 'x', status: 'open', createdAt: at, updatedAt: at })
     expect(missions.view(two)!.choice).toMatchObject({ live: 1, wanted: 0 })
+  })
+
+  it('asks nothing of the model, and plans nothing, when other teams have every lead the chain allows', async () => {
+    const sog = campaigns.create({ name: 'Two teams', profileId: 'sog', aggressorId: 'nva', maps: [MAP] }).id
+    for (const name of ['RT Python', 'RT Alabama']) worldStore.apply(sog, { op: 'create', table: 'team', values: { name, status: 'active' } }, { actor: 'human' })
+    worldStore.apply(sog, { op: 'create', table: 'entity', values: { name: 'Binh Tram 14', kind: 'camp', side: 'opfor', theater: 1, map: MAP, grid: '0300 0400', status: 'active' } }, { actor: 'human' })
+    expect(missions.setObjective(sog, { on: true, objective: { entity: 1, words: WORDS, finish: { missionType: 'target-acquisition', targetKind: 'strikeTarget' } } })).toMatchObject({ ok: true })
+    expect(missions.setWorkingTeam(sog, 2)).toMatchObject({ ok: true })
+    const briefing = new BriefingStore(campaigns)
+    const at = new Date(Date.now() + 1000).toISOString()
+    briefing.addMission(sog, { kind: 'tasking', cycle: 1, team: 1, missionType: 'recon', stage: 'find', target: 'The way station', map: MAP, grid: '0500 0600', summary: 'x', status: 'accepted', createdAt: at, updatedAt: at })
+    const reply = await service.findOpportunities(sog)
+    expect(reply).toMatchObject({ ok: false, message: expect.stringMatching(/^RT Python has the one tasking .* choose Go on Patrol Instead/) })
+    expect(calls).toHaveLength(0)
+    // Getting the mission stops there too, with that reason.
+    const api = {
+      aiView: async () => service.view(sog),
+      mission: async () => missions.view(sog),
+      aiSettle: async () => service.settle(sog),
+      aiAdvanceWorld: async () => ({ ok: true, view: service.view(sog)! }),
+      aiFindOpportunities: async () => service.findOpportunities(sog),
+      aiDraftMission: async () => { throw new Error('planned to no tasking') }
+    }
+    expect(await prepareMission(api as never, sog, { briefer: 'S-3', order: 'order' } as never, () => {})).toMatchObject({ ok: false, message: expect.stringContaining('RT Python has the one tasking') })
+    expect(calls).toHaveLength(0)
   })
 
   it('never plans to no lead when the team’s leads lie on another map', async () => {

@@ -4,6 +4,7 @@ import { readBrief, writeFragoRequest, writeOpordRequest } from '../shared/aiBri
 import { followOnRequest, metresFromTheTeam, readFollowOn, shownReports, stepAsFollowOn, toFollowOn } from '../shared/aiFollowOn'
 import { draftPlanRequest, MAX_PLAN_WORDS, planFromDraft, readPlanDraft } from '../shared/aiPlan'
 import { checkCharacters, cleanEnemyOrders, cleanStoryEdit, opforStoryOf, type StoryEditResult, gmStoryOf, journalOf, playerStoryOf, readBackstory, readDigest, readJournal, recordOf, writeBackstoryRequest, writeDigestRequest, writeJournalRequest, type CampaignRecord, type Journal, type NewStoryEntry } from '../shared/aiStory'
+import { BUTTONS } from '../shared/guide'
 import { firstCycleOf } from '../shared/mission'
 import { StoryStore } from './storage/storyStore'
 import { checkSetup, readSetup, resolveAreaName, setupCampaignRequest } from '../shared/aiSetup'
@@ -576,7 +577,13 @@ export class AiService {
     // leads all lie on other maps (the user, 20 December 2026): its next mission goes to the map they are on.
     const limit = chain ? chain.limit : guidance.rules.maxActive
     const room = Math.max(0, limit - mine.length)
-    if (room === 0 && !mine.some((m) => onMap(m, mapName))) {
+    // The chain's leads may all be with other teams: the staff could offer this one nothing, so they are not asked (and
+    // paid for), and no mission is planned to no lead. A patrol needs none.
+    if (room === 0 && !mine.some((m) => forTeam(m, team))) {
+      const holders = [...new Set(mine.map((m) => nameOfTeam(m.team!)))].join(' and ')
+      return fail(`${holders} ${holders.includes(' and ') ? 'have' : 'has'} the ${limit === 1 ? `one ${briefer.item}` : `${limit} ${briefer.itemPlural}`} the campaign allows at a time, so there is none for this team until ${limit === 1 ? 'that mission is' : 'one of those missions is'} over. In the S-3 Shop, choose ${BUTTONS.patrol} to go out without one.`)
+    }
+    if (room === 0 && !mine.some((m) => forTeam(m, team) && onMap(m, mapName))) {
       return fail(`The ${chain ? 'campaign' : 'team'} already has its ${limit === 1 ? briefer.item : `${limit} ${briefer.itemPlural}`}, on another map. Choose that map for the next mission in the S-3 Shop.`)
     }
     const tasked = have.missions.filter((m) => isLiveItem(m, leadCycle) && m.team !== undefined && m.team !== team)
