@@ -15,7 +15,7 @@ import {
 import { isWorldName } from '../shared/maps'
 import { error, hasErrors } from '../shared/rw2/issues'
 import { readMapIndex } from '../shared/rw2/mapIndex'
-import { MapTools } from './mapTools'
+import { mapToolsFor } from './mapTools'
 import type { MapStore } from './storage/mapStore'
 
 // A Map Index for a large terrain runs to tens of MB; anything far beyond that is not one.
@@ -37,7 +37,7 @@ export async function importMapFile(maps: MapStore, path: string): Promise<MapIm
 }
 
 export function registerMapIpc(maps: MapStore): void {
-  const tools = new MapTools(maps)
+  const tools = mapToolsFor(maps)
   const sizeOf = (worldName: unknown): number | undefined => (isWorldName(worldName) ? maps.get(worldName)?.worldSize : undefined)
 
   ipcMain.handle('maps:list', () => maps.list())

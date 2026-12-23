@@ -60,7 +60,9 @@ const MIGRATIONS: string[] = [
      y REAL NOT NULL,
      notes TEXT NOT NULL DEFAULT '',
      created_at TEXT NOT NULL
-   )`
+   )`,
+  // 3: the size and time of the bundled file a map was read from, so an unchanged one need not be read again to know it.
+  `ALTER TABLE source ADD COLUMN stamp TEXT NOT NULL DEFAULT ''`
 ]
 
 const migrate = (db: DatabaseSync): void => migrateTo(db, MIGRATIONS, 'This map was saved by a newer version of the app.')
@@ -139,13 +141,23 @@ export class MapStore {
     return this.withDb(worldName, readSummary)
   }
 
+  // Whether the library holds anything of the map, without counting what (get does).
+  has(worldName: string): boolean {
+    return existsSync(this.file(worldName)) && this.withDb(worldName, (db) => db.prepare('SELECT 1 FROM map LIMIT 1').get() !== undefined)
+  }
+
   // Which file the stored full Map Index came from, so a bundled map is only re-read when its file changes.
-  indexSource(worldName: string): { fileName: string; sha256: string } | undefined {
-    if (!this.get(worldName)) return undefined
+  indexSource(worldName: string): { fileName: string; sha256: string; stamp: string } | undefined {
+    if (!this.has(worldName)) return undefined
     return this.withDb(worldName, (db) => {
-      const row = db.prepare("SELECT file_name, sha256 FROM source WHERE kind = 'mapIndex'").get() as { file_name: string; sha256: string } | undefined
-      return row && { fileName: row.file_name, sha256: row.sha256 }
+      const row = db.prepare("SELECT file_name, sha256, stamp FROM source WHERE kind = 'mapIndex'").get() as { file_name: string; sha256: string; stamp: string } | undefined
+      return row && { fileName: row.file_name, sha256: row.sha256, stamp: row.stamp }
     })
+  }
+
+  // Notes the size and time the bundled file has now, its text being what is stored.
+  stampIndex(worldName: string, stamp: string): void {
+    this.withDb(worldName, (db) => db.prepare("UPDATE source SET stamp = ? WHERE kind = 'mapIndex'").run(stamp))
   }
 
   // Stores a document already read with readMapIndex. A full Map Index replaces everything known about the

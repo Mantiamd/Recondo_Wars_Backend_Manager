@@ -365,3 +365,12 @@ export class MapTools {
     return terrain ? summarizeSquares(terrain) : []
   }
 }
+
+// The one MapTools for a map library: a terrain read for one part of the app is kept for all of them.
+const shared = new WeakMap<MapStore, MapTools>()
+
+export function mapToolsFor(maps: MapStore): MapTools {
+  const tools = shared.get(maps) ?? new MapTools(maps)
+  shared.set(maps, tools)
+  return tools
+}

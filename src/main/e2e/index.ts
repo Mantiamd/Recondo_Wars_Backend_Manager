@@ -54,7 +54,7 @@ import { countSent, nextInRotation, rotationGuidance, rotationLibrary, type Comp
 import { draftToMission } from '../../shared/aiDraft'
 import { writeSqf, type SqfValue } from '../../shared/sqf/codec'
 import { mapSet } from '../../shared/mapSets'
-import { MapTools } from '../mapTools'
+import { mapToolsFor } from '../mapTools'
 import { filesOf, packPbo } from './pbo'
 import { checkServer, CONFIG_FILE, connectFiles, loadServerConfig, playOnServer, type Sealer, type ServerConfig } from './server'
 
@@ -1016,7 +1016,7 @@ async function main(): Promise<number> {
     const coverage = perfCoverage()
     const notes: string[] = []
     report.perf = { coverage, skipped: [], helpers: [], notes }
-    const mapTools = new MapTools(maps)
+    const mapTools = mapToolsFor(maps)
     const terrain = mapTools.terrain(opt.map)
     if (!terrain) return stop(`The map ${opt.map} is not in the map library.`)
     const perfMap = perfMapOf(terrain)

@@ -70,7 +70,7 @@ import { mergeSensors, readSensorStore, SENSOR_SETTING, sensorEntityChanges, sen
 import { writeSqf } from '../shared/sqf/codec'
 import { answeredQuestions, cleanAnswers, debriefBeliefs, debriefPrefill, debriefWrecks, DESTROYED_THINGS, HOW_WORDS, questionsFor, roadWatchSightings, type DebriefAnswers } from '../shared/debrief'
 import { systemFor } from '../shared/rw2/registry'
-import { MapTools } from './mapTools'
+import { mapToolsFor, type MapTools } from './mapTools'
 import type { CampaignStore } from './storage/campaignStore'
 import { inTransaction } from './storage/connections'
 import type { MapStore } from './storage/mapStore'
@@ -162,9 +162,8 @@ export class MissionService {
     return this.aiWorking(campaignId) === 'planning' ? 'The AI is planning this mission. Wait for it to finish.' : undefined
   }
 
-  private mapTools?: MapTools
   private get tools(): MapTools {
-    return (this.mapTools ??= new MapTools(this.maps))
+    return mapToolsFor(this.maps)
   }
 
   // What a day destroyed, kept as wreck sites (docs/AFTERMATH_AND_DEBRIEF.md) by the app through the change service.

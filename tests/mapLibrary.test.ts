@@ -1,9 +1,10 @@
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdtempSync, readFileSync, rmSync, statSync, utimesSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { seedBundledMaps } from '../src/main/bundledMaps'
+import { mapToolsFor } from '../src/main/mapTools'
 import { MapStore } from '../src/main/storage/mapStore'
 import { cleanMapNotes, MAX_MAP_NOTES } from '../src/shared/mapLibrary'
 import { MAPS } from '../src/shared/maps'
@@ -245,6 +246,29 @@ describe('bundled maps', () => {
     writeFileSync(join(bundled, 'Test_Map.txt'), bundle([['roads', roads], ['flatAreas', flat]]))
     expect(await seedBundledMaps(store, bundled)).toEqual(['Test_Map'])
     expect(store.get('Test_Map')).toMatchObject({ notes: 'mine', sections: [{ name: 'roads' }, { name: 'flatAreas' }] })
+  })
+
+  it('does not read an unchanged file again at the next start', async () => {
+    const file = join(bundled, 'Test_Map.txt')
+    const text = bundle([['roads', roads]])
+    const first = new Date('2026-11-24T12:00:00Z')
+    writeFileSync(file, text)
+    utimesSync(file, first, first)
+    await seedBundledMaps(store, bundled)
+    // Other words of the same size and time: only reading the file would tell.
+    writeFileSync(file, text.replace('TRAIL', 'TRACK'))
+    utimesSync(file, first, first)
+    expect(await seedBundledMaps(store, bundled)).toEqual([])
+    // The same words with a new time: read once, found the same, and known from then on.
+    writeFileSync(file, text)
+    utimesSync(file, first, new Date(first.getTime() + 5000))
+    expect(await seedBundledMaps(store, bundled)).toEqual([])
+    expect(store.indexSource('Test_Map')!.stamp).toBe(`${statSync(file).size}@${statSync(file).mtimeMs}`)
+  })
+
+  it('keeps one set of terrains for the whole app', () => {
+    expect(mapToolsFor(store)).toBe(mapToolsFor(store))
+    expect(mapToolsFor(new MapStore(dir))).not.toBe(mapToolsFor(store))
   })
 
   it("leaves alone a map the user imported from their own file", async () => {

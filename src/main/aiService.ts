@@ -58,7 +58,7 @@ import type { AiResult, MissionResult } from '../shared/api'
 import type { CampaignSummary } from '../shared/campaign'
 import { getProfile } from '../shared/profiles'
 import type { AiProvider } from './ai/provider'
-import { MapTools } from './mapTools'
+import { mapToolsFor, type MapTools } from './mapTools'
 import type { MissionService } from './missionService'
 import { SensorWatch } from './sensorWatch'
 import { BriefingStore } from './storage/briefingStore'
@@ -185,7 +185,7 @@ export class AiService {
     private readonly access: AiAccess,
     private readonly maps: MapStore
   ) {
-    this.mapTools = new MapTools(maps)
+    this.mapTools = mapToolsFor(maps)
     this.briefing = new BriefingStore(campaigns)
     this.story = new StoryStore(campaigns)
     this.sensors = new SensorWatch(campaigns, world, this.briefing)
