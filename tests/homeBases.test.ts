@@ -1,10 +1,18 @@
-import { describe, expect, it } from 'vitest'
+import { mkdtempSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { MissionService } from '../src/main/missionService'
+import { missionIo } from '../src/main/missions'
+import { CampaignStore } from '../src/main/storage/campaignStore'
+import { MapStore } from '../src/main/storage/mapStore'
+import { WorldStore } from '../src/main/storage/worldStore'
 import { draftToMission, type DraftReply } from '../src/shared/aiDraft'
 import { checkProposal, type ProposedChange } from '../src/shared/aiJobs'
 import { checkSetup } from '../src/shared/aiSetup'
 import { afterActionReport } from '../src/shared/afterAction'
 import { startingCampaignAssets } from '../src/shared/assets/campaign'
-import { BASE_CLEARANCE, baseZones, gridsOf, homeBaseChanges, insideBase, outOfBases, readHomeBases, takeHomeBases } from '../src/shared/homeBases'
+import { BASE_CLEARANCE, baseChangesFromResults, baseNews, baseZones, gridsOf, homeBaseChanges, insideBase, outOfBases, readHomeBases, takeHomeBases } from '../src/shared/homeBases'
 import { emptyMission, newInstruction } from '../src/shared/mission'
 import { ruleIssues } from '../src/shared/rules'
 import { checkExport, readExport } from '../src/shared/rw2/exportDocument'
@@ -74,6 +82,86 @@ describe('keeping the bases', () => {
       ['Home Base 06100150', '06100150', 'withdrawn']
     ])
     expect(baseZones(data.state, MAP).map((z) => z.name)).toEqual(['Typed by hand', 'Firebase'])
+  })
+})
+
+describe('the bases in a mission’s results', () => {
+  const main = { id: 'FOB_Main', grid: '04890029', hasIntelTurnIn: true }
+  const outpost = { id: 'Outpost', grid: '06100150', hasIntelTurnIn: false }
+  const take = (data: WorldData, bases: (typeof main)[], severalTeams = false) => {
+    const changes = baseChangesFromResults(data.state, () => data.events, MAP, bases, severalTeams)
+    return { changes, data: changes.reduce((d, c) => applyChange(d, campaign, c, { actor: 'app' }, now).data, data) }
+  }
+  const mark = (data: WorldData, status: string) => applyChange(data, campaign, { op: 'update', table: 'entity', id: data.state.entity[0]!.id, values: { status } }, { actor: 'human' }, now).data
+  const standing = (data: WorldData) => baseZones(data.state, MAP).map((z) => [z.name, z.grid])
+
+  it('adds, moves and withdraws them, and brings back one the app withdrew', () => {
+    const first = take(world(), [main, outpost])
+    expect(baseNews(first.changes)).toBe('Home bases brought up to date from these results: 2 added.')
+    expect(take(first.data, [main, outpost]).changes).toEqual([])
+    const second = take(first.data, [{ ...main, grid: '05000050' }])
+    expect(baseNews(second.changes)).toBe('Home bases brought up to date from these results: 1 moved or back in use, 1 withdrawn.')
+    expect(standing(second.data)).toEqual([['FOB Main', '05000050']])
+    expect(standing(take(second.data, [main, outpost]).data)).toEqual([['FOB Main', '04890029'], ['Outpost', '06100150']])
+  })
+
+  it('changes nothing when the results report no Home Base', () => {
+    const { data } = take(world(), [main])
+    expect(take(data, []).changes).toEqual([])
+    expect(baseNews([])).toBe('')
+  })
+
+  it('never undoes a base someone marked destroyed or withdrawn, whether it is still in the mission, moved or gone', () => {
+    for (const status of ['destroyed', 'withdrawn']) {
+      const data = mark(take(world(), [main]).data, status)
+      expect(take(data, [main]).changes, status).toEqual([])
+      expect(take(data, [{ ...main, grid: '05000050' }]).changes, status).toEqual([])
+      expect(take(data, [outpost]).data.state.entity[0]!.values.status, status).toBe(status)
+    }
+  })
+
+  it('withdraws nothing while the campaign has several teams, whose missions may hold different bases', () => {
+    const { data } = take(world(), [main])
+    expect(standing(take(data, [outpost], true).data)).toEqual([['FOB Main', '04890029'], ['Outpost', '06100150']])
+  })
+
+  it('does not add a second base on one typed in by hand', () => {
+    const typed = applyChange(world(), campaign, { op: 'create', table: 'entity', values: { name: 'Typed by hand', kind: 'base', side: 'blufor', theater: 1, map: MAP, grid: '04950029', status: 'active' } }, { actor: 'human' }, now).data
+    expect(take(typed, [main]).changes).toEqual([])
+    expect(standing(take(typed, [{ ...main, grid: '05200029' }]).data)).toEqual([['Typed by hand', '04950029'], ['FOB Main', '05200029']])
+  })
+})
+
+describe('the bases through the mission service', () => {
+  let dir: string
+  let campaigns: CampaignStore
+  let worldStore: WorldStore
+  let missions: MissionService
+  let id: string
+  beforeEach(() => {
+    dir = mkdtempSync(join(tmpdir(), 'rwbm-bases-'))
+    campaigns = new CampaignStore(join(dir, 'campaigns'))
+    worldStore = new WorldStore(campaigns)
+    missions = new MissionService(campaigns, worldStore, new MapStore(join(dir, 'maps')), missionIo(join(dir, 'snapshots')))
+    id = campaigns.create({ name: 'Bases', profileId: 'seal', aggressorId: 'nva_vc', maps: [MAP] }).id
+  })
+  afterEach(() => rmSync(dir, { recursive: true, force: true }))
+
+  it('keeps them with the results, says so, and leaves the history to the app', () => {
+    const draft = emptyMission(1, MAP)
+    draft.instructions.push({ ...newInstruction('camp', draft, startingCampaignAssets('nva_vc'), 'vc', 'localForce')!, label: 'Camp', grid: '05100029' })
+    expect(missions.saveDraft(id, draft)).toMatchObject({ ok: true })
+    expect(missions.issue(id, now, join(dir, 'rw_import.txt'))).toMatchObject({ ok: true })
+    const { cycle, instructions } = missions.view(id)!.mission
+    const camp = `["${instructions[0]!.id}",[["type","camp"],["status","spawned"],["grid","05100029"]]]`
+    const results = (extra = '') => baseExport().replace('["campaignId",""]', `["campaignId","${id}"]`).replace('["cycle",-1]', `["cycle",${cycle}]`).replace('["results",[', `["results",[${camp},${extra}`)
+    const taken = missions.acceptExport(id, results(), now)
+    expect(taken).toMatchObject({ ok: true, mission: { status: 'results' }, message: 'Home bases brought up to date from these results: 2 added.' })
+    expect(baseZones(worldStore.state(id)!, MAP).map((z) => z.grid)).toEqual(['04890029', '06100150'])
+    expect(worldStore.events(id).filter((e) => e.table === 'entity').map((e) => [e.actor, e.scope])).toEqual([['app', 'blufor'], ['app', 'blufor']])
+    // Results given again with the same bases say nothing of them.
+    expect(missions.acceptExport(id, results().replace('"clear"', '"rain"'), now)).toMatchObject({ ok: true, message: 'This export replaces the one pasted earlier for this cycle.' })
+    expect(worldStore.state(id)!.entity).toHaveLength(2)
   })
 })
 

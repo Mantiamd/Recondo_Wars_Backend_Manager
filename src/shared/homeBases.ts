@@ -3,12 +3,13 @@ import { readExport, type ExportDocument } from './rw2/exportDocument'
 import { systemFor } from './rw2/registry'
 import { parseSqf, type SqfValue } from './sqf/codec'
 import rulesData from './rules.json'
-import { theaterOfMap, type Change, type FieldValue, type WorldState } from './world'
+import { theaterOfMap, type Change, type FieldValue, type WorldEvent, type WorldState } from './world'
 
 // The players' bases. The user builds the base mission in Arma's editor: playable slots, vehicles, and RW_2's Home
 // Base module at the main base and at each outpost. An #rwexport from that mission (no import loaded) carries one
 // `homeBase` row per module (RW_2 0.9.1), and the app keeps each as a BLUFOR world entity of kind `base`, with the
-// module's ID as its `instructionId` so a later export of the same mission updates it.
+// module's ID as its `instructionId` so a later export of the same mission updates it. Every mission's results carry
+// the same rows, so they keep the bases up to date by themselves (`baseChangesFromResults`).
 //
 // No enemy system is placed near a base: the rule `clear-of-home-bases` in rules.json holds the distance and the
 // systems it does not cover (civilians, ambience, the mod's facilities). The mission planner is told so, the app
@@ -91,6 +92,38 @@ export function homeBaseChanges(state: WorldState, map: string, bases: HomeBase[
     changes.push({ op: 'update', table: 'entity', id: gone.id, values: { status: 'withdrawn' } })
   }
   return changes
+}
+
+// How near a base typed in by hand a Home Base module must stand to be the same base, in metres.
+const SAME_BASE = 150
+
+// The same, from the results of a mission that was played. Nobody asked for the bases here, so it does less than a
+// pasted base export does:
+// - results with no Home Base in them change nothing (an older RW_2, or a mission without the module);
+// - a base a person or a job marked destroyed or withdrawn stays so; only one the app itself withdrew comes back;
+// - a module standing on a base typed in by hand is that base, and is not added beside it;
+// - with several teams, whose mission files may differ, one team's results never withdraw a base.
+export function baseChangesFromResults(state: WorldState, events: () => readonly Pick<WorldEvent, 'table' | 'recordId' | 'actor' | 'before' | 'after'>[], map: string, bases: HomeBase[], severalTeams: boolean): Change[] {
+  if (bases.length === 0) return []
+  const byHand = state.entity.filter((e) => isBase(e.values) && sameMap(e.values.map, map) && !e.values.instructionId && typeof e.values.grid === 'string')
+  const typedAt = byHand.map((e) => ({ name: '', grid: String(e.values.grid), metres: SAME_BASE })).filter((z) => normalizeGrid(z.grid))
+  const withdrawnByApp = (id: number) => events().filter((e) => e.table === 'entity' && e.recordId === id && e.before?.status !== e.after?.status).at(-1)?.actor === 'app'
+  return homeBaseChanges(state, map, bases).filter((c) => {
+    if (c.op === 'create') return !insideBase(String(c.values.grid), typedAt)
+    if (c.op !== 'update') return false
+    const status = state.entity.find((e) => e.id === c.id)?.values.status
+    if (c.values.status === 'withdrawn') return !severalTeams && status !== 'destroyed'
+    return (status !== 'destroyed' && status !== 'withdrawn') || (status === 'withdrawn' && withdrawnByApp(c.id))
+  })
+}
+
+// What the bases' changes come to, for the person who gave the results.
+export function baseNews(changes: readonly Change[]): string {
+  const added = changes.filter((c) => c.op === 'create').length
+  const gone = changes.filter((c) => c.op === 'update' && c.values.status === 'withdrawn').length
+  const moved = changes.length - added - gone
+  const parts = [added && `${added} added`, moved && `${moved} moved or back in use`, gone && `${gone} withdrawn`].filter(Boolean)
+  return parts.length === 0 ? '' : `Home bases brought up to date from these results: ${parts.join(', ')}.`
 }
 
 // A pasted export, read and turned into the changes to make. Used by the main process and the browser preview alike.

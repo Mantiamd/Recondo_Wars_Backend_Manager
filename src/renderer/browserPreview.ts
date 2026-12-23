@@ -8,7 +8,7 @@ import type { MissionResult, MissionView, RwbmApi, WorldResult, WorldView } from
 import { advanceGameTime, checkImport, cleanDebrief, cleanMission, emptyMission, formatGameTime, resultRows, type Mission, type MissionContext } from '../shared/mission'
 import { checkExport, readExport } from '../shared/rw2/exportDocument'
 import { hasErrors } from '../shared/rw2/issues'
-import { addNote, annotate, applyChange, applyCorrection, defaultTheater, emptyWorldData, type Applied, type WorldData } from '../shared/world'
+import { addNote, annotate, applyChange, applyCorrection, defaultTheater, emptyWorldData, isPatrolTeam, type Applied, type WorldData } from '../shared/world'
 import type { BriefingData } from '../shared/briefing'
 import { briefingApi } from '../shared/briefingService'
 import { cleanNewCampaign, deleteConfirmed, makeCampaignId, type CampaignSummary } from '../shared/campaign'
@@ -16,7 +16,7 @@ import { error } from '../shared/rw2/issues'
 import { getGuidance } from '../shared/guidance'
 import { mapLabel } from '../shared/maps'
 import { knownSize } from '../shared/mapSets'
-import { takeHomeBases } from '../shared/homeBases'
+import { baseChangesFromResults, homeBasesIn, takeHomeBases } from '../shared/homeBases'
 import { operationsOf, type MapLink, type MapReply, type MapString, type PinnedNote, type Stroke } from '../shared/tocMap'
 import { tocMapApi } from '../shared/tocMapService'
 
@@ -284,6 +284,9 @@ export function installBrowserPreview(): void {
         if (hasErrors(all)) return all.find((i) => i.level === 'error')!.message
         m.exports.push({ at: new Date().toISOString(), text: text.trim() })
         m.mission = { ...m.mission, status: 'results', resultsAt: new Date().toISOString() }
+        let data = worldOf(campaign)
+        for (const change of baseChangesFromResults(data.state, () => data.events, m.mission.map, homeBasesIn(doc), data.state.team.filter(isPatrolTeam).length > 1)) data = applyChange(data, campaign, change, { actor: 'app', reason: 'The Home Bases the results report.' }, new Date()).data
+        worlds.set(id, data)
       }),
     closeMission: async (id, input) =>
       missionStep(id, (m, campaign) => {

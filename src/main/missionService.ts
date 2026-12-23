@@ -4,7 +4,7 @@ import { blurGrids, itemGrid, squaredReport } from '../shared/squares'
 import { targetKind } from '../shared/recipes'
 import { judgedWithoutTaskOf, playsWithNothingPlaced, recipeOutcome, withJudged, type JudgeFacts, type RecipeOutcome } from '../shared/judges'
 import { normalizeGrid } from '../shared/rw2/contract'
-import { baseZones } from '../shared/homeBases'
+import { baseChangesFromResults, baseNews, baseZones, homeBasesIn, type HomeBase } from '../shared/homeBases'
 import { operationsOf } from '../shared/tocMap'
 import { playersDetectedIn, type RuleHistory, ruleContext } from '../shared/rules'
 import { landingsFrom, teamHabits, type Landing, type TeamHabits } from '../shared/habits'
@@ -258,6 +258,15 @@ export class MissionService {
     for (const change of sensorEntityChanges(state, store, map)) {
       this.world.apply(campaignId, change, { actor: 'app', reason: `The sensors the results for cycle ${cycle} report.` }, now)
     }
+  }
+
+  // The players' bases on a map brought into line with the results of a mission played there, through the change
+  // service. As with the sensors, a change that cannot be written never stops the results being taken.
+  private keepBases(campaignId: string, map: string, bases: HomeBase[], cycle: number, now: Date): string {
+    const state = this.world.state(campaignId, now)
+    if (!state) return ''
+    const changes = baseChangesFromResults(state, () => this.world.events(campaignId, now), map, bases, state.team.filter(isPatrolTeam).length > 1)
+    return baseNews(changes.filter((change) => this.world.apply(campaignId, change, { actor: 'app', reason: `The Home Bases the results for cycle ${cycle} report.` }, now).ok))
   }
 
   private setting(db: DatabaseSync, key: string): string | undefined {
@@ -1789,6 +1798,7 @@ export class MissionService {
   private takeExport(campaignId: string, trimmed: string, now: Date, spawns?: MissionSpawns): MissionResult {
     let message = ''
     let sensorsOn: { map: string; cycle: number } | undefined
+    let basesOn: { map: string; cycle: number; bases: HomeBase[] } | undefined
     const result = this.step(campaignId, (db, campaign, mission) => {
       if (mission.status !== 'issued' && mission.status !== 'results') return 'There is no mission in play to take results for.'
       const { doc, issues } = readExport(trimmed)
@@ -1825,10 +1835,15 @@ export class MissionService {
       }
       const remains = campaign.kind === 'single' ? undefined : remainsFrom(doc)
       if (remains) this.keepRemains(db, mergeRemains(this.remainsStore(db), mission.map, remains, mission.cycle, now.toISOString()))
+      basesOn = { map: mission.map, cycle: mission.cycle, bases: homeBasesIn(doc) }
       message = last ? 'This export replaces the one pasted earlier for this cycle.' : ''
     })
     if (result.ok && sensorsOn) this.keepSensors(campaignId, sensorsOn.map, sensorsOn.cycle, now)
-    return result.ok && message ? { ...result, message } : result
+    const news = result.ok && basesOn ? this.keepBases(campaignId, basesOn.map, basesOn.bases, basesOn.cycle, now) : ''
+    if (!result.ok) return result
+    const said = [message, news].filter(Boolean).join(' ')
+    // The mission's checks count the bases, so it is looked at again once they have changed.
+    return { ...result, ...(news ? this.view(campaignId)! : {}), ...(said ? { message: said } : {}) }
   }
 
   // The people who went, or were in support: the only ones a report from the field may say anything of, once the app has

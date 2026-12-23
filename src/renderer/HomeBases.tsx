@@ -6,7 +6,8 @@ import { mapLabel } from '../shared/maps'
 import { campaignChanged } from './Guide'
 
 // The players' bases, from the base mission's #rwexport (shared/homeBases.ts). The wizard keeps what was pasted
-// and hands it over once the campaign exists; Theaters & Areas takes a new export at any time.
+// and hands it over once the campaign exists; Theaters & Areas takes a new export at any time, and every mission's
+// results bring the bases up to date by themselves.
 
 export function HomeBaseHowTo() {
   return (
@@ -53,7 +54,7 @@ export function HomeBaseStep({ maps, pasted, onChange, single }: { maps: string[
       <h1>Home bases</h1>
       <p className="muted">
         Where the players&apos; bases are, so no enemy is placed within {clearance} of one. This step is optional: you can skip it and add the bases later{' '}
-        {single ? 'on the Mission tab' : 'on Theaters & Areas'}.
+        {single ? 'on the Mission tab' : 'on Theaters & Areas'}. The results of each mission you play also add any base the app does not know.
       </p>
       <HomeBaseHowTo />
       <label className="field">
@@ -108,8 +109,9 @@ export function HomeBasesPanel({ campaign, view, onView }: { campaign: CampaignS
     <section className="panel">
       <h2>Home bases</h2>
       <p className="muted">
-        The players&apos; bases. No enemy system is placed within {clearance} of one that stands. A new export of the base mission adds new bases, moves ones that moved and marks ones
-        no longer in it as withdrawn. A base typed in by hand (a friendly entity of kind base) counts too.
+        The players&apos; bases. No enemy system is placed within {clearance} of one that stands. The results of each mission bring them up to date: new bases are added, ones that moved are
+        moved and ones no longer in the mission are marked withdrawn (not while the campaign has several teams). A base you mark destroyed or withdrawn stays so until you take the bases
+        here. A base typed in by hand (a friendly entity of kind base) counts too.
       </p>
       {bases.length === 0 ? (
         <p className="muted">None yet.</p>
