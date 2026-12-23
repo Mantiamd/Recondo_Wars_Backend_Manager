@@ -1100,10 +1100,12 @@ export function AfterAction({ campaign, onCampaign, onGo }: Props) {
     if (!LOST.includes(status) && id in left) setLeft(Object.fromEntries(Object.entries(left).filter(([k]) => Number(k) !== id)))
   }
   // The people as they go to the overnight report and the debrief: each one left in the field with the grid given.
+  // Only of those who went: someone unticked above after a casualty was entered was not there.
+  const went = new Set(people.map((p) => p.id))
   const reported = () => [
-    ...changed.map((p) => (p.id in left ? { ...p, left: { grid: left[p.id]! } } : p)),
+    ...changed.filter((p) => went.has(p.id)).map((p) => (p.id in left ? { ...p, left: { grid: left[p.id]! } } : p)),
     ...Object.entries(left)
-      .filter(([id]) => !changed.some((p) => p.id === Number(id)))
+      .filter(([id]) => went.has(Number(id)) && !changed.some((p) => p.id === Number(id)))
       .map(([id, grid]) => ({ id: Number(id), status: String(world.state.person.find((p) => p.id === Number(id))?.values.status ?? 'KIA'), left: { grid } }))
   ]
   const fallen = mission.fallen
@@ -1266,7 +1268,7 @@ export function AfterAction({ campaign, onCampaign, onGo }: Props) {
         <PartyPicker key={`${m.cycle}-${(m.party ?? []).join(',')}-${(m.support ?? []).join(',')}`} campaign={campaign} mission={mission} world={world} onSaved={reload} onWorld={setWorld} />
         <h2>Casualties</h2>
         {casualties}
-        {Object.keys(left).length > 0 && (
+        {Object.keys(left).some((id) => went.has(Number(id))) && (
           <p className="muted">
             Anyone whose body was left behind is listed as MIA until a team brings the remains home. The grid you give is where the Operations Map shows them.
           </p>

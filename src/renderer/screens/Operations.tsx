@@ -16,6 +16,8 @@ import {
   startClock,
   newInstruction,
   usesFaction,
+  partyOf,
+  supportOf,
   type Debrief,
   type Mission,
   type MissionInstruction
@@ -385,8 +387,9 @@ export function Operations({ campaign, profile, onCampaign }: { campaign: Campai
   const current = draft.instructions.find((i) => i.id === selected)
   const errors = view.issues.filter((i) => i.level === 'error')
 
-  // The debrief form starts from the people who could have gone out and the entities the mission stood for.
-  const people = world?.person.filter((p) => p.values.status === 'active' || p.values.status === 'wounded') ?? []
+  // The debrief form starts from the people who went, or were in support, and the entities the mission stood for.
+  const went = world ? new Set([...partyOf(view.mission, world.person), ...supportOf(view.mission, world.person)]) : undefined
+  const people = [...(went ?? [])].filter((p) => p.values.status === 'active' || p.values.status === 'wounded')
   const linked = world?.entity.filter((e) => view.mission.instructions.some((i) => i.entity === e.id)) ?? []
   const personStatus = (id: number, now: string) => debrief.people.find((p) => p.id === id)?.status ?? now
   const entityChange = (id: number) => debrief.entities.find((e) => e.id === id)

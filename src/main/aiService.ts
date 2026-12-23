@@ -774,7 +774,7 @@ export class AiService {
         mission,
         state: this.scoped(campaignId, mission.map, now).state,
         reports: shown,
-        items: have.missions.filter((m) => forTeam(m, mission.team)),
+        items: have.missions.filter((m) => forTeam(m, mission.team) && onMap(m, mission.map)),
         offered,
         assets: this.campaigns.assets(campaignId),
         ...(due.soFar ? { yesterday: due.soFar } : {}),
@@ -793,7 +793,7 @@ export class AiService {
       if (!answer) return this.done(campaignId, `No follow-on tonight (about ${formatCost(asked.cost)}).`)
       // A plan step keeps its own type, and its own grid when it has one: the game master chose it, so it is not
       // measured. Any other grid is measured from the team's tasks (or its own tasking's grid).
-      const anchors = have.missions.filter((m) => isOrdinary(m) && forTeam(m, mission.team) && (m.status === 'accepted' || isLiveItem(m, firstCycleOf(mission))) && m.grid).map((m) => m.grid!)
+      const anchors = have.missions.filter((m) => isOrdinary(m) && forTeam(m, mission.team) && onMap(m, mission.map) && (m.status === 'accepted' || isLiveItem(m, firstCycleOf(mission))) && m.grid).map((m) => m.grid!)
       // The type's target kinds the enemy can be given now (recipes.ts): what a follow-on of it may be about.
       const targetsOf = (missionType: string) => { const t = offered.find((x) => x.id === missionType); return t ? offerableTargets(t, this.campaigns.assets(campaignId)) : [] }
       // The kind as the app reads it (kindFrom), against every kind of the type; problemOf refuses one not offerable now.

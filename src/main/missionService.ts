@@ -19,7 +19,7 @@ import { MAX_FILES, orderFileName, orderFileText, orderPostText, photoFileName }
 import { mapLabel } from '../shared/maps'
 import { afterActionReport, documentsTurnedIn, ELDEST_SON, eldestSonFrom, mergeReports, prisonersTaken, ROAD_WATCH, SNATCH, taskingOutcome, type AfterActionReport } from '../shared/afterAction'
 import { getProfile } from '../shared/profiles'
-import { callOutOf, followOnFor, followOnsOf, forTeam, isLiveItem, isOrdinary, missionBuiltTo, missionTypesBuiltTo, onMap, openCallOut, prepareFollowOn, prepareReport, type MissionItem } from '../shared/briefing'
+import { acceptedFor, callOutOf, followOnFor, followOnsOf, forTeam, isLiveItem, isOrdinary, missionBuiltTo, missionTypesBuiltTo, onMap, openCallOut, prepareFollowOn, prepareReport, type MissionItem } from '../shared/briefing'
 import { choiceLabel, getGuidance, isPatrol, missionTypesFor, RECOVERY } from '../shared/guidance'
 import { isObjective, taskType } from '../shared/rules'
 import { isPlayerTask } from '../shared/tasks'
@@ -1034,7 +1034,7 @@ export class MissionService {
       const plan = this.planOf(db, campaign)
       // The steps the team is out on: its accepted tasking (or, not yet accepted, the live ones on its map the mission
       // was planned to) and the follow-ons it was given on earlier nights.
-      const accepted = items.filter((m) => isOrdinary(m) && m.status === 'accepted' && forTeam(m, mission.team))
+      const accepted = acceptedFor(items, mission)
       const own = accepted.length > 0 ? accepted : items.filter((m) => isLiveItem(m, firstCycleOf(mission)) && forTeam(m, mission.team) && onMap(m, mission.map))
       const inTheField = [...own, ...followOnsOf(items, mission).filter((m) => m.status !== 'cancelled')].flatMap((m) => (m.planStep !== undefined ? [m.planStep] : []))
       const step = plan ? ronStepDue(this.progressOf(db, campaign, plan), inTheField, mission.map) : undefined
@@ -1818,6 +1818,12 @@ export class MissionService {
     return result.ok && message ? { ...result, message } : result
   }
 
+  // The people who went, or were in support: the only ones a report from the field may say anything of, once the app has
+  // been told who they are. Someone taken off the party after a casualty was entered was not there.
+  private whoWent<P extends { id: number }>(mission: Mission, people: P[]): P[] {
+    return mission.party ? people.filter((p) => mission.party!.includes(p.id) || mission.support?.includes(p.id)) : people
+  }
+
   // The debrief: records what happened to people and to the enemy, closes the cycle and moves the clock.
   close(campaignId: string, input: unknown, now = new Date()): MissionResult {
     const debrief = cleanDebrief(input)
@@ -1830,7 +1836,7 @@ export class MissionService {
     const file = this.campaigns.fileFor(campaignId)
     if (file) this.io.snapshot(file, `cycle-${mission.cycle}-before-debrief`)
     const reason = `Debrief, cycle ${mission.cycle}.`
-    const people = this.leftInField(campaignId, mission, debrief.people, `Team debrief, cycle ${mission.cycle}`, now)
+    const people = this.leftInField(campaignId, mission, this.whoWent(mission, debrief.people), `Team debrief, cycle ${mission.cycle}`, now)
     for (const person of people) {
       const values: Record<string, unknown> = { status: person.status }
       if (person.notes !== undefined) values.notes = person.notes
@@ -1872,11 +1878,12 @@ export class MissionService {
       })
     const { briefer } = getProfile(campaign.profileId)
     const briefing = new BriefingStore(this.campaigns)
-    // A call-out mission is judged on its call-out alone; any other on the team's accepted leads and taskings, never a
-    // call-out (one left accepted by a voided mission waits for the team to answer it again) or a follow-on.
+    // A call-out mission is judged on its call-out alone; any other on the team's accepted leads and taskings on
+    // its map (one accepted on another map waits for a mission there), never a call-out (one left accepted by a voided
+    // mission waits for the team to answer it again) or a follow-on.
     const items = briefing.get(campaignId).missions
     const itsCallOut = callOutOf(items, mission)
-    const accepted = patrol ? [] : mission.callOut !== undefined ? (itsCallOut && itsCallOut.status === 'accepted' ? [itsCallOut] : []) : items.filter((m) => isOrdinary(m) && m.status === 'accepted' && (mission.team === undefined || m.team === undefined || m.team === mission.team))
+    const accepted = patrol ? [] : mission.callOut !== undefined ? (itsCallOut && itsCallOut.status === 'accepted' ? [itsCallOut] : []) : acceptedFor(items, mission)
     // A target the mission was built to is judged by its recipe's judges (judges.ts): the call-out, the one lead or
     // tasking accepted, or a single mission's own type and kind. An item with no kind is judged as before.
     const judged: JudgedLine[] = []
@@ -1959,7 +1966,7 @@ export class MissionService {
     const file = this.campaigns.fileFor(campaignId)
     if (file) this.io.snapshot(file, `cycle-${mission.cycle}-before-ron`)
     const reason = `Day ${dayOf(mission)} of the mission, cycle ${mission.cycle}: remained overnight.`
-    for (const person of this.leftInField(campaignId, mission, report.people, `Team report, day ${dayOf(mission)}, cycle ${mission.cycle}`, now)) {
+    for (const person of this.leftInField(campaignId, mission, this.whoWent(mission, report.people), `Team report, day ${dayOf(mission)}, cycle ${mission.cycle}`, now)) {
       const applied = this.world.apply(campaignId, { op: 'update', table: 'person', id: person.id, values: { status: person.status } }, { actor: 'human', reason: person.left ? `${reason} ${LEFT_REASON}` : reason }, now)
       if (!applied.ok) return fail(`The report stopped at a person: ${applied.message}`)
     }

@@ -131,18 +131,23 @@ export const callOutOf = (items: MissionItem[], mission: { callOut?: number }): 
 export const openCallOut = (items: MissionItem[], team: number | undefined): MissionItem | undefined =>
   items.find((m) => m.callOut && m.status === 'open' && forTeam(m, team))
 
+// The team's accepted leads and taskings on a mission's map: what it was sent out to do. One accepted on another map
+// waits for a mission there, whatever comes of this one.
+export const acceptedFor = (items: readonly MissionItem[], mission: { team?: number; map: string }): MissionItem[] =>
+  items.filter((m) => isOrdinary(m) && m.status === 'accepted' && forTeam(m, mission.team) && onMap(m, mission.map))
+
 // The mission type a mission is built to: its own (a single mission, or a patrol the team chose), the call-out it
 // answers, or else the team's accepted lead or tasking. Undefined when none is known. Every rule that depends on what
 // the team was sent to do asks this, so the debrief, the close and the boards agree.
-export function missionBuiltTo(mission: { missionType?: string; callOut?: number; team?: number }, items: MissionItem[]): string | undefined {
+export function missionBuiltTo(mission: { missionType?: string; callOut?: number; team?: number; map: string }, items: MissionItem[]): string | undefined {
   if (mission.missionType) return mission.missionType
   if (mission.callOut !== undefined) return callOutOf(items, mission)?.missionType
-  return items.find((m) => isOrdinary(m) && m.status === 'accepted' && (mission.team === undefined || m.team === undefined || m.team === mission.team))?.missionType
+  return acceptedFor(items, mission)[0]?.missionType
 }
 
 // Every mission type a mission is built to: its own (missionBuiltTo) and those of the follow-ons it was given in the
 // field and has not had withdrawn. The debrief asks the questions of each.
-export function missionTypesBuiltTo(mission: { missionType?: string; callOut?: number; team?: number; firstCycle?: number; cycle: number }, items: MissionItem[]): string[] {
+export function missionTypesBuiltTo(mission: { missionType?: string; callOut?: number; team?: number; map: string; firstCycle?: number; cycle: number }, items: MissionItem[]): string[] {
   const own = missionBuiltTo(mission, items)
   const follow = followOnsOf(items, mission).filter((m) => m.status !== 'cancelled').map((m) => m.missionType)
   return [...new Set([...(own ? [own] : []), ...follow])]
