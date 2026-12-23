@@ -11,7 +11,7 @@ import { cleanAnswers, questionsFor } from '../shared/debrief'
 import { missionTypesBuiltTo } from '../shared/briefing'
 import { firstCycleOf } from '../shared/mission'
 import { mergeDebriefs, type PlayerDebrief } from '../shared/debriefMerge'
-import { campaignFile, DEFAULT_ITERATIONS, deriveKeys, INDEX_FILE, newCode, newSalt, SITE_FORMAT, toBase64, verifySubmission, type CampaignFile, type PlayerKeys, type SiteEntry, type SiteIndex } from '../shared/boardCrypto'
+import { campaignFile, DEFAULT_ITERATIONS, deriveKeys, INDEX_FILE, newCode, newSalt, SITE_FORMAT, toBase64, verifySubmission, type CampaignFile, type PlayerKeys, type SiteEntry, type SiteIndex, type Submission } from '../shared/boardCrypto'
 import { isCampaignId } from '../shared/campaign'
 import type { BoardsStatus, CloudflareStatus, CollectResult, DiscordResult, DiscordView, GitHubStatus, LastCollect, LastNotice, LastPublish, PlayerAccessPerson, PlayerAccessResult, PlayerAccessView, PlayerDebriefsView, PublishResult, ScheduleStatus, InvitesResult, HandOver } from '../shared/playerAccess'
 import { inviteText } from '../shared/playerAccess'
@@ -50,6 +50,7 @@ import { formatGameTime } from '../shared/mission'
 //   site:publishedAt    when a Publish last reached GitHub, for the inbox's /status
 //   site:seen           ids of the messages already taken in, so a message sent twice counts once
 //   site:lastCollect, site:lastBrought  the last collection, and the last that brought anything in
+//   site:failing        messages the app failed on, by inbox key, and how often, so each is tried again but not for ever
 //   site:announced      per board (campaign key and team), the keys of what the channel has been told about
 //   site:lastAnnounce, site:receiptsSent, site:lastReceipts  the last Discord post, and what the inbox was last told
 //   site:level, site:seenAt, site:connections  the setup wizard's level, the first sign-in to write, the last checks
@@ -86,6 +87,8 @@ const LIVE_SETTLE = 'site:liveSettle'
 // saw live before it was published.
 const LIVE_ROWS = 'site:liveRows'
 const COLLECTED = 'site:lastCollect'
+// Messages the app failed on, by inbox key, and how often: tried again at each check, and dropped after MOST_TRIES.
+const FAILING = 'site:failing'
 const BROUGHT = 'site:lastBrought'
 const ANNOUNCED = 'site:announced'
 const LAST_ANNOUNCE = 'site:lastAnnounce'
@@ -101,6 +104,8 @@ export const CHECK_MINUTES = 60
 // How often the inbox is collected while the app is open, and how many message ids are remembered against replays.
 export const COLLECT_MINUTES = 5
 const SEEN_KEPT = 2000
+// An hour of checks: long enough for a file another program held to be let go of.
+const MOST_TRIES = 12
 // GitHub Pages keeps each file for this long (max-age=600), so players may see the site before the last for up to
 // this many minutes after a Publish.
 export const CACHE_MINUTES = 10
@@ -115,6 +120,15 @@ const parse = <T>(text: string | undefined, fallback: T): T => {
     return fallback
   }
 }
+
+// What became of one message from the inbox.
+type Taken =
+  | { outcome: 'taken' | 'held'; kind: 'report' | 'mark' | 'erased' | 'debrief'; from: string }
+  | { outcome: 'dropped' | 'opened' }
+  // The app itself failed on it: it stays in the inbox and is tried again.
+  | { failed: string }
+
+const reasonOf = (error: unknown): string => (error instanceof Error ? error.message : String(error))
 
 // Every file under a folder, as published paths with forward slashes.
 function filesUnder(dir: string): SiteFile[] {
@@ -446,6 +460,8 @@ export class PlayerAccessService {
     const version = Number(this.get(VERSION) ?? 0) + 1
     const print = this.fingerprint()
     const publishedAt = now.toISOString()
+    // The map marks this Publish carries; one taken in while it is on its way to GitHub waits for the next.
+    const carried = parse<string[]>(this.get(LIVE_PENDING), [])
     const built = this.built(version, publishedAt)
     const files: SiteFile[] = [
       ...filesUnder(this.options.webDir),
@@ -471,8 +487,8 @@ export class PlayerAccessService {
     const message = `Published version ${version}: ${built.length} ${built.length === 1 ? 'campaign' : 'campaigns'}, ${boards} ${boards === 1 ? 'board' : 'boards'}, ${result.uploaded} of ${result.files} files sent. Players see it within about ${CACHE_MINUTES} minutes, as GitHub keeps each file that long.${announced ? ` ${announced}` : ''}`
     record(true, message)
     // The map marks taken in before this Publish went out in it: the site no longer needs them live.
-    this.queueSettle(parse<string[]>(this.get(LIVE_PENDING), []), version)
-    this.put(LIVE_PENDING, '[]')
+    this.queueSettle(carried, version)
+    this.put(LIVE_PENDING, JSON.stringify(parse<string[]>(this.get(LIVE_PENDING), []).filter((k) => !carried.includes(k))))
     await this.settleQueued()
     // The inbox answers /status with when the site was last published.
     await this.sendReceipts(now)
@@ -563,133 +579,174 @@ export class PlayerAccessService {
   // taken into that campaign: a spot report becomes a proposal, applied on its own or held for the Game Master
   // (Player reports, autonomy.ts); a map mark goes on the Operations Map; a debrief waits on After Action. Unsigned,
   // wrongly signed, revoked, repeated or malformed messages, and any for a campaign not shown, are dropped.
-  // Everything read is then deleted from the inbox.
-  async collect(now = new Date()): Promise<CollectResult> {
+  // Everything read is then deleted from the inbox, save a message the app failed on: that stays for the next check.
+  // One collection at a time: asked again meanwhile (Check Inbox during the automatic one), it answers with the one
+  // under way, so nothing is taken in twice.
+  collect(now = new Date()): Promise<CollectResult> {
+    this.collecting ??= this.collectOnce(now)
+      .catch((error: unknown): CollectResult => {
+        const message = `The inbox could not be taken in: ${reasonOf(error)}`
+        try {
+          this.put(COLLECTED, JSON.stringify({ at: now.toISOString(), ok: false, message, taken: 0, held: 0, dropped: 0 }))
+        } catch {
+          // The app's own store is what failed: the answer still says so.
+        }
+        return { ok: false, message }
+      })
+      .finally(() => {
+        this.collecting = undefined
+      })
+    return this.collecting
+  }
+
+  private async collectOnce(now: Date): Promise<CollectResult> {
     if (!this.store) return { ok: false, message: NO_STORE }
     const inbox = this.site.setup().inbox
     if (!inbox) return { ok: false, message: 'Set up the inbox first.' }
-    const reports = this.options.reports
     const counts = { taken: 0, held: 0, dropped: 0 }
-    let marks = 0
-    let erased = 0
-    let debriefs = 0
-    const senders = new Map<string, { report: number; mark: number; erased: number; debrief: number }>()
-    const credit = (name: string, kind: 'report' | 'mark' | 'erased' | 'debrief') => {
-      const c = senders.get(name) ?? { report: 0, mark: 0, erased: 0, debrief: 0 }
-      c[kind]++
-      senders.set(name, c)
-    }
-    const shown = this.site.shown()
-    // Map marks taken in wait live on the site until the next Publish carries them; everything else read is settled at
-    // once against the site as it stands, so a refused mark leaves the site at once.
-    const liveTaken = new Set<string>()
+    const kinds = { report: 0, mark: 0, erased: 0, debrief: 0 }
+    const senders = new Map<string, typeof kinds>()
+    // Messages the app failed on in this run, by inbox key, and why.
+    const failed = new Map<string, string>()
+    let emptied = true
     for (let round = 0; round < 5; round++) {
       const read = await readInbox(inbox, this.options.inboxFetch)
       if (!read.ok) {
         this.put(COLLECTED, JSON.stringify({ at: now.toISOString(), ok: false, message: read.message, ...counts }))
         return { ok: false, message: read.message }
       }
-      const codes = this.codes()
-      const seen = new Set<string>(parse<string[]>(this.get(SEEN), []))
-      for (const message of read.messages) {
-        let raw: unknown
-        try {
-          raw = JSON.parse(message.text)
-        } catch {
-          counts.dropped++
-          continue
-        }
-        const lookup = (raw as { lookup?: unknown } | null)?.lookup
-        const code = codes.find((c) => c.keys.lookup === lookup)
-        const signed = code ? await verifySubmission(code.keys.signKey, raw) : undefined
-        if (!code || !signed || seen.has(signed.id)) {
-          counts.dropped++
-          continue
-        }
-        seen.add(signed.id)
-        const campaign = shown.find((c) => c.key === signed.campaign)
-        const sender = campaign ? this.sender(code.member, campaign.id) : this.sender(code.member, '')
-        // Signed in to write: kept once for the setup wizard, and not counted as anything taken in.
-        if (signed.kind === 'opened') {
-          if (sender && !this.get(SEEN_BOARD)) this.put(SEEN_BOARD, JSON.stringify({ at: now.toISOString(), by: sender.name }))
-          continue
-        }
-        if (!campaign || !sender) {
-          counts.dropped++
-          continue
-        }
-        const id = campaign.id
-        if (signed.kind === 'debrief') {
-          if (this.takeDebrief(id, signed.payload, sender, signed.team, signed.sentAt, now) === undefined) {
-            counts.taken++
-            debriefs++
-            credit(sender.name, 'debrief')
-          } else counts.dropped++
-          continue
-        }
-        if (signed.kind === 'map') {
-          if (this.takeMark(id, message.key, signed.payload, sender, signed.team, now) === undefined) {
-            liveTaken.add(message.key)
-            counts.taken++
-            const erase = (signed.payload as { op?: unknown } | null)?.op === 'erase'
-            if (erase) erased++
-            else marks++
-            credit(sender.name, erase ? 'erased' : 'mark')
-          } else counts.dropped++
-          continue
-        }
-        const spot = cleanSpot(signed.payload, this.campaigns.get(id)?.maps ?? [])
-        if ('problem' in spot) {
-          counts.dropped++
-          continue
-        }
-        const who = `${sender.name}${sender.teamName ? ` (${sender.teamName})` : ''}`
-        const text = spotText(spot.value)
-        const grid = spot.value.grid
-        const change: Change = {
-          op: 'create',
-          table: 'knowledge',
-          values: {
-            side: 'blufor',
-            belief: text,
-            status: 'reported',
-            source: `${who}, ${FROM_THE_BOARD}`,
-            ...(grid ? { grid, ...(spot.value.map ? { map: spot.value.map } : {}) } : {})
+      const waiting = read.messages.filter((m) => !failed.has(m.key))
+      const done: string[] = []
+      for (const message of waiting) {
+        const { id, result } = await this.takeMessage(message, now)
+        if ('failed' in result) {
+          const tries = this.failedBefore(message.key) + 1
+          if (tries < MOST_TRIES) {
+            failed.set(message.key, result.failed)
+            this.keepFailing(message.key, tries)
+            continue
           }
         }
-        const outcome = reports?.take(id, change, `Spot report from ${who}: ${text.slice(0, 120)}`, `Spot report from ${who}, sent from the team boards ${signed.sentAt}.`, now)
-        if (outcome?.outcome === 'applied' || outcome?.outcome === 'held') {
-          if (outcome.outcome === 'applied') counts.taken++
-          else counts.held++
-          credit(sender.name, 'report')
-        } else counts.dropped++
+        this.keepFailing(message.key, 0)
+        // Remembered as soon as it is in, so a failure further on never has it taken in again.
+        if (id !== undefined) this.put(SEEN, JSON.stringify([...new Set([...parse<string[]>(this.get(SEEN), []), id])].slice(-SEEN_KEPT)))
+        done.push(message.key)
+        if ('failed' in result || result.outcome === 'dropped') counts.dropped++
+        else if ('kind' in result) {
+          counts[result.outcome]++
+          if (result.outcome === 'taken') kinds[result.kind]++
+          const c = senders.get(result.from) ?? { report: 0, mark: 0, erased: 0, debrief: 0 }
+          c[result.kind]++
+          senders.set(result.from, c)
+        }
       }
-      this.put(SEEN, JSON.stringify([...seen].slice(-SEEN_KEPT)))
-      this.put(LIVE_PENDING, JSON.stringify([...new Set([...parse<string[]>(this.get(LIVE_PENDING), []), ...liveTaken])].slice(-SEEN_KEPT)))
-      this.queueSettle(read.messages.map((m) => m.key).filter((k) => !liveTaken.has(k)), Number(this.get(VERSION) ?? 0))
+      // Map marks taken in wait live on the site until the next Publish carries them, one read again because the inbox
+      // could not be emptied included; everything else read is settled at once against the site as it stands, so a
+      // refused mark leaves the site at once.
+      const pending = new Set(parse<string[]>(this.get(LIVE_PENDING), []))
+      this.queueSettle(done.filter((k) => !pending.has(k)), Number(this.get(VERSION) ?? 0))
       await this.settleQueued()
-      await ackInbox(inbox, read.messages.map((m) => m.key), this.options.inboxFetch)
-      if (!read.more) break
+      emptied = await ackInbox(inbox, done, this.options.inboxFetch)
+      // With nothing taken off the inbox, the next read would only find the same again.
+      if (!read.more || !emptied || done.length === 0) break
     }
     const total = counts.taken + counts.held + counts.dropped
-    const spots = counts.taken - marks - erased - debriefs
+    const plural = (n: number, one: string) => `${n} ${n === 1 ? one : `${one}s`}`
     const parts = [
-      spots > 0 || (marks === 0 && erased === 0 && debriefs === 0 && counts.held === 0) ? `${spots} ${spots === 1 ? 'report' : 'reports'} taken in` : '',
-      marks > 0 ? `${marks} ${marks === 1 ? 'mark' : 'marks'} put on the Operations Map` : '',
-      erased > 0 ? `${erased} erased from the Operations Map` : '',
-      debriefs > 0 ? `${debriefs} ${debriefs === 1 ? 'debrief' : 'debriefs'} for After Action` : '',
+      kinds.report > 0 || (kinds.mark === 0 && kinds.erased === 0 && kinds.debrief === 0 && counts.held === 0) ? `${plural(kinds.report, 'report')} taken in` : '',
+      kinds.mark > 0 ? `${plural(kinds.mark, 'mark')} put on the Operations Map` : '',
+      kinds.erased > 0 ? `${kinds.erased} erased from the Operations Map` : '',
+      kinds.debrief > 0 ? `${plural(kinds.debrief, 'debrief')} for After Action` : '',
       counts.held > 0 ? `${counts.held} waiting under Approvals` : '',
       counts.dropped > 0 ? `${counts.dropped} dropped (unsigned, repeated, for a campaign not shown, or not readable)` : ''
     ].filter(Boolean)
-    const plural = (n: number, one: string) => `${n} ${n === 1 ? one : `${one}s`}`
     const from = [...senders]
       .map(([name, c]) => `${name} (${[c.report ? plural(c.report, 'report') : '', c.mark ? plural(c.mark, 'mark') : '', c.erased ? `${c.erased} erased` : '', c.debrief ? plural(c.debrief, 'debrief') : ''].filter(Boolean).join(', ')})`)
       .join(', ')
-    const message = total === 0 ? 'Nothing new in the inbox.' : `${parts.join(', ')}.${from ? ` From ${from}.` : ''}`
-    const record = JSON.stringify({ at: now.toISOString(), ok: true, message, ...counts })
+    const wrong = [
+      failed.size > 0 ? `${plural(failed.size, 'message')} could not be taken in and will be tried again at the next check: ${[...new Set(failed.values())].join('; ').slice(0, 300)}` : '',
+      emptied ? '' : 'The inbox could not be emptied afterwards. What was taken in is remembered and will not be taken in twice.'
+    ].filter(Boolean)
+    const found = total === 0 ? (failed.size > 0 ? '' : 'Nothing new in the inbox.') : `${parts.join(', ')}.${from ? ` From ${from}.` : ''}`
+    const message = [found, ...wrong].filter(Boolean).join(' ')
+    const ok = wrong.length === 0
+    const record = JSON.stringify({ at: now.toISOString(), ok, message, ...counts })
     this.put(COLLECTED, record)
     if (total > 0) this.put(BROUGHT, record)
-    return { ok: true, message, ...counts }
+    return ok ? { ok, message, ...counts } : { ok, message }
+  }
+
+  // How often a message has failed before, by its inbox key; kept so that one the app can never take in is dropped in
+  // the end rather than tried for as long as the inbox holds it.
+  private failedBefore(key: string): number {
+    return new Map(parse<[string, number][]>(this.get(FAILING), [])).get(key) ?? 0
+  }
+
+  private keepFailing(key: string, tries: number): void {
+    const failing = new Map(parse<[string, number][]>(this.get(FAILING), []))
+    if (tries === 0 && !failing.has(key)) return
+    failing.delete(key)
+    if (tries > 0) failing.set(key, tries)
+    this.put(FAILING, JSON.stringify([...failing].slice(-SEEN_KEPT)))
+  }
+
+  // One message from the inbox, checked and taken into its campaign whole or not at all. Answers with its own id, once
+  // its signature is known to be good, and what became of it.
+  private async takeMessage(message: { key: string; text: string }, now: Date): Promise<{ id?: string; result: Taken }> {
+    const dropped: Taken = { outcome: 'dropped' }
+    let raw: unknown
+    try {
+      raw = JSON.parse(message.text)
+    } catch {
+      return { result: dropped }
+    }
+    try {
+      const lookup = (raw as { lookup?: unknown } | null)?.lookup
+      const code = this.codes().find((c) => c.keys.lookup === lookup)
+      const signed = code ? await verifySubmission(code.keys.signKey, raw) : undefined
+      if (!code || !signed || parse<string[]>(this.get(SEEN), []).includes(signed.id)) return { result: dropped }
+      const campaign = this.site.shown().find((c) => c.key === signed.campaign)
+      const sender = this.sender(code.member, campaign?.id ?? '')
+      // Signed in to write: kept once for the setup wizard, and not counted as anything taken in.
+      if (signed.kind === 'opened') {
+        if (sender && !this.get(SEEN_BOARD)) this.put(SEEN_BOARD, JSON.stringify({ at: now.toISOString(), by: sender.name }))
+        return { id: signed.id, result: { outcome: 'opened' } }
+      }
+      if (!campaign || !sender) return { id: signed.id, result: dropped }
+      return { id: signed.id, result: this.campaigns.atomic(campaign.id, () => this.takeSigned(campaign.id, message.key, signed, sender, now)) }
+    } catch (error) {
+      return { result: { failed: reasonOf(error) } }
+    }
+  }
+
+  private takeSigned(id: string, key: string, signed: Submission, sender: Sender, now: Date): Taken {
+    const from = sender.name
+    if (signed.kind === 'debrief')
+      return this.takeDebrief(id, signed.payload, sender, signed.team, signed.sentAt, now) === undefined ? { outcome: 'taken', kind: 'debrief', from } : { outcome: 'dropped' }
+    if (signed.kind === 'map') {
+      if (this.takeMark(id, key, signed.payload, sender, signed.team, now) !== undefined) return { outcome: 'dropped' }
+      this.put(LIVE_PENDING, JSON.stringify([...new Set([...parse<string[]>(this.get(LIVE_PENDING), []), key])].slice(-SEEN_KEPT)))
+      return { outcome: 'taken', kind: (signed.payload as { op?: unknown } | null)?.op === 'erase' ? 'erased' : 'mark', from }
+    }
+    const spot = cleanSpot(signed.payload, this.campaigns.get(id)?.maps ?? [])
+    if ('problem' in spot) return { outcome: 'dropped' }
+    const who = `${sender.name}${sender.teamName ? ` (${sender.teamName})` : ''}`
+    const text = spotText(spot.value)
+    const grid = spot.value.grid
+    const change: Change = {
+      op: 'create',
+      table: 'knowledge',
+      values: {
+        side: 'blufor',
+        belief: text,
+        status: 'reported',
+        source: `${who}, ${FROM_THE_BOARD}`,
+        ...(grid ? { grid, ...(spot.value.map ? { map: spot.value.map } : {}) } : {})
+      }
+    }
+    const outcome = this.options.reports?.take(id, change, `Spot report from ${who}: ${text.slice(0, 120)}`, `Spot report from ${who}, sent from the team boards ${signed.sentAt}.`, now)?.outcome
+    if (outcome === 'applied') return { outcome: 'taken', kind: 'report', from }
+    return outcome === 'held' ? { outcome: 'held', kind: 'report', from } : { outcome: 'dropped' }
   }
 
   // The board a message was sent from: an active team's, built as the site shows it.
@@ -724,7 +781,7 @@ export class PlayerAccessService {
       const live = parseLiveRef(ref)
       let found: string | undefined = ref
       if (live) {
-        const kept = parse<Record<string, { what: string; ids: number[] }>>(this.get(LIVE_ROWS), {})[live.key]
+        const kept = this.liveRow(live.key)
         const row = kept?.ids[live.index]
         found = kept && row !== undefined && ['pin', 'line', 'string'].includes(kept.what) ? `${kept.what}:${row}` : undefined
       }
@@ -806,7 +863,7 @@ export class PlayerAccessService {
       let row: number | undefined
       if (Number.isInteger(input.id)) row = input.id as number
       else if (typeof input.live === 'string') {
-        const kept = parse<Record<string, { what: string; ids: number[] }>>(this.get(LIVE_ROWS), {})[input.live]
+        const kept = this.liveRow(input.live)
         if (kept?.what === what) row = kept.ids[Number.isInteger(input.index) ? (input.index as number) : 0]
       }
       if (row === undefined) return 'not found'
@@ -842,6 +899,12 @@ export class PlayerAccessService {
       return undefined
     }
     return 'unknown'
+  }
+
+  // Only what was kept under that key: it comes from a player's message, and may be a name every object is born with.
+  private liveRow(key: string): { what: string; ids: number[] } | undefined {
+    const rows = parse<Record<string, { what: string; ids: number[] }>>(this.get(LIVE_ROWS), {})
+    return Object.hasOwn(rows, key) ? rows[key] : undefined
   }
 
   // What a live mark became once taken in, by its inbox key, so an erase sent while it was still live finds it.
@@ -1249,6 +1312,8 @@ export class PlayerAccessService {
   // The fingerprint at the last check, to wait until changes have stopped for a minute.
   private lastSeen: string | undefined
   private ticking = false
+  // The collection under way, if any.
+  private collecting: Promise<CollectResult> | undefined
   // When the inbox was last collected and the connections last checked, in this run of the app.
   private collected = 0
   private checked = 0
