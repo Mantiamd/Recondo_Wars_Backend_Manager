@@ -127,7 +127,7 @@ export function makeApi(invoke: Invoke): RwbmApi {
     copySiteSetup: (campaignId) => invoke('site:copyFrom', campaignId),
     setShownOnSite: (campaignId, on) => invoke('site:setShown', campaignId, on === true),
     setAnnounce: (choice) => invoke('players:setAnnounce', choice),
-    playerDebriefs: (campaignId, mission) => invoke('players:debriefs', campaignId, mission),
+    playerDebriefs: (campaignId, mission, check) => invoke('players:debriefs', campaignId, mission, check),
     setupCommands: (given) => invoke('players:setupCommands', given),
     schedule: () => invoke('players:schedule'),
     connections: () => invoke('players:connections'),

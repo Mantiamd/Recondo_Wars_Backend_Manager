@@ -131,6 +131,29 @@ describe('a debrief sent from the team boards', () => {
     expect(rig.h.service.playerDebriefs(id, cycle)!.players.map((p) => p.answers[text.id])).toEqual([{ text: 'Written last' }])
   })
 
+  it('is kept, marked late, when the mission was closed before the app took it in', async () => {
+    const { cycle, keys, questions } = await ready()
+    const text = questions.find((q) => q.kind === 'text')!
+    const answers = (words: string) => ({ mission: cycle, answers: { [text.id]: { text: words } } })
+    await send(keys[MILLER]!, answers('In time'))
+    // What After Action asks when it opens and before it closes: the inbox is looked in first.
+    expect(await rig.h.service.freshDebriefs(id, cycle)).toMatchObject({ inbox: true, late: [], players: [{ name: 'PO2 Miller' }] })
+    await send(keys[MILLER]!, answers('An afterthought'))
+    await send(keys[JONES]!, answers('Sent before it closed'))
+    const closed = rig.h.missions.close(id, { notes: '', hours: 24, people: [], entities: [] }, at(3))
+    expect(closed).toMatchObject({ ok: true })
+    expect(rig.h.missions.view(id)!.lastClosed).toBe(cycle)
+    // Another team's mission is still not theirs to debrief.
+    await send(keys[RUIZ]!, answers('From Bravo'), 2)
+    expect(await rig.h.service.collect()).toMatchObject({ ok: true, taken: 2, dropped: 1 })
+    const view = rig.h.service.playerDebriefs(id, cycle)!
+    expect(view.players.map((p) => p.answers[text.id])).toEqual([{ text: 'In time' }])
+    expect(view.late.map((p) => [p.name, p.answers])).toEqual([
+      ['PO2 Miller', [{ question: text.question, answer: 'An afterthought' }]],
+      ['PO3 Jones', [{ question: text.question, answer: 'Sent before it closed' }]]
+    ])
+  })
+
   it('drops a debrief for a campaign not shown, or signed for another campaign', async () => {
     const { cycle, keys, questions } = await ready()
     const text = questions.find((q) => q.kind === 'text')!

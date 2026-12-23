@@ -15,6 +15,8 @@ export interface PlayerDebrief {
   at: string
   // When the player's page sent it, by its own clock: of two from the same player, the later one counts.
   sentAt?: string
+  // Taken in after the mission was closed: kept and shown, but the results were evaluated without it.
+  late?: true
   answers: DebriefAnswers
 }
 

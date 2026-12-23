@@ -129,6 +129,10 @@ export type DiscordResult = { ok: true; message: string; view: PlayerAccessView 
 export interface PlayerDebriefsView {
   players: PlayerDebrief[]
   merge: DebriefMerge
+  // Whether there is an inbox to look in for more.
+  inbox: boolean
+  // What came in after the mission was closed, written out.
+  late: { name: string; at: string; answers: { question: string; answer: string }[] }[]
 }
 
 // The Windows scheduled task that collects and publishes while the app is closed (proposal section 10.2).

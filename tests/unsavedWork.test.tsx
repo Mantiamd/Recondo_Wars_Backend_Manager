@@ -76,6 +76,86 @@ describe('After Action', () => {
   beforeAll(async () => void (h = await aiHarness()))
   afterAll(() => h.dispose())
 
+  it('looks for debriefs players have sent before it closes the mission', async () => {
+    const c = h.campaign({})
+    const team = c.team('Alpha')
+    c.missions.setWorkingTeam(c.id, team)
+    c.missions.setParty(c.id, team, [c.person('Miller', team)])
+    const { mission } = c.missions.view(c.id)!
+    c.missions.saveDraft(c.id, { ...mission, instructions: [c.objective('The cache')] })
+    expect(c.missions.issue(c.id)).toMatchObject({ ok: true })
+    const players: object[] = []
+    const asks: unknown[][] = []
+    const closing = vi.fn(() => new Promise(() => {}))
+    const api = {
+      mission: () => c.missions.view(c.id),
+      world: () => ({ state: c.world.state(c.id), events: [] }),
+      teamPatches: () => ({}),
+      roster: () => undefined,
+      aiView: () => ({ runs: [], ready: false }),
+      closeMission: closing,
+      playerDebriefs: (...args: unknown[]) => {
+        asks.push(args)
+        return { players: [...players], merge: { agreed: {}, differ: [] }, inbox: true, late: [] }
+      }
+    }
+    const { box, calls } = await show(<AfterAction campaign={c.campaigns.get(c.id)!} profile={undefined as never} onCampaign={() => {}} onGo={() => {}} />, api)
+    // What the app has, then the inbox.
+    expect(asks.map((a) => a[2])).toEqual([false, true])
+    expect(box.textContent).toContain('No one has sent a debrief')
+    players.push({ person: 1, name: 'PO2 Miller', at: '2026-12-01T10:00:00Z', answers: {} })
+    const before = calls.length
+    await press(button(box, 'Close Cycle 1'))
+    expect(box.textContent).toContain('has just come in, so the mission is still open')
+    expect(box.textContent).toContain('PO2 Miller')
+    expect(calls.slice(before).map((x) => x.name)).toEqual(['playerDebriefs'])
+    // Nothing more has come: it closes.
+    await press(button(box, 'Close Cycle 1'))
+    expect(calls.slice(before).map((x) => x.name)).toEqual(expect.arrayContaining([expect.stringMatching(/close/i)]))
+  })
+
+  it('leaves the campaign opened since alone when a mission closed in the last one is done', async () => {
+    const c = h.campaign({})
+    const team = c.team('Alpha')
+    c.missions.setWorkingTeam(c.id, team)
+    c.missions.setParty(c.id, team, [c.person('Miller', team)])
+    const { mission } = c.missions.view(c.id)!
+    c.missions.saveDraft(c.id, { ...mission, instructions: [c.objective('The cache')] })
+    expect(c.missions.issue(c.id)).toMatchObject({ ok: true })
+    const first = { ...c.campaigns.get(c.id)!, name: 'First campaign' }
+    const second = { ...CAMPAIGN, name: 'Second campaign' }
+    let finish = (_: unknown) => {}
+    const api = {
+      listCampaigns: () => [first, second],
+      campaignAccess: () => ({ dev: false, player: false }),
+      enterCampaign: () => ({ ok: true }),
+      leaveCampaign: () => undefined,
+      openCampaign: (id: string) => ({ ok: true, campaign: id === first.id ? first : second }),
+      appVersion: () => 'dev',
+      mission: (id: string) => (id === first.id ? c.missions.view(c.id) : undefined),
+      world: () => ({ state: c.world.state(c.id), events: [] }),
+      teamPatches: () => ({}),
+      aiView: () => ({ runs: [], ready: false }),
+      playerDebriefs: () => undefined,
+      closeMission: () => new Promise((resolve) => (finish = resolve))
+    }
+    const { box } = await show(<App />, api)
+    const openCampaign = async (name: string) => {
+      await press([...box.querySelectorAll('tr')].find((r) => r.textContent?.includes(name))!)
+      await press(button(box, 'Open Campaign'))
+    }
+    await press(box.querySelector('.splash')!)
+    await openCampaign('First campaign')
+    await press(button(box, 'After Action'))
+    await press(button(box, 'Close Cycle 1'))
+    await press(button(box, 'Switch Campaign'))
+    await openCampaign('Second campaign')
+    expect(box.textContent).toContain('Second campaign')
+    await act(async () => finish({ ok: true, campaign: { ...first, cycle: 2 } }))
+    expect(box.textContent).toContain('Second campaign')
+    expect(box.textContent).not.toContain('First campaign')
+  })
+
   it('keeps what was filled in until the day is ended', async () => {
     const c = h.campaign({})
     const team = c.team('Alpha')

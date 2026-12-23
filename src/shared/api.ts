@@ -114,6 +114,8 @@ export interface MissionView {
   // What the team did and brought back in the last mission that ended with the team back at base, over all its
   // days. It is not given while the team is still in the field. It holds only what the team itself would know,
   // so it is safe to show in Player mode.
+  // The first cycle of the working team's last closed mission, which debriefs sent late are kept under.
+  lastClosed?: number
   afterAction?: { cycle: number; days: number; report: AfterActionReport; team?: string; teamId?: number; party: { name: string; status: string }[]; support: { name: string; status: string; role: string }[] }
   // While a mission is in play: the debrief's questions for this campaign, what the form starts from (the team's own
   // tasks and counts only), and the words for what can be destroyed and how.
@@ -382,7 +384,8 @@ export interface RwbmApi {
   setShownOnSite: (campaignId: string, on: boolean) => Promise<OpenBoardsResult>
   setAnnounce: (choice: { off?: string[]; receipts?: boolean }) => Promise<DiscordResult>
   // The debrief answers players sent from the site for a mission (its first cycle). Either mode.
-  playerDebriefs: (campaignId: string, mission: number) => Promise<PlayerDebriefsView | undefined>
+  // `check` looks in the inbox first, so nothing a player has already sent is missed.
+  playerDebriefs: (campaignId: string, mission: number, check?: boolean) => Promise<PlayerDebriefsView | undefined>
   // Slash commands on the group's Discord server.
   setupCommands: (given: { appId: string; publicKey: string; botToken: string }) => Promise<DiscordResult>
   // The scheduled run while the app is closed: whether it is on, and turning it on or off.

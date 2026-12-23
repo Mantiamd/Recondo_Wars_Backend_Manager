@@ -1325,6 +1325,7 @@ export class MissionService {
     const state = this.world.state(campaign.id)
     const open = this.all(db).filter((m) => m.status !== 'closed' && m.status !== 'void')
     const workingTeam = this.workingTeam(db, campaign.id)
+    const lastClosed = this.lastClosed(db)
     const briefing = new BriefingStore(this.campaigns).get(campaign.id)
     const photos = photoViews(orderPhotos(mission, (i) => markHolds(campaign.profileId, mission, i, briefing.missions) !== undefined), portraitOf)
     // The FRAGO of a follow-on since withdrawn is not shown (an edit to the draft keeps the stored ones, saveDraft).
@@ -1357,6 +1358,7 @@ export class MissionService {
       resultsPastedAt: pastedAt,
       pastes,
       afterAction: this.afterAction(db),
+      ...(lastClosed ? { lastClosed: firstCycleOf(lastClosed) } : {}),
       ...(mission.status === 'issued' || mission.status === 'results' ? { debrief: this.debriefForm(db, campaign, mission) } : {}),
       ...(mission.status === 'issued' || mission.status === 'results' ? this.fallenView(db, campaign, mission) : {})
     }

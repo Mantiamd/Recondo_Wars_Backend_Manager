@@ -12,7 +12,7 @@ import { campaignChanged } from '../Guide'
 import { LANDING_QUESTIONS } from '../../shared/habits'
 import { DebriefForm } from '../DebriefForm'
 import { TeamPatch, usePatches } from '../TeamPatch'
-import { TeamDebriefs } from '../TeamDebriefs'
+import { LateDebriefs, TeamDebriefs, useTeamDebriefs } from '../TeamDebriefs'
 import type { DebriefAnswers } from '../../shared/debrief'
 import { useWorld } from '../WorldRecords'
 import { useRun, type Note } from '../runs'
@@ -293,6 +293,9 @@ export function AfterAction({ campaign, onCampaign, onGo }: Props) {
   const setAnswers = (next: DebriefAnswers) => setDraft({ answers: next })
   useUnsaved('the pasted results', paste.trim() !== '')
   const { busy, note, setNote, run } = useRun(campaign.id, 'after')
+  const playing = mission?.mission.status === 'issued' || mission?.mission.status === 'results'
+  const debriefs = useTeamDebriefs(campaign.id, mission && (playing ? firstCycleOf(mission.mission) : mission.lastClosed))
+  const [checking, setChecking] = useState(false)
   if (!mission || !world) return <div className="panel">Loading…</div>
 
   const m = mission.mission
@@ -348,7 +351,14 @@ export function AfterAction({ campaign, onCampaign, onGo }: Props) {
   const landingForm = mission.debrief && { ...mission.debrief, questions: mission.debrief.questions.filter((q) => ['in', 'feint'].includes(LANDING_QUESTIONS[q.id] ?? '')) }
   const landings = Object.fromEntries(Object.keys(LANDING_QUESTIONS).flatMap((id) => (answers[id] ? [[id, answers[id]]] : [])))
   const ron = async () => after(await run((say) => remainOvernight(window.rwbm, campaign.id, { people: reported(), hours: night, landings }, say)))
-  const close = async () => after(await run((say) => closeCycle(window.rwbm, campaign.id, { notes, people: reported(), entities: [], hours, answers, ...(broughtHome.length > 0 ? { broughtHome } : {}) }, say)))
+  const close = async () => {
+    // A debrief a player sent a moment ago is looked for first: closed without it, it would come too late to count.
+    setChecking(true)
+    const arrived = await debriefs.check().catch(() => false)
+    setChecking(false)
+    if (arrived) return setNote({ ok: false, text: 'A debrief from the team boards has just come in, so the mission is still open. Look it over under Debrief, then close it.' })
+    await after(await run((say) => closeCycle(window.rwbm, campaign.id, { notes, people: reported(), entities: [], hours, answers, ...(broughtHome.length > 0 ? { broughtHome } : {}) }, say)))
+  }
 
   if (!inPlay) {
     return (
@@ -376,6 +386,7 @@ export function AfterAction({ campaign, onCampaign, onGo }: Props) {
           )}
         </section>
         {mission.afterAction && <ReportPanel {...mission.afterAction} patch={mission.afterAction.teamId !== undefined ? patches[mission.afterAction.teamId] : undefined} />}
+        <LateDebriefs view={debriefs.view} />
       </>
     )
   }
@@ -518,7 +529,7 @@ export function AfterAction({ campaign, onCampaign, onGo }: Props) {
             reports on the S-2 Shop, and what you destroyed is remembered: its wreckage is there when anyone passes that way again. The game master reads all of
             it with the results.{mission.results.length > 0 ? ' What the game confirmed of your own tasks is filled in already; change it if it is wrong.' : ''}
           </p>
-          <TeamDebriefs campaignId={campaign.id} mission={firstCycleOf(m)} questions={mission.debrief.questions} value={answers} onChange={setAnswers} />
+          <TeamDebriefs debriefs={debriefs} questions={mission.debrief.questions} value={answers} onChange={setAnswers} />
           <DebriefForm form={mission.debrief} value={answers} onChange={setAnswers} />
         </section>
       )}
@@ -574,7 +585,7 @@ export function AfterAction({ campaign, onCampaign, onGo }: Props) {
               <input type="number" min={1} value={hours} onChange={(e) => setDraft({ hours: Number(e.target.value) })} />
             </label>
             <div className="button-row">
-              <button onClick={() => void close()} disabled={busy !== undefined || !(hours >= 1)}>
+              <button onClick={() => void close()} disabled={busy !== undefined || checking || !(hours >= 1)}>
                 {BUTTONS.close(m.cycle)}
               </button>
               {!hasResults && <span className="warning-text">No results pasted yet: the campaign will learn nothing from this session.</span>}

@@ -7,7 +7,7 @@ import { teamBoards, type TeamBoard } from '../shared/board'
 import type { Personnel } from '../shared/personnel'
 import { cleanElement, isMarkRef, isMarkTime, parseLiveRef } from '../shared/mapMark'
 import { cleanDetail, cleanNewNote, cleanReply, cleanStrokes, cleanString, lineKey, LIMITS, stringKey } from '../shared/tocMap'
-import { cleanAnswers, questionsFor } from '../shared/debrief'
+import { answeredQuestions, cleanAnswers, questionsFor, type DebriefQuestion } from '../shared/debrief'
 import { missionTypesBuiltTo } from '../shared/briefing'
 import { firstCycleOf } from '../shared/mission'
 import { mergeDebriefs, type PlayerDebrief } from '../shared/debriefMerge'
@@ -106,6 +106,8 @@ export const COLLECT_MINUTES = 5
 const SEEN_KEPT = 2000
 // An hour of checks: long enough for a file another program held to be let go of.
 const MOST_TRIES = 12
+// How long After Action waits for the inbox before going on without it.
+const DEBRIEF_WAIT = 10_000
 // GitHub Pages keeps each file for this long (max-age=600), so players may see the site before the last for up to
 // this many minutes after a Publish.
 export const CACHE_MINUTES = 10
@@ -916,26 +918,48 @@ export class PlayerAccessService {
 
   // A player's debrief answers (proposal section 7), for the mission the board they sent it from has open for debrief,
   // cleaned to the questions that board shows. A player who sends again replaces their earlier answers. They wait on
-  // After Action, where whoever fills in the debrief takes what the players agree on and chooses where they differ.
+  // After Action, where whoever fills in the debrief takes what the players agree on and chooses where they differ. One
+  // sent before the mission was closed but taken in after is kept too, marked late: the player was told it was sent.
   private takeDebrief(id: string, payload: unknown, sender: Sender, team: number, sentAt: string, now: Date): string | undefined {
     if (typeof payload !== 'object' || payload === null) return 'unreadable'
     const input = payload as { mission?: unknown; answers?: unknown }
     const open = this.boardOf(id, team)?.debrief
-    if (!open || open.mission !== input.mission) return 'That mission is not open for debrief.'
-    const answers = cleanAnswers(input.answers, open.questions)
+    const mission = input.mission as number
+    const late = open?.mission !== mission
+    const questions = late ? this.closedDebrief(id, team, mission) : open.questions
+    if (!questions) return 'That mission is not open for debrief.'
+    const answers = cleanAnswers(input.answers, questions)
     if (Object.keys(answers).length === 0) return 'empty'
     this.campaigns.withDb(id, (db) => {
       const read = db.prepare('SELECT value FROM setting WHERE key = ?').get(DEBRIEFS) as { value: string } | undefined
       const all = parse<Record<string, PlayerDebrief[]>>(read?.value, {})
-      const key = String(open.mission)
+      const key = String(mission)
       const same = (d: PlayerDebrief) => (d.member !== undefined ? d.member === sender.member : sender.person !== 0 && d.person === sender.person)
-      const before = (all[key] ?? []).find(same)
       // Reports reach the app in no set order: an older set of answers never replaces a newer one.
-      if (before?.sentAt && before.sentAt > sentAt) return
-      all[key] = [...(all[key] ?? []).filter((d) => !same(d)), { person: sender.person, member: sender.member, name: sender.name, at: now.toISOString(), sentAt, answers }]
+      if ((all[key] ?? []).some((d) => same(d) && d.sentAt !== undefined && d.sentAt > sentAt)) return
+      all[key] = [...(all[key] ?? []).filter((d) => !same(d) || (late && !d.late)), { person: sender.person, member: sender.member, name: sender.name, at: now.toISOString(), sentAt, ...(late ? { late: true as const } : {}), answers }]
       db.prepare('INSERT INTO setting (key, value) VALUES (?, ?) ON CONFLICT (key) DO UPDATE SET value = excluded.value').run(DEBRIEFS, JSON.stringify(all))
     })
     return undefined
+  }
+
+  // The players' debrief questions of one of the team's closed missions, or undefined for any other.
+  private closedDebrief(id: string, team: number, first: number): DebriefQuestion[] | undefined {
+    const sources = this.sources(id)
+    const mission = sources?.operations.map((o) => o.mission).find((m) => firstCycleOf(m) === first)
+    if (!sources || !mission || mission.status !== 'closed' || mission.ron || (mission.team !== undefined && mission.team !== team)) return undefined
+    return questionsFor(sources.campaign.profileId, missionTypesBuiltTo(mission, sources.items)).filter((q) => !q.gameMasterOnly)
+  }
+
+  // The same after a look in the inbox, for After Action when it opens, on Check for More and before a mission is
+  // closed. An inbox that does not answer in time holds nothing up.
+  async freshDebriefs(campaignId: unknown, mission: unknown): Promise<PlayerDebriefsView | undefined> {
+    if (this.store && this.site.setup().inbox) {
+      let timer: ReturnType<typeof setTimeout> | undefined
+      await Promise.race([this.collect(), new Promise((resolve) => (timer = setTimeout(resolve, DEBRIEF_WAIT)))])
+      clearTimeout(timer)
+    }
+    return this.playerDebriefs(campaignId, mission)
   }
 
   // The answers players sent for a mission (its first cycle), and what they agree on. Shown on After Action in
@@ -951,7 +975,13 @@ export class PlayerAccessService {
     const sources = this.sources(campaignId)
     const built = sources?.operations.map((o) => o.mission).find((m) => firstCycleOf(m) === mission)
     const questions = questionsFor(campaign.profileId, built && sources ? missionTypesBuiltTo(built, sources.items) : undefined).filter((q) => !q.gameMasterOnly)
-    return { players, merge: mergeDebriefs(questions, players) }
+    const inTime = players.filter((p) => !p.late)
+    return {
+      players: inTime,
+      merge: mergeDebriefs(questions, inTime),
+      inbox: this.store !== undefined && this.site.setup().inbox !== undefined,
+      late: players.filter((p) => p.late).map((p) => ({ name: p.name, at: p.at, answers: answeredQuestions(questions, p.answers).map(({ question, answer }) => ({ question, answer })) }))
+    }
   }
 
   // --- Discord (proposal section 8) ---------------------------------------------------------------------------------
@@ -1404,7 +1434,7 @@ export function registerPlayerAccessIpc(service: PlayerAccessService): void {
   ipcMain.handle('players:testWebhook', () => service.testWebhook())
   ipcMain.handle('players:postOrder', (_e, id, team) => service.postOrder(id, team))
   ipcMain.handle('players:setAnnounce', (_e, choice) => service.setAnnounce(choice))
-  ipcMain.handle('players:debriefs', (_e, id, mission) => service.playerDebriefs(id, mission))
+  ipcMain.handle('players:debriefs', (_e, id, mission, check) => (check === true ? service.freshDebriefs(id, mission) : service.playerDebriefs(id, mission)))
   ipcMain.handle('players:setupCommands', (_e, given) => service.setupCommands(given))
   ipcMain.handle('players:schedule', () => service.schedule())
   ipcMain.handle('players:setup', () => service.setup())
