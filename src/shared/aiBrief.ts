@@ -1,4 +1,5 @@
 import type { PlaceForAi } from './terrainNames'
+import { beliefsHeld, learnedOn } from './beliefs'
 import { WEATHER_LABELS } from './mission'
 import type { AiRequest, PlayerStory } from './aiJobs'
 import { callOutOf, isLiveItem, type IntelReport, type MissionItem } from './briefing'
@@ -183,9 +184,7 @@ export function writeOpordRequest(input: BriefInput): AiRequest {
     },
     namedPlaces: input.places,
     ...(input.story ? { theUnitsOwnRecord: { ...(input.story.background ? { background: input.story.background } : {}), lastJournalEntries: input.story.journal } } : {}),
-    whatWeBelieve: state.knowledge
-      .filter((k) => k.values.side === 'blufor' && k.values.status !== 'superseded')
-      .map((k) => ({ belief: k.values.belief, status: k.values.status, source: k.values.source })),
+    whatWeBelieve: beliefsHeld(state, 'blufor').map((k) => ({ belief: k.values.belief, ...learnedOn(k), status: k.values.status, source: k.values.source })),
     intelReports: reports.map((r) => ({ ...(behind.has(r.id) ? { behindTheMission: true } : {}), cycle: r.cycle, ...(r.gameTime ? { filed: formatGameTime(r.gameTime) } : {}), source: choiceLabel(guidance.intelSources, r.source), grade: `${r.reliability}-${r.credibility}`, ...reportPlace(r, guidance) })),
     rulesFromTheCampaignAuthor: [...guidance.guidance, ...(input.rules ?? [])],
     ...ideasView(input.ideas)
@@ -221,9 +220,7 @@ export function writeFragoRequest(input: BriefInput & { followOn: MissionItem })
       people: state.person.filter((p) => mission.party?.includes(p.id)).map((p) => ({ name: p.values.name, rank: p.values.rank, role: p.values.role })),
       basesAndAssets: state.entity.filter((e) => e.values.side === 'blufor' && onMap(e.values.map)).map((e) => ({ name: e.values.name, kind: e.values.kind, grid: e.values.grid, status: e.values.status }))
     },
-    whatWeBelieve: state.knowledge
-      .filter((k) => k.values.side === 'blufor' && k.values.status !== 'superseded')
-      .map((k) => ({ belief: k.values.belief, status: k.values.status, source: k.values.source })),
+    whatWeBelieve: beliefsHeld(state, 'blufor').map((k) => ({ belief: k.values.belief, ...learnedOn(k), status: k.values.status, source: k.values.source })),
     intelReports: reports.map((r) => ({ ...(behind.has(r.id) ? { behindTheFollowOn: true } : {}), ...(r.gameTime ? { filed: formatGameTime(r.gameTime) } : {}), source: choiceLabel(guidance.intelSources, r.source), grade: `${r.reliability}-${r.credibility}`, ...reportPlace(r, guidance) })),
     rulesFromTheCampaignAuthor: [...guidance.guidance, ...(input.rules ?? [])],
     ...ideasView(input.ideas)

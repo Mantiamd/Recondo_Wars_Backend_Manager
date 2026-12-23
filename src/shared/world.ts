@@ -34,8 +34,8 @@ export interface FieldDef {
   list?: boolean
   // Only for entities of these kinds: left empty, and off the form, for any other.
   kinds?: readonly string[]
-  // Kept by the app itself (the roster's links, docs/ROSTER_PROPOSAL.md): never on a form or in a list, and refused
-  // from a person's edit (world:apply). Only the roster service writes it.
+  // Kept by the app itself (the roster's links, docs/ROSTER_PROPOSAL.md; when a belief was learned): never on a form or
+  // in a list, and refused from a person's edit (world:apply).
   app?: true
 }
 
@@ -171,7 +171,10 @@ export const WORLD: Record<WorldTable, TableDef> = {
       { key: 'source', label: 'Source', type: 'text', list: true },
       { key: 'reliability', label: 'Source reliability', type: 'choice', choices: ['A', 'B', 'C', 'D', 'E', 'F'] },
       { key: 'credibility', label: 'Credibility', type: 'choice', choices: ['1', '2', '3', '4', '5', '6'] },
-      { key: 'replacedBy', label: 'Replaced by', type: 'ref', ref: 'knowledge', help: 'The newer belief that took this one’s place.' }
+      { key: 'replacedBy', label: 'Replaced by', type: 'ref', ref: 'knowledge', help: 'The newer belief that took this one’s place.' },
+      // The game time its side came to hold it, or last had it borne out: stamped by applyChange, never typed. Empty when
+      // it is not known.
+      { key: 'learned', label: 'Learned', type: 'time', app: true }
     ]
   }
 }
@@ -477,9 +480,23 @@ export interface Applied {
 // Thrown when a change is not allowed. The message is written for the person at the screen.
 export class ChangeRefused extends Error {}
 
+// When a side learned a belief: the game time it is first held at, and again when it is graded anew (a photo confirms a
+// report). Setting one aside as superseded is no news of it, and a correction puts back the time it had.
+function stampLearned(values: Record<string, FieldValue>, before: Record<string, FieldValue> | null, gameTime: string | undefined): Record<string, FieldValue> {
+  if (gameTime === undefined || (before && (values.status === before.status || values.status === 'superseded'))) return values
+  return { ...values, learned: gameTime }
+}
+
+// What a change needs to know of the campaign. Its game time dates what a side learns.
+export interface ChangeCampaign {
+  maps: string[]
+  cycle: number
+  gameTime?: string
+}
+
 export function applyChange(
   data: WorldData,
-  campaign: { maps: string[]; cycle: number },
+  campaign: ChangeCampaign,
   change: Change,
   meta: ChangeMeta,
   now: Date,
@@ -494,6 +511,7 @@ export function applyChange(
   const next = { ...data.next }
   let record: WorldRecord | null
   let before: Record<string, FieldValue> | null = null
+  const dated = (values: Record<string, FieldValue>) => (table === 'knowledge' && extra.corrects === undefined ? stampLearned(values, before, campaign.gameTime) : values)
 
   if (change.op === 'create') {
     const cleaned = cleanValues(table, change.values, state, campaign.maps)
@@ -505,7 +523,7 @@ export function applyChange(
       id = next[table] ?? 1
       next[table] = id + 1
     }
-    record = { id, values: cleaned.values, createdAt: stamp, updatedAt: stamp }
+    record = { id, values: dated(cleaned.values), createdAt: stamp, updatedAt: stamp }
   } else {
     const current = find(state, table, change.id)
     if (!current) throw new ChangeRefused(`That ${WORLD[table].label.toLowerCase()} no longer exists.`)
@@ -513,7 +531,7 @@ export function applyChange(
     if (change.op === 'update') {
       const cleaned = cleanValues(table, change.values, state, campaign.maps, current)
       if ('problem' in cleaned) throw new ChangeRefused(cleaned.problem)
-      record = { ...current, values: cleaned.values, updatedAt: stamp }
+      record = { ...current, values: dated(cleaned.values), updatedAt: stamp }
     } else {
       const used = dependents(state, table, current.id)
       if (used.length > 0) {
@@ -548,7 +566,7 @@ export function applyChange(
 
 // Undoes one event: puts the record back as it was before it. The corrected event stays in the history; the
 // correction is a new event that points at it and carries the reason.
-export function applyCorrection(data: WorldData, campaign: { maps: string[]; cycle: number }, eventId: number, meta: ChangeMeta, now: Date): Applied {
+export function applyCorrection(data: WorldData, campaign: ChangeCampaign, eventId: number, meta: ChangeMeta, now: Date): Applied {
   if ((meta.reason ?? '').trim() === '') throw new ChangeRefused('A correction needs a reason.')
   const target = annotate(data.events).find((e) => e.id === eventId)
   if (!target) throw new ChangeRefused('That event was not found.')

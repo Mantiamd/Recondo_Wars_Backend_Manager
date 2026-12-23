@@ -421,7 +421,7 @@ export class RosterService {
   // campaign's own and is applied as it is. undefined: not the roster's business, apply it as usual.
   applyFromCampaign(campaignId: string, change: Change, meta: ChangeMeta, now = new Date()): ApplyResult | undefined {
     if (change.op !== 'remove' && Object.keys(change.values ?? {}).some((key) => WORLD[change.table]?.fields.some((f) => f.key === key && f.app))) {
-      return { ok: false, message: 'The roster’s links are kept by the app.' }
+      return { ok: false, message: 'That is kept by the app itself, so it cannot be set by hand.' }
     }
     if (change.table !== 'team' && change.table !== 'person') return undefined
     const state = this.world.state(campaignId)

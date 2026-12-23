@@ -14,6 +14,7 @@ import catalog from './missionCatalog.json'
 import type { ProfileId } from './profiles'
 import { forbiddenSystems, isObjective, type RuleHistory } from './rules'
 import { baseProblem, insideBase, keptFromBases, outOfBases, spreadOf } from './homeBases'
+import { beliefsHeld, learnedOn } from './beliefs'
 import { newInstruction, type Mission } from './mission'
 import { ideasView } from './ideas'
 import { missingText, targetForPlanner, type WantedTarget } from './leadTarget'
@@ -949,8 +950,8 @@ export function draftMissionRequest(input: DraftInput): AiRequest {
             ...(partly ? { partlyDestroyed: partly } : {})
           }
         }),
-      enemyBeliefs: state.knowledge.filter((k) => k.values.side === 'opfor' && k.values.status !== 'superseded').map((k) => k.values.belief),
-      playerBeliefs: state.knowledge.filter((k) => k.values.side === 'blufor' && k.values.status !== 'superseded').map((k) => k.values.belief)
+      enemyBeliefs: beliefsHeld(state, 'opfor').map((k) => ({ belief: k.values.belief, ...learnedOn(k) })),
+      playerBeliefs: beliefsHeld(state, 'blufor').map((k) => ({ belief: k.values.belief, ...learnedOn(k) }))
     }
   }
   return {

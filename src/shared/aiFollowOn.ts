@@ -7,6 +7,7 @@ import type { PlanStep } from './campaignPlan'
 import { choiceLabel, type BriefingGuidance, type GuidanceChoice } from './guidance'
 import { ideasView } from './ideas'
 import { mapLabel } from './maps'
+import { beliefsHeld, learnedOn } from './beliefs'
 import { formatGameTime, operatingArea, type Mission } from './mission'
 import type { CampaignProfile } from './profiles'
 import prompts from './prompts.json'
@@ -110,9 +111,7 @@ export function followOnRequest(input: FollowOnInput): AiRequest {
     // Each with the target kinds it may be about, in the staff's words: never what builds them.
     missionTypesYouMayGive: input.offered.map((t) => ({ missionType: t.id, label: t.label, ...(t.targets ? { targetKinds: offerableTargets(t, input.assets).map((k) => ({ kind: k.kind, about: targetKind(k.kind)?.forStaff ?? k.kind })) } : {}) })),
     ...fallenView(input.fallen, undefined, false),
-    whatWeBelieve: state.knowledge
-      .filter((k) => k.values.side === 'blufor' && k.values.status !== 'superseded' && onMap(k.values.map))
-      .map((k) => ({ belief: k.values.belief, status: k.values.status, source: k.values.source, ...(k.values.grid ? { grid: k.values.grid } : {}) })),
+    whatWeBelieve: beliefsHeld(state, 'blufor', (k) => onMap(k.values.map)).map((k) => ({ belief: k.values.belief, ...learnedOn(k), status: k.values.status, source: k.values.source, ...(k.values.grid ? { grid: k.values.grid } : {}) })),
     friendlyBasesAndAssets: state.entity.filter((e) => e.values.side === 'blufor' && onMap(e.values.map)).map((e) => ({ name: e.values.name, kind: e.values.kind, grid: e.values.grid })),
     intelReports: newestReports(input.reports.filter((r) => onMap(r.map)), 12).map((r) => ({ ref: `R${r.id}`, ...(r.gameTime ? { filed: formatGameTime(r.gameTime) } : {}), source: choiceLabel(guidance.intelSources, r.source), grade: `${r.reliability}-${r.credibility}`, grid: r.grid, subject: r.subject, body: r.body })),
     rulesFromTheCampaignAuthor: [...guidance.guidance, ...input.rules],

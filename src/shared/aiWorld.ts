@@ -7,6 +7,7 @@ import type { CampaignAssets } from './assets/campaign'
 import { CREDIBILITY, isStale, RELIABILITY, type MissionItem, type IntelReport, type NewIntelReport, type NewMissionItem } from './briefing'
 import { missionTypesFor, type BriefingGuidance, type GuidanceChoice } from './guidance'
 import type { BrieferRole, ProfileId } from './profiles'
+import { beliefsHeld, learnedOn } from './beliefs'
 import prompts from './prompts.json'
 import { ideasView } from './ideas'
 import type { joinedMapsView } from './mapLayout'
@@ -90,7 +91,6 @@ export interface WorldInput {
   remains?: { said: FallenSaid[]; truth: RemainsTruth[] }
 }
 
-const current = (state: WorldState, side: string) => state.knowledge.filter((k) => k.values.side === side && k.values.status !== 'superseded')
 export const areasOf = (state: WorldState) => state.area.map((a) => ({ id: a.id, name: a.values.name, map: a.values.map, southWest: a.values.sw, northEast: a.values.ne, description: a.values.description }))
 export const entityOf = (e: WorldState['entity'][number]) => ({
   id: e.id,
@@ -180,7 +180,7 @@ export function opforTurnRequest(input: WorldInput): AiRequest {
     areas: areasOf(state),
     yourEntities: state.entity.filter((e) => e.values.side === 'opfor' && !isGoal(e)).map(entityOf),
     ...(goalsView(state).length > 0 ? { yourGoals: goalsView(state) } : {}),
-    whatYouBelieve: current(state, 'opfor').map((k) => ({ belief: k.values.belief, aboutYourEntityId: k.values.subject, status: k.values.status, source: k.values.source, ...(k.values.grid ? { grid: k.values.grid } : {}) })),
+    whatYouBelieve: beliefsHeld(state, 'opfor').map((k) => ({ belief: k.values.belief, ...learnedOn(k), aboutYourEntityId: k.values.subject, status: k.values.status, source: k.values.source, ...(k.values.grid ? { grid: k.values.grid } : {}) })),
     ...(input.opforStory ? { yourOwnRecord: { ...(input.opforStory.standingPlan ? { standingPlan: input.opforStory.standingPlan } : {}), yourEarlierAssessments: input.opforStory.earlierTurns } } : {})
   }
   return { job: 'opforTurn', system: prompts.opforTurn.system.join('\n'), user: `Decide what your forces do next.\n\n${JSON.stringify(view, null, 1)}`, schema: OPFOR_SCHEMA }
@@ -223,8 +223,8 @@ export function advanceWorldRequest(input: WorldInput, opfor: OpforReply): AiReq
       areas: areasOf(state),
       entities: state.entity.filter((e) => !isGoal(e)).map((e) => ({ ...entityOf(e), side: e.values.side })),
       ...(goalsView(state).length > 0 ? { enemyGoals: goalsView(state) } : {}),
-      enemyBeliefs: current(state, 'opfor').map((k) => ({ belief: k.values.belief, aboutEntityId: k.values.subject, status: k.values.status })),
-      playerBeliefs: current(state, 'blufor').map((k) => ({ belief: k.values.belief, aboutEntityId: k.values.subject, status: k.values.status }))
+      enemyBeliefs: beliefsHeld(state, 'opfor').map((k) => ({ belief: k.values.belief, ...learnedOn(k), aboutEntityId: k.values.subject, status: k.values.status })),
+      playerBeliefs: beliefsHeld(state, 'blufor').map((k) => ({ belief: k.values.belief, ...learnedOn(k), aboutEntityId: k.values.subject, status: k.values.status }))
     }
   }
   return {
@@ -403,7 +403,7 @@ export function findOpportunitiesRequest(input: OpportunitiesInput): AiRequest {
     ...(input.staffPlan ? { theCampaignPlan: { ...input.staffPlan, howToUseIt: prompts.findOpportunities.campaignPlan } } : {}),
     ...fallenView(input.fallen, input.propaganda, (input.maps ?? []).length > 1),
     whatThePlayersAlreadyHave: {
-      beliefs: current(state, 'blufor').map((k) => ({ belief: k.values.belief, status: k.values.status, source: k.values.source })),
+      beliefs: beliefsHeld(state, 'blufor').map((k) => ({ belief: k.values.belief, ...learnedOn(k), status: k.values.status, source: k.values.source })),
       // The newest, whatever order the reports were given in.
       recentReports: newestReports(input.reports).map((r) => ({ ref: reportRef(r.id), cycle: r.cycle, ...(r.gameTime ? { filed: r.gameTime } : {}), subject: r.subject, grade: `${r.reliability}-${r.credibility}`, ...((input.maps ?? []).length > 1 && r.map ? { map: r.map } : {}), grid: r.grid })),
       [briefer.itemPlural]: input.items.map((m) => {
@@ -423,7 +423,7 @@ export function findOpportunitiesRequest(input: OpportunitiesInput): AiRequest {
     theTrueWorld: {
       areas: areasOf(state),
       entities: state.entity.filter((e) => !isGoal(e)).map((e) => ({ ...entityOf(e), side: e.values.side })),
-      enemyBeliefs: current(state, 'opfor').map((k) => k.values.belief)
+      enemyBeliefs: beliefsHeld(state, 'opfor').map((k) => ({ belief: k.values.belief, ...learnedOn(k) }))
     }
   }
   return {

@@ -4,6 +4,7 @@ import { landingsView } from './landings'
 import type { AiModelId } from './ai'
 import type { Autonomy } from './autonomy'
 import type { NewIntelReport, NewMissionItem } from './briefing'
+import { beliefsHeld, learnedOn } from './beliefs'
 import { backgroundStirred, type Mission, type ResultRow } from './mission'
 import { entityBaseProblem } from './homeBases'
 import { joined } from './mapSets'
@@ -379,8 +380,8 @@ export function evaluateResultsRequest(input: EvaluationInput): AiRequest {
       areas: state.area.map((a) => ({ id: a.id, name: a.values.name, map: a.values.map, southWest: a.values.sw, northEast: a.values.ne })),
       entities: entityView(state),
       ...(goalsView(state).length > 0 ? { enemyGoals: goalsView(state) } : {}),
-      enemyBeliefs: state.knowledge.filter((k) => k.values.side === 'opfor' && k.values.status !== 'superseded').map((k) => ({ belief: k.values.belief, aboutEntityId: k.values.subject, status: k.values.status })),
-      playerBeliefs: state.knowledge.filter((k) => k.values.side === 'blufor' && k.values.status !== 'superseded').map((k) => ({ belief: k.values.belief, aboutEntityId: k.values.subject, status: k.values.status }))
+      enemyBeliefs: beliefsHeld(state, 'opfor').map((k) => ({ belief: k.values.belief, ...learnedOn(k), aboutEntityId: k.values.subject, status: k.values.status })),
+      playerBeliefs: beliefsHeld(state, 'blufor').map((k) => ({ belief: k.values.belief, ...learnedOn(k), aboutEntityId: k.values.subject, status: k.values.status }))
     }
   }
   return {

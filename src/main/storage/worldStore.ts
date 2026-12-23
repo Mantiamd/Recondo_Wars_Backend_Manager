@@ -11,6 +11,7 @@ import {
   type Change,
   type ChangeMeta,
   type StoredEvent,
+  type ChangeCampaign,
   type WorldData,
   type WorldEvent,
   type WorldState,
@@ -114,7 +115,7 @@ export class WorldStore {
   constructor(private readonly campaigns: CampaignStore) {}
 
   // Runs one step against the campaign's world inside a transaction and stores what it produced.
-  private run(campaignId: string, now: Date, history: boolean, step?: (data: WorldData, campaign: { maps: string[]; cycle: number }) => Applied): { data: WorldData; event?: StoredEvent } | undefined {
+  private run(campaignId: string, now: Date, history: boolean, step?: (data: WorldData, campaign: ChangeCampaign) => Applied): { data: WorldData; event?: StoredEvent } | undefined {
     const campaign = this.campaigns.get(campaignId)
     if (!campaign) return undefined
     return this.campaigns.withDb(campaignId, (db) =>
@@ -132,7 +133,7 @@ export class WorldStore {
     )
   }
 
-  private result(campaignId: string, now: Date, history: boolean, step: (data: WorldData, campaign: { maps: string[]; cycle: number }) => Applied): ApplyResult {
+  private result(campaignId: string, now: Date, history: boolean, step: (data: WorldData, campaign: ChangeCampaign) => Applied): ApplyResult {
     try {
       const done = this.run(campaignId, now, history, step)
       if (!done?.event) return { ok: false, message: 'That campaign was not found.' }

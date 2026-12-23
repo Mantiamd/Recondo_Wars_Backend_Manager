@@ -277,7 +277,18 @@ const MIGRATIONS: string[] = [
   // 23: the cycle the campaign was in when an AI run was paid for, which the spending limit counts. The run's own cycle is
   // the one it is about: a team's results may be evaluated after another team has moved the campaign on. Empty on those
   // from before, which count for their own.
-  `ALTER TABLE ai_run ADD COLUMN billed_cycle INTEGER`
+  `ALTER TABLE ai_run ADD COLUMN billed_cycle INTEGER`,
+  // 24: the game time each belief was learned (world.ts `learned`), for those from before it was kept: the clock of the
+  // newest mission out by the cycle the belief was added in, or, before the first, the oldest intel report's or the
+  // campaign's own.
+  `UPDATE world_record SET data = json_set(data, '$.learned', COALESCE(
+     (SELECT COALESCE(
+        (SELECT MAX(json_extract(m.data, '$.time')) FROM mission m WHERE m.cycle <= e.cycle),
+        (SELECT MIN(r.game_time) FROM intel_report r WHERE r.cycle <= e.cycle AND r.game_time <> ''),
+        (SELECT MIN(json_extract(m.data, '$.time')) FROM mission m),
+        (SELECT c.game_time FROM campaign c))
+      FROM event e WHERE e.tbl = 'knowledge' AND e.record_id = world_record.id AND e.kind = 'create' ORDER BY e.id LIMIT 1), ''))
+   WHERE tbl = 'knowledge' AND json_extract(data, '$.learned') IS NULL`
 ]
 
 function writeAssets(db: DatabaseSync, assets: CampaignAssets, stamp: string): void {

@@ -145,7 +145,7 @@ describe('the roster and campaigns', () => {
     const made = roster.applyFromCampaign(a, { op: 'create', table: 'person', values: { name: 'Ortiz', team: 1, status: 'active' } }, human)
     expect(made).toMatchObject({ ok: true })
     expect(roster.roster().members.map((m) => m.name)).toContain('Ortiz')
-    expect(roster.applyFromCampaign(a, { op: 'update', table: 'person', id: 1, values: { member: '0000000000000000' } }, human)).toEqual({ ok: false, message: 'The roster’s links are kept by the app.' })
+    expect(roster.applyFromCampaign(a, { op: 'update', table: 'person', id: 1, values: { member: '0000000000000000' } }, human)).toEqual({ ok: false, message: 'That is kept by the app itself, so it cannot be set by hand.' })
     // A change that is the campaign's own (status) is not the roster's business.
     expect(roster.applyFromCampaign(a, { op: 'update', table: 'person', id: 1, values: { status: 'KIA' } }, human)).toBeUndefined()
   })
