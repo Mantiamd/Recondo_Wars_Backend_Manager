@@ -18,6 +18,7 @@ import type { CampaignSnapshot, CampaignSummary, NewCampaign, UnreadableSave } f
 import type { PlanDraft } from './aiPlan'
 import type { CampaignPlan, PlanProgress } from './campaignPlan'
 import type { EndingView, ReopenChoice } from './ending'
+import type { OutcomeView } from './outcome'
 import type { ObjectiveSetting } from './objective'
 import type { HandStep } from './chain'
 import type { MapImportResult, MapLayers, MapProbe, MapResult, MapSummary, NewMapPlace, RouteMode, RouteResult } from './mapLibrary'
@@ -236,6 +237,11 @@ export interface RwbmApi {
   endCampaign: (id: string, withoutInbox?: boolean) => Promise<EndResult>
   playOn: (id: string) => Promise<MissionResult>
   reopenCampaign: (id: string, choice: ReopenChoice) => Promise<MissionResult>
+  // How an ended campaign came out (outcome.ts): the players' half, and in Dev mode the enemy's half and the verdict
+  // too. Undefined while the campaign is running, and for a single mission.
+  outcome: (id: string) => Promise<OutcomeView | undefined>
+  // The game master's one-line verdict on an ended campaign, "" for none. Dev mode.
+  setVerdict: (id: string, text: string) => Promise<{ ok: true } | { ok: false; message: string }>
   // The campaign plan (Game Master only): read it, or set it (an empty plan takes it away).
   campaignPlan: (id: string) => Promise<PlanView | undefined>
   setCampaignPlan: (id: string, plan: CampaignPlan) => Promise<PlanResult>

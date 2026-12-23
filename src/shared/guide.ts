@@ -107,7 +107,9 @@ export const BUTTONS = {
   // The game master's, in Dev mode, on Campaign Setup.
   endCampaign: 'End the Campaign',
   playOn: 'Play On',
-  reopen: 'Reopen the Campaign'
+  reopen: 'Reopen the Campaign',
+  // On an ended campaign, to the Ending screen.
+  readEnding: 'Read the Ending'
 }
 
 export function guideSteps(input: GuideInput): GuideStep[] {
@@ -118,9 +120,9 @@ export function guideSteps(input: GuideInput): GuideStep[] {
         id: 'ended',
         phase: 'After the mission',
         title: 'The campaign has ended',
-        detail: 'Everything in it can still be read. The game master can reopen it in Dev mode, at the foot of Campaign Setup.',
-        screen: 'setup',
-        press: BUTTONS.reopen,
+        detail: 'How it came out is on the Ending screen, and everything in it can still be read. The game master can reopen it in Dev mode, at the foot of Campaign Setup.',
+        screen: 'ending',
+        press: BUTTONS.readEnding,
         optional: true,
         state: 'done'
       }

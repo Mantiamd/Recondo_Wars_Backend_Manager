@@ -5,6 +5,7 @@ import { targetKind } from '../shared/recipes'
 import { judgedWithoutTaskOf, playsWithNothingPlaced, recipeOutcome, withJudged, type JudgeFacts, type RecipeOutcome } from '../shared/judges'
 import { normalizeGrid } from '../shared/rw2/contract'
 import { ENDED_KEY, ENDED_TEXT, endSigns, PLAYED_ON_KEY, readPlayedOn, type CampaignEnded, type EndingView, type EndSign, type ReopenChoice } from '../shared/ending'
+import { cleanVerdict, enemyOutcome, playersOutcome, suggestedVerdict, VERDICT_KEY, type OutcomeView } from '../shared/outcome'
 import { baseChangesFromResults, baseNews, baseZones, homeBasesIn, type HomeBase } from '../shared/homeBases'
 import { operationsOf } from '../shared/tocMap'
 import { playersDetectedIn, type RuleHistory, ruleContext } from '../shared/rules'
@@ -339,12 +340,55 @@ export class MissionService {
     const endDate = this.setting(db, END_KEY)
     const plan = this.planOf(db, campaign)
     const objective = this.objectiveOf(db, campaign)
-    const finished = objective?.on && objective.objective && chainProgress(this.chainSteps(db), objective.objective).stage === 'done'
     return endSigns({
-      ...(finished ? { objectiveDone: objective.objective!.since ?? '' } : {}),
+      ...(this.objectiveMet(db, objective) ? { objectiveDone: objective?.objective?.since ?? '' } : {}),
       ...(endDate && tourIsOver(campaign.gameTime, endDate) ? { datePast: endDate } : {}),
       ...(plan?.sessions && this.progressOf(db, campaign, plan).over ? { sessionsPlayed: plan.sessions.max } : {})
     })
+  }
+
+  // Whether the campaign's objective is finished, by results or counted by hand. Never for one with none, or switched off.
+  private objectiveMet(db: DatabaseSync, setting: ObjectiveSetting | undefined): boolean {
+    return setting?.on === true && setting.objective !== undefined && chainProgress(this.chainSteps(db), setting.objective).stage === 'done'
+  }
+
+  // How an ended campaign came out (outcome.ts), both halves: EndingService hands the enemy's out in Dev mode only.
+  // Undefined while it runs.
+  outcome(campaignId: string, now = new Date()): Required<OutcomeView> | undefined {
+    const campaign = this.campaigns.get(campaignId)
+    const state = this.world.state(campaignId, now)
+    if (!campaign?.ended || !state) return undefined
+    const events = this.world.events(campaignId, now)
+    return this.campaigns.withDb(campaignId, (db) => {
+      const missions = this.all(db)
+      const setting = this.objectiveOf(db, campaign)
+      const words = playerObjective(setting)
+      const objective = words ? { words, met: this.objectiveMet(db, setting) } : undefined
+      const reports = new Map(operationsOf(missions).flatMap((m) => {
+        const report = this.operationReport(db, m)
+        return report ? [[firstCycleOf(m), report] as const] : []
+      }))
+      const enemy = enemyOutcome(state)
+      const suggested = suggestedVerdict(objective?.met, enemy.goals)
+      return {
+        players: playersOutcome({ ...(objective ? { objective } : {}), missions, reports, state, events, remains: this.remainsStore(db) }),
+        gm: { enemy, verdict: this.setting(db, VERDICT_KEY) ?? '', ...(suggested ? { suggested } : {}) }
+      }
+    })
+  }
+
+  // The game master's line on an ended campaign. Reopening drops it: the next end is judged afresh.
+  setVerdict(campaignId: string, text: unknown): { ok: true } | { ok: false; message: string } {
+    const verdict = cleanVerdict(text)
+    if (verdict === undefined) return { ok: false, message: 'The verdict could not be read.' }
+    const campaign = this.campaigns.get(campaignId)
+    if (!campaign) return { ok: false, message: 'That campaign was not found.' }
+    if (!campaign.ended) return { ok: false, message: 'The verdict is written once the campaign has ended.' }
+    this.campaigns.withDb(campaignId, (db) => {
+      if (verdict === '') db.prepare('DELETE FROM setting WHERE key = ?').run(VERDICT_KEY)
+      else this.put(db, VERDICT_KEY, verdict)
+    })
+    return { ok: true }
   }
 
   // The teams whose mission is not over: out, waiting for the debrief, or overnight in the field. By name.
@@ -433,7 +477,7 @@ export class MissionService {
             if (isEmptyPlan(next)) db.prepare('DELETE FROM setting WHERE key = ?').run(PLAN_KEY)
             else this.put(db, PLAN_KEY, JSON.stringify(next))
           }
-          db.prepare('DELETE FROM setting WHERE key = ?').run(ENDED_KEY)
+          db.prepare('DELETE FROM setting WHERE key IN (?, ?)').run(ENDED_KEY, VERDICT_KEY)
           this.put(db, PLAYED_ON_KEY, JSON.stringify([...new Set([...readPlayedOn(this.setting(db, PLAYED_ON_KEY)), ...this.signsOf(db, campaign).map((s) => s.mark)])]))
         },
         true

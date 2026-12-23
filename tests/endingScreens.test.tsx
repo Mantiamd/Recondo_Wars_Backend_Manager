@@ -4,6 +4,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import worker from '../worker/index.js'
 import { Dashboard, NextStepBar, type Guide } from '../src/renderer/Guide'
 import { CampaignEnding } from '../src/renderer/screens/CampaignEnding'
+import { EndingScreen } from '../src/renderer/screens/Ending'
 import { MissionRoom } from '../src/renderer/screens/MissionRoom'
 import { getProfile } from '../src/shared/profiles'
 import type { EndingView } from '../src/shared/ending'
@@ -107,6 +108,37 @@ describe('the Dashboard and the bar', () => {
     const { box } = await show(<NextStepBar guide={guide(ENDED)} profile={profile} screenId="blufor" onGo={() => {}} />, {})
     expect(box.textContent).toContain('The campaign has ended.')
     expect(box.textContent).not.toContain('Next')
+  })
+})
+
+describe('the Ending screen', () => {
+  const players = { objective: { words: 'Break the canal tax.', met: false }, missions: 4, tasks: { given: 7, done: 5 }, days: 6, nights: 2, enemyKilled: 31, prisoners: 1, civiliansKilled: 0, wounded: 3, killed: 2, missing: ['PO3 Dunn'], fallen: [{ name: 'PO2 Miller', home: true }, { name: 'PO3 Ruiz', home: false }] }
+  const gm = { enemy: { goals: [{ goal: 'SECRET GOAL', counting: 'loads', soFar: 12, target: 12, by: null, reached: true }], places: [{ id: 1, name: 'SECRET CAMP', kind: 'camp', stood: 'standing', strength: 'platoon', map: CAMPAIGN.maps[0], grid: '03100410' }], counts: { standing: 1, withdrawn: 0, destroyed: 0 } }, verdict: '', suggested: 'The enemy’s campaign' }
+
+  it('gives the players their half', async () => {
+    const { box } = await show(<EndingScreen campaign={CAMPAIGN} mode="player" />, { outcome: () => ({ players }) })
+    for (const said of ['Objective not met', 'Break the canal tax.', '5 of 7', 'PO3 Dunn', 'PO2 Miller', 'PO3 Ruiz']) expect(box.textContent).toContain(said)
+    expect(words(box)).toEqual([])
+    // Nothing of the enemy is drawn in Player mode, even if it were given.
+    const given = await show(<EndingScreen campaign={CAMPAIGN} mode="player" />, { outcome: () => ({ players, gm }) })
+    expect(given.box.textContent).not.toMatch(/SECRET|enemy’s campaign|verdict/i)
+  })
+
+  it('gives the game master both, and keeps the verdict', async () => {
+    const { box, calls } = await show(<EndingScreen campaign={CAMPAIGN} mode="dev" />, { outcome: () => ({ players, gm }), setVerdict: () => ({ ok: true }) })
+    for (const said of ['Objective not met', 'SECRET GOAL', 'Reached', 'SECRET CAMP']) expect(box.textContent).toContain(said)
+    expect(button(box, 'Save Verdict').disabled).toBe(true)
+    await press(button(box, 'Use “The enemy’s campaign”'))
+    await press(button(box, 'Save Verdict'))
+    expect(calls.at(-1)).toEqual({ name: 'setVerdict', args: [CAMPAIGN.id, 'The enemy’s campaign'] })
+    expect(box.textContent).toContain('Saved.')
+    expect(button(box, 'Save Verdict').disabled).toBe(true)
+  })
+
+  it('says a campaign with no objective reached the end of its tour, and a running one is running', async () => {
+    const { objective: _none, ...tour } = players
+    expect((await show(<EndingScreen campaign={CAMPAIGN} mode="player" />, { outcome: () => ({ players: tour }) })).box.textContent).toContain('End of tour')
+    expect((await show(<EndingScreen campaign={CAMPAIGN} mode="dev" />, { outcome: () => undefined })).box.textContent).toContain('still running')
   })
 })
 

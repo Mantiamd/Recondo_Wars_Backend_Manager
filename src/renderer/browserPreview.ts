@@ -309,6 +309,8 @@ export function installBrowserPreview(): void {
     endCampaign: async () => ({ ok: false, message: 'Not available in a browser preview: start the app with npm run dev.' }),
     playOn: async () => ({ ok: false, message: 'Not available in a browser preview: start the app with npm run dev.' }),
     reopenCampaign: async () => ({ ok: false, message: 'Not available in a browser preview: start the app with npm run dev.' }),
+    outcome: async () => undefined,
+    setVerdict: async () => ({ ok: false, message: 'Not available in a browser preview: start the app with npm run dev.' }),
     campaignPlan: async () => undefined,
     setCampaignPlan: async () => ({ ok: false, message: 'Not available in a browser preview: start the app with npm run dev.' }),
     discardPlanDraft: async () => ({ ok: false, message: 'Not available in a browser preview: start the app with npm run dev.' }),

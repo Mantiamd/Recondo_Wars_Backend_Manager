@@ -177,7 +177,9 @@ You can also end a campaign at any time, in Dev mode, at the foot of **Campaign 
 
 An ended campaign can still be read, journal entries can be edited and a past mistake corrected. Nothing else in it changes, and anything players send to it from the site is not taken in.
 
-**To reopen it**, press **Reopen the Campaign** in the same place, as often as you like. Everything goes on from where it stood. If the end date is past or the planned sessions are used up, you're asked for a new date or length, or none.
+**How it came out** is on the **Ending** screen, listed under Campaign once it has ended: whether the objective was met, the missions and tasks, days in the field, enemy killed, prisoners, and the unit's own losses. In Dev mode you also see the enemy's side there: its goals and whether it reached them, and what was still standing on the last day. You can write a one-line verdict; the app suggests one when the campaign had both an objective and an enemy goal with a target. Players see neither the enemy's side nor the verdict.
+
+**To reopen it**, press **Reopen the Campaign** in the same place, as often as you like. Everything goes on from where it stood. If the end date is past or the planned sessions are used up, you're asked for a new date or length, or none. Your verdict is dropped, and how it came out is worked out afresh at the next end.
 
 ---
 

@@ -44,8 +44,13 @@ export function CampaignEnding({ campaign, ending, onChanged, onGo }: { campaign
           It ended on {formatGameTime(campaign.gameTime)}. {END_REASON_TEXT[ending.ended.why]}
         </p>
         <p className="muted">
-          Everything in it can still be read, journal entries can be edited and a past result corrected. Nothing else changes, and nothing more is taken in from the site. Reopen it at any time: the enemy, the clock and the teams go on from where they stood.
+          Everything in it can still be read, journal entries can be edited and a past result corrected. Nothing else changes, and nothing more is taken in from the site. Reopen it at any time: the enemy, the clock and the teams go on from where they stood, and how it came out is worked out afresh at the next end.
         </p>
+        <div className="button-row">
+          <button className="secondary" onClick={() => onGo('ending')}>
+            {BUTTONS.readEnding}
+          </button>
+        </div>
         <Reopen key={JSON.stringify(ending.reopen ?? {})} reopen={ending.reopen} busy={busy} onReopen={(choice) => void act(() => window.rwbm.reopenCampaign(campaign.id, choice), 'The campaign is open again.')} />
         {said}
       </section>

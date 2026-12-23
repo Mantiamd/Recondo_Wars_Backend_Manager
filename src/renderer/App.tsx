@@ -19,6 +19,7 @@ import { AiHistory, Approvals } from './screens/AiScreens'
 import { Operations } from './screens/Operations'
 import { AfterAction } from './screens/AfterAction'
 import { CampaignSetup } from './screens/CampaignSetup'
+import { EndingScreen } from './screens/Ending'
 import { MissionRoom } from './screens/MissionRoom'
 import { Registry } from './screens/Registry'
 import { Compositions } from './screens/Compositions'
@@ -300,7 +301,7 @@ function Workbench({ attempt }: { attempt: number }) {
         {GROUPS.map((group) => (
           <section key={group}>
             <h2>{group}</h2>
-            {SCREENS.filter((s) => s.group === group).map((s) => (
+            {SCREENS.filter((s) => s.group === group && (!s.onceEnded || guide?.ending?.ended !== undefined)).map((s) => (
               <button
                 key={s.id}
                 className={['nav', s.parent && 'sub', s.id === screen.id && 'active'].filter(Boolean).join(' ')}
@@ -344,6 +345,8 @@ function Workbench({ attempt }: { attempt: number }) {
             <Dashboard campaign={campaign} profile={profile} guide={guide} mode={mode} onGo={go} />
           ) : screen.id === 'setup' ? (
             <CampaignSetup campaign={campaign} profile={profile} mode={mode} onGo={go} />
+          ) : screen.id === 'ending' ? (
+            <EndingScreen campaign={campaign} mode={mode} />
           ) : screen.id === 'after' ? (
             <AfterAction campaign={campaign} profile={profile} onCampaign={updateCampaign} onGo={go} />
           ) : screen.id === 'approvals' ? (

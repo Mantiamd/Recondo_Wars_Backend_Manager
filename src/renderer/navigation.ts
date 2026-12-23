@@ -15,6 +15,8 @@ export interface ScreenDef {
   group: string
   purpose: string
   devOnly?: boolean
+  // Listed only once the campaign has ended.
+  onceEnded?: boolean
   // A sub-section shown indented under another screen.
   parent?: string
   // Briefing officer sub-sections (decision D17): the label comes from the campaign profile, e.g. "NILO Leads".
@@ -25,6 +27,7 @@ export const SCREENS: ScreenDef[] = [
   { id: 'dashboard', group: 'Campaign', label: 'Dashboard', purpose: 'Every step of the campaign in order: what is done, what is next, and a button to get there.' },
   { id: 'setup', group: 'Campaign', label: 'Campaign Setup', purpose: 'Done once: the AI connection, your team, the campaign world and your Arma mission folder.' },
   { id: 'after', group: 'Campaign', label: 'After Action', purpose: 'After a mission: paste the results, debrief and close the cycle.' },
+  { id: 'ending', group: 'Campaign', label: 'Ending', purpose: 'How the campaign came out, once the game master has ended it.', onceEnded: true },
 
   { id: 'tocmap', group: 'Team Room', label: 'Operations Map', purpose: 'The map on the TOC wall: every grid you have been given, your own notes and grease pencil.' },
   { id: 'blufor', group: 'Team Room', label: 'S-3 Shop', purpose: 'Get the next mission, read the order and send the mission to the game.' },

@@ -3,7 +3,7 @@ import { costSummary, formatCost } from '../shared/aiJobs'
 import { forTeam, isStale } from '../shared/briefing'
 import type { CampaignSummary } from '../shared/campaign'
 import { getGuidance, isPatrol } from '../shared/guidance'
-import { guideSteps, nextStep, type GuideStep } from '../shared/guide'
+import { BUTTONS, guideSteps, nextStep, type GuideStep } from '../shared/guide'
 import { dayOf, formatGameTime } from '../shared/mission'
 import type { CampaignProfile } from '../shared/profiles'
 import type { Mode } from './navigation'
@@ -118,6 +118,7 @@ export function NextStepBar({ guide, profile, screenId, onGo }: { guide: Guide |
         <span className="tag">Ended</span>
         <strong>The campaign has ended.</strong>
         <span className="next-detail">It can still be read. The game master can reopen it in Dev mode, at the foot of Campaign Setup.</span>
+        {screenId !== 'ending' && <button onClick={() => onGo('ending')}>{BUTTONS.readEnding}</button>}
       </div>
     )
   const next = guide && nextStep(guide.steps)

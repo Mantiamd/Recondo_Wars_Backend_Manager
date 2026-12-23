@@ -1,6 +1,6 @@
 # Proposal: a proper campaign ending
 
-Step 1 of section 14 is built; the rest is not. From the user's decisions of 23 December 2026 (sections 2 and 15). It says how a campaign ends: who decides
+Steps 1 and 2 of section 14 are built; the rest is not. From the user's decisions of 23 December 2026 (sections 2 and 15). It says how a campaign ends: who decides
 it, what the app works out, what the players read, how they are shown the enemy's side, and what stays on the site.
 
 **Marks**, as in the other proposals:
@@ -260,7 +260,9 @@ Each step is useful by itself, and nothing of the enemy's side can reach a playe
    come with step 4. **[built 23 December 2026]** Beyond the text above: ending also waits for anything pending under
    Approvals; if the inbox cannot be read, the game master may end without it; and there is no agent tool to end, play
    on or reopen.
-2. **The outcome:** both halves and the verdict, on a new Ending screen.
+2. **The outcome:** both halves and the verdict, on a new Ending screen. **[built 23 December 2026]** It is worked out
+   each time it is read, never stored, so a correction shows at once; only the verdict is kept, and reopening drops it.
+   A goal with no target cannot be judged and does not count toward the suggested verdict.
 3. **The final chapter:** the journal's last entry and the Campaign Record's.
 4. **The Other Side in the app:** prepare, read, release, take back.
 5. **The site:** the Finished mark, the ending page, The Other Side and the headlines.

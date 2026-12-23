@@ -37,7 +37,7 @@ describe('the guide', () => {
 
   it('has no next step once the campaign has ended', () => {
     const steps = guideSteps({ ...fresh(), ended: true })
-    expect(steps).toMatchObject([{ id: 'ended', state: 'done', press: BUTTONS.reopen }])
+    expect(steps).toMatchObject([{ id: 'ended', state: 'done', screen: 'ending', press: BUTTONS.readEnding }])
     expect(nextStep(steps)).toBeUndefined()
   })
 

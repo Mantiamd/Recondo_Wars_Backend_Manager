@@ -38,6 +38,16 @@ export interface AnsweredQuestion {
 export const DESTROYED_THINGS: { id: string; label: string }[] = [...Object.entries(WRECKS.things).map(([id, t]) => ({ id, label: t.label })), { id: UNKNOWN, label: 'something else' }]
 export const HOW_WORDS: Record<string, string> = { demolition: 'demolition charges', airStrike: 'air strike', artillery: 'artillery', smallArms: 'small arms', fire: 'fire', unknown: 'not sure' }
 
+// A count a closed mission's debrief gave, read back from the answer as it is kept (answeredQuestions, "Prisoners
+// brought back: 2"); 0 when the team gave none.
+export function countAnswered(answers: readonly AnsweredQuestion[] | undefined, question: string, count: string): number {
+  const label = questionsFor().find((q) => q.id === question)?.counts?.find((c) => c.id === count)?.label
+  const answer = answers?.find((a) => a.id === question)?.answer
+  if (!label || !answer) return 0
+  const at = answer.indexOf(`${label}: `)
+  return at < 0 ? 0 : Number.parseInt(answer.slice(at + label.length + 2), 10) || 0
+}
+
 // The questions a team of this profile is asked, in order: the common ones with the profile's own after the last
 // common question of the same section.
 // `missionType` is the type the mission was built to (missionBuiltTo): a question for other types is left out. Without
