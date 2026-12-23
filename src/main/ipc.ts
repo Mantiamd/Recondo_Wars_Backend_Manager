@@ -29,6 +29,15 @@ function isExpectation(v: unknown): v is ExportExpectationInput {
   )
 }
 
+// A campaign whose own file here is damaged can still be replaced by a good copy.
+const readable = <T>(read: () => T): T | undefined => {
+  try {
+    return read()
+  } catch {
+    return undefined
+  }
+}
+
 const failure = (message: string): CampaignResult => ({ ok: false, message })
 
 // workingTeam says which team the user is working as in a campaign, so a tasking typed in by hand is for that team.
@@ -48,6 +57,7 @@ export function registerIpc(campaigns: CampaignStore, workingTeam: (campaignId: 
   ipcMain.handle('app:version', () => app.getVersion())
 
   ipcMain.handle('campaigns:list', () => campaigns.list())
+  ipcMain.handle('campaigns:unreadable', () => campaigns.unreadable())
 
   ipcMain.handle('campaigns:create', (_event, input: unknown): CampaignResult => {
     const checked = cleanNewCampaign(input)
@@ -190,12 +200,12 @@ export function registerIpc(campaigns: CampaignStore, workingTeam: (campaignId: 
     const { campaign } = checked
     try {
       if (checked.here) {
-        const mine = campaigns.get(campaign.id)
+        const mine = readable(() => campaigns.get(campaign.id))
         const answer = await dialog.showMessageBox(win, {
           type: 'warning',
           title: 'Replace the campaign?',
           message: `${campaign.name} (${campaign.id}) is already on this computer.`,
-          detail: `Here: cycle ${mine?.cycle ?? '?'}, last opened ${mine ? new Date(mine.lastOpenedAt).toLocaleString() : '?'}.\nIn the file: cycle ${campaign.cycle}, last opened ${new Date(campaign.lastOpenedAt).toLocaleString()}.\n\nReplacing moves the one here to the Recycle Bin.`,
+          detail: `Here: ${mine ? `cycle ${mine.cycle}, last opened ${new Date(mine.lastOpenedAt).toLocaleString()}` : 'a file that cannot be read'}.\nIn the file: cycle ${campaign.cycle}, last opened ${new Date(campaign.lastOpenedAt).toLocaleString()}.\n\nReplacing moves the one here to the Recycle Bin.`,
           buttons: ['Replace', 'Cancel'],
           defaultId: 1,
           cancelId: 1

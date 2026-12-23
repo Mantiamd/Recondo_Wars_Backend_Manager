@@ -14,7 +14,7 @@ import type { Change, WorldEvent, WorldState } from './world'
 import type { CampaignAssets } from './assets/campaign'
 import type { AiActionResult, AiSettings, AiStatus, AiTestResult } from './ai'
 import type { BriefingResult, MissionStatus, NewIntelReport, NewMissionItem } from './briefing'
-import type { CampaignSummary, NewCampaign } from './campaign'
+import type { CampaignSummary, NewCampaign, UnreadableSave } from './campaign'
 import type { PlanDraft } from './aiPlan'
 import type { CampaignPlan, PlanProgress } from './campaignPlan'
 import type { ObjectiveSetting } from './objective'
@@ -182,6 +182,8 @@ export type AiResult = ({ ok: true; message?: string } & AiView) | { ok: false; 
 export interface RwbmApi {
   appVersion: () => Promise<string>
   listCampaigns: () => Promise<CampaignSummary[]>
+  // Save files in the campaigns folder that cannot be shown, and why.
+  unreadableCampaigns: () => Promise<UnreadableSave[]>
   createCampaign: (campaign: NewCampaign) => Promise<CampaignResult>
   // The campaign's own copy of its enemy's classnames, variants and unused systems.
   campaignAssets: (id: string) => Promise<CampaignAssets | undefined>

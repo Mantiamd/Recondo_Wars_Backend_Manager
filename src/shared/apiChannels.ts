@@ -8,6 +8,7 @@ export function makeApi(invoke: Invoke): RwbmApi {
   return {
     appVersion: () => invoke('app:version'),
     listCampaigns: () => invoke('campaigns:list'),
+    unreadableCampaigns: () => invoke('campaigns:unreadable'),
     createCampaign: (campaign) => invoke('campaigns:create', campaign),
     campaignAssets: (id) => invoke('campaigns:assets', id),
     setCampaignAssets: (id, assets) => invoke('campaigns:setAssets', id, assets),

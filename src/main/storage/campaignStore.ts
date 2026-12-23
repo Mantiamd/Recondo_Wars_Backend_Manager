@@ -1,11 +1,11 @@
 import { isGameTime, startingGameTime } from '../../shared/mission'
 import { cleanCampaignAssets, startingCampaignAssets, type CampaignAssets } from '../../shared/assets/campaign'
 import { randomInt } from 'node:crypto'
-import { constants, copyFileSync, existsSync, mkdirSync, readdirSync } from 'node:fs'
+import { constants, copyFileSync, existsSync, mkdirSync, readdirSync, rmSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { isAggressorId } from '../../shared/aggressors'
-import { isCampaignId, makeCampaignId, type CampaignSummary, type NewCampaign } from '../../shared/campaign'
+import { isCampaignId, makeCampaignId, type CampaignSummary, type NewCampaign, type UnreadableSave } from '../../shared/campaign'
 import { getProfile, isProfileId } from '../../shared/profiles'
 import { Connections, inTransaction, migrateTo } from './connections'
 
@@ -298,11 +298,22 @@ interface CampaignRow {
   kind?: string
 }
 
+// Why a save file could not be read, in the user's words.
+function whyUnreadable(error: unknown): string {
+  const message = error instanceof Error ? error.message : String(error)
+  if (message === NEWER) return 'It was saved by a newer version of the app. Update the app to open it.'
+  if (/locked|busy|unable to open/i.test(message)) return 'Another program is using it. Close that program, then come back to this screen.'
+  if (/not a database|malformed|disk image/i.test(message)) return 'The file is damaged, or is not a campaign save.'
+  return `It could not be read: ${message}`
+}
+
+const NEWER = 'This campaign was saved by a newer version of the app.'
+
 export function schemaVersion(): number {
   return MIGRATIONS.length
 }
 
-const migrate = (db: DatabaseSync): void => migrateTo(db, MIGRATIONS, 'This campaign was saved by a newer version of the app.')
+const migrate = (db: DatabaseSync): void => migrateTo(db, MIGRATIONS, NEWER)
 
 function readSummary(db: DatabaseSync): CampaignSummary | undefined {
   const row = db.prepare('SELECT * FROM campaign LIMIT 1').get() as CampaignRow | undefined
@@ -323,6 +334,11 @@ function readSummary(db: DatabaseSync): CampaignSummary | undefined {
     ...(row.kind === 'single' ? { kind: 'single' as const } : {})
   }
 }
+
+// The user's own keys that a campaign file may hold, never handed over with it: what Player Access kept in each campaign
+// before it was the app's (the inbox's key, the Discord webhooks; only the players' debriefs are the campaign's), and
+// a single mission's channel.
+const SECRETS = "(key LIKE 'players:%' AND key <> 'players:debriefs') OR key = 'single.discord'"
 
 export class CampaignStore {
   private readonly files = new Connections(migrate)
@@ -350,20 +366,37 @@ export class CampaignStore {
     return this.withDb(id, (db) => inTransaction(db, fn, keep))
   }
 
-  // Newest-opened first. A file that can't be read is skipped rather than hiding every other campaign.
+  // Newest-opened first. A file that can't be read is left out rather than hiding every other campaign; `unreadable`
+  // names it.
   list(): CampaignSummary[] {
+    return this.scan().campaigns.sort((a, b) => b.lastOpenedAt.localeCompare(a.lastOpenedAt))
+  }
+
+  // The save files in the folder that `list` had to leave out, and why.
+  unreadable(): UnreadableSave[] {
+    return this.scan().unreadable
+  }
+
+  private scan(): { campaigns: CampaignSummary[]; unreadable: UnreadableSave[] } {
     const campaigns: CampaignSummary[] = []
+    const unreadable: UnreadableSave[] = []
     for (const name of readdirSync(this.dir)) {
+      if (!name.endsWith('.sqlite')) continue
       const id = name.replace(/\.sqlite$/, '')
-      if (!name.endsWith('.sqlite') || !isCampaignId(id)) continue
+      const leave = (reason: string) => unreadable.push({ id, file: join(this.dir, name), reason })
+      if (!isCampaignId(id)) {
+        leave('Its file name is not a campaign ID. To use it, move it out of this folder and bring it in with Import Campaign.')
+        continue
+      }
       try {
         const summary = this.get(id)
         if (summary) campaigns.push(summary)
-      } catch {
-        // Unreadable or from a newer version; leave it out of the list.
+        else leave('There is no campaign in it that this version of the app knows.')
+      } catch (e) {
+        leave(whyUnreadable(e))
       }
     }
-    return campaigns.sort((a, b) => b.lastOpenedAt.localeCompare(a.lastOpenedAt))
+    return { campaigns, unreadable }
   }
 
   get(id: string): CampaignSummary | undefined {
@@ -416,12 +449,26 @@ export class CampaignStore {
   }
 
   // Handing a campaign to someone else. The whole campaign is its one file, so a copy of the file is the campaign:
-  // its world, missions, history and passwords. The API key and the map library are not in it.
+  // its world, missions, history and passwords. The API key and the map library are not in it, and the copy leaves out
+  // the keys an older campaign may still hold (SECRETS).
   exportTo(id: string, target: string): void {
     const file = this.fileFor(id)
     if (!file) throw new Error(`Campaign ${id} was not found.`)
     if (resolve(target).toLowerCase() === resolve(file).toLowerCase()) throw new Error('That is the campaign\'s own save file. Choose another place.')
     copyFileSync(file, target)
+    try {
+      const copy = new DatabaseSync(target)
+      try {
+        copy.exec(`DELETE FROM setting WHERE ${SECRETS}`)
+        // Written anew, so nothing deleted, now or in the campaign's life, is left in the file's unused pages.
+        copy.exec('VACUUM')
+      } finally {
+        copy.close()
+      }
+    } catch (e) {
+      rmSync(target, { force: true })
+      throw e
+    }
   }
 
   // Reads a campaign file from anywhere without changing it. `here` says a campaign with that ID is already in

@@ -1,4 +1,4 @@
-import { copyFileSync, createReadStream, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { copyFileSync, createReadStream, existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { createInterface } from 'node:readline'
 import { basename, dirname, join, resolve, sep } from 'node:path'
 import { app, BrowserWindow, dialog, ipcMain, type IpcMainInvokeEvent } from 'electron'
@@ -13,8 +13,22 @@ import type { CampaignStore } from './storage/campaignStore'
 import type { MapStore } from './storage/mapStore'
 import { WorldStore } from './storage/worldStore'
 
-// The mod itself is never written to, whatever folder or file is picked.
-export const insideRw2 =(path: string) => resolve(path).split(sep).some((part) => part.toLowerCase() === 'rw_2')
+// Where a path really leads: a Windows junction or link anywhere along it followed. Of a path not all there yet, as
+// far as it is there.
+function realPath(path: string): string {
+  const missing: string[] = []
+  for (let at = resolve(path); ; at = dirname(at)) {
+    try {
+      return join(realpathSync.native(at), ...missing)
+    } catch {
+      if (dirname(at) === at) return resolve(path)
+      missing.unshift(basename(at))
+    }
+  }
+}
+
+// The mod itself is never written to, whatever folder or file is picked, by its own name or through a link to it.
+export const insideRw2 = (path: string): boolean => [resolve(path), realPath(path)].some((p) => p.split(sep).some((part) => part.toLowerCase() === 'rw_2'))
 
 // How many of a campaign's snapshots are kept, the newest ones: a mission makes two or three.
 export const SNAPSHOTS_KEPT = 20
@@ -41,7 +55,7 @@ export function missionIo(snapshotDir: string): MissionIo {
   return {
     folderProblem(folder) {
       if (!existsSync(folder) || !statSync(folder).isDirectory()) return 'That mission folder does not exist any more. Choose it again.'
-      if (insideRw2(folder)) return 'That folder is inside the RW_2 mod, which this app never writes to. Choose your mission folder.'
+      if (insideRw2(folder) || insideRw2(join(folder, 'rw_import.txt'))) return 'That folder is inside the RW_2 mod, which this app never writes to. Choose your mission folder.'
       if (!existsSync(join(folder, 'mission.sqm'))) return 'That folder has no mission.sqm, so it is not a mission folder.'
       return undefined
     },

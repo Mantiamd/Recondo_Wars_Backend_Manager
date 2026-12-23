@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { getAggressor } from '../../shared/aggressors'
 import { MODE_LABEL } from '../../shared/access'
-import { deleteConfirmed, type CampaignSummary } from '../../shared/campaign'
+import { deleteConfirmed, type CampaignSummary, type UnreadableSave } from '../../shared/campaign'
 import { mapLabel } from '../../shared/maps'
 import { getProfile } from '../../shared/profiles'
 import { logoFor, MAIN_LOGO } from '../logos'
@@ -26,6 +26,7 @@ export function CampaignSelection({
   onPage: (page: 'settings' | 'maps' | 'registry' | 'site') => void
 }) {
   const [campaigns, setCampaigns] = useState<CampaignSummary[]>()
+  const [unreadable, setUnreadable] = useState<UnreadableSave[]>([])
   const [selectedId, setSelectedId] = useState<string>()
   const [mode, setMode] = useState<Mode>('dev')
   const [message, setMessage] = useState<string>()
@@ -49,6 +50,7 @@ export function CampaignSelection({
   const refresh = async (selectId?: string) => {
     const list = await window.rwbm.listCampaigns()
     setCampaigns(list)
+    void window.rwbm.unreadableCampaigns().then(setUnreadable)
     setSelectedId(list.find((c) => c.id === selectId)?.id ?? list[0]?.id)
   }
 
@@ -195,6 +197,27 @@ export function CampaignSelection({
                 <tbody>{rows(singles, 'map')}</tbody>
               </table>
             </>
+          )}
+
+          {unreadable.length > 0 && (
+            <div className="result">
+              <p className="warning-text">
+                {unreadable.length === 1 ? 'A save file here cannot be opened, so it is not listed:' : `${unreadable.length} save files here cannot be opened, so they are not listed:`}
+              </p>
+              <ul>
+                {unreadable.map((u) => (
+                  <li key={u.file}>
+                    <code>{u.file}</code>
+                    <br />
+                    {u.reason}
+                  </li>
+                ))}
+              </ul>
+              <p className="muted">
+                Nothing has been changed in {unreadable.length === 1 ? 'it' : 'them'}. The app keeps copies of each campaign from before its last missions in the
+                snapshots folder beside the campaigns folder; Import Campaign can bring one back.
+              </p>
+            </div>
           )}
 
           {selected && (

@@ -47,6 +47,7 @@ import { formatGameTime } from '../shared/mission'
 //   site:lastPublish    when the last Publish happened, where to, and whether it worked
 //   site:auto           on / off: automatic Publish (on by default once a Publish has worked)
 //   site:publishedPrint a fingerprint of what the last Publish put up, to tell when something has changed
+//   site:publishedIds   the campaigns it put up, so one whose file cannot be read later is known to be on the site
 //   site:publishedAt    when a Publish last reached GitHub, for the inbox's /status
 //   site:seen           ids of the messages already taken in, so a message sent twice counts once
 //   site:lastCollect, site:lastBrought  the last collection, and the last that brought anything in
@@ -74,6 +75,8 @@ const ITERATIONS = 'site:iterations'
 const CODES = 'site:codes'
 const VERSION = 'site:version'
 const LAST = 'site:lastPublish'
+// The campaigns the last Publish put up, by their own ids, to know one that is on the site while its file cannot be read.
+const PUBLISHED_IDS = 'site:publishedIds'
 const AUTO = 'site:auto'
 const PRINT = 'site:publishedPrint'
 const PUBLISHED_AT = 'site:publishedAt'
@@ -128,7 +131,8 @@ type Taken =
   | { outcome: 'taken' | 'held'; kind: 'report' | 'mark' | 'erased' | 'debrief'; from: string }
   | { outcome: 'dropped' | 'opened' }
   // The app itself failed on it: it stays in the inbox and is tried again.
-  | { failed: string }
+  // for as long as the inbox holds it when `keep`, else not for ever.
+  | { failed: string; keep?: true }
 
 const reasonOf = (error: unknown): string => (error instanceof Error ? error.message : String(error))
 
@@ -477,6 +481,7 @@ export class PlayerAccessService {
         this.put(VERSION, String(version))
         this.put(PUBLISHED_AT, publishedAt)
         this.put(PRINT, print)
+        this.put(PUBLISHED_IDS, JSON.stringify(built.map((b) => b.id)))
       }
       this.put(LAST, JSON.stringify({ at: publishedAt, ok, message, repo, ...(ok ? { version } : {}), ...(asGm ? {} : { automatic: true }) }))
     }
@@ -623,7 +628,7 @@ export class PlayerAccessService {
         const { id, result } = await this.takeMessage(message, now)
         if ('failed' in result) {
           const tries = this.failedBefore(message.key) + 1
-          if (tries < MOST_TRIES) {
+          if (tries < MOST_TRIES || result.keep) {
             failed.set(message.key, result.failed)
             this.keepFailing(message.key, tries)
             continue
@@ -678,6 +683,15 @@ export class PlayerAccessService {
     return ok ? { ok, message, ...counts } : { ok, message }
   }
 
+  // A campaign on the site whose file cannot be read just now (held by another program, damaged): it is still shown, so
+  // the site is not published without it on its own, and what players send stays in the inbox.
+  private unreadableShown(): boolean {
+    const unreadable = this.campaigns.unreadable()
+    if (unreadable.length === 0) return false
+    const published = parse<string[]>(this.get(PUBLISHED_IDS), [])
+    return unreadable.some((u) => published.includes(u.id))
+  }
+
   // How often a message has failed before, by its inbox key; kept so that one the app can never take in is dropped in
   // the end rather than tried for as long as the inbox holds it.
   private failedBefore(key: string): number {
@@ -714,6 +728,7 @@ export class PlayerAccessService {
         if (sender && !this.get(SEEN_BOARD)) this.put(SEEN_BOARD, JSON.stringify({ at: now.toISOString(), by: sender.name }))
         return { id: signed.id, result: { outcome: 'opened' } }
       }
+      if (!campaign && this.unreadableShown()) return { result: { failed: 'a campaign on the site has a save file that cannot be read (see the campaign list)', keep: true } }
       if (!campaign || !sender) return { id: signed.id, result: dropped }
       return { id: signed.id, result: this.campaigns.atomic(campaign.id, () => this.takeSigned(campaign.id, message.key, signed, sender, now)) }
     } catch (error) {
@@ -1283,7 +1298,7 @@ export class PlayerAccessService {
     return { lines, ...(worstOf(lines) ? { worst: worstOf(lines)! } : {}), ...(checks ? { checkedAt: checks.at } : {}) }
   }
 
-  // The outside checks: each reads only, and posts nothing anyone sees. A part that cannot be reached is left as it
+  // The outside checks: each reads only (the inbox's writes one small note of its own), and posts nothing anyone sees. A part that cannot be reached is left as it
   // was rather than turned red, since an unreachable service says nothing about the setup.
   async checkConnections(now = new Date()): Promise<ConnectionsView | undefined> {
     if (!this.store) return undefined
@@ -1391,6 +1406,7 @@ export class PlayerAccessService {
         }
       }
       if (!this.autoOn() || !setup.repo || !this.options.tokenStore.has()) return false
+      if (this.unreadableShown()) return false
       const print = this.fingerprint()
       if (print === this.get(PRINT)) {
         this.lastSeen = undefined

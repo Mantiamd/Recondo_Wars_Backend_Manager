@@ -208,6 +208,7 @@ export function installBrowserPreview(): void {
     ...briefing,
     ...tocMap,
     appVersion: async () => 'browser preview',
+    unreadableCampaigns: async () => [],
     listCampaigns: async () => [...campaigns].sort((a, b) => b.lastOpenedAt.localeCompare(a.lastOpenedAt)),
     createCampaign: async (input) => {
       const checked = cleanNewCampaign(input)

@@ -1,6 +1,6 @@
 import { existsSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { app, BrowserWindow, safeStorage } from 'electron'
+import { app, BrowserWindow, dialog, safeStorage } from 'electron'
 import { registerAiIpc, registerAiJobsIpc } from './ai/ipc'
 import { KeyStore } from './ai/keyStore'
 import { AiSettingsStore } from './ai/settingsStore'
@@ -18,6 +18,7 @@ import { CampaignStore } from './storage/campaignStore'
 import { MapStore } from './storage/mapStore'
 import { RosterStore } from './storage/rosterStore'
 import { registerRosterIpc, RosterService } from './roster'
+import { startFailed } from './startFailure'
 import { AGENT_FLAG, SCHEDULED_FLAG, TaskScheduler } from './schedule'
 
 function createWindow(): void {
@@ -75,9 +76,7 @@ else {
   app
     .whenReady()
     .then(start)
-    .catch(() => {
-      if (headless) app.exit(1)
-    })
+    .catch((error: unknown) => startFailed(error, headless, app.getPath('userData'), { show: (title, text) => dialog.showErrorBox(title, text), exit: (code) => app.exit(code) }))
 }
 
 async function start(): Promise<void> {

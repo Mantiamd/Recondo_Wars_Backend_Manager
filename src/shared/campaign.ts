@@ -6,6 +6,13 @@ import { isProfileId, type ProfileId } from './profiles'
 
 // What the app knows about a saved campaign before opening it. The campaign's full state will live in its own
 // database; this is the part the selection screen lists.
+// A save file in the campaigns folder that the app cannot show, and why (CampaignStore.unreadable).
+export interface UnreadableSave {
+  id: string
+  file: string
+  reason: string
+}
+
 export interface CampaignSummary {
   // Generated, e.g. RW_RECONDO_7Q2. Typed into the mission's RW Core module CampaignId, so it must stay stable.
   id: string
