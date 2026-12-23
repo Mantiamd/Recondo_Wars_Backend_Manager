@@ -7,6 +7,7 @@ import { getProfile } from '../../shared/profiles'
 import { logoFor, MAIN_LOGO } from '../logos'
 import type { Mode } from '../navigation'
 import { RestoreSnapshot } from './RestoreSnapshot'
+import { SelectableBody } from '../SelectableBody'
 
 // Wireframe W1: the first screen. Pick a saved campaign or start the Campaign Creation Wizard.
 
@@ -191,7 +192,7 @@ export function CampaignSelection({
                   <th>Last opened</th>
                 </tr>
               </thead>
-              <tbody>{rows(saved, 'cycle')}</tbody>
+              <SelectableBody>{rows(saved, 'cycle')}</SelectableBody>
             </table>
           )}
 
@@ -208,7 +209,7 @@ export function CampaignSelection({
                     <th>Last opened</th>
                   </tr>
                 </thead>
-                <tbody>{rows(singles, 'map')}</tbody>
+                <SelectableBody>{rows(singles, 'map')}</SelectableBody>
               </table>
             </>
           )}

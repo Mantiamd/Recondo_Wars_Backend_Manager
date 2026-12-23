@@ -4,6 +4,7 @@ import { MAX_MAP_NOTES, type MapImportResult, type MapSummary } from '../../shar
 import { mapLabel } from '../../shared/maps'
 import { MapView } from './MapView'
 import { Busy } from '../Hourglass'
+import { SelectableBody } from '../SelectableBody'
 
 // Map Library: what the app knows about each terrain, imported from RW_2's Map Index export. Map data belongs to
 // the app, so every campaign on the same terrain shares it.
@@ -131,7 +132,7 @@ export function MapLibrary({ campaign }: { campaign?: CampaignSummary }) {
                 <th>Updated</th>
               </tr>
             </thead>
-            <tbody>
+            <SelectableBody>
               {maps.map((m) => (
                 <tr key={m.worldName} className={map?.worldName === m.worldName ? 'selected' : undefined} onClick={() => setSelected(m.worldName)}>
                   <td>
@@ -146,7 +147,7 @@ export function MapLibrary({ campaign }: { campaign?: CampaignSummary }) {
                   <td>{new Date(m.updatedAt).toLocaleDateString()}</td>
                 </tr>
               ))}
-            </tbody>
+            </SelectableBody>
           </table>
         )}
       </section>

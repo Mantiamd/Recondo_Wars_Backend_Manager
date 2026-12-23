@@ -26,6 +26,7 @@ import { TocMap } from './TocMap'
 import { ShowOnSite } from './OpenBoards'
 import { fieldedAt, ruleContext } from '../../shared/rules'
 import { mayLeave, useUnsaved } from '../unsaved'
+import { ErrorBoundary } from '../ErrorScreen'
 
 // A single mission's own window (shared/single.ts). It has no Player and Dev modes: the order is what you see, and
 // where the enemy is stays out of sight until you ask for it, so the person who generated the mission can play it.
@@ -377,6 +378,7 @@ export function SingleMissionShell({
   campaign,
   profile,
   version,
+  attempt,
   themePicker,
   onCampaign,
   onLeave
@@ -384,6 +386,8 @@ export function SingleMissionShell({
   campaign: CampaignSummary
   profile: CampaignProfile
   version: string
+  // Changes when the open tab is to be drawn afresh, after something it asked for failed.
+  attempt: number
   themePicker: ReactNode
   onCampaign: (campaign: CampaignSummary) => void
   onLeave: () => void
@@ -441,15 +445,17 @@ export function SingleMissionShell({
       </nav>
 
       <main className="workspace">
-        {tab === 'mission' ? (
-          <MissionTab campaign={campaign} profile={profile} onCampaign={onCampaign} onTab={go} />
-        ) : tab === 'map' ? (
-          <TocMap campaign={campaign} profile={profile} mode="player" onGo={() => go('mission')} />
-        ) : tab === 'placements' ? (
-          <Operations campaign={campaign} profile={profile} onCampaign={onCampaign} />
-        ) : (
-          <EnemyAssets campaign={campaign} />
-        )}
+        <ErrorBoundary key={`${tab}:${attempt}`} what="This screen" safe="Your mission is saved on this computer. Only what was typed on this screen and not saved may be lost.">
+          {tab === 'mission' ? (
+            <MissionTab campaign={campaign} profile={profile} onCampaign={onCampaign} onTab={go} />
+          ) : tab === 'map' ? (
+            <TocMap campaign={campaign} profile={profile} mode="player" onGo={() => go('mission')} />
+          ) : tab === 'placements' ? (
+            <Operations campaign={campaign} profile={profile} onCampaign={onCampaign} />
+          ) : (
+            <EnemyAssets campaign={campaign} />
+          )}
+        </ErrorBoundary>
       </main>
 
       <footer className="statusbar">

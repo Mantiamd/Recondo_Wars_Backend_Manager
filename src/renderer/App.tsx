@@ -33,6 +33,7 @@ import { CampaignRecordScreen, UnitJournal } from './screens/Journal'
 import { PersonnelScreen } from './screens/Personnel'
 import { clearNotes, SWITCH_WAIT, useRuns } from './runs'
 import { mayLeave } from './unsaved'
+import { ErrorBoundary, FailureNotice } from './ErrorScreen'
 import { loadTheme, saveTheme, THEMES, type Theme } from './theme'
 
 function ThemePicker({ theme, onChange }: { theme: Theme; onChange: (theme: Theme) => void }) {
@@ -50,7 +51,20 @@ function ThemePicker({ theme, onChange }: { theme: Theme; onChange: (theme: Them
   )
 }
 
+const SCREEN_SAFE = 'Your campaign is saved on this computer. Only what was typed on this screen and not saved may be lost.'
+
 export function App() {
+  // Counted up to throw the open screen away and draw it afresh, when something it asked for failed.
+  const [attempt, setAttempt] = useState(0)
+  return (
+    <>
+      <Workbench attempt={attempt} />
+      <FailureNotice onAgain={() => mayLeave() && setAttempt((n) => n + 1)} />
+    </>
+  )
+}
+
+function Workbench({ attempt }: { attempt: number }) {
   const [theme, setTheme] = useState<Theme>(loadTheme)
   const [campaign, setCampaign] = useState<CampaignSummary>()
   // What a screen tells of the open campaign. A chain that ends after another campaign was opened changes nothing here.
@@ -128,35 +142,37 @@ export function App() {
         <div className="start-theme">
           <ThemePicker theme={theme} onChange={setTheme} />
         </div>
-        {creating === 'roster' ? (
-          <RosterScreen onBack={() => setCreating(undefined)} />
-        ) : creating === 'settings' ? (
-          <MenuPage title="Settings" intro="The AI connection, for every campaign and single mission on this computer." onBack={() => setCreating(undefined)}>
-            <AiSettings />
-          </MenuPage>
-        ) : creating === 'maps' ? (
-          <MenuPage title="Map Library" intro="Terrain data for every campaign on this computer, one file per map, and the places you name on each." onBack={() => setCreating(undefined)}>
-            <MapLibrary />
-          </MenuPage>
-        ) : creating === 'registry' ? (
-          <MenuPage title="Module Registry" intro="Everything RW_2 can be told to do, read from the mod." onBack={() => setCreating(undefined)}>
-            <Registry />
-          </MenuPage>
-        ) : creating === 'site' ? (
-          <MenuPage title="Player Access" intro="The players' web site, inbox and Discord channel, set up once for every campaign and single mission on this computer." onBack={() => setCreating(undefined)}>
-            <PlayerAccess />
-          </MenuPage>
-        ) : creating ? (
-          <CampaignWizard key={creating} single={creating === 'single'} onCreated={openCampaign} onCancel={() => setCreating(undefined)} />
-        ) : (
-          <CampaignSelection
-            onOpen={openCampaign}
-            onNew={() => setCreating('campaign')}
-            onNewSingle={() => setCreating('single')}
-            onRoster={() => setCreating('roster')}
-            onPage={(page) => setCreating(page)}
-          />
-        )}
+        <ErrorBoundary key={`${creating ?? ''}:${attempt}`} what="This screen" safe={SCREEN_SAFE} {...(creating ? { other: { label: 'Back to the Main Menu', onPress: () => setCreating(undefined) } } : {})}>
+          {creating === 'roster' ? (
+            <RosterScreen onBack={() => setCreating(undefined)} />
+          ) : creating === 'settings' ? (
+            <MenuPage title="Settings" intro="The AI connection, for every campaign and single mission on this computer." onBack={() => setCreating(undefined)}>
+              <AiSettings />
+            </MenuPage>
+          ) : creating === 'maps' ? (
+            <MenuPage title="Map Library" intro="Terrain data for every campaign on this computer, one file per map, and the places you name on each." onBack={() => setCreating(undefined)}>
+              <MapLibrary />
+            </MenuPage>
+          ) : creating === 'registry' ? (
+            <MenuPage title="Module Registry" intro="Everything RW_2 can be told to do, read from the mod." onBack={() => setCreating(undefined)}>
+              <Registry />
+            </MenuPage>
+          ) : creating === 'site' ? (
+            <MenuPage title="Player Access" intro="The players' web site, inbox and Discord channel, set up once for every campaign and single mission on this computer." onBack={() => setCreating(undefined)}>
+              <PlayerAccess />
+            </MenuPage>
+          ) : creating ? (
+            <CampaignWizard key={creating} single={creating === 'single'} onCreated={openCampaign} onCancel={() => setCreating(undefined)} />
+          ) : (
+            <CampaignSelection
+              onOpen={openCampaign}
+              onNew={() => setCreating('campaign')}
+              onNewSingle={() => setCreating('single')}
+              onRoster={() => setCreating('roster')}
+              onPage={(page) => setCreating(page)}
+            />
+          )}
+        </ErrorBoundary>
       </div>
     )
   }
@@ -166,6 +182,7 @@ export function App() {
   if (campaign.kind === 'single') {
     return (
       <SingleMissionShell
+        attempt={attempt}
         campaign={campaign}
         profile={profile}
         version={version}
@@ -300,76 +317,91 @@ export function App() {
         ))}
       </nav>
 
-      <main className="workspace" key={guide?.workingTeam ?? 0}>
+      <main className="workspace" key={`${guide?.workingTeam ?? 0}:${attempt}`}>
         <NextStepBar guide={guide} profile={profile} screenId={screen.id} onGo={go} />
-        {locked ? (
-          <div className="panel">
-            <h1>{screen.label}</h1>
-            <div className="stamp">CLASSIFIED</div>
-            <p>Locked in Player mode: this is the Game Master&apos;s screen and shows what your side would not know. Switch to Dev mode to open it.</p>
-          </div>
-        ) : screen.id === 'exchange' ? (
-          <MissionExchange campaign={campaign} />
-        ) : screen.briefer === 'reports' ? (
-          <BriefingReports campaign={campaign} profile={profile} mode={mode} onShowOnMap={showOnMap} />
-        ) : screen.briefer === 'missions' ? (
-          <BriefingMissions campaign={campaign} profile={profile} mode={mode} title={screen.label} onShowOnMap={showOnMap} />
-        ) : screen.id === 'tocmap' ? (
-          <TocMap campaign={campaign} profile={profile} mode={mode} focus={mapFocus} onGo={go} />
-        ) : screen.id === 'personnel' ? (
-          <PersonnelScreen campaign={campaign} />
-        ) : screen.id === 'journal' ? (
-          <UnitJournal campaign={campaign} profile={profile} mode={mode} />
-        ) : screen.id === 'record' ? (
-          <CampaignRecordScreen campaign={campaign} />
-        ) : screen.id === 'dashboard' ? (
-          <Dashboard campaign={campaign} profile={profile} guide={guide} mode={mode} onGo={go} />
-        ) : screen.id === 'setup' ? (
-          <CampaignSetup campaign={campaign} profile={profile} mode={mode} />
-        ) : screen.id === 'after' ? (
-          <AfterAction campaign={campaign} profile={profile} onCampaign={updateCampaign} onGo={go} />
-        ) : screen.id === 'approvals' ? (
-          <Approvals campaign={campaign} />
-        ) : screen.id === 'ailog' ? (
-          <AiHistory campaign={campaign} />
-        ) : screen.id === 'operations' ? (
-          <Operations campaign={campaign} profile={profile} onCampaign={updateCampaign} />
-        ) : screen.id === 'blufor' ? (
-          <MissionRoom campaign={campaign} profile={profile} onCampaign={updateCampaign} onGo={go} />
-        ) : screen.id === 'theaters' ? (
-          <TheatersScreen campaign={campaign} />
-        ) : screen.id === 'opfor' ? (
-          <AggressorScreen campaign={campaign} />
-        ) : screen.id === 'forces' ? (
-          <TaskOrganizationScreen campaign={campaign} mode={mode} profile={profile} />
-        ) : screen.id === 'intel' ? (
-          <KnowledgeScreen campaign={campaign} profile={profile} mode={mode} />
-        ) : screen.id === 'timeline' ? (
-          <DutyLog campaign={campaign} mode={mode} />
-        ) : screen.id === 'assets' ? (
-          <EnemyAssets campaign={campaign} />
-        ) : screen.id === 'compositions' ? (
-          <Compositions campaign={campaign} />
-        ) : screen.id === 'rules' ? (
-          <Rules campaign={campaign} />
-        ) : screen.id === 'plan' ? (
-          <CampaignPlanScreen campaign={campaign} />
-        ) : (
-          <PlayerAccess campaign={campaign} />
-        )}
+        <ErrorBoundary key={screen.id} what="This screen" safe={SCREEN_SAFE}>
+          {locked ? (
+            <div className="panel">
+              <h1>{screen.label}</h1>
+              <div className="stamp">CLASSIFIED</div>
+              <p>Locked in Player mode: this is the Game Master&apos;s screen and shows what your side would not know. Switch to Dev mode to open it.</p>
+            </div>
+          ) : screen.id === 'exchange' ? (
+            <MissionExchange campaign={campaign} />
+          ) : screen.briefer === 'reports' ? (
+            <BriefingReports campaign={campaign} profile={profile} mode={mode} onShowOnMap={showOnMap} />
+          ) : screen.briefer === 'missions' ? (
+            <BriefingMissions campaign={campaign} profile={profile} mode={mode} title={screen.label} onShowOnMap={showOnMap} />
+          ) : screen.id === 'tocmap' ? (
+            <TocMap campaign={campaign} profile={profile} mode={mode} focus={mapFocus} onGo={go} />
+          ) : screen.id === 'personnel' ? (
+            <PersonnelScreen campaign={campaign} />
+          ) : screen.id === 'journal' ? (
+            <UnitJournal campaign={campaign} profile={profile} mode={mode} />
+          ) : screen.id === 'record' ? (
+            <CampaignRecordScreen campaign={campaign} />
+          ) : screen.id === 'dashboard' ? (
+            <Dashboard campaign={campaign} profile={profile} guide={guide} mode={mode} onGo={go} />
+          ) : screen.id === 'setup' ? (
+            <CampaignSetup campaign={campaign} profile={profile} mode={mode} />
+          ) : screen.id === 'after' ? (
+            <AfterAction campaign={campaign} profile={profile} onCampaign={updateCampaign} onGo={go} />
+          ) : screen.id === 'approvals' ? (
+            <Approvals campaign={campaign} />
+          ) : screen.id === 'ailog' ? (
+            <AiHistory campaign={campaign} />
+          ) : screen.id === 'operations' ? (
+            <Operations campaign={campaign} profile={profile} onCampaign={updateCampaign} />
+          ) : screen.id === 'blufor' ? (
+            <MissionRoom campaign={campaign} profile={profile} onCampaign={updateCampaign} onGo={go} />
+          ) : screen.id === 'theaters' ? (
+            <TheatersScreen campaign={campaign} />
+          ) : screen.id === 'opfor' ? (
+            <AggressorScreen campaign={campaign} />
+          ) : screen.id === 'forces' ? (
+            <TaskOrganizationScreen campaign={campaign} mode={mode} profile={profile} />
+          ) : screen.id === 'intel' ? (
+            <KnowledgeScreen campaign={campaign} profile={profile} mode={mode} />
+          ) : screen.id === 'timeline' ? (
+            <DutyLog campaign={campaign} mode={mode} />
+          ) : screen.id === 'assets' ? (
+            <EnemyAssets campaign={campaign} />
+          ) : screen.id === 'compositions' ? (
+            <Compositions campaign={campaign} />
+          ) : screen.id === 'rules' ? (
+            <Rules campaign={campaign} />
+          ) : screen.id === 'plan' ? (
+            <CampaignPlanScreen campaign={campaign} />
+          ) : (
+            <PlayerAccess campaign={campaign} />
+          )}
+        </ErrorBoundary>
       </main>
 
       {unlock && (
         <div className="unlock-backdrop" onClick={() => setUnlock(undefined)}>
           <form
             className="panel unlock"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="unlock-title"
+            onKeyDown={(e) => {
+              if (e.key === 'Escape') return setUnlock(undefined)
+              if (e.key !== 'Tab') return
+              // Tab goes round inside the box: what is behind it cannot be used until it is closed.
+              const stops = [...e.currentTarget.querySelectorAll<HTMLElement>('input, button:not(:disabled)')]
+              const end = e.shiftKey ? stops[0] : stops[stops.length - 1]
+              if (document.activeElement !== end) return
+              e.preventDefault()
+              ;(e.shiftKey ? stops[stops.length - 1] : stops[0])!.focus()
+            }}
             onClick={(e) => e.stopPropagation()}
             onSubmit={(e) => {
               e.preventDefault()
               void submitUnlock()
             }}
           >
-            <h1>Dev mode</h1>
+            <h1 id="unlock-title">Dev mode</h1>
             <p>Dev mode shows the Game Master’s and the Aggressor’s information. This campaign needs the Dev mode password to open it.</p>
             <label className="field">
               Dev mode password
@@ -379,7 +411,6 @@ export function App() {
                 autoComplete="off"
                 value={unlock.password}
                 onChange={(e) => setUnlock({ ...unlock, password: e.target.value })}
-                onKeyDown={(e) => e.key === 'Escape' && setUnlock(undefined)}
               />
             </label>
             {unlock.message && <p className="issues error">✗ {unlock.message}</p>}

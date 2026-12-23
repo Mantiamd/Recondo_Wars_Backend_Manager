@@ -7,6 +7,7 @@ import { campaignChanged } from './Guide'
 import { find, nameOf, playersMayName, WORLD, type FieldDef, type FieldValue, type WorldRecord, type WorldTable } from '../shared/world'
 import { TeamPatch } from './TeamPatch'
 import { mayLeave, useUnsaved } from './unsaved'
+import { SelectableBody } from './SelectableBody'
 
 // One list-and-form editor for any kind of world record. The fields, their choices and their help text all come
 // from the record descriptions in shared/world.ts, and every save goes through the change service, so each edit
@@ -270,7 +271,7 @@ export function WorldRecords({
               ))}
             </tr>
           </thead>
-          <tbody>
+          <SelectableBody>
             {records.map((r) => (
               <tr key={r.id} className={selected === r.id ? 'selected' : undefined} onClick={() => open(r)}>
                 {columns.map((f) => (
@@ -281,7 +282,7 @@ export function WorldRecords({
                 ))}
               </tr>
             ))}
-          </tbody>
+          </SelectableBody>
         </table>
       )}
 

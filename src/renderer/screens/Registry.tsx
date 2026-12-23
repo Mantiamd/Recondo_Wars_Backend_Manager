@@ -1,5 +1,6 @@
 import { useMemo, useState } from 'react'
 import { REGISTRY, type RegistrySetting, type RegistrySystem } from '../../shared/rw2/registry'
+import { SelectableBody } from '../SelectableBody'
 
 // Module Registry: everything RW_2 can be told to do in an import file, read from the mod's own source. This is
 // reference only; nothing here is edited.
@@ -56,7 +57,7 @@ export function Registry() {
               <th>Settings</th>
             </tr>
           </thead>
-          <tbody>
+          <SelectableBody>
             {systems.map((s) => (
               <tr key={`${s.kind}:${s.id}`} className={selected === `${s.kind}:${s.id}` ? 'selected' : undefined} onClick={() => setSelected(`${s.kind}:${s.id}`)}>
                 <td>
@@ -70,7 +71,7 @@ export function Registry() {
                 <td>{s.settings.length}</td>
               </tr>
             ))}
-          </tbody>
+          </SelectableBody>
         </table>
         {systems.length === 0 && <p className="muted">Nothing matches.</p>}
       </section>

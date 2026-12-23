@@ -1,6 +1,7 @@
 import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
 import { App } from './App'
+import { ErrorBoundary } from './ErrorScreen'
 import './styles.css'
 
 async function start(): Promise<void> {
@@ -8,7 +9,9 @@ async function start(): Promise<void> {
   if (import.meta.env.DEV && !window.rwbm) (await import('./browserPreview')).installBrowserPreview()
   createRoot(document.getElementById('root')!).render(
     <StrictMode>
-      <App />
+      <ErrorBoundary what="The app’s window" safe="Your campaigns are saved on this computer." onAgain={() => window.location.reload()}>
+        <App />
+      </ErrorBoundary>
     </StrictMode>
   )
 }

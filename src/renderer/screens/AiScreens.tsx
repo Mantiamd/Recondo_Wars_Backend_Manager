@@ -9,6 +9,7 @@ import { getProfile } from '../../shared/profiles'
 import type { WorldState } from '../../shared/world'
 import { campaignChanged } from '../Guide'
 import { Busy } from '../Hourglass'
+import { SelectableBody } from '../SelectableBody'
 
 // Approvals and the AI Decision History. The AI never changes the campaign on its own: what it proposes waits
 // here until the user approves or rejects it, and every call to the model is kept in full with what it cost.
@@ -239,7 +240,7 @@ export function AiHistory({ campaign }: { campaign: CampaignSummary }) {
                 <th>Cost</th>
               </tr>
             </thead>
-            <tbody>
+            <SelectableBody>
               {view.runs.map((r) => (
                 <tr key={r.id} className={selected === r.id ? 'selected' : undefined} onClick={() => setSelected(r.id)}>
                   <td>{new Date(r.at).toLocaleString()}</td>
@@ -250,7 +251,7 @@ export function AiHistory({ campaign }: { campaign: CampaignSummary }) {
                   <td>{formatCost(r.cost)}</td>
                 </tr>
               ))}
-            </tbody>
+            </SelectableBody>
           </table>
         )}
       </section>

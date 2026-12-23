@@ -4,6 +4,7 @@ import type { CampaignSummary } from '../../shared/campaign'
 import { clearRadiusFor, COMPOSITIONS, GENERIC_COMPOSITION, usableBy, type Composition } from '../../shared/compositions'
 import { getProfile } from '../../shared/profiles'
 import { systemFor } from '../../shared/rw2/registry'
+import { SelectableBody } from '../SelectableBody'
 
 // Composition Library: every site the game master may put on the map, as the app holds it. Reference only: the
 // files and their cards are kept in src/shared/compositions and are changed there. It shows the enemy's sites, so it
@@ -274,7 +275,7 @@ export function Compositions({ campaign }: { campaign: CampaignSummary }) {
               <th>Radius</th>
             </tr>
           </thead>
-          <tbody>
+          <SelectableBody>
             {shown.map((c) => (
               <tr key={c.id} className={selected === c.id ? 'selected' : undefined} onClick={() => setSelected(c.id)}>
                 <td>
@@ -291,7 +292,7 @@ export function Compositions({ campaign }: { campaign: CampaignSummary }) {
                 <td>{c.radius} m</td>
               </tr>
             ))}
-          </tbody>
+          </SelectableBody>
         </table>
         {shown.length === 0 && <p className="muted">Nothing matches.</p>}
         <p className="muted">

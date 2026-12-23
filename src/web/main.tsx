@@ -7,6 +7,7 @@ import { BoardView } from '../renderer/BoardView'
 import { DebriefSend, draftKey } from './DebriefSend'
 import { SpotReportForm } from './SpotReportForm'
 import { sendToInbox } from './send'
+import { ErrorBoundary } from '../renderer/ErrorScreen'
 import '../renderer/styles.css'
 
 // The players' page (docs/OPEN_BOARDS_PROPOSAL.md section 5), published to GitHub Pages beside the boards. It opens on
@@ -362,6 +363,8 @@ function Page() {
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
-    <Page />
+    <ErrorBoundary what="This page" safe="Everything already sent is safe. What was written and not sent may have to be written again." onAgain={() => window.location.reload()}>
+      <Page />
+    </ErrorBoundary>
   </StrictMode>
 )

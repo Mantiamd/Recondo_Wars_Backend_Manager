@@ -33,6 +33,7 @@ import { despawnWords } from '../../shared/rw2/spawnLines'
 import { BriefPanel, FollowOnPanel } from './Brief'
 import { Busy } from '../Hourglass'
 import { useUnsaved } from '../unsaved'
+import { SelectableBody } from '../SelectableBody'
 
 // Operations: one cycle of the campaign, start to finish. Build the mission and write rw_import.txt, play it in
 // Arma, paste the #rwexport text back, debrief, and close the cycle. Nothing here calls the AI: this is the loop
@@ -768,7 +769,7 @@ export function Operations({ campaign, profile, onCampaign }: { campaign: Campai
                     <th>Stands for</th>
                   </tr>
                 </thead>
-                <tbody>
+                <SelectableBody>
                   {view.results.flatMap((r) => [
                     <tr key={r.id} onClick={() => setOpenRow(openRow === r.id ? undefined : r.id)}>
                       <td>
@@ -783,7 +784,7 @@ export function Operations({ campaign, profile, onCampaign }: { campaign: Campai
                       <td>{r.entityName ?? ''}</td>
                     </tr>,
                     openRow === r.id && (
-                      <tr key={`${r.id}-fields`}>
+                      <tr key={`${r.id}-fields`} className="detail">
                         <td colSpan={7}>
                           {r.fields.map(([key, value]) => (
                             <div key={key} className="mono">
@@ -794,7 +795,7 @@ export function Operations({ campaign, profile, onCampaign }: { campaign: Campai
                       </tr>
                     )
                   ])}
-                </tbody>
+                </SelectableBody>
               </table>
             </>
           )}
