@@ -60,6 +60,7 @@ export async function aiHarness() {
       world,
       missions,
       service,
+      provider,
       calls,
       team: (name: string) => create('team', { name, status: 'active' }),
       person: (name: string, team: number) => create('person', { name, team, status: 'active' }),

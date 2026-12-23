@@ -9,7 +9,8 @@ export interface AiProvider {
   // Checks the key and that the chosen model is available to the account. Must not run anything billable.
   testConnection(apiKey: string, model: string): Promise<AiTestResult>
   // Runs one job and returns the model's answer as text in the shape the request's schema describes. This is
-  // billed. Throws when the call itself fails; a refusal or a cut-off answer is returned, not thrown.
+  // billed. Throws when the call fails before anything was used; a refusal, a cut-off answer or a call that broke off
+  // partway is returned with what it used, not thrown.
   run(call: AiCall): Promise<AiReply>
 }
 
@@ -55,7 +56,27 @@ export function describeAnthropicError(error: unknown, model: string): string {
     if (error.status === 402) return 'The key works, but the account has no credit. Add credit at platform.claude.com.'
     return `Anthropic returned an error (${error.status ?? 'no status'}): ${error.message}`
   }
-  return `The test failed: ${(error as Error)?.message ?? String(error)}`
+  return `The call to Anthropic failed: ${(error as Error)?.message ?? String(error)}`
+}
+
+const noUsage = (): AiUsage => ({ inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0 })
+
+// Adds what one message used to a call's running total.
+function addUsage(total: AiUsage, used: { input_tokens: number; output_tokens: number; cache_read_input_tokens?: number | null; cache_creation_input_tokens?: number | null }): void {
+  total.inputTokens += used.input_tokens
+  total.outputTokens += used.output_tokens
+  total.cacheReadTokens += used.cache_read_input_tokens ?? 0
+  total.cacheWriteTokens += used.cache_creation_input_tokens ?? 0
+}
+
+// A call that broke off after Anthropic had begun answering is billed for what it had used, so it comes back as a
+// failed reply with that usage rather than as an error, and counts against the spending limit. `cut` is the message
+// that was coming in: it holds what was read; of what was written only what Anthropic had counted by then, so the
+// real bill can be a little higher. Nothing used, nothing to count: the error is thrown on.
+function brokenOff(error: unknown, model: string, usage: AiUsage, cut: { usage: Parameters<typeof addUsage>[1] } | undefined, toolCalls: AiToolCall[]): AiReply {
+  if (cut) addUsage(usage, cut.usage)
+  if (Object.values(usage).every((n) => n === 0)) throw error
+  return { text: '', model, usage, refused: false, toolCalls, problem: describeAnthropicError(error, model) }
 }
 
 // A job whose model looks things up as it works. Each round the model either answers or asks for tool results;
@@ -64,29 +85,30 @@ async function runWithTools({ apiKey, model, effort, request, runTool }: AiCall)
   const client = new Anthropic({ apiKey, maxRetries: 2 })
   const tools: Anthropic.Tool[] = request.tools!.map((t) => ({ name: t.name, description: t.description, input_schema: t.schema as Anthropic.Tool.InputSchema, strict: t.strict !== false }))
   const messages: Anthropic.MessageParam[] = [{ role: 'user', content: request.user }]
-  const usage: AiUsage = { inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0 }
+  const usage = noUsage()
   const toolCalls: AiToolCall[] = []
   let answeredBy = model
 
   for (let round = 0; ; round++) {
-    const message = await client.messages
-      .stream({
-        model,
-        max_tokens: 32_000,
-        // Each round resends everything before it. Caching the conversation so far means the rounds that follow
-        // read it back at a tenth of the price instead of paying for it again.
-        cache_control: { type: 'ephemeral' },
-        system: request.system,
-        tools,
-        messages,
-        output_config: { effort, format: { type: 'json_schema', schema: request.schema } }
-      })
-      .finalMessage()
+    const stream = client.messages.stream({
+      model,
+      max_tokens: 32_000,
+      // Each round resends everything before it. Caching the conversation so far means the rounds that follow
+      // read it back at a tenth of the price instead of paying for it again.
+      cache_control: { type: 'ephemeral' },
+      system: request.system,
+      tools,
+      messages,
+      output_config: { effort, format: { type: 'json_schema', schema: request.schema } }
+    })
+    let message: Anthropic.Message
+    try {
+      message = await stream.finalMessage()
+    } catch (error) {
+      return brokenOff(error, answeredBy, usage, stream.currentMessage, toolCalls)
+    }
     answeredBy = message.model
-    usage.inputTokens += message.usage.input_tokens
-    usage.outputTokens += message.usage.output_tokens
-    usage.cacheReadTokens += message.usage.cache_read_input_tokens ?? 0
-    usage.cacheWriteTokens += message.usage.cache_creation_input_tokens ?? 0
+    addUsage(usage, message.usage)
 
     const text = message.content.flatMap((block) => (block.type === 'text' ? [block.text] : [])).join('')
     const done = (problem?: string, refused = false): AiReply => ({ text, model: answeredBy, usage, refused, toolCalls, ...(problem ? { problem } : {}) })
@@ -135,25 +157,24 @@ export const anthropicProvider: AiProvider = {
     const fallback = model === 'claude-haiku-5-5' ? {} : { betas: ['server-side-fallback-2026-07-01' as const], fallbacks: 'default' as const }
     // Streamed so a long answer cannot hit an HTTP timeout. Thinking is left to the model (adaptive); effort
     // is the control.
-    const message = await client.beta.messages
-      .stream({
-        model,
-        max_tokens: 32_000,
-        // No prompt caching: a job runs once per cycle, long after any cache has expired, so a cache write would
-        // only add cost.
-        system: request.system,
-        messages: [{ role: 'user', content: request.user }],
-        output_config: { effort, format: { type: 'json_schema', schema: request.schema } },
-        ...fallback
-      })
-      .finalMessage()
-
-    const usage: AiUsage = {
-      inputTokens: message.usage.input_tokens,
-      outputTokens: message.usage.output_tokens,
-      cacheReadTokens: message.usage.cache_read_input_tokens ?? 0,
-      cacheWriteTokens: message.usage.cache_creation_input_tokens ?? 0
+    const stream = client.beta.messages.stream({
+      model,
+      max_tokens: 32_000,
+      // No prompt caching: a job runs once per cycle, long after any cache has expired, so a cache write would
+      // only add cost.
+      system: request.system,
+      messages: [{ role: 'user', content: request.user }],
+      output_config: { effort, format: { type: 'json_schema', schema: request.schema } },
+      ...fallback
+    })
+    const usage = noUsage()
+    let message: Awaited<ReturnType<typeof stream.finalMessage>>
+    try {
+      message = await stream.finalMessage()
+    } catch (error) {
+      return brokenOff(error, model, usage, stream.currentMessage, [])
     }
+    addUsage(usage, message.usage)
     // A server-side fallback marks each switch with a `fallback` block. Only what follows the last one is the answer
     // that finished; text before it is the declined model's partial (a stream keeps it). Joining both gives broken
     // JSON. A switch partway through an answer is refused outright: the fallback model starts the structured answer
