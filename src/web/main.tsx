@@ -103,6 +103,8 @@ function SignIn({ index, writer, onWriter }: { index: SiteIndex; writer: Writer 
     try {
       const keys = await deriveKeys(normal, index.salt, index.iterations)
       const response = await fetch(`${index.inbox}/known?lookup=${encodeURIComponent(keys.lookup)}`, { cache: 'no-store' })
+      // Not an answer about the code: the inbox itself is in trouble.
+      if (!response.ok) throw new Error(`the inbox answered ${response.status}`)
       const known = (await response.json()) as { ok: boolean; name?: string; team?: string; as?: Record<string, string> }
       if (!known.ok || !known.name) {
         if (!quiet) setMessage('That code is not known. Check it, or ask the Game Master for a new one.')

@@ -10,6 +10,7 @@ export async function sendToInbox(board: TeamBoard, keys: SignInKeys, kind: Subm
   const response = await fetch(`${board.inbox}/submit`, { method: 'POST', headers: { 'Content-Type': 'text/plain' }, body: JSON.stringify(submission) })
   if (response.status === 413) throw new Error('it is too big to send at once')
   if (response.status === 403) throw new Error('your code is not known: sign out and in again, or ask the Game Master for a new one')
+  if (response.status === 503) throw new Error('the inbox cannot take anything just now. Keep what you wrote and try again later')
   if (!response.ok) throw new Error(`the inbox answered ${response.status}`)
   return submission
 }

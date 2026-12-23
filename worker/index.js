@@ -17,6 +17,7 @@
 //                 by anyone, as the boards are: the sender's name, the board's team and the mark, nothing more.
 //   POST /live/settle  the app, after a Publish: the marks it has taken in went out in that version of the site (or
 //                 were refused), so a page holding that version or newer no longer needs them live.
+//   GET  /        whether it answers; for the app, which shows the inbox key, whether it can still keep a message too.
 //   POST /interactions  Discord's slash commands (/board, /status, /spotrep, /me), answered from what the Worker holds;
 //                 each request is checked against the application's public key, as Discord requires.
 // A receipt names the kind, the sender and the campaign, never what the report says. The Worker cannot check a
@@ -33,6 +34,7 @@ const LIMIT = 16000
 const KEEP_SECONDS = 60 * 60 * 24 * 30
 const BATCH = 100
 const CONFIG = 'config:receipts'
+const HEALTH = 'health'
 const WEBHOOK = /^https:\/\/discord\.com\/api\/webhooks\/\d+\/[A-Za-z0-9_-]+$/
 const KINDS = { spot: 'Spot report', debrief: 'Debrief' }
 // At most one receipt per code every RECEIPT_GAP ms, in this copy of the Worker: a guard against a flood.
@@ -55,13 +57,21 @@ const SYMBOL_FRAMES = { friendly: 'blue', enemy: 'red', neutral: 'green', unknow
 const SYMBOL_UNITS = ['none', 'infantry', 'armor', 'recon', 'airAssault', 'hq', 'commandPost', 'artillery', 'mortar', 'airDefense', 'antiTank', 'sensor', 'sbf', 'mark', 'query']
 const SYMBOL_COLOURS = ['blue', 'red', 'green', 'yellow', 'purple', 'white']
 
-const readConfig = async (env) => {
+// What KV holds under a name, or `none` when there is nothing there or it cannot be understood. KV itself failing (the
+// free plan's day used up, Cloudflare in trouble) is thrown, never taken for nothing: a player would be told their code
+// is unknown, and the live marks would be written over with an empty list.
+const readJson = async (env, name, none, ok) => {
+  const text = await env.INBOX.get(name)
   try {
-    return JSON.parse((await env.INBOX.get(CONFIG)) || '{}') || {}
+    const value = JSON.parse(text || 'null')
+    return ok(value) ? value : none
   } catch {
-    return {}
+    return none
   }
 }
+const isMap = (v) => v !== null && typeof v === 'object' && !Array.isArray(v)
+
+const readConfig = (env) => readJson(env, CONFIG, {}, isMap)
 
 // What the app put under a name, never what every object is born with: a name comes from whoever sent the request, and
 // "constructor" or "toString" would otherwise pass for a known code.
@@ -197,23 +207,8 @@ function liveMark(payload) {
   return undefined
 }
 
-const readList = async (env, name) => {
-  try {
-    const list = JSON.parse((await env.INBOX.get(name)) || '[]')
-    return Array.isArray(list) ? list : []
-  } catch {
-    return []
-  }
-}
-
-const readSettled = async (env) => {
-  try {
-    const settled = JSON.parse((await env.INBOX.get(SETTLED)) || '{}')
-    return settled && typeof settled === 'object' && !Array.isArray(settled) ? settled : {}
-  } catch {
-    return {}
-  }
-}
+const readList = (env, name) => readJson(env, name, [], Array.isArray)
+const readSettled = (env) => readJson(env, SETTLED, {}, isMap)
 
 // A mark still to show: settled less than an hour ago, or not settled and younger than the inbox keeps anything.
 const showing = (m, settled, now) => (settled[m.key] ? now - settled[m.key].at < SETTLED_KEEP_MS : now - Date.parse(m.sentAt) < KEEP_SECONDS * 1000)
@@ -255,13 +250,22 @@ function same(a, b) {
 export default {
   // ctx.waitUntil lets the receipt go out after the page has its answer. `post` is fetch, or a stand-in in tests.
   async fetch(request, env, ctx, post = fetch) {
-    const url = new URL(request.url)
     const cors = {
       'Access-Control-Allow-Origin': env.ALLOW_ORIGIN || '*',
       'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
       'Access-Control-Allow-Headers': 'Content-Type',
       'Access-Control-Max-Age': '86400'
     }
+    // The store failing is told to whoever asked, in an answer the page may read, so nothing is taken for sent or lost.
+    try {
+      return await this.answer(request, env, ctx, post, cors)
+    } catch {
+      return json({ ok: false, message: 'The inbox cannot keep or read anything just now. Try again later.' }, 503, cors)
+    }
+  },
+
+  async answer(request, env, ctx, post, cors) {
+    const url = new URL(request.url)
     if (request.method === 'OPTIONS') return new Response(null, { status: 204, headers: cors })
 
     if (url.pathname === '/submit' && request.method === 'POST') {
@@ -429,7 +433,16 @@ export default {
       return new Response('bad request', { status: 400 })
     }
 
-    if (url.pathname === '/' && request.method === 'GET') return json({ ok: true }, 200, cors)
+    // Whether it works. With the inbox key, whether it can still keep and read messages too: only the app may ask that,
+    // since each time uses up one of the day's writes.
+    if (url.pathname === '/' && request.method === 'GET') {
+      if (!request.headers.get('Authorization')) return json({ ok: true }, 200, cors)
+      if (!authorized) return json({ ok: false }, 401, {})
+      const at = String(Date.now())
+      await env.INBOX.put(HEALTH, at)
+      await env.INBOX.get(CONFIG)
+      return json({ ok: true, keeps: true }, 200, {})
+    }
     return json({ ok: false }, 404, cors)
   }
 }

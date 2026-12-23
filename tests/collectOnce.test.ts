@@ -1,3 +1,4 @@
+import { DatabaseSync } from 'node:sqlite'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import worker from '../worker/index.js'
 import { AiService } from '../src/main/aiService'
@@ -21,6 +22,7 @@ describe('collecting the inbox', () => {
   let failOn: string | undefined
   let refuse: string | undefined
   let whileUploading: (() => Promise<void>) | undefined
+  const at = (path: string, headers: Record<string, string> = {}) => worker.fetch(new Request(`https://x.workers.dev${path}`, { headers }), rig.env())
 
   beforeEach(async () => {
     failOn = refuse = whileUploading = undefined
@@ -93,6 +95,59 @@ describe('collecting the inbox', () => {
     expect(rig.kv.messages()).toEqual([])
     expect(reports()).toEqual([])
   })
+
+  it('keeps the campaign on the site, and what is sent for it, while its file cannot be read', async () => {
+    const other = rig.h.campaign('Other campaign')
+    await rig.h.service.publish()
+    const key = rig.key(id)
+    await rig.send(keys, 'spot', SPOT, { campaign: key })
+    const version = rig.h.campaigns.withDb(id, (db) => (db.prepare('PRAGMA user_version').get() as { user_version: number }).user_version)
+    // As if saved by a newer version of the app: the file is there, and cannot be read.
+    rig.h.campaigns.withDb(id, (db) => db.exec(`PRAGMA user_version = ${version + 1}`))
+    await Promise.resolve()
+    expect(rig.h.site.shown().map((c) => c.id)).toEqual([other])
+    for (let i = 0; i < 14; i++) expect(await collect()).toMatchObject({ ok: false, message: expect.stringContaining('save file that cannot be read') })
+    expect(rig.kv.messages()).toHaveLength(1)
+    const later = (minutes: number) => new Date(Date.now() + minutes * 60_000)
+    expect([await rig.h.service.autoTick(later(20)), await rig.h.service.autoTick(later(21)), await rig.h.service.autoTick(later(22))]).toEqual([false, false, false])
+    expect(rig.gh.files()[`campaigns/${key}.json`]).toBeDefined()
+    // Readable again.
+    const file = new DatabaseSync(rig.h.campaigns.fileFor(id)!)
+    file.exec(`PRAGMA user_version = ${version}`)
+    file.close()
+    expect(await collect()).toMatchObject({ ok: true, taken: 1 })
+    expect(reports()).toHaveLength(1)
+  })
+
+  it('says it is in trouble, and loses nothing, when Cloudflare can no longer keep or read messages', async () => {
+    await pin('Tracks')
+    const live = `/live?campaign=${rig.key(id)}`
+    const marks = async () => ((await (await at(live)).json()) as { marks: unknown[] }).marks
+    expect(await marks()).toHaveLength(1)
+    expect((await rig.h.service.checkConnections())!.lines.find((l) => l.id === 'inbox')).toMatchObject({ health: 'ok' })
+
+    const { get, put } = rig.kv
+    // The day's writes used up.
+    rig.kv.put = async () => { throw new Error('KV put() limit exceeded for the day.') }
+    const refused = await rig.submit((await rig.send(keys, 'spot', SPOT)).signed)
+    expect(refused.status).toBe(503)
+    // The page may read the answer, and the plain check the page or anyone makes uses nothing up.
+    expect(refused.headers.get('Access-Control-Allow-Origin')).toBe('https://me.github.io')
+    expect((await at('/')).status).toBe(200)
+    expect((await at('/', { Authorization: 'Bearer wrong' })).status).toBe(401)
+    expect((await rig.h.service.checkConnections())!.lines.find((l) => l.id === 'inbox')).toMatchObject({ health: 'bad', text: expect.stringContaining('cannot keep messages') })
+    rig.kv.put = put
+
+    // And its reads: a code is not called unknown, and the live marks are not written over.
+    rig.kv.get = async () => { throw new Error('KV get() limit exceeded for the day.') }
+    expect((await at(`/known?lookup=${encodeURIComponent(keys.lookup)}`)).status).toBe(503)
+    expect((await at(live)).status).toBe(503)
+    rig.kv.get = async (key) => { if (key.startsWith('live')) throw new Error('KV get() failed'); return get.call(rig.kv, key) }
+    await pin('Second')
+    rig.kv.get = get
+    expect(await marks()).toHaveLength(1)
+    expect(await collect()).toMatchObject({ ok: true, taken: 2 })
+  }, 15_000)
 
   it('refuses a mark that names what every object is born with, and goes on', async () => {
     await rig.send(keys, 'map', { op: 'reply', to: 'live:__proto__:0', text: 'x' })

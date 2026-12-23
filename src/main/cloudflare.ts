@@ -179,10 +179,13 @@ export async function verifyCloudflareToken(token: string, fetchImpl: CfFetch = 
   }
 }
 
-// Whether the inbox answers. Reads only.
+// Whether the inbox answers, and can still keep what players send: with its key it writes one small note of its own. An
+// inbox from before only says it answers.
 export async function inboxAnswers(inbox: InboxSettings, fetchImpl: InboxFetch = fetch as unknown as InboxFetch): Promise<{ ok: boolean; message: string }> {
   try {
-    const response = await fetchImpl(`${inbox.url}/`)
+    const response = await fetchImpl(`${inbox.url}/`, { headers: { Authorization: `Bearer ${inbox.key}` } })
+    if (response.status === 503) return { ok: false, message: 'the inbox answers but cannot keep messages, so nothing players send arrives. Cloudflare’s free allowance for the day may be used up; it starts again at midnight UTC' }
+    if (response.status === 401) return { ok: false, message: 'the inbox did not accept the app’s key: set it up again' }
     return response.status === 200 ? { ok: true, message: 'answering' } : { ok: false, message: `the inbox answered ${response.status}: set it up again` }
   } catch (error) {
     return { ok: false, message: `cannot reach the inbox (${error instanceof Error ? error.message : String(error)})` }
