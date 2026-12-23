@@ -10,7 +10,7 @@ import type { Change, ChangeMeta, WorldState } from '../shared/world'
 import { AccessService } from './access'
 import { insideRw2 } from './missions'
 import { cleanCampaignAssets } from '../shared/assets/campaign'
-import { cleanNewCampaign, deleteConfirmed, isCampaignId } from '../shared/campaign'
+import { cleanNewCampaign, deleteConfirmed, isCampaignId, type CampaignSnapshot } from '../shared/campaign'
 import { checkExportText, inspectImportFile } from './exchange'
 import { briefingApi } from '../shared/briefingService'
 import { BriefingStore } from './storage/briefingStore'
@@ -267,4 +267,22 @@ export function registerIpc(campaigns: CampaignStore, workingTeam: (campaignId: 
     return inspectImportFile(pick.filePaths[0])
   })
   return access
+}
+
+// Putting a campaign back as it was in one of the app's own snapshots of it. Only the app's window has these: not the
+// agent entry, nor the e2e runner. `working` says whether the AI is at work on a campaign: what it brings back must not
+// land in the campaign as it was before.
+export function registerSnapshotIpc(campaigns: CampaignStore, access: AccessService, working: (campaignId: string) => boolean): void {
+  ipcMain.handle('campaigns:snapshots', (_event, id: unknown): CampaignSnapshot[] => (isCampaignId(id) ? campaigns.snapshots(id) : []))
+  ipcMain.handle('campaigns:restore', (_event, id: unknown, name: unknown): TransferResult => {
+    if (!isCampaignId(id) || typeof name !== 'string') return { ok: false, message: 'That snapshot was not found.' }
+    if (working(id)) return { ok: false, message: 'The AI is working on this campaign. Wait for it to finish, then restore the snapshot.' }
+    try {
+      const campaign = campaigns.restoreSnapshot(id, name)
+      access.leave(id)
+      return { ok: true, campaignId: id, message: `${campaign.name} is back as it was in cycle ${campaign.cycle}. What it was before is kept as a snapshot too, so this can be undone.` }
+    } catch (e) {
+      return { ok: false, message: `The snapshot could not be restored: ${(e as Error).message}` }
+    }
+  })
 }

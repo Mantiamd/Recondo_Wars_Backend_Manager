@@ -459,6 +459,8 @@ export function installBrowserPreview(): void {
     },
     exportCampaign: async () => ({ ok: false, message: 'Not available in a browser preview: start the app with npm run dev.' }),
     importCampaign: async () => ({ ok: false, message: 'Not available in a browser preview: start the app with npm run dev.' }),
+    campaignSnapshots: async () => [],
+    restoreSnapshot: async () => ({ ok: false, message: 'Not available in a browser preview: start the app with npm run dev.' }),
     // AI connection stand-in: remembers a key's hint in memory only, and the test never calls Anthropic.
     aiStatus: async () => aiStatus(),
     setAiKey: async (raw) => {

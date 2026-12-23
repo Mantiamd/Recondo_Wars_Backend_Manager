@@ -1,11 +1,12 @@
 import { useEffect, useState } from 'react'
 import { getAggressor } from '../../shared/aggressors'
 import { MODE_LABEL } from '../../shared/access'
-import { deleteConfirmed, type CampaignSummary, type UnreadableSave } from '../../shared/campaign'
+import { deleteConfirmed, isCampaignId, type CampaignSummary, type UnreadableSave } from '../../shared/campaign'
 import { mapLabel } from '../../shared/maps'
 import { getProfile } from '../../shared/profiles'
 import { logoFor, MAIN_LOGO } from '../logos'
 import type { Mode } from '../navigation'
+import { RestoreSnapshot } from './RestoreSnapshot'
 
 // Wireframe W1: the first screen. Pick a saved campaign or start the Campaign Creation Wizard.
 
@@ -36,6 +37,9 @@ export function CampaignSelection({
   const [deletingId, setDeletingId] = useState<string>()
   const [typedName, setTypedName] = useState('')
 
+  // The ID of the campaign whose snapshots are showing.
+  const [restoringId, setRestoringId] = useState<string>()
+
   // Shown once the campaign turns out to have a password for the mode chosen.
   const [asking, setAsking] = useState(false)
   const [password, setPassword] = useState('')
@@ -61,6 +65,7 @@ export function CampaignSelection({
   const select = (id: string) => {
     setSelectedId(id)
     setDeletingId(undefined)
+    setRestoringId(undefined)
     setTypedName('')
     forgetPassword()
   }
@@ -86,6 +91,15 @@ export function CampaignSelection({
       await refresh(result.campaignId)
     }
   }
+
+  const restored = async (id: string, message: string) => {
+    setRestoringId(undefined)
+    forgetPassword()
+    setNote(message)
+    await refresh(id)
+  }
+  const snapshotsOf = (id: string, name: string) =>
+    restoringId === id && <RestoreSnapshot id={id} name={name} onRestored={(result) => void restored(id, result.message)} onClose={() => setRestoringId(undefined)} />
 
   const confirmDelete = async (campaign: CampaignSummary) => {
     setBusy(true)
@@ -210,12 +224,21 @@ export function CampaignSelection({
                     <code>{u.file}</code>
                     <br />
                     {u.reason}
+                    {isCampaignId(u.id) && restoringId !== u.id && (
+                      <>
+                        {' '}
+                        <button className="link" onClick={() => setRestoringId(u.id)} disabled={busy}>
+                          Restore a Snapshot…
+                        </button>
+                      </>
+                    )}
+                    {snapshotsOf(u.id, u.id)}
                   </li>
                 ))}
               </ul>
               <p className="muted">
-                Nothing has been changed in {unreadable.length === 1 ? 'it' : 'them'}. The app keeps copies of each campaign from before its last missions in the
-                snapshots folder beside the campaigns folder; Import Campaign can bring one back.
+                Nothing has been changed in {unreadable.length === 1 ? 'it' : 'them'}. The app keeps snapshots of each campaign from before its last missions: if the file is
+                damaged, Restore a Snapshot puts one in its place.
               </p>
             </div>
           )}
@@ -249,12 +272,34 @@ export function CampaignSelection({
                 <button className="secondary" onClick={() => void saveCopy(selected.id)} disabled={busy} title="Save a copy of this save file to send to someone else">
                   Save a Copy…
                 </button>
+                {restoringId !== selected.id && (
+                  <button
+                    className="secondary"
+                    onClick={() => {
+                      setDeletingId(undefined)
+                      setRestoringId(selected.id)
+                    }}
+                    disabled={busy}
+                    title="Put this save back as it was before one of its missions"
+                  >
+                    Restore a Snapshot…
+                  </button>
+                )}
                 {deletingId !== selected.id && (
-                  <button className="danger" onClick={() => setDeletingId(selected.id)} disabled={busy}>
+                  <button
+                    className="danger"
+                    onClick={() => {
+                      setRestoringId(undefined)
+                      setDeletingId(selected.id)
+                    }}
+                    disabled={busy}
+                  >
                     Delete…
                   </button>
                 )}
               </div>
+
+              {snapshotsOf(selected.id, selected.name)}
 
               {deletingId === selected.id && (
                 <div className="confirm-delete">

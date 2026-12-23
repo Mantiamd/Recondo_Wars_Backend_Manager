@@ -76,6 +76,8 @@ export function makeApi(invoke: Invoke): RwbmApi {
     setCampaignPassword: (id, mode, password) => invoke('access:set', id, mode, password),
     exportCampaign: (id) => invoke('campaigns:export', id),
     importCampaign: () => invoke('campaigns:import'),
+    campaignSnapshots: (id) => invoke('campaigns:snapshots', id),
+    restoreSnapshot: (id, name) => invoke('campaigns:restore', id, name),
     aiStatus: () => invoke('ai:status'),
     setAiKey: (key) => invoke('ai:setKey', key),
     removeAiKey: () => invoke('ai:removeKey'),

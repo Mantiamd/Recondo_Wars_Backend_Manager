@@ -39,7 +39,7 @@ function serve(): void {
     handle(channel, fn as Parameters<typeof handle>[1])
   }) as typeof ipcMain.handle
   const dataDir = app.getPath('userData')
-  const campaigns = new CampaignStore(join(dataDir, 'campaigns'))
+  const campaigns = new CampaignStore(join(dataDir, 'campaigns'), join(dataDir, 'snapshots'))
   const maps = new MapStore(join(dataDir, 'maps'))
   registerMapIpc(maps)
   const missions = registerMissionIpc(campaigns, maps, join(dataDir, 'snapshots'))

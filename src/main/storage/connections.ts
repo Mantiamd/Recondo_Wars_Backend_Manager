@@ -8,7 +8,7 @@ export class Connections {
   private readonly open = new Map<string, { db: DatabaseSync; uses: number }>()
 
   // `ready` brings the file's schema up to date; it runs on every use, since the file may have been changed meanwhile.
-  constructor(private readonly ready: (db: DatabaseSync) => void) {}
+  constructor(private readonly ready: (db: DatabaseSync, file: string) => void) {}
 
   use<T>(file: string, fn: (db: DatabaseSync) => T): T {
     let held = this.open.get(file)
@@ -20,7 +20,7 @@ export class Connections {
     }
     held.uses += 1
     try {
-      if (held.uses === 1) this.ready(held.db)
+      if (held.uses === 1) this.ready(held.db, file)
       return fn(held.db)
     } finally {
       held.uses -= 1

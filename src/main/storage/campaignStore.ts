@@ -1,13 +1,14 @@
 import { isGameTime, startingGameTime } from '../../shared/mission'
 import { cleanCampaignAssets, startingCampaignAssets, type CampaignAssets } from '../../shared/assets/campaign'
 import { randomInt } from 'node:crypto'
-import { constants, copyFileSync, existsSync, mkdirSync, readdirSync, rmSync } from 'node:fs'
-import { join, resolve } from 'node:path'
+import { constants, copyFileSync, existsSync, mkdirSync, readdirSync, renameSync, rmSync } from 'node:fs'
+import { basename, join, resolve } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { isAggressorId } from '../../shared/aggressors'
-import { isCampaignId, makeCampaignId, type CampaignSummary, type NewCampaign, type UnreadableSave } from '../../shared/campaign'
+import { isCampaignId, makeCampaignId, type CampaignSnapshot, type CampaignSummary, type NewCampaign, type UnreadableSave } from '../../shared/campaign'
 import { getProfile, isProfileId } from '../../shared/profiles'
 import { Connections, inTransaction, migrateTo } from './connections'
+import { keepCopy, snapshotFiles } from './snapshots'
 
 // One SQLite file per campaign (<id>.sqlite in the campaigns folder), so a campaign can be copied, backed up or
 // deleted as a single file. node:sqlite ships with Electron's Node, so there is no native module to rebuild.
@@ -301,6 +302,7 @@ interface CampaignRow {
 // Why a save file could not be read, in the user's words.
 function whyUnreadable(error: unknown): string {
   const message = error instanceof Error ? error.message : String(error)
+  if (message.startsWith(NO_COPY)) return message
   if (message === NEWER) return 'It was saved by a newer version of the app. Update the app to open it.'
   if (/locked|busy|unable to open/i.test(message)) return 'Another program is using it. Close that program, then come back to this screen.'
   if (/not a database|malformed|disk image/i.test(message)) return 'The file is damaged, or is not a campaign save.'
@@ -308,6 +310,7 @@ function whyUnreadable(error: unknown): string {
 }
 
 const NEWER = 'This campaign was saved by a newer version of the app.'
+const NO_COPY = 'It is from an older version of the app, and no copy of it could be kept before bringing it up to date, so it was left as it is.'
 
 export function schemaVersion(): number {
   return MIGRATIONS.length
@@ -341,10 +344,32 @@ function readSummary(db: DatabaseSync): CampaignSummary | undefined {
 const SECRETS = "(key LIKE 'players:%' AND key <> 'players:debriefs') OR key = 'single.discord'"
 
 export class CampaignStore {
-  private readonly files = new Connections(migrate)
+  private readonly files = new Connections((db, file) => this.upToDate(db, file))
 
-  constructor(private readonly dir: string) {
+  // `snapshotDir` holds each campaign's snapshots, in a folder named by its ID (snapshots.ts). The app keeps it beside
+  // the campaigns folder.
+  constructor(
+    private readonly dir: string,
+    private readonly snapshotDir: string = join(dir, 'snapshots')
+  ) {
     mkdirSync(dir, { recursive: true })
+  }
+
+  // Brings a file's schema up to date, a copy of it as it was kept first. A file just being made has nothing to keep.
+  private upToDate(db: DatabaseSync, file: string): void {
+    const { user_version: version } = db.prepare('PRAGMA user_version').get() as { user_version: number }
+    if (version > 0 && version < MIGRATIONS.length) {
+      try {
+        keepCopy(this.snapshotsOf(basename(file, '.sqlite')), file, 'upgrade')
+      } catch (e) {
+        throw new Error(`${NO_COPY} (${e instanceof Error ? e.message : String(e)})`)
+      }
+    }
+    migrate(db)
+  }
+
+  private snapshotsOf(id: string): string {
+    return join(this.snapshotDir, id)
   }
 
   private file(id: string): string {
@@ -497,6 +522,66 @@ export class CampaignStore {
     if ('problem' in checked) throw new Error(checked.problem)
     copyFileSync(path, this.file(checked.campaign.id), constants.COPYFILE_EXCL)
     return this.get(checked.campaign.id)!
+  }
+
+  // The snapshots the app has kept of a campaign that can be put back, newest first. One that cannot be read, or is of
+  // another campaign, is left out.
+  snapshots(id: string): CampaignSnapshot[] {
+    if (!isCampaignId(id)) return []
+    const folder = this.snapshotsOf(id)
+    return snapshotFiles(folder)
+      .flatMap((s) => {
+        const checked = this.inspectFile(join(folder, s.name))
+        return 'problem' in checked || checked.campaign.id !== id ? [] : [{ ...s, cycle: checked.campaign.cycle, gameTime: checked.campaign.gameTime }]
+      })
+      .sort((a, b) => b.at.localeCompare(a.at))
+  }
+
+  // Puts a campaign back as it was in one of its snapshots. The campaign as it stands now is kept as a snapshot first,
+  // so this can be undone, and nothing here is changed until the copy that takes its place is whole. Its passwords stay
+  // those it has now: going back is no way round one set since. Works for a campaign whose own file is damaged.
+  restoreSnapshot(id: string, name: string, now = new Date()): CampaignSummary {
+    const file = this.file(id)
+    const folder = this.snapshotsOf(id)
+    if (!snapshotFiles(folder).some((s) => s.name === name)) throw new Error('That snapshot is not there any more.')
+    const from = join(folder, name)
+    const checked = this.inspectFile(from)
+    if ('problem' in checked) throw new Error(checked.problem)
+    if (checked.campaign.id !== id) throw new Error('That snapshot is of another campaign.')
+    const passwords = this.passwords(id)
+    this.files.release(file)
+    const part = `${file}.restoring`
+    try {
+      copyFileSync(from, part)
+      const db = new DatabaseSync(part)
+      try {
+        migrate(db)
+        if (passwords) {
+          db.exec("DELETE FROM setting WHERE key LIKE 'access:%'")
+          const keep = db.prepare('INSERT INTO setting (key, value) VALUES (?, ?)')
+          for (const p of passwords) keep.run(p.key, p.value)
+        }
+      } finally {
+        db.close()
+      }
+      if (existsSync(file)) keepCopy(folder, file, 'restore', now)
+      renameSync(part, file)
+    } catch (e) {
+      rmSync(part, { force: true })
+      throw e
+    }
+    // What a damaged file may have left beside it belongs to that file, not to this one.
+    for (const left of ['-journal', '-wal', '-shm']) rmSync(`${file}${left}`, { force: true })
+    return this.get(id)!
+  }
+
+  // The passwords a campaign has now, or undefined when its file cannot be read.
+  private passwords(id: string): { key: string; value: string }[] | undefined {
+    try {
+      return this.withDb(id, (db) => db.prepare("SELECT key, value FROM setting WHERE key LIKE 'access:%'").all() as { key: string; value: string }[])
+    } catch {
+      return undefined
+    }
   }
 
   markOpened(id: string, now = new Date()): CampaignSummary | undefined {

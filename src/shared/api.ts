@@ -14,7 +14,7 @@ import type { Change, WorldEvent, WorldState } from './world'
 import type { CampaignAssets } from './assets/campaign'
 import type { AiActionResult, AiSettings, AiStatus, AiTestResult } from './ai'
 import type { BriefingResult, MissionStatus, NewIntelReport, NewMissionItem } from './briefing'
-import type { CampaignSummary, NewCampaign, UnreadableSave } from './campaign'
+import type { CampaignSnapshot, CampaignSummary, NewCampaign, UnreadableSave } from './campaign'
 import type { PlanDraft } from './aiPlan'
 import type { CampaignPlan, PlanProgress } from './campaignPlan'
 import type { ObjectiveSetting } from './objective'
@@ -310,6 +310,9 @@ export interface RwbmApi {
   // importCampaign brings such a file in, asking before it replaces a campaign that is already here.
   exportCampaign: (id: string) => Promise<TransferResult>
   importCampaign: () => Promise<TransferResult>
+  // The snapshots the app has kept of a campaign, newest first, and putting it back as it was in one of them.
+  campaignSnapshots: (id: string) => Promise<CampaignSnapshot[]>
+  restoreSnapshot: (id: string, name: string) => Promise<TransferResult>
   // AI connection. The key goes in through setAiKey and never comes back out; status only says whether one is set.
   aiStatus: () => Promise<AiStatus>
   setAiKey: (key: string) => Promise<AiActionResult>

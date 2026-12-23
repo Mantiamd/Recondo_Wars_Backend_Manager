@@ -13,6 +13,19 @@ export interface UnreadableSave {
   reason: string
 }
 
+// Why the app made a snapshot of a campaign's save file: before a mission was sent, debriefed or held overnight, before
+// the file was brought up to date for a newer version of the app, or before another snapshot was put back.
+export type SnapshotWhy = 'issue' | 'debrief' | 'ron' | 'upgrade' | 'restore'
+
+// One snapshot of a campaign (CampaignStore.snapshots): where the campaign stood in it, and when it was last changed.
+export interface CampaignSnapshot {
+  name: string
+  why: SnapshotWhy
+  at: string
+  cycle: number
+  gameTime: string
+}
+
 export interface CampaignSummary {
   // Generated, e.g. RW_RECONDO_7Q2. Typed into the mission's RW Core module CampaignId, so it must stay stable.
   id: string

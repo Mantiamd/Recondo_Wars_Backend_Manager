@@ -56,7 +56,7 @@ describe('the agent’s MCP server', () => {
 const NEVER: (keyof RwbmApi)[] = [
   'issueMission', 'saveImportCopy', 'chooseMissionFolder', 'pasteExport', 'exportFromRpt', 'closeMission', 'setMissionParty', 'ronMission', 'voidMission', 'reopenMission',
   'takeCallOut', 'notTonight', 'respondToMission', 'setMissionBrief', 'takeHomeBases',
-  'deleteCampaign', 'exportCampaign', 'importCampaign', 'openCampaign', 'enterCampaign', 'leaveCampaign', 'setCampaignPassword',
+  'deleteCampaign', 'exportCampaign', 'importCampaign', 'campaignSnapshots', 'restoreSnapshot', 'openCampaign', 'enterCampaign', 'leaveCampaign', 'setCampaignPassword',
   'setAiKey', 'removeAiKey', 'updateAiSettings', 'aiApproveAll'
 ]
 

@@ -4,7 +4,7 @@ import { app, BrowserWindow, dialog, safeStorage } from 'electron'
 import { registerAiIpc, registerAiJobsIpc } from './ai/ipc'
 import { KeyStore } from './ai/keyStore'
 import { AiSettingsStore } from './ai/settingsStore'
-import { registerIpc } from './ipc'
+import { registerIpc, registerSnapshotIpc } from './ipc'
 import { seedBundledMaps } from './bundledMaps'
 import { registerMapIpc } from './mapLibrary'
 import { registerMissionIpc } from './missions'
@@ -81,7 +81,7 @@ else {
 
 async function start(): Promise<void> {
   const dataDir = app.getPath('userData')
-  const campaigns = new CampaignStore(join(dataDir, 'campaigns'))
+  const campaigns = new CampaignStore(join(dataDir, 'campaigns'), join(dataDir, 'snapshots'))
   const maps = new MapStore(join(dataDir, 'maps'))
   registerMapIpc(maps)
   const missions = registerMissionIpc(campaigns, maps, join(dataDir, 'snapshots'))
@@ -96,6 +96,7 @@ async function start(): Promise<void> {
   const roster = new RosterService(campaigns, new RosterStore(join(dataDir, 'roster.sqlite')), { botStore: discordBotStore }, (id) => missions.allMissions(id))
   registerRosterIpc(roster)
   const access = registerIpc(campaigns, (id) => missions.workingTeamOf(id), (id) => missions.leadCycle(id), roster, 'human', (id, item) => missions.stageFor(id, item), (id, items) => missions.leadPeople(id, items))
+  registerSnapshotIpc(campaigns, access, (id) => missions.aiWorking(id) !== undefined)
   registerTocMapIpc(campaigns, maps, missions, access)
   void seedBundledMaps(maps, join(app.getAppPath(), 'resources', 'maps'))
   setPortraitFolder(join(app.getAppPath(), 'resources', 'portraits'))
