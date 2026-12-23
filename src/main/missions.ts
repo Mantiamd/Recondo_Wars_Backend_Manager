@@ -1,4 +1,4 @@
-import { copyFileSync, createReadStream, existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs'
+import { copyFileSync, createReadStream, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { createInterface } from 'node:readline'
 import { basename, dirname, join, resolve, sep } from 'node:path'
 import { app, BrowserWindow, dialog, ipcMain, type IpcMainInvokeEvent } from 'electron'
@@ -15,6 +15,25 @@ import { WorldStore } from './storage/worldStore'
 
 // The mod itself is never written to, whatever folder or file is picked.
 export const insideRw2 =(path: string) => resolve(path).split(sep).some((part) => part.toLowerCase() === 'rw_2')
+
+// How many of a campaign's snapshots are kept, the newest ones: a mission makes two or three.
+export const SNAPSHOTS_KEPT = 20
+
+// Drops a campaign's oldest snapshots past the number kept, never the one just made. Only files named as `snapshot`
+// names them are touched. A copy keeps its campaign file's time, so the order is that of the campaign's own changes.
+function pruneSnapshots(dir: string, justMade: string): void {
+  const others = readdirSync(dir)
+    .filter((name) => /^cycle-\d+-before-(issue|debrief|ron)\.sqlite$/.test(name) && name !== justMade)
+    .map((name) => ({ name, time: statSync(join(dir, name)).mtimeMs }))
+    .sort((a, b) => b.time - a.time)
+  for (const { name } of others.slice(SNAPSHOTS_KEPT - 1)) {
+    try {
+      rmSync(join(dir, name))
+    } catch {
+      // One held open is left for next time: an old copy never stops a mission.
+    }
+  }
+}
 
 // The disk side of the manual loop. The only file this app ever writes outside its own data folder is
 // rw_import.txt, into a mission folder the user chose or as a file the user picked in a save dialog.
@@ -52,6 +71,7 @@ export function missionIo(snapshotDir: string): MissionIo {
       const dir = join(snapshotDir, basename(campaignFile, '.sqlite'))
       mkdirSync(dir, { recursive: true })
       copyFileSync(campaignFile, join(dir, `${label}.sqlite`))
+      pruneSnapshots(dir, `${label}.sqlite`)
     }
   }
 }
