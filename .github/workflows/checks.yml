@@ -1,0 +1,36 @@
+# Runs on every push and pull request: the types, the whole test suite and both builds, on Windows as the app is.
+#
+# RW_2 is not here, so the few tests that read the mod's own files skip themselves; run `npm test` on a PC with the
+# mod beside this project before a release. No test calls the AI, GitHub, Cloudflare or Discord, and nothing here
+# holds a key.
+name: Checks
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: checks-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  checks:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    env:
+      # The tests and builds need Electron's types, not its program.
+      ELECTRON_SKIP_BINARY_DOWNLOAD: '1'
+    steps:
+      # The original map sheets (900 MB, Git LFS) are left as pointers: nothing here reads them.
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 26
+          cache: npm
+      - run: npm ci --no-audit --no-fund
+      - run: npm run typecheck
+      - run: npm test
+      - run: npm run build

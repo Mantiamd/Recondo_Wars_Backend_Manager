@@ -3,6 +3,7 @@
   "version": "0.1.0",
   "description": "Persistent AI-driven campaign backend that works alongside the RW_2 Arma 3 mod",
   "private": true,
+  "license": "MIT",
   "main": "out/main/index.js",
   "scripts": {
     "dev": "npm run build:web && electron-vite dev",
