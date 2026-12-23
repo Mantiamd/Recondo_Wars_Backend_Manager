@@ -14,8 +14,12 @@ import { HomeBasesPanel } from '../HomeBases'
 // world; what differs is which records they show. Player mode only ever shows BLUFOR's own picture and the common
 // ground.
 
-interface Props {
+// A screen only Dev mode can open needs no mode.
+interface DevProps {
   campaign: CampaignSummary
+}
+
+interface Props extends DevProps {
   mode: Mode
 }
 
@@ -76,13 +80,13 @@ function TheaterOverview({ state, campaign }: { state: WorldState; campaign: Cam
   )
 }
 
-export function TheatersScreen({ campaign, mode }: Props) {
+export function TheatersScreen({ campaign }: DevProps) {
   const [view, setView] = useWorld(campaign)
   if (!view) return <div className="panel">Loading…</div>
   return (
     <>
       <TheaterOverview state={view.state} campaign={campaign} />
-      {mode === 'dev' && <HomeBasesPanel campaign={campaign} view={view} onView={setView} />}
+      <HomeBasesPanel campaign={campaign} view={view} onView={setView} />
       <WorldRecords
         campaign={campaign}
         view={view}
@@ -97,17 +101,15 @@ export function TheatersScreen({ campaign, mode }: Props) {
         table="area"
         intro="An area is a named part of a map: the unit of 'where' for forces and sites that are known only loosely."
       />
-      {mode === 'dev' && (
-        <WorldRecords
-          campaign={campaign}
-          view={view}
-          onView={setView}
-          table="entity"
-          title="Civilian and neutral"
-          fixed={{ side: 'civilian' }}
-          intro="Villages, people and anything else in the world that belongs to neither side."
-        />
-      )}
+      <WorldRecords
+        campaign={campaign}
+        view={view}
+        onView={setView}
+        table="entity"
+        title="Civilian and neutral"
+        fixed={{ side: 'civilian' }}
+        intro="Villages, people and anything else in the world that belongs to neither side."
+      />
     </>
   )
 }
@@ -115,7 +117,7 @@ export function TheatersScreen({ campaign, mode }: Props) {
 // Every entity kind but the goal, which has a list of its own.
 const KINDS_BUT_GOAL = (WORLD.entity.fields.find((f) => f.key === 'kind')!.choices ?? []).filter((k) => k !== GOAL)
 
-export function AggressorScreen({ campaign }: Props) {
+export function AggressorScreen({ campaign }: DevProps) {
   const [view, setView] = useWorld(campaign)
   if (!view) return <div className="panel">Loading…</div>
   return (

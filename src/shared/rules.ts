@@ -12,7 +12,7 @@ import { isPlayerTask } from './tasks'
 
 // The campaign author's rules for the AI. Three roles, each a different seat at the table:
 //
-//   gameMaster      the White Cell: drafts missions, sets up and advances the world, evaluates results
+//   gameMaster      the game master: drafts missions, sets up and advances the world, evaluates results
 //   bluforToc       the players' own staff: intel reports, leads and taskings, the mission brief
 //   opforCommander  the enemy commander: decides what the enemy does between missions
 //

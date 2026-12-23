@@ -59,7 +59,7 @@ describe('Task Organization', () => {
 
 describe('the Aggressor screen', () => {
   it('shows the game master the enemy as it is', async () => {
-    const { box } = await show(<AggressorScreen campaign={CAMPAIGN} mode="dev" />, api)
+    const { box } = await show(<AggressorScreen campaign={CAMPAIGN} />, api)
     expect(box.textContent).toContain('SECRET arms cache')
   })
 })

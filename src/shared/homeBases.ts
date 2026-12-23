@@ -36,8 +36,6 @@ interface ClearRule {
 }
 
 const RULE = (rulesData.rules as { id: string; text: string; enforce?: { clearOfBases?: ClearRule } }[]).find((r) => r.enforce?.clearOfBases)
-// The rule as written, for the messages.
-export const BASE_RULE_TEXT = RULE?.text ?? ''
 export const BASE_CLEARANCE: ClearRule = RULE?.enforce?.clearOfBases ?? { minMetres: 500, exceptSystems: [], exceptCategories: [], spreadSettings: [], passBySystems: [] }
 
 // The Home Bases one export reports.

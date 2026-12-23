@@ -1463,7 +1463,7 @@ export function BoardView({ board: published, onMark, live, me }: { board: TeamB
       {board.debrief && (
         <section className="panel">
           <h2>Debrief: {board.debrief.title}</h2>
-          <p className="muted">The questions for when you are back. Sending answers from here comes later.</p>
+          <p className="muted">The questions for when you are back.</p>
           <ol>
             {board.debrief.questions.map((q) => (
               <li key={q.id}>{q.question}</li>

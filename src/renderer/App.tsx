@@ -194,7 +194,7 @@ export function App() {
         setUnlock({ password: '' })
         return
       }
-      if (!window.confirm('Dev mode shows White Cell and Aggressor information. Switch?')) return
+      if (!window.confirm('Dev mode shows the Game Master’s and the Aggressor’s information. Switch?')) return
     }
     const entered = await window.rwbm.enterCampaign(campaign.id, next)
     if (entered.ok) setMode(next)
@@ -323,7 +323,7 @@ export function App() {
         ) : screen.id === 'dashboard' ? (
           <Dashboard campaign={campaign} profile={profile} guide={guide} mode={mode} onGo={go} />
         ) : screen.id === 'setup' ? (
-          <CampaignSetup campaign={campaign} profile={profile} mode={mode} onCampaign={updateCampaign} onGo={go} />
+          <CampaignSetup campaign={campaign} profile={profile} mode={mode} />
         ) : screen.id === 'after' ? (
           <AfterAction campaign={campaign} profile={profile} onCampaign={updateCampaign} onGo={go} />
         ) : screen.id === 'approvals' ? (
@@ -335,9 +335,9 @@ export function App() {
         ) : screen.id === 'blufor' ? (
           <MissionRoom campaign={campaign} profile={profile} onCampaign={updateCampaign} onGo={go} />
         ) : screen.id === 'theaters' ? (
-          <TheatersScreen campaign={campaign} mode={mode} />
+          <TheatersScreen campaign={campaign} />
         ) : screen.id === 'opfor' ? (
-          <AggressorScreen campaign={campaign} mode={mode} />
+          <AggressorScreen campaign={campaign} />
         ) : screen.id === 'forces' ? (
           <TaskOrganizationScreen campaign={campaign} mode={mode} profile={profile} />
         ) : screen.id === 'intel' ? (
@@ -368,7 +368,7 @@ export function App() {
             }}
           >
             <h1>Dev mode</h1>
-            <p>Dev mode shows White Cell and Aggressor information. This campaign needs the Dev mode password to open it.</p>
+            <p>Dev mode shows the Game Master’s and the Aggressor’s information. This campaign needs the Dev mode password to open it.</p>
             <label className="field">
               Dev mode password
               <input

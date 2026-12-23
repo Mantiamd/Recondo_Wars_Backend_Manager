@@ -187,8 +187,6 @@ export function sensorRowsFor(store: SensorStore, map: string): SqfValue[] {
   })
 }
 
-export const sensorsInPlace = (store: SensorStore, map?: string): KeptSensor[] => store.sensors.filter((s) => !s.removed && (map === undefined || sameMap(s.map, map)))
-
 // Whether the RW_2 this app was built against takes the section (the registry is generated from the mod).
 export const takesSensors = (): boolean => systemFor('section', SENSOR_SECTION) !== undefined
 

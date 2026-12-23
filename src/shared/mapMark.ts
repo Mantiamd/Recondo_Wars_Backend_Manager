@@ -41,7 +41,6 @@ export type ErasedKind = 'pin' | 'line' | 'string' | 'reply' | 'link'
 // when it takes the message in.
 export const MARK_REF_MOST = 200
 export const isMarkRef = (v: unknown): v is string => typeof v === 'string' && v.length > 0 && v.length <= MARK_REF_MOST && /^[a-z]+:[^\s]+$/.test(v)
-export const liveRef = (key: string, index = 0): string => `live:${key}:${index}`
 // A live ref split into its inbox key and index (the inbox key holds colons of its own).
 export function parseLiveRef(ref: string): { key: string; index: number } | undefined {
   if (!ref.startsWith('live:')) return undefined

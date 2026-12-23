@@ -10,7 +10,7 @@ import { systemFor } from '../../shared/rw2/registry'
 // on. This screen only shows them; they are kept as data in src/shared/rules.json and src/shared/ideas.json.
 
 const ROLE_NOTES = {
-  gameMaster: 'The White Cell: drafts missions, sets up and advances the world, and evaluates results.',
+  gameMaster: 'The game master: drafts missions, sets up and advances the world, and evaluates results.',
   bluforToc: 'Your own staff: intel reports, leads and taskings, and the mission brief.',
   opforCommander: 'The enemy commander: decides what the enemy does between missions.'
 } as const

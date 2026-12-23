@@ -300,9 +300,6 @@ export function planRules(plan: CampaignPlan | undefined): Rule[] {
   return (plan?.rules ?? []).map((r) => ({ id: `campaign-plan-${r.id}`, scope: 'overall', role: 'gameMaster', text: r.text, ...(r.enforce ? { enforce: r.enforce } : {}) }))
 }
 
-// The settings the plan lays on one system, over the author's.
-export const planSettings = (plan: CampaignPlan | undefined, type: string): Record<string, SettingValue> => plan?.settings[type] ?? {}
-
 // --- Where the plan stands --------------------------------------------------------------------------------------
 
 // done: its tasking was completed. notFinished: a mission went out to it and did not finish it; the game master

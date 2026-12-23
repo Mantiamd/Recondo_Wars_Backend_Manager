@@ -63,7 +63,8 @@ function PasswordRow({ campaign, which, isSet, onAccess }: { campaign: CampaignS
   )
 }
 
-export function CampaignPasswords({ campaign, mode }: { campaign: CampaignSummary; mode: AccessMode }) {
+// Shown in Dev mode only (CampaignSetup).
+export function CampaignPasswords({ campaign }: { campaign: CampaignSummary }) {
   const [access, setAccess] = useState<CampaignAccess>()
 
   useEffect(() => {
@@ -79,12 +80,7 @@ export function CampaignPasswords({ campaign, mode }: { campaign: CampaignSummar
         asked for before the campaign opens at all; the Dev mode password opens Player mode too. The passwords belong to
         this campaign and travel with its save file.
       </p>
-      {mode !== 'dev' ? (
-        <p>
-          Dev mode password: {access?.dev ? 'set' : 'not set'}. Player password: {access?.player ? 'set' : 'not set'}. Passwords can
-          only be changed in Dev mode.
-        </p>
-      ) : !access ? (
+      {!access ? (
         <p className="muted">Loading…</p>
       ) : (
         <>
@@ -164,7 +160,7 @@ export function AiSettings({ onChanged }: { onChanged?: () => void }) {
       <section className="panel">
         <h1>AI connection</h1>
         <p className="muted">
-          The White Cell, S-3 Shop and Aggressor can use Claude to plan and write orders. That needs an Anthropic API key,
+          The Game Master, the S-3 Shop and the Aggressor can use Claude to plan and write orders. That needs an Anthropic API key,
           created at platform.claude.com and billed by Anthropic per use. A Claude.ai chat subscription is separate and
           cannot be used here.
         </p>
@@ -261,8 +257,8 @@ export function AiSettings({ onChanged }: { onChanged?: () => void }) {
         </label>
 
         <p className="muted">
-          When AI is used, the campaign details in each request are sent to Anthropic to be processed. Spending limits and a
-          model choice per role come in a later step.
+          When AI is used, the campaign details in each request are sent to Anthropic to be processed. Each campaign has a
+          spending limit per cycle, set in Dev mode on AI Decision History.
         </p>
       </section>
     </div>

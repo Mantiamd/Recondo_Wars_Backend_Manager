@@ -1,7 +1,7 @@
 import { readdirSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
-import { sendDirect, setWebhookAvatar, type DiscordFetch } from '../src/main/discord'
+import { sendDirect, type DiscordFetch } from '../src/main/discord'
 import { RosterService } from '../src/main/roster'
 import { RosterStore } from '../src/main/storage/rosterStore'
 import { campaignFile, INDEX_FILE, type CampaignFile, type SiteIndex } from '../src/shared/boardCrypto'
@@ -12,7 +12,6 @@ import { siteHarness, type SiteHarness } from './siteHarness'
 // A 1×1 PNG.
 const PATCH = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg=='
 const OTHER = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg=='
-const HOOK = 'https://discord.com/api/webhooks/123456789012345678/abcdefghijklmnopqrstuvwxyz_ABCDEF-123'
 
 describe('team patches', () => {
   it('takes only a PNG data URL of a sensible size', () => {
@@ -38,21 +37,6 @@ describe('team patches', () => {
     expect(text).toContain('"content":"Your code"')
     // The picture itself, as bytes.
     expect(body.includes(Buffer.from(PATCH.split(',')[1]!, 'base64'))).toBe(true)
-  })
-
-  it('sets a webhook’s picture, or takes it off, posting nothing', async () => {
-    const sent: { url: string; method: string; avatar: unknown }[] = []
-    const fake: DiscordFetch = async (url, init) => {
-      sent.push({ url, method: init.method, avatar: (JSON.parse(String(init.body)) as { avatar: unknown }).avatar })
-      return { status: 200, json: async () => ({}) }
-    }
-    expect(await setWebhookAvatar(HOOK, PATCH, fake)).toEqual({ ok: true })
-    expect(await setWebhookAvatar(HOOK, null, fake)).toEqual({ ok: true })
-    expect(await setWebhookAvatar('https://example.com/hook', PATCH, fake)).toMatchObject({ ok: false })
-    expect(sent).toEqual([
-      { url: HOOK, method: 'PATCH', avatar: PATCH },
-      { url: HOOK, method: 'PATCH', avatar: null }
-    ])
   })
 })
 

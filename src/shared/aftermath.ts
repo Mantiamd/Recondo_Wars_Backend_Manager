@@ -82,7 +82,6 @@ const WRECK_RANK = new Map<string, number>()
 Object.values(WRECKS.things).forEach((thing, rank) => {
   for (const c of [...thing.wreck, ...Object.values(thing.ruinOf ?? {})]) if (!WRECK_RANK.has(c.toLowerCase())) WRECK_RANK.set(c.toLowerCase(), rank)
 })
-export const isWreckClass = (classname: string): boolean => WRECK_RANK.has(classname.toLowerCase())
 
 // The object a battle damage assessment photographs in a wreckage: the wreck of the thing that matters most (a
 // vehicle before a building, the first of them), else a crater, else the first object; -1 for none.

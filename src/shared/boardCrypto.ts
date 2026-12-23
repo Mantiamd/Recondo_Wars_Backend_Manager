@@ -124,8 +124,6 @@ export interface Submission {
   sig: string
 }
 
-export const SUBMISSION_LIMIT = 16_000
-
 // The signed text: the fields in a fixed order, so the page and the app sign the same bytes.
 const signedText = (s: Omit<Submission, 'sig'>): string => JSON.stringify([s.id, s.kind, s.lookup, s.campaign, s.team, s.boardVersion, s.sentAt, s.payload])
 

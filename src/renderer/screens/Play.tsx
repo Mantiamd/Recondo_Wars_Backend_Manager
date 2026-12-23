@@ -142,7 +142,7 @@ function Step({ n, title, done, children }: { n: number; title: string; done: bo
 
 // Campaign Setup: everything done once, on one page, top to bottom.
 // mode: the campaign's passwords are set here, in Dev mode only.
-export function CampaignSetup({ campaign, profile, mode }: Props & { mode: Mode }) {
+export function CampaignSetup({ campaign, profile, mode }: Pick<Props, 'campaign' | 'profile'> & { mode: Mode }) {
   const { mission, ai, reload } = usePlay(campaign)
   const [world, setWorld] = useWorld(campaign)
   const [map, setMap] = useState(campaign.maps[0] ?? '')
@@ -245,7 +245,7 @@ export function CampaignSetup({ campaign, profile, mode }: Props & { mode: Mode 
 
       {mode === 'dev' && <CampaignEnd campaign={campaign} mission={mission} reload={reload} />}
       {mode === 'dev' && <ShowOnSite campaignId={campaign.id} postOrders />}
-      {mode === 'dev' && <CampaignPasswords campaign={campaign} mode={mode} />}
+      {mode === 'dev' && <CampaignPasswords campaign={campaign} />}
     </>
   )
 }
@@ -570,6 +570,9 @@ export function MissionRoom({ campaign, profile, onCampaign, onGo }: Props) {
   const answering = mission.callOut?.answered === true && unplanned
   const choosing = !patrol && !answering && mission.choice !== undefined && mission.choice.live > 0 && mission.choice.wanted === 0 && !mission.choice.selected && unplanned
   const flow = profile.briefer.flow === 'leads' ? 'leads' : 'tasking'
+  // Only a tasking is accepted once the mission is planned, on its first day: a lead was selected before, a call-out
+  // answered, and a patrol has neither.
+  const accepts = flow === 'tasking' && m.callOut === undefined && !isPatrol(m) && dayOf(m) === 1
   const setPatrol = async (on: boolean) => {
     const { missionType: _type, ...rest } = m
     const result = await window.rwbm.saveMission(campaign.id, on ? { ...rest, missionType: PATROL } : rest)
@@ -598,7 +601,7 @@ export function MissionRoom({ campaign, profile, onCampaign, onGo }: Props) {
     setNote({
       ok: true,
       text:
-        profile.briefer.flow === 'leads' || m.callOut !== undefined
+        !accepts
           ? saveAs
             ? 'rw_import.txt is saved. Put it into the mission folder under that name (or send it to whoever hosts the mission), then load the mission in Arma and play it.'
             : 'rw_import.txt is written. Load the mission in Arma and play it.'
@@ -641,7 +644,7 @@ export function MissionRoom({ campaign, profile, onCampaign, onGo }: Props) {
         {inPlay ? (
           <p>
             Cycle {m.cycle} is in play.{' '}
-            {profile.briefer.flow === 'tasking' && m.callOut === undefined && (
+            {accepts && (
               <>
                 Before you play,{' '}
                 <button className="link" onClick={() => onGo('blufor-briefer')}>
@@ -809,8 +812,8 @@ export function MissionRoom({ campaign, profile, onCampaign, onGo }: Props) {
               ? `“${BUTTONS.issue}” writes the mission into the folder above as cycle ${m.cycle}, replacing any rw_import.txt already there. `
               : ''}
             “{BUTTONS.saveAs}” saves it wherever you choose, to put into the mission folder yourself or send to whoever hosts the mission; the game reads it
-            only from the mission folder, named rw_import.txt. Either way the mission is then in play: accept the {profile.briefer.item} under {briefingTitle},
-            load the mission in Arma and play it.
+            only from the mission folder, named rw_import.txt. Either way the mission is then in play:{' '}
+            {accepts ? `accept the ${profile.briefer.item} under ${briefingTitle}, then ` : ''}load the mission in Arma and play it.
           </p>
         </section>
       )}

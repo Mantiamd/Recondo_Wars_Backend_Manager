@@ -1,7 +1,7 @@
 import { yieldSources, type StageWay, type staffChainView } from './chain'
 import { habitsView, type TeamHabits } from './habits'
 import { JOINED_MAP_TOOLS, MAP_TOOLS } from './aiDraft'
-import { EVALUATION_SCHEMA, goalsView, storyView, type AiRequest, type EvaluationReply, type GmStory, type OpforStory } from './aiJobs'
+import { EVALUATION_SCHEMA, goalsView, storyView, type AiRequest, type GmStory, type OpforStory } from './aiJobs'
 import { assetsFor } from './assets'
 import type { CampaignAssets } from './assets/campaign'
 import { CREDIBILITY, isStale, RELIABILITY, type MissionItem, type IntelReport, type NewIntelReport, type NewMissionItem } from './briefing'
@@ -235,8 +235,6 @@ export function advanceWorldRequest(input: WorldInput, opfor: OpforReply): AiReq
     tools: input.joinedMaps ? JOINED_MAP_TOOLS : MAP_TOOLS
   }
 }
-
-export type AdvanceReply = EvaluationReply
 
 // --- Opportunities -----------------------------------------------------------------------------------------------
 
