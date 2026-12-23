@@ -475,8 +475,9 @@ export function nextId(type: string, mission: Mission): string {
 }
 
 // Systems whose grid is not a place in the mission: Land Animals follow the players across the whole map, and the
-// grid is only where the mod files them.
-const NOT_A_PLACE = ['landAnimals']
+// grid is only where the mod files them. Civilian boats (Waterway Ambience) pass through, and their grid is where they
+// come in from the map edge (edgeLane in aiDraft.ts), which would stretch the area to the edge.
+const NOT_A_PLACE = ['landAnimals', 'waterwayAmbience']
 
 // The 1 km squares the mission's instructions fall in, as one box (south-west corner and the corner past the
 // north-east square). It tells the players roughly where they are going without saying where anything is: the

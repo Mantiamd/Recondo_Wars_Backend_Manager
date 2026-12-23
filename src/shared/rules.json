@@ -281,7 +281,7 @@
       "id": "boat-routes-from-the-edge",
       "scope": "overall",
       "role": "gameMaster",
-      "text": "A Boat Route is a patrol passing along the waterways: it comes from somewhere and goes somewhere. Give waypoints along the stretch of water it patrols and leave its start and end empty: the app brings the boats in from the map edge and takes them out by it along the water. Never start or end one where the players could see the boats appear or vanish."
+      "text": "A Boat Route is a patrol passing along the waterways: it comes from somewhere and goes somewhere. Give waypoints along the stretch of water it patrols and leave its start and end empty: the app brings the boats in from the map edge and takes them out by it along the water. Never start or end one where the players could see the boats appear or vanish. Civilian boats (Waterway Ambience) pass through in the same way: lay out the stretch the team may see, and the app takes both ends of it to the map edge."
     },
     {
       "id": "photograph-site",

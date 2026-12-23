@@ -5,13 +5,14 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { seedMaps } from './seededMaps'
 import { MapTools } from '../src/main/mapTools'
 import { MapStore } from '../src/main/storage/mapStore'
+import { parseSqf } from '../src/shared/sqf/codec'
 import { evaluateResultsRequest } from '../src/shared/aiJobs'
-import { draftToMission, edgeEnds, photographSite, type DraftReply } from '../src/shared/aiDraft'
+import { draftToMission, edgeEnds, edgeLane, gridToPoint, photographSite, type DraftReply } from '../src/shared/aiDraft'
 import { startingCampaignAssets } from '../src/shared/assets/campaign'
 import { COMPOSITIONS, compositionsFor } from '../src/shared/compositions'
 import catalog from '../src/shared/missionCatalog.json'
 import { cleanMission, emptyMission, nextDay, operatingArea, type ResultRow } from '../src/shared/mission'
-import type { Point } from '../src/shared/mapSearch'
+import { distanceTo, type Point } from '../src/shared/mapSearch'
 import { emptyWorld } from '../src/shared/world'
 
 // The user's three findings on a SEAL campaign on Co Chien (13 December 2026): a boat patrol that appeared and vanished
@@ -73,6 +74,60 @@ describe('a Boat Route comes in from the map edge and goes out by it', () => {
     // It comes by again every 30 minutes (the user, 13 December 2026), so the team can log its routine.
     expect(boats.overrides).toMatchObject({ repeat: true, repeatInterval: 1800 })
     expect(JSON.parse(boats.extra.waypointGrids!).length).toBeGreaterThan(2)
+  })
+})
+
+describe('civilian boats pass through from map edge to map edge', () => {
+  const edge = (from: Point) => ({ pos: [5, from[1]] as Point })
+  const straight = (from: Point, to: Point): Point[] => [from, to]
+  const lane = { system: 'waterwayAmbience', name: 'Market boats', grid: '01300308', waypoints: ['01360338', '01440372'], haltAt: [1], loop: true }
+  const build = (options: Parameters<typeof draftToMission>[6], bases?: unknown) => draftToMission(reply([lane, {}]), current, vcOnly, state, 'seal', bases ? ({ bases } as never) : undefined, options)
+  const boatsOf = (m: ReturnType<typeof build>['mission']) => m.instructions.find((i) => i.type === 'waterwayAmbience')!
+
+  it('starts at the edge, passes the planner’s grids, ends at the edge, and pauses where the planner said', () => {
+    const { mission, dropped } = build({ edgeWater: edge, waterPath: straight, worldSize: 20480 })
+    const boats = boatsOf(mission)
+    const way = parseSqf(boats.extra.waypointGrids!) as string[]
+    expect(boats.grid).toBe('00000308')
+    expect(way.at(-1)).toBe('00000372')
+    for (const g of ['01300308', '01360338', '01440372']) expect(way).toContain(g)
+    expect((parseSqf(boats.extra.haltWaypoints!) as number[]).map((n) => way[n - 1])).toEqual(['01360338'])
+    expect(boats.overrides.routeMode).toBeUndefined()
+    expect(dropped.join()).toMatch(/Market boats: its boats come in from the map edge at 00000308 and go out by it at 00000372.*instead of in a loop/)
+    // Passing traffic is not where the team is sent.
+    expect(operatingArea(mission)).toEqual({ southWest: '0103', northEast: '0204' })
+  })
+  it('widens the trigger as far as the lane’s grid moved, so the same ground still sets the boats off', () => {
+    const boats = boatsOf(build({ edgeWater: edge, waterPath: straight }).mission)
+    expect(boats.overrides).toMatchObject({ triggerRadius: 1500 + 1300, airRadius: 4000 + 1300 })
+    // Four boats on a lane at once (the user, 23 December 2026), since one takes about half an hour to pass through.
+    expect(boats.overrides.maxActive).toBe(4)
+  })
+  it('stays as planned where no water reaches the edge, or the way there runs through a players’ base', () => {
+    const closed = build({ edgeWater: () => undefined, waterPath: straight })
+    expect(boatsOf(closed.mission)).toMatchObject({ grid: '01300308', overrides: { routeMode: 'loop' } })
+    expect(boatsOf(closed.mission).overrides.triggerRadius).toBeUndefined()
+    expect(closed.dropped.join()).toMatch(/start and end where they were planned, since its water joins no map edge/)
+    const past = build({ edgeWater: edge, waterPath: straight }, [{ name: 'Base', grid: '00650308', metres: 500 }])
+    expect(boatsOf(past.mission).grid).toBe('01300308')
+    expect(past.dropped.join()).toMatch(/runs through a players' base/)
+  })
+  it('stays as planned where the way to the edge would jump over land to another waterway', () => {
+    // The path between two points off one waterway starts on the water nearest both, here 600 m from the planner's grid.
+    const other = (from: Point, to: Point): Point[] => (from[0] < 100 || to[0] < 100 ? [from, [from[0], from[1] + 600], [to[0], to[1] + 600]] : [from, to])
+    expect(edgeLane({ waypoints: ['01440372'] }, '01300308', edge, other)).toEqual({ kept: 'its water does not run unbroken to the map edge' })
+  })
+  it('goes out by another exit than it came in by, though a shorter way uses one twice', () => {
+    const east: Point = [1995, 3085]
+    const exits = (_from: Point, _accept?: unknown, avoid?: Point) => ({ pos: avoid && avoid[0] < 100 ? east : ([5, 3085] as Point) })
+    const out = edgeLane({ waypoints: ['01440308'] }, '01300308', exits, straight)
+    expect(out).toMatchObject({ grid: '00000308', end: '01990308' })
+  })
+  it('does not double a first waypoint that repeats the grid', () => {
+    const out = edgeLane({ waypoints: ['01300308', '01440372'], haltAt: [2] }, '01300308', edge, straight)
+    if (!out || !('grid' in out)) throw new Error('no lane')
+    expect(out.waypoints.filter((g) => g === '01300308')).toHaveLength(1)
+    expect(out.haltAt.map((n) => out.waypoints[n - 1])).toEqual(['01440372'])
   })
 })
 
@@ -179,6 +234,28 @@ describe('on the real maps', () => {
     if (other) expect(near(other.pos)).toBe(false)
     const away = tools.edgeWater('rtbf_co_chien', [1445, 3725], undefined, first.pos)!
     expect(Math.hypot(away.pos[0] - first.pos[0], away.pos[1] - first.pos[1])).toBeGreaterThanOrEqual(300)
+  })
+  it('takes a civilian lane on Co Chien to the map edge at both ends, never leaving the water between points', () => {
+    const map = 'rtbf_co_chien'
+    const out = edgeLane({ waypoints: ['01440372'] }, '01300308', (f, a, v) => tools.edgeWater(map, f, a, v), (a, b) => tools.route(map, a, b, 'boat')?.points)
+    if (!out || !('grid' in out)) throw new Error('no lane')
+    const size = tools.terrain(map)!.worldSize
+    const way = [out.grid, ...out.waypoints].map((g) => gridToPoint(g)!)
+    for (const p of [way[0]!, way.at(-1)!]) expect(Math.min(p[0], p[1], size - p[0], size - p[1])).toBeLessThanOrEqual(70)
+    // In by one exit and out by another.
+    expect(Math.hypot(way[0]![0] - way.at(-1)![0], way[0]![1] - way.at(-1)![1])).toBeGreaterThanOrEqual(300)
+    // Within a channel's half width, and 8 m for the 10 m grid squares, all along.
+    const water = tools.terrain(map)!.lists['water.lines'] ?? []
+    for (let k = 1; k < way.length; k++) {
+      const [a, b] = [way[k - 1]!, way[k]!]
+      const leg = Math.hypot(b[0] - a[0], b[1] - a[1])
+      expect(leg, `leg ${k}`).toBeLessThanOrEqual(150 + 15)
+      const n = Math.max(1, Math.ceil(leg / 10))
+      for (let t = 0; t <= n; t++) {
+        const p: Point = [a[0] + ((b[0] - a[0]) * t) / n, a[1] + ((b[1] - a[1]) * t) / n]
+        expect(Math.min(...water.map((w) => distanceTo(w, p)! - Number(w.data.avgWidth) / 2)), `leg ${k}`).toBeLessThanOrEqual(8)
+      }
+    }
   })
   it('has villages of five or more homes on Co Chien', () => {
     const big = tools.villages('rtbf_co_chien').filter((v) => v.homes >= catalog.backgroundVillages.minHomes)

@@ -241,7 +241,7 @@
       "use": "When the map has waterways.",
       "avoid": "When the map has no waterways.",
       "sog": "Never in a MACV-SOG campaign.",
-      "settings": { "overall": { "spawnMode": "trigger" } }
+      "settings": { "overall": { "spawnMode": "trigger", "maxActive": 4 } }
     },
     "aiTweaks": { "manualOnly": true },
     "eldestSon": {

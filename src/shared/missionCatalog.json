@@ -150,7 +150,7 @@
     },
     {
       "id": "waterwayAmbience",
-      "placement": "Civilian boats going about their business on a waterway. grid is where the route starts and the boats are set off when the players come near: on the water. waypoints are grids on the water in travel order, from route in boat mode (at least two); haltAt names the waypoints (counting from 1) where boats pause; loop true brings them back to the start, which needs open water from the last waypoint back to grid.",
+      "placement": "Civilian boats going about their business on a waterway. grid is where the stretch the team may see begins, on the water: the boats are set off when the players come near it. waypoints are grids on the water in travel order, from route in boat mode (at least two); haltAt names the waypoints (counting from 1) where boats pause. The app brings the boats in from the map edge to grid and takes them out by it from the last waypoint, along the water, so they pass through: lay out only the stretch that matters. loop true counts only on water that joins no map edge: it brings them back to the start, which needs open water from the last waypoint back to grid.",
       "answers": [
         "waypoints",
         "haltAt",
@@ -244,7 +244,7 @@
     "settings": { "maxCivilians": 8, "activateRadius": 1000, "deactivateRadius": 1200 },
     "reason": "The people of this village, placed by the app in every village of five or more homes across the map."
   },
-  "steersStraightNote": "Systems RW_2 steers in a straight line from point to point (Waterway Ambience keeps its boats exactly on the planned route; Boat Route, fn_brParseSettings: 'the route is not searched for'), so a leg that cuts a bend runs them aground. A Boat Route's legs from its startGrid and to its endGrid are laid too; an edge start is left to RW_2. The app lays each leg between the planner's points along the waterway, with a point at least every stepMetres and at every bend; the planner's pause points stay on their own waypoints.",
+  "steersStraightNote": "Systems RW_2 steers in a straight line from point to point (Waterway Ambience keeps its boats exactly on the planned route; Boat Route, fn_brParseSettings: 'the route is not searched for'), so a leg that cuts a bend runs them aground. A Boat Route's legs from its startGrid and to its endGrid are laid too; an edge start is left to RW_2. A Waterway Ambience lane is taken to the map edge at both ends (edgeLane). The app lays each leg between the planner's points along the waterway, with a point at least every stepMetres and at every bend; the planner's pause points stay on their own waypoints.",
   "steersStraight": {
     "systems": ["waterwayAmbience", "boatRoute"],
     "stepMetres": 150
