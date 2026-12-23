@@ -2,7 +2,7 @@ import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
-import { seedBundledMaps } from '../src/main/mapLibrary'
+import { seedMaps } from './seededMaps'
 import { MapTools } from '../src/main/mapTools'
 import { MapStore } from '../src/main/storage/mapStore'
 import { cleanPlace } from '../src/shared/mapLibrary'
@@ -345,7 +345,7 @@ describe('the official maps', () => {
   beforeAll(async () => {
     dir = mkdtempSync(join(tmpdir(), 'rwbm-maps-'))
     store = new MapStore(dir)
-    await seedBundledMaps(store, join(__dirname, '..', 'resources', 'maps'))
+    seedMaps(store)
     tools = new MapTools(store)
   })
   afterAll(() => rmSync(dir, { recursive: true, force: true }))

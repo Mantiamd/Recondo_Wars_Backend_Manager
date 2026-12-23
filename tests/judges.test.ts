@@ -2,7 +2,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
-import { seedBundledMaps } from '../src/main/mapLibrary'
+import { seedMaps } from './seededMaps'
 import { MissionService } from '../src/main/missionService'
 import { missionIo } from '../src/main/missions'
 import { BriefingStore } from '../src/main/storage/briefingStore'
@@ -147,7 +147,7 @@ describe('the judges at close', { timeout: 30_000 }, () => {
   beforeAll(async () => {
     dir = mkdtempSync(join(tmpdir(), 'rwbm-judges-'))
     maps = new MapStore(join(dir, 'maps'))
-    await seedBundledMaps(maps, join(__dirname, '..', 'resources', 'maps'))
+    seedMaps(maps)
   })
   afterAll(() => rmSync(dir, { recursive: true, force: true }))
 

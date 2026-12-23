@@ -2,7 +2,7 @@ import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
-import { seedBundledMaps } from '../src/main/mapLibrary'
+import { seedMaps } from './seededMaps'
 import { MapTools } from '../src/main/mapTools'
 import { MapStore } from '../src/main/storage/mapStore'
 import { evaluateResultsRequest } from '../src/shared/aiJobs'
@@ -155,7 +155,7 @@ describe('on the real maps', () => {
   beforeAll(async () => {
     dir = mkdtempSync(join(tmpdir(), 'rwbm-edge-'))
     const maps = new MapStore(join(dir, 'maps'))
-    await seedBundledMaps(maps, join(__dirname, '..', 'resources', 'maps'))
+    seedMaps(maps)
     tools = new MapTools(maps)
   })
   afterAll(() => rmSync(dir, { recursive: true, force: true }))

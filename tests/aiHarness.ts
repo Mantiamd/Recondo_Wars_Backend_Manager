@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import type { AiProvider } from '../src/main/ai/provider'
 import { AiService } from '../src/main/aiService'
-import { seedBundledMaps } from '../src/main/mapLibrary'
+import { seedMaps } from './seededMaps'
 import { MissionService } from '../src/main/missionService'
 import { missionIo } from '../src/main/missions'
 import { BriefingStore } from '../src/main/storage/briefingStore'
@@ -22,7 +22,7 @@ export type Answer = (job: string) => unknown
 export async function aiHarness() {
   const dir = mkdtempSync(join(tmpdir(), 'rwbm-ai-'))
   const maps = new MapStore(join(dir, 'maps'))
-  await seedBundledMaps(maps, join(__dirname, '..', 'resources', 'maps'))
+  seedMaps(maps)
 
   const campaign = (options: { profileId?: 'seal' | 'sog'; maps?: string[] }, answer: Answer = () => ({})) => {
     const base = mkdtempSync(join(dir, 'run-'))

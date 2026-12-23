@@ -266,7 +266,7 @@ describe('writing the campaign’s story', () => {
     expect(await service.writeBackstory(id, '', true)).toMatchObject({ ok: true })
     expect(asked('writeBackstory')).toHaveLength(2)
     expect(asked('writeBackstory')[1]!.request.user).toContain('Tran Van Hai')
-  }, 20000)
+  })
 
   it('writes up a finished mission twice over: the truth for the game master, the unit’s own entry for the team', async () => {
     fill()

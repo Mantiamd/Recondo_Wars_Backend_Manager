@@ -4,7 +4,7 @@ import { join } from 'node:path'
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 import type { AiCall, AiProvider, AiReply } from '../src/main/ai/provider'
 import { AiService } from '../src/main/aiService'
-import { seedBundledMaps } from '../src/main/mapLibrary'
+import { seedMaps } from './seededMaps'
 import { MissionService } from '../src/main/missionService'
 import { missionIo } from '../src/main/missions'
 import { BriefingStore } from '../src/main/storage/briefingStore'
@@ -246,7 +246,7 @@ describe('the campaign plan, kept by the mission service and used by the AI serv
   beforeAll(async () => {
     dir = mkdtempSync(join(tmpdir(), 'rwbm-plan-'))
     maps = new MapStore(join(dir, 'maps'))
-    await seedBundledMaps(maps, join(__dirname, '..', 'resources', 'maps'))
+    seedMaps(maps)
   })
   afterAll(() => rmSync(dir, { recursive: true, force: true }))
 

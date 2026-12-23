@@ -4,7 +4,7 @@ import { join } from 'node:path'
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 import type { AiCall, AiProvider, AiReply } from '../src/main/ai/provider'
 import { AiService } from '../src/main/aiService'
-import { seedBundledMaps } from '../src/main/mapLibrary'
+import { seedMaps } from './seededMaps'
 import { MissionService } from '../src/main/missionService'
 import { missionIo } from '../src/main/missions'
 import { BriefingStore } from '../src/main/storage/briefingStore'
@@ -212,7 +212,7 @@ describe('the living world, run by the AI service', () => {
   beforeAll(async () => {
     dir = mkdtempSync(join(tmpdir(), 'rwbm-living-'))
     maps = new MapStore(join(dir, 'maps'))
-    await seedBundledMaps(maps, join(__dirname, '..', 'resources', 'maps'))
+    seedMaps(maps)
   })
   afterAll(() => rmSync(dir, { recursive: true, force: true }))
 
@@ -354,7 +354,7 @@ describe('the living world, run by the AI service', () => {
     expect(worldStore.state(id)!.entity[0]!.values).toMatchObject({ strength: 'moderate' })
     // With nothing held, everything applies as it always did.
     expect(service.setAutonomy(id, {})).toMatchObject({ ok: true, autonomy: { enemyMajor: 'auto' } })
-  }, 20000)
+  })
 
   it('gives a job only its own theater, and moves each theater on by its own clock', async () => {
     const two = campaigns.create({ name: 'Two wars', profileId: 'sog', aggressorId: 'nva', maps: ['rtbf_oscar_eight', 'rtbf_tien_giang'] }).id

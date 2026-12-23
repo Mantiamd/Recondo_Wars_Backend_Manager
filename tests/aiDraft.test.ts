@@ -4,7 +4,7 @@ import { join } from 'node:path'
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 import type { AiCall, AiProvider, AiReply } from '../src/main/ai/provider'
 import { AiService } from '../src/main/aiService'
-import { seedBundledMaps } from '../src/main/mapLibrary'
+import { seedMaps } from './seededMaps'
 import { MapTools } from '../src/main/mapTools'
 import { MissionService } from '../src/main/missionService'
 import { missionIo } from '../src/main/missions'
@@ -353,7 +353,7 @@ describe('drafting on a real map', () => {
   beforeAll(async () => {
     dir = mkdtempSync(join(tmpdir(), 'rwbm-draft-'))
     maps = new MapStore(join(dir, 'maps'))
-    await seedBundledMaps(maps, join(__dirname, '..', 'resources', 'maps'))
+    seedMaps(maps)
     const tools = new MapTools(maps)
     const map = 'rtbf_oscar_eight'
     lookups = {

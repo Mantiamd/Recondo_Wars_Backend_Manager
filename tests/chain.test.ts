@@ -4,7 +4,7 @@ import { join } from 'node:path'
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 import type { AiCall, AiProvider, AiReply } from '../src/main/ai/provider'
 import { AiService } from '../src/main/aiService'
-import { seedBundledMaps } from '../src/main/mapLibrary'
+import { seedMaps } from './seededMaps'
 import { MissionService } from '../src/main/missionService'
 import { missionIo } from '../src/main/missions'
 import { BriefingStore } from '../src/main/storage/briefingStore'
@@ -373,7 +373,7 @@ describe('the chain in the staff’s job', () => {
   beforeAll(async () => {
     dir = mkdtempSync(join(tmpdir(), 'rwbm-chain-'))
     maps = new MapStore(join(dir, 'maps'))
-    await seedBundledMaps(maps, join(__dirname, '..', 'resources', 'maps'))
+    seedMaps(maps)
   })
   afterAll(() => rmSync(dir, { recursive: true, force: true }))
 
@@ -463,7 +463,7 @@ describe('the chain in the staff’s job', () => {
     worldStore.apply(id, { op: 'create', table: 'entity', values: { name: 'Canal camp', kind: 'camp', side: 'opfor', theater: 1, map: MAP, grid: '0310 0410', status: 'active' } }, { actor: 'human' })
     const camp = worldStore.state(id)!.entity.find((e) => e.values.name === 'Canal camp')!.id
     expect(missions.setObjective(id, { on: true, objective: { entity: camp, words: 'Destroy the canal camp.', finish: { missionType: 'raid', targetKind: 'site' } } }, new Date(Date.now() + 1000))).toMatchObject({ ok: true, stage: 'find' })
-  }, 20000)
+  })
 
   it('holds the campaign to two leads over every team, and makes them no team’s', async () => {
     for (const name of ['Alfa Squad', 'Bravo Squad']) worldStore.apply(id, { op: 'create', table: 'team', values: { name, status: 'active' } }, { actor: 'human' })
@@ -488,7 +488,7 @@ describe('the chain in the staff’s job', () => {
     const after = briefing.get(id).missions
     expect(after.find((m) => m.target === 'An old lead')!.team).toBe(1)
     expect(after.find((m) => m.target === 'A boatman at the market')!.team).toBeUndefined()
-  }, 20000)
+  })
 
   it('holds the world turn to the enemy’s one move, and tells the game master when it may', async () => {
     expect(missions.setObjective(id, { on: true, objective: { entity: 1, words: WORDS, finish: { missionType: 'raid', targetKind: 'namedManAlive' } } })).toMatchObject({ ok: true })
@@ -568,7 +568,7 @@ describe('yields at close', { timeout: 30_000 }, () => {
   beforeAll(async () => {
     dir = mkdtempSync(join(tmpdir(), 'rwbm-yields-'))
     maps = new MapStore(join(dir, 'maps'))
-    await seedBundledMaps(maps, join(__dirname, '..', 'resources', 'maps'))
+    seedMaps(maps)
   })
   afterAll(() => rmSync(dir, { recursive: true, force: true }))
 

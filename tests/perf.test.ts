@@ -15,7 +15,7 @@ import { emptyWorld } from '../src/shared/world'
 import { MapStore } from '../src/main/storage/mapStore'
 import { MapTools } from '../src/main/mapTools'
 import { compositionsIn } from '../src/shared/compositions'
-import { seedBundledMaps } from '../src/main/mapLibrary'
+import { seedMaps } from './seededMaps'
 
 // Lines as the dedicated server wrote them in run 20261124_045142 (day 1), cut down.
 const SERVER_RPT = [
@@ -153,7 +153,7 @@ describe('the performance mission on Tien Giang', () => {
   beforeAll(async () => {
     dir = mkdtempSync(join(tmpdir(), 'rwbm-perf-'))
     const store = new MapStore(dir)
-    await seedBundledMaps(store, join(__dirname, '..', 'resources', 'maps'))
+    seedMaps(store)
     tools = new MapTools(store)
   })
   afterAll(() => rmSync(dir, { recursive: true, force: true }))
