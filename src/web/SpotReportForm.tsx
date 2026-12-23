@@ -2,6 +2,7 @@ import { useState } from 'react'
 import type { TeamBoard } from '../shared/board'
 import type { SignInKeys } from '../shared/boardCrypto'
 import { cleanSpot, SPOT_FIELDS, type SpotKey } from '../shared/spotReport'
+import { useKept } from '../renderer/kept'
 import { sendToInbox } from './send'
 
 // The spot report form on the players' page (docs/OPEN_BOARDS_PROPOSAL.md section 7): SALUTE, signed with the
@@ -27,11 +28,13 @@ const sentList = (): Sent[] => {
 }
 
 export function SpotReportForm({ board, keys }: { board: TeamBoard; keys: SignInKeys }) {
-  const [fields, setFields] = useState<Record<SpotKey, string>>(EMPTY)
+  // What is typed is this team's own: another team's tab has a report of its own (kept.ts).
+  const mine = `spot ${board.site ?? ''} ${board.team.id} `
+  const [fields, setFields] = useKept(`${mine}fields`, EMPTY)
   const maps = board.map.maps
   const [map, setMap] = useState(maps[0]?.worldName ?? '')
-  const [message, setMessage] = useState<{ ok: boolean; text: string }>()
-  const [busy, setBusy] = useState(false)
+  const [message, setMessage] = useKept<{ ok: boolean; text: string } | undefined>(`${mine}message`, undefined)
+  const [busy, setBusy] = useKept(`${mine}busy`, false)
   const [sent, setSent] = useState<Sent[]>(sentList)
   if (!board.inbox) return null
 
@@ -65,7 +68,7 @@ export function SpotReportForm({ board, keys }: { board: TeamBoard; keys: SignIn
       {SPOT_FIELDS.map(({ key, letter, label, hint }) => (
         <label key={key} className="field">
           {letter}: {label} <span className="muted">({hint})</span>
-          <input value={fields[key]} maxLength={300} onChange={(e) => setFields({ ...fields, [key]: e.target.value })} />
+          <input value={fields[key]} maxLength={300} onChange={(e) => setFields((now) => ({ ...now, [key]: e.target.value }))} />
         </label>
       ))}
       {maps.length > 1 && (

@@ -28,6 +28,7 @@ import {
   type Stamp
 } from '../shared/mapMark'
 import type { MapLink, MapReply } from '../shared/tocMap'
+import { useKept } from './kept'
 import { dayOfEntry, groupColour, GROUPS, lineMarkKey, MapLog, MarkDetail, markEntries, readSeen, replyCounts, seenKeyOf, stringMarkKey, writeSeen, type MarkGroup, type Seen } from './BoardMapLog'
 import { fromSet, setsIn, tileOffset } from '../shared/mapSets'
 import { mapSheet, setSheet } from './mapImages'
@@ -82,6 +83,11 @@ interface DraftString {
   map: string
   points: MarkPoint[]
 }
+
+const NO_NOTES: DraftNote[] = []
+const NO_LINES: DraftLine[] = []
+const NO_STRINGS: DraftString[] = []
+const NO_PINS: MarkPoint[] = []
 
 const round = ([x, y]: MarkPoint): MarkPoint => [Math.round(x), Math.round(y)]
 const count = (n: number, one: string) => `${n} ${n === 1 ? one : `${one}s`}`
@@ -358,24 +364,26 @@ function BoardMap({ board, onMark, liveOn, me }: { board: TeamBoard; onMark?: Se
   const shows = liveOn ? 'What you send is on the map for everyone at once.' : 'What you send shows on the board once the Game Master’s app has taken it in and published.'
   // A map set the campaign has two or more maps of (mapSets.ts) is offered whole, joined into one sheet, first.
   const sets = setsIn(board.map.maps.map((m) => m.worldName))
-  const [mapName, setMapName] = useState(sets[0] ? `set:${sets[0].set.id}` : board.map.maps[0]?.worldName)
+  // What waits to be sent, and the sending of it, are this team's own, kept while the page is open (kept.ts).
+  const mine = `map ${board.site ?? ''} ${board.team.id} `
+  const [mapName, setMapName] = useKept<string | undefined>(`${mine}sheet`, sets[0] ? `set:${sets[0].set.id}` : board.map.maps[0]?.worldName)
   const [showOld, setShowOld] = useState(false)
   const [open, setOpen] = useState<string>()
   const [tool, setTool] = useState<Tool>('look')
   const [pinAt, setPinAt] = useState<MarkPoint>()
   const [pinText, setPinText] = useState({ title: '', body: '', paper: MARK_PAPERS[0] as string })
-  const [draftNotes, setDraftNotes] = useState<DraftNote[]>([])
+  const [draftNotes, setDraftNotes] = useKept<DraftNote[]>(`${mine}notes`, NO_NOTES)
   const [symbol, setSymbol] = useState<MarkSymbol>({ frame: 'enemy', unit: 'infantry', colour: FRAME_COLOURS.enemy })
   const [symbolText, setSymbolText] = useState('')
-  const [lines, setLines] = useState<DraftLine[]>([])
-  const [strings, setStrings] = useState<DraftString[]>([])
+  const [lines, setLines] = useKept(`${mine}lines`, NO_LINES)
+  const [strings, setStrings] = useKept(`${mine}strings`, NO_STRINGS)
   const [drawing, setDrawing] = useState<MarkPoint[]>()
   const [pen, setPen] = useState<string>(MARK_PENS[1])
   const liveSheets = board.map.sheets.filter((s) => !s.old)
   const [sheetId, setSheetId] = useState(liveSheets.filter((s) => s.id !== 'standing').at(-1)?.id ?? liveSheets[0]?.id ?? 'standing')
-  const [pins, setPins] = useState<MarkPoint[]>([])
-  const [markMessage, setMarkMessage] = useState<{ ok: boolean; text: string }>()
-  const [sending, setSending] = useState(false)
+  const [pins, setPins] = useKept(`${mine}pins`, NO_PINS)
+  const [markMessage, setMarkMessage] = useKept<{ ok: boolean; text: string } | undefined>(`${mine}message`, undefined)
+  const [sending, setSending] = useKept(`${mine}sending`, false)
   // Zoom and pan: pinch with two fingers (or the mouse wheel, or the buttons); in Look one finger drags once zoomed.
   const [view, setView] = useState<View>({ zoom: 1, x: 0, y: 0 })
   // The string whose tag is open, showing its legs.
@@ -669,7 +677,7 @@ function BoardMap({ board, onMark, liveOn, me }: { board: TeamBoard; onMark?: Se
     if (drawing) {
       const thin = thinLine(drawing, (set ? tile : W) / (800 * view.zoom)).slice(0, MARK_LIMITS.strokePoints)
       const kept = keptOn(thin)
-      if (kept && kept.points.length >= 2) setLines([...lines, { map: kept.map, sheet: sheetId, pen, points: kept.points }])
+      if (kept && kept.points.length >= 2) setLines((now) => [...now, { map: kept.map, sheet: sheetId, pen, points: kept.points }])
       setDrawing(undefined)
       return
     }
@@ -689,9 +697,9 @@ function BoardMap({ board, onMark, liveOn, me }: { board: TeamBoard; onMark?: Se
     if (tool === 'pin') setPinAt(at)
     else if (tool === 'symbol') {
       const place = placeAt(at)!
-      setDraftNotes([...draftNotes, { map: place.map, pos: round(place.pos), paper: MARK_PAPERS[0], title: symbolText.trim() || symbolLabel(symbol), body: '', symbol }])
+      setDraftNotes((now) => [...now, { map: place.map, pos: round(place.pos), paper: MARK_PAPERS[0], title: symbolText.trim() || symbolLabel(symbol), body: '', symbol }])
       setMarkMessage(undefined)
-    } else if (tool === 'string' && pins.length < MARK_LIMITS.stringPins) setPins([...pins, at])
+    } else if (tool === 'string' && pins.length < MARK_LIMITS.stringPins) setPins((now) => [...now, at])
   }
   // Erasing, from Look: asked first, since it goes for everyone. What the page sends is checked again by the app.
   const erase = async (mark: MapMark | undefined, noun: string, done: () => void) => {
@@ -737,13 +745,14 @@ function BoardMap({ board, onMark, liveOn, me }: { board: TeamBoard; onMark?: Se
     const at = pinAt && placeAt(pinAt)
     if (!at) return
     if (pinText.title.trim() === '') return setMarkMessage({ ok: false, text: 'Give the note a title.' })
-    setDraftNotes([...draftNotes, { map: at.map, pos: [Math.round(at.pos[0]), Math.round(at.pos[1])], paper: pinText.paper, title: pinText.title.trim(), body: pinText.body.trim() }])
+    setDraftNotes((now) => [...now, { map: at.map, pos: [Math.round(at.pos[0]), Math.round(at.pos[1])], paper: pinText.paper, title: pinText.title.trim(), body: pinText.body.trim() }])
     setPinAt(undefined)
     setPinText({ ...pinText, title: '', body: '' })
     setMarkMessage(undefined)
   }
   const newString = () => {
-    if (inHand) setStrings([...strings, inHand])
+    if (pins.length < 2) return
+    if (inHand) setStrings((now) => [...now, inHand])
     setPins([])
   }
   const discard = () => {
@@ -755,13 +764,15 @@ function BoardMap({ board, onMark, liveOn, me }: { board: TeamBoard; onMark?: Se
     setPinAt(undefined)
     setMarkMessage(undefined)
   }
-  // Sends everything waiting, one mark at a time. What went is taken off the map; what did not stays to try again.
+  // Sends everything waiting, one mark at a time. Each that went is taken off the map; what did not go stays to try
+  // again, and so does anything drawn meanwhile.
   const submit = async () => {
-    if (!onMark) return
+    if (!onMark || sending) return
+    // The string being run goes too, so it is put with the others first; one more pin starts the next.
+    newString()
     const notesLeft = [...draftNotes]
-    const linesLeft = [...lines]
     const stringsLeft = [...allStrings]
-    const marks = marksOf(notesLeft, linesLeft, stringsLeft, { ...(element ? { element } : {}), gameTime: board.gameTime })
+    const marks = marksOf(notesLeft, lines, stringsLeft, { ...(element ? { element } : {}), gameTime: board.gameTime })
     setSending(true)
     setMarkMessage(undefined)
     let sent = 0
@@ -773,18 +784,18 @@ function BoardMap({ board, onMark, liveOn, me }: { board: TeamBoard; onMark?: Se
         break
       }
       sent++
-      if (mark.op === 'pin') notesLeft.shift()
-      else if (mark.op === 'string') stringsLeft.shift()
-      else if (mark.op === 'lines') {
+      if (mark.op === 'pin') {
+        const gone = notesLeft.shift()
+        setDraftNotes((now) => now.filter((n) => n !== gone))
+      } else if (mark.op === 'string') {
+        const gone = stringsLeft.shift()
+        setStrings((now) => now.filter((s) => s !== gone))
+      } else if (mark.op === 'lines') {
         // The lines just sent, known by their own points.
         const gone = new Set(mark.strokes.map((stroke) => stroke.points))
-        for (let i = linesLeft.length - 1; i >= 0; i--) if (gone.has(linesLeft[i]!.points)) linesLeft.splice(i, 1)
+        setLines((now) => now.filter((l) => !gone.has(l.points)))
       }
     }
-    setDraftNotes(notesLeft)
-    setLines(linesLeft)
-    setStrings(stringsLeft)
-    setPins([])
     setSending(false)
     setMarkMessage(
       failed
@@ -846,7 +857,7 @@ function BoardMap({ board, onMark, liveOn, me }: { board: TeamBoard; onMark?: Se
               </select>
             </label>
           )}
-          <button className="secondary" onClick={() => setLines(lines.slice(0, -1))} disabled={lines.length === 0}>
+          <button className="secondary" onClick={() => setLines((now) => now.slice(0, -1))} disabled={lines.length === 0}>
             Undo Last Line
           </button>
         </div>
@@ -1258,7 +1269,7 @@ function BoardMap({ board, onMark, liveOn, me }: { board: TeamBoard; onMark?: Se
           <button className="secondary" onClick={newString} disabled={pins.length < 2}>
             New String
           </button>
-          <button className="secondary" onClick={() => setPins(pins.slice(0, -1))} disabled={pins.length === 0}>
+          <button className="secondary" onClick={() => setPins((now) => now.slice(0, -1))} disabled={pins.length === 0}>
             Undo Last Pin
           </button>
         </div>

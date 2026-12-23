@@ -12,7 +12,7 @@ import { sendToInbox } from './send'
 //
 // Published in the clear: imports only the board's types, the encryption, the debrief form and its types.
 
-const draftKey = (board: TeamBoard) => `rwbm-debrief-${board.site ?? ''}-${board.team.id}-${board.debrief?.mission ?? 0}`
+export const draftKey = (board: TeamBoard) => `rwbm-debrief-${board.site ?? ''}-${board.team.id}-${board.debrief?.mission ?? 0}`
 
 const readDraft = (key: string): DebriefAnswers => {
   try {
@@ -22,6 +22,8 @@ const readDraft = (key: string): DebriefAnswers => {
   }
 }
 
+// `draftKey` is also what tells one form from the next on the page (main.tsx): another team's debrief, or the next
+// mission's, is a form of its own.
 export function DebriefSend({ board, keys }: { board: TeamBoard; keys: SignInKeys }) {
   const key = draftKey(board)
   const [answers, setAnswers] = useState<DebriefAnswers>(() => readDraft(key))

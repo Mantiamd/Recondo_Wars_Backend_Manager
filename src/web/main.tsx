@@ -4,7 +4,7 @@ import type { TeamBoard } from '../shared/board'
 import type { LiveMark, MapMark } from '../shared/mapMark'
 import { campaignFile, deriveKeys, INDEX_FILE, normalizeCode, SITE_FORMAT, type CampaignFile, type SignInKeys, type SiteIndex } from '../shared/boardCrypto'
 import { BoardView } from '../renderer/BoardView'
-import { DebriefSend } from './DebriefSend'
+import { DebriefSend, draftKey } from './DebriefSend'
 import { SpotReportForm } from './SpotReportForm'
 import { sendToInbox } from './send'
 import '../renderer/styles.css'
@@ -238,6 +238,7 @@ function Page() {
   }, [place.campaign, index?.version])
 
   const board: TeamBoard | undefined = file ? (file.boards.find((b) => b.team.id === place.team) ?? file.boards[0]) : undefined
+  const tab = board ? `${board.site ?? ''} ${board.team.id}` : ''
 
   // The live marks: read when a board opens, every LIVE_SECONDS while the page is in view, when it comes back into
   // view, and just after this player sends one.
@@ -331,7 +332,9 @@ function Page() {
               ))}
             </div>
           )}
+          {/* Each team's tab is a page of its own (the keys): nothing written for one team may show, or be sent, for another. */}
           <BoardView
+            key={`board ${tab}`}
             board={board}
             {...(live ? { live } : {})}
             {...(writer ? { me: (board.site && writer.as?.[board.site]) || writer.name } : {})}
@@ -349,8 +352,8 @@ function Page() {
                 }
               : {})}
           />
-          {writer && <SpotReportForm board={board} keys={writer.keys} />}
-          {writer && <DebriefSend board={board} keys={writer.keys} />}
+          {writer && <SpotReportForm key={`spot ${tab}`} board={board} keys={writer.keys} />}
+          {writer && <DebriefSend key={draftKey(board)} board={board} keys={writer.keys} />}
         </>
       )}
     </main>
