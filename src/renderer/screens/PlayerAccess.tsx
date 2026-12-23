@@ -339,7 +339,8 @@ function Publishing({ view, onView }: { view: PlayerAccessView; onView: (v: Play
           up a few minutes after anything players would see has changed (at most every six minutes)
         </label>
       )}
-      {boards && boards.version > 0 && <p className="muted">{boards.upToDate ? 'The published site is up to date.' : 'Something players would see has changed since the last Publish.'}</p>}
+      {boards?.stuck && <p className="issues error">✗ Nothing is being published: {boards.stuck}</p>}
+      {boards && !boards.stuck && boards.version > 0 && <p className="muted">{boards.upToDate ? 'The published site is up to date.' : 'Something players would see has changed since the last Publish.'}</p>}
       {view.lastPublish && (
         <p className="muted">
           Last Publish {boardTime(view.lastPublish.at)}

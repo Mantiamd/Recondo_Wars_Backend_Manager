@@ -111,12 +111,50 @@ describe('collecting the inbox', () => {
     const later = (minutes: number) => new Date(Date.now() + minutes * 60_000)
     expect([await rig.h.service.autoTick(later(20)), await rig.h.service.autoTick(later(21)), await rig.h.service.autoTick(later(22))]).toEqual([false, false, false])
     expect(rig.gh.files()[`campaigns/${key}.json`]).toBeDefined()
+    expect(rig.h.service.status()).toMatchObject({ stuck: expect.stringContaining('cannot be read') })
     // Readable again.
     const file = new DatabaseSync(rig.h.campaigns.fileFor(id)!)
     file.exec(`PRAGMA user_version = ${version}`)
     file.close()
     expect(await collect()).toMatchObject({ ok: true, taken: 1 })
     expect(reports()).toHaveLength(1)
+  })
+
+  it('says why nothing is being published when a campaign’s boards cannot be made, and goes on once they can', async () => {
+    const line = async () => (await rig.h.service.connections())!.lines.find((l) => l.id === 'boards')
+    expect(await line()).toMatchObject({ health: 'ok' })
+    const before = rig.gh.files()
+    const world = rig.h.world.state.bind(rig.h.world)
+    const service = rig.h.service as unknown as { sources(id: string): unknown; world: { state: unknown } }
+    const sources = service.sources
+    service.sources = () => {
+      throw new Error('unexpected end of JSON input')
+    }
+    const later = (minutes: number) => new Date(Date.now() + minutes * 60_000)
+    expect(await rig.h.service.autoTick(later(20))).toBe(false)
+    expect(await line()).toMatchObject({ health: 'bad', fix: true, text: expect.stringMatching(/nothing is being published: the boards of Game Warden could not be made \(unexpected end/) })
+    expect(await rig.h.service.publish()).toMatchObject({ ok: false, message: expect.stringContaining('Game Warden') })
+    expect(rig.gh.files()).toEqual(before)
+    service.sources = sources
+    expect(await rig.h.service.autoTick(later(21))).toBe(false)
+    expect(rig.h.service.status().stuck).toBeUndefined()
+    expect(world(id)).toBeDefined()
+  })
+
+  it('keeps what broke off an automatic round until one runs through', async () => {
+    const service = rig.h.service as unknown as { send: unknown; lastSeen?: string }
+    const send = service.send
+    service.send = async () => {
+      throw new Error('socket hang up')
+    }
+    rig.h.world.apply(id, { op: 'create', table: 'person', values: { name: 'Hale', team: 1, status: 'active' } }, { actor: 'human' })
+    const later = (minutes: number) => new Date(Date.now() + minutes * 60_000)
+    await rig.h.service.autoTick(later(20))
+    await rig.h.service.autoTick(later(21))
+    expect(rig.h.service.status()).toMatchObject({ stuck: 'socket hang up.' })
+    service.send = send
+    expect(await rig.h.service.autoTick(later(22))).toBe(true)
+    expect(rig.h.service.status().stuck).toBeUndefined()
   })
 
   it('says it is in trouble, and loses nothing, when Cloudflare can no longer keep or read messages', async () => {

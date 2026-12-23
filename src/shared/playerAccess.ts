@@ -108,6 +108,9 @@ export interface BoardsStatus {
   version: number
   url?: string
   lastPublish?: LastPublish
+  // Why nothing can be published just now, or why the last automatic round broke off: automatic Publish waits until it
+  // is put right.
+  stuck?: string
 }
 
 // overwrite: the repository's gh-pages branch holds something this app did not publish; ask, then publish again

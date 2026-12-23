@@ -47,6 +47,7 @@ import { formatGameTime } from '../shared/mission'
 //   site:lastPublish    when the last Publish happened, where to, and whether it worked
 //   site:auto           on / off: automatic Publish (on by default once a Publish has worked)
 //   site:publishedPrint a fingerprint of what the last Publish put up, to tell when something has changed
+//   site:roundFailed    why the last automatic round broke off, until one runs through
 //   site:publishedIds   the campaigns it put up, so one whose file cannot be read later is known to be on the site
 //   site:publishedAt    when a Publish last reached GitHub, for the inbox's /status
 //   site:seen           ids of the messages already taken in, so a message sent twice counts once
@@ -79,6 +80,8 @@ const LAST = 'site:lastPublish'
 const PUBLISHED_IDS = 'site:publishedIds'
 const AUTO = 'site:auto'
 const PRINT = 'site:publishedPrint'
+// Why the last automatic round broke off; gone once one runs through.
+const ROUND_FAILED = 'site:roundFailed'
 const PUBLISHED_AT = 'site:publishedAt'
 const SEEN = 'site:seen'
 // The inbox keys of map marks taken in since the last Publish: shown live on the site until a Publish carries them.
@@ -381,9 +384,16 @@ export class PlayerAccessService {
   private built(version: number, publishedAt: string): BuiltCampaign[] {
     const inbox = this.site.setup().inbox?.url
     return this.site.shown().flatMap(({ id, key, name, single }) => {
-      const sources = this.sources(id)
-      if (!sources) return []
-      const boards = teamBoards(sources, { version, publishedAt, site: key, ...(inbox ? { inbox } : {}) })
+      let sources: ReturnType<PlayerAccessService['sources']>
+      let boards: TeamBoard[]
+      try {
+        sources = this.sources(id)
+        if (!sources) return []
+        boards = teamBoards(sources, { version, publishedAt, site: key, ...(inbox ? { inbox } : {}) })
+      } catch (error) {
+        // Never published without it: the campaign would vanish from the site.
+        throw new Error(`the boards of ${name} could not be made (${reasonOf(error)})`)
+      }
       const entry: SiteEntry = {
         key,
         name,
@@ -435,6 +445,14 @@ export class PlayerAccessService {
     const view = this.view()
     const configured = view.repo !== undefined && this.options.tokenStore.has()
     const published = this.get(PRINT)
+    let print: string | undefined
+    let stuck: string | undefined
+    try {
+      if (view.version > 0) print = this.fingerprint()
+      stuck = this.unreadableShown() ? 'a campaign on the site has a save file that cannot be read (see the campaign list).' : this.get(ROUND_FAILED)
+    } catch (error) {
+      stuck = `${reasonOf(error)}.`
+    }
     return {
       configured,
       ...(isCampaignId(campaignId) ? { shown: this.site.isShown(campaignId) } : {}),
@@ -442,7 +460,8 @@ export class PlayerAccessService {
       version: view.version,
       ...(view.url ? { url: view.url } : {}),
       ...(view.lastPublish ? { lastPublish: view.lastPublish } : {}),
-      upToDate: view.version > 0 && published !== undefined && published === this.fingerprint()
+      upToDate: view.version > 0 && published !== undefined && published === print,
+      ...(stuck ? { stuck } : {})
     }
   }
 
@@ -464,11 +483,17 @@ export class PlayerAccessService {
     const { repo, pages, siteId } = ready
     if (!existsSync(join(this.options.webDir, 'index.html'))) return { ok: false, message: 'The players’ page has not been built. Run npm run build:web, or restart with npm run dev.' }
     const version = Number(this.get(VERSION) ?? 0) + 1
-    const print = this.fingerprint()
     const publishedAt = now.toISOString()
+    let print: string
+    let built: BuiltCampaign[]
+    try {
+      print = this.fingerprint()
+      built = this.built(version, publishedAt)
+    } catch (error) {
+      return { ok: false, message: `Nothing was published: ${reasonOf(error)}.` }
+    }
     // The map marks this Publish carries; one taken in while it is on its way to GitHub waits for the next.
     const carried = parse<string[]>(this.get(LIVE_PENDING), [])
-    const built = this.built(version, publishedAt)
     const files: SiteFile[] = [
       ...filesUnder(this.options.webDir),
       ...Object.entries(this.siteFiles(built, version, publishedAt)).map(([path, text]) => ({ path, bytes: new TextEncoder().encode(text) })),
@@ -1159,7 +1184,16 @@ export class PlayerAccessService {
   // Tells the inbox who holds a code (each lookup's name and team: for receipts and the page's sign-in check, never a
   // signing key), the channel for receipts, each shown campaign's name, the site and the /me lines. Sent only when
   // that has changed since it was last sent.
+  // Never throws: a campaign that cannot be read holds up neither collecting nor publishing.
   private async sendReceipts(now = new Date()): Promise<void> {
+    try {
+      await this.tellInbox(now)
+    } catch (error) {
+      this.put(LAST_RECEIPTS, JSON.stringify({ at: now.toISOString(), ok: false, message: `The inbox could not be told who holds a code: ${reasonOf(error)}` }))
+    }
+  }
+
+  private async tellInbox(now: Date): Promise<void> {
     const setup = this.site.setup()
     const inbox = setup.inbox
     if (!inbox) return
@@ -1391,43 +1425,54 @@ export class PlayerAccessService {
     return result.ok ? { ok: true, message: result.message, schedule: await this.schedule() } : result
   }
 
+  // One automatic round. Whatever breaks it off is kept, and shown on the Connections card (`status`), so automatic
+  // Publish never stops without a word.
   private async round(now: Date, once: boolean): Promise<boolean> {
     if (this.ticking || !this.store) return false
     this.ticking = true
     try {
-      if (once || now.getTime() - this.checked >= CHECK_MINUTES * 60_000) await this.checkConnections(now).catch(() => undefined)
-      const setup = this.site.setup()
-      if (setup.inbox) {
-        // The inbox is told who holds a code whenever that changes, and collected every few minutes.
-        await this.sendReceipts(now)
-        if (once || now.getTime() - this.collected >= COLLECT_MINUTES * 60_000) {
-          this.collected = now.getTime()
-          await this.collect(now)
-        }
-      }
-      if (!this.autoOn() || !setup.repo || !this.options.tokenStore.has()) return false
-      if (this.unreadableShown()) return false
-      const print = this.fingerprint()
-      if (print === this.get(PRINT)) {
-        this.lastSeen = undefined
-        return false
-      }
-      if (!once && this.lastSeen !== print) {
-        this.lastSeen = print
-        return false
-      }
-      const last = parse<LastPublish | undefined>(this.get(LAST), undefined)
-      if (now.getTime() - (last ? Date.parse(last.at) : 0) < AUTO_GAP * 60_000) return false
-      const result = await this.send({ asGm: false, overwrite: false, now })
-      if (result.ok) {
-        this.lastSeen = undefined
-        return true
-      }
-      if (result.overwrite) this.put(AUTO, 'off')
+      const published = await this.steps(now, once)
+      if (this.get(ROUND_FAILED) !== undefined) this.store.remove(ROUND_FAILED)
+      return published
+    } catch (error) {
+      this.put(ROUND_FAILED, `${reasonOf(error)}.`)
       return false
     } finally {
       this.ticking = false
     }
+  }
+
+  private async steps(now: Date, once: boolean): Promise<boolean> {
+    if (once || now.getTime() - this.checked >= CHECK_MINUTES * 60_000) await this.checkConnections(now).catch(() => undefined)
+    const setup = this.site.setup()
+    if (setup.inbox) {
+      // The inbox is told who holds a code whenever that changes, and collected every few minutes.
+      await this.sendReceipts(now)
+      if (once || now.getTime() - this.collected >= COLLECT_MINUTES * 60_000) {
+        this.collected = now.getTime()
+        await this.collect(now)
+      }
+    }
+    if (!this.autoOn() || !setup.repo || !this.options.tokenStore.has()) return false
+    if (this.unreadableShown()) return false
+    const print = this.fingerprint()
+    if (print === this.get(PRINT)) {
+      this.lastSeen = undefined
+      return false
+    }
+    if (!once && this.lastSeen !== print) {
+      this.lastSeen = print
+      return false
+    }
+    const last = parse<LastPublish | undefined>(this.get(LAST), undefined)
+    if (now.getTime() - (last ? Date.parse(last.at) : 0) < AUTO_GAP * 60_000) return false
+    const result = await this.send({ asGm: false, overwrite: false, now })
+    if (result.ok) {
+      this.lastSeen = undefined
+      return true
+    }
+    if (result.overwrite) this.put(AUTO, 'off')
+    return false
   }
 }
 

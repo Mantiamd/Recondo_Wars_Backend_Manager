@@ -84,6 +84,7 @@ export function connectionLines({ now, boards, view, schedule, checks }: Connect
   const last = boards.lastPublish
   if (checks?.github && !checks.github.ok) lines.push({ id: 'boards', label: 'Team boards', health: 'bad', text: checks.github.message, fix: true })
   else if (last && !last.ok) lines.push({ id: 'boards', label: 'Team boards', health: 'bad', text: `the last Publish failed: ${last.message}`, fix: true })
+  else if (boards.stuck) lines.push({ id: 'boards', label: 'Team boards', health: 'bad', text: `nothing is being published: ${boards.stuck}`, fix: true })
   else if (boards.version === 0) lines.push({ id: 'boards', label: 'Team boards', health: 'warn', text: 'not published yet', fix: true })
   else {
     const when = last ? `published ${ago(last.at, now)}` : ''
