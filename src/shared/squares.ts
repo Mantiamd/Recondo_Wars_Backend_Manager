@@ -66,12 +66,71 @@ export function gridWords(grid: string): string {
 // person supporting the team, written on After Action).
 export const reportIsOwn = (source: string, enablers: readonly string[]): boolean => source === 'sensor' || enablers.includes(source)
 
-// An exact grid in words (an AI-written summary or report body) cut to its square: "0452 1873" or "04521873" anywhere,
-// and a 6-digit "grid 045 187" after the word grid. Other numbers are left alone.
+// An exact grid in words (an AI-written summary or report body) cut to its square, however it is written: "0452 1873",
+// "04521873", "0452-1873", "0452, 1873", "XS 0452 1873", ten digits, six digits ("grid 045187", "at 045 187"), or an
+// easting and a northing by name. Other numbers are left alone, and so are squares, a block of squares, times and years
+// written as a pair ("0317-0418", "0600-0800", "1965-1966"). When it could be either, it is cut: a wrong square misleads,
+// an exact grid gives the place away.
 export function blurGrids(text: string): string {
-  return text
-    .replace(/\b(\d{4}) ?(\d{4})\b/g, (_, e: string, n: string) => `${e.slice(0, 2)}${n.slice(0, 2)}`)
-    .replace(/\b(grid|gr)(\.?\s+(?:ref(?:erence)?\.?\s+)?)(\d{3}) ?(\d{3})\b/gi, (_, word: string, gap: string, e: string, n: string) => `${word}${gap}${e.slice(0, 2)}${n.slice(0, 2)}`)
+  const named = text
+    .replace(/\b(easting)s?\W{0,3}(\d{2})\d{1,3}\W+(?:and\W+)?northings?\W{0,3}(\d{2})\d{1,3}(?!\d)/gi, (_, _word: string, e: string, n: string) => `${e}${n}`)
+    .replace(/\bE\s?(\d{2})\d{2,3}\W{0,3}N\s?(\d{2})\d{2,3}(?!\d)/g, '$1$2')
+    .replace(/(?<!\d)(\d{2})\d{2,3}\s?E\W{1,3}(\d{2})\d{2,3}\s?N\b/g, '$1$2')
+  // Two numbers of the same length side by side: a grid, unless what stands around them says otherwise.
+  const join = String.raw`([ \t\u00a0]{0,3}|[ \t\u00a0]*[-–—/,][ \t\u00a0]*|[.:])`
+  const pair = new RegExp(String.raw`(?<!\d)(?:(\d{5})${join}(\d{5})|(\d{4})${join}(\d{4})|(\d{3})${join}(\d{3}))(?!\d)`, 'g')
+  let out = ''
+  let at = 0
+  for (let m = pair.exec(named); m; m = pair.exec(named)) {
+    const [e, between, n] = m[1] !== undefined ? [m[1], m[2]!, m[3]!] : m[4] !== undefined ? [m[4], m[5]!, m[6]!] : [m[7]!, m[8]!, m[9]!]
+    if (!isGridPair(e, between, n, named.slice(Math.max(0, m.index - 80), m.index), named.slice(pair.lastIndex, pair.lastIndex + 20))) {
+      // The second number may yet be the first half of a grid.
+      pair.lastIndex = m.index + e.length
+      continue
+    }
+    out += `${named.slice(at, m.index)}${e.slice(0, 2)}${n.slice(0, 2)}`
+    at = pair.lastIndex
+  }
+  return out + named.slice(at)
+}
+
+const GRID_WORD = /\b(?:grids?|gr|coord\w*|mgrs)[\s.:(]*(?:ref\w*[\s.:(]*)?$/i
+// The letters of a full military grid just before the numbers: "XS", "48P XS".
+const GRID_LETTERS = /(?:^|[^A-Za-z])[A-Z]{2} ?$/
+const PLACE_WORD = /\b(?:at|near|vic|vicinity|around)[.\s]*$/i
+const SQUARES_WORD = /\bsquares\W+(?:\d{4}\W+(?:(?:and|to)\W+)?)*$/i
+const YEAR_WORD = /\b(?:in|by|since|until|of|during|early|mid|late|spring|summer|autumn|fall|winter|jan\w*|feb\w*|mar\w*|apr\w*|may|june?|july?|aug\w*|sep\w*|oct\w*|nov\w*|dec\w*)[\s-]*$/i
+const HOURS_AFTER = /^ ?(?:hours|hrs?|[HhLZ]|local)\b/
+const COUNTED_AFTER = /^[ -]?(?:mm|cm|m|km|metres|meters|metre|meter|kilometres|kilometers|feet|ft|yards|men|people|persons|personnel|troops|soldiers|enemy|rounds|rds|kilos|kg|lbs?|pounds|tons|minutes|mins?|days|piast\w*)\b/i
+
+// Whether two numbers of the same length (3 to 5 digits) are an exact grid.
+function isGridPair(e: string, between: string, n: string, before: string, after: string): boolean {
+  const joined = between.trim() !== ''
+  const said = GRID_WORD.test(before) || GRID_LETTERS.test(before)
+  if (e.length === 5) return !(joined && !said && e.endsWith('000') && n.endsWith('000'))
+  if (e.length === 3) {
+    if (said) return true
+    if (COUNTED_AFTER.test(after)) return false
+    if (joined) return PLACE_WORD.test(before)
+    // Six digits together are a grid only where a place is meant: a date and time ends in its zone's letter.
+    if (between === '') return PLACE_WORD.test(before) && !/^[A-Za-z]/.test(after)
+    // "1 250 000", "250 000": one number, not two.
+    return n !== '000' && !/\d[ ,]$/.test(before) && !/^[ ,]\d{3}(?!\d)/.test(after)
+  }
+  const [e1, e2, n1, n2] = [e.slice(0, 2), e.slice(2), n.slice(0, 2), n.slice(2)].map(Number) as [number, number, number, number]
+  // Two squares, or the corners of a block: read as squares they lie side by side.
+  const squares = e2 < 40 && n2 < 40
+  if (squares && SQUARES_WORD.test(before)) return false
+  if (!joined) return true
+  if (squares && Math.abs(e1 - n1) <= 2 && Math.abs(e2 - n2) <= 2) return false
+  if (said) return true
+  const time = (h: number, m: number) => h < 25 && m < 60
+  if (time(e1, e2) && time(n1, n2) && (HOURS_AFTER.test(after) || (e2 % 15 === 0 && n2 % 15 === 0))) return false
+  const [a, b] = [Number(e), Number(n)]
+  const year = (y: number) => y >= 1940 && y < 1980
+  if (year(a) && year(b) && b >= a) return false
+  // "In February 1966, 1200 men": the year, then another number.
+  return !(year(a) && between.includes(',') && YEAR_WORD.test(before))
 }
 
 // The after action report as the players are given it: a task the game confirmed done keeps its exact grid (the team

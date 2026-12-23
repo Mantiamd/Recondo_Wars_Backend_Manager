@@ -44,6 +44,41 @@ describe('grid squares for the players', () => {
     expect(blurGrids('Six men, 1966, between 0600 and 0800, 300 m east.')).toBe('Six men, 1966, between 0600 and 0800, 300 m east.')
   })
 
+  it('cuts an exact grid however it is written', () => {
+    const cut = (words: string, now: string) => expect(blurGrids(words), words).toBe(now)
+    cut('Seen at 0452-1873.', 'Seen at 0418.')
+    cut('Seen at 0452 – 1873.', 'Seen at 0418.')
+    cut('Cache at 0452, 1873, by the bend.', 'Cache at 0418, by the bend.')
+    cut('Cache at 0452/1873 and 0600/2210.', 'Cache at 0418 and 0622.')
+    cut('Cache at XS04521873.', 'Cache at XS0418.')
+    cut('Cache at 48P XS 0452 1873.', 'Cache at 48P XS 0418.')
+    cut('Cache at 04521 18732, and 0600122103.', 'Cache at 0418, and 0622.')
+    cut('Trucks at 045 187, again near 045187.', 'Trucks at 0418, again near 0418.')
+    cut('Trucks at grid 045-187 and XS045187.', 'Trucks at grid 0418 and XS0418.')
+    cut('Easting 0452, northing 1873. E0452 N1873, 0452E 1873N.', 'Easting 0418. 0418, 0418.'.replace('Easting ', ''))
+    cut('In 1966, 0452 1873 was a camp.', 'In 1966, 0418 was a camp.')
+    cut('From 0452 1873, 0600 2210 and 0310 0905.', 'From 0418, 0622 and 0309.')
+    // Cutting twice changes nothing more.
+    expect(blurGrids(blurGrids('From 0452-1873 to 0600 2210 by 045 187.'))).toBe('From 0418 to 0622 by 0418.')
+  })
+
+  it('leaves alone squares, blocks, times, years and counts written as a pair', () => {
+    for (const words of [
+      'The mortar is in 0317-0418.',
+      'Tracks in squares 0418, 0519 and 0622, 1130.',
+      'Boats run 0600-0800 and again 1830-2115.',
+      'He moves 0410-0655 hours.',
+      'Active 1965-1966.',
+      'In February 1966, 1200 men crossed.',
+      'At 0600, 1200 metres out.',
+      'About 120-150 men, 300, 400 rounds each.',
+      'Paid 250 000 piasters; 1 250 000 in all.',
+      'The 122 155 mm shells.',
+      'Reported 180430H Feb 1966.'
+    ])
+      expect(blurGrids(words)).toBe(words)
+  })
+
   it('keeps the unit’s own reports exact: a sensor reading or an enabler’s', () => {
     expect(reportIsOwn('sensor', [])).toBe(true)
     expect(reportIsOwn('covey-relay', ['covey-relay'])).toBe(true)
