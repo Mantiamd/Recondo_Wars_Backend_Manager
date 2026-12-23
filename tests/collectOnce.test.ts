@@ -185,7 +185,7 @@ describe('collecting the inbox', () => {
     rig.kv.get = get
     expect(await marks()).toHaveLength(1)
     expect(await collect()).toMatchObject({ ok: true, taken: 2 })
-  }, 15_000)
+  })
 
   it('refuses a mark that names what every object is born with, and goes on', async () => {
     await rig.send(keys, 'map', { op: 'reply', to: 'live:__proto__:0', text: 'x' })

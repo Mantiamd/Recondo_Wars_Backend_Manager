@@ -160,7 +160,7 @@ describe('the lead’s target, as pure rules', () => {
   })
 })
 
-describe('the lead’s target in a campaign', { timeout: 30_000 }, () => {
+describe('the lead’s target in a campaign', () => {
   let dir: string
   let maps: MapStore
   let campaigns: CampaignStore

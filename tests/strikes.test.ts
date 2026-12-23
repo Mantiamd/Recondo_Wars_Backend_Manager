@@ -95,7 +95,7 @@ describe('a strike from the air', () => {
   })
 })
 
-describe('a strike, through the AI service', { timeout: 30_000 }, () => {
+describe('a strike, through the AI service', () => {
   let dir: string
   let maps: MapStore
   let campaigns: CampaignStore

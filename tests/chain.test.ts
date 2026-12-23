@@ -581,7 +581,7 @@ describe('a chain lead is the whole campaign’s', () => {
   })
 })
 
-describe('yields at close', { timeout: 30_000 }, () => {
+describe('yields at close', () => {
   let dir: string
   let maps: MapStore
   let campaigns: CampaignStore

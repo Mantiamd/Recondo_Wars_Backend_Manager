@@ -136,7 +136,7 @@ describe('the judges', () => {
   })
 })
 
-describe('the judges at close', { timeout: 30_000 }, () => {
+describe('the judges at close', () => {
   let dir: string
   let maps: MapStore
   let campaigns: CampaignStore
