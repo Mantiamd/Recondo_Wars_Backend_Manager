@@ -1,7 +1,7 @@
 # Project Overview — Recondo Wars Backend Manager
 
 > Status: design phase, draft 2 (2026-11-16). Nothing here is implemented yet.
-> Companion documents: [ARCHITECTURE.md](ARCHITECTURE.md), [UI_DESIGN.md](UI_DESIGN.md), [MISSION_EXCHANGE_SPECIFICATION.md](MISSION_EXCHANGE_SPECIFICATION.md).
+> Companion documents: [ARCHITECTURE.md](../ARCHITECTURE.md), [UI_DESIGN.md](../UI_DESIGN.md), [MISSION_EXCHANGE_SPECIFICATION.md](../MISSION_EXCHANGE_SPECIFICATION.md).
 > Labels: **[Confirmed]** = from the project brief or a decision you made · **[Recommendation]** = my proposal.
 
 ## 1. What the product is

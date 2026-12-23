@@ -39,9 +39,10 @@ Each side only knows what it should. The enemy commander never sees your side, a
 ### The campaign
 - **Persistent world.** Theaters, named areas, enemy forces and sites, your teams, people and bases. Every change is recorded with who made it and why, and nothing is ever silently overwritten.
 - **Two campaign profiles.** **MACV-SOG** (an S-3 Operation Order, taskings from the Ops Officer) and **SEAL Teams** (a Patrol Leader's Order, leads from the NILO), against **VC** or **NVA** aggressors.
-- **Four official maps** ship with the app: Oscar Eight, Tien Giang, U Minh Forest and November Seven. Any other terrain can be added from RW_2's Map Index export.
+- **Ten official maps** ship with the app: Oscar Eight, Tien Giang, U Minh Forest, November Seven and the six Mo Cay maps, which join edge to edge and can be fought over as one stretch of country. Any other terrain can be added from RW_2's Map Index export.
+- **An objective to work toward** (optional). A campaign can run toward one enemy man or site: find him, fix him, finish him, each mission's result opening the next. You can also give it a plan of your own, in your own words.
 - **Multi-day missions.** A team can remain overnight (RON). The next day carries on from where the last one ended: destroyed sites stay destroyed, wiped-out groups stay gone, the weather follows a forecast, and the enemy gets a night to react.
-- **Several teams**, each with its own mission, taskings and board, kept at least 3 km apart.
+- **Several teams**, each with its own mission and taskings, kept at least 3 km apart.
 - **Wreckage and aftermath.** What you destroy stays on the map as wrecks and burned ground that age over the following days, and missions can send you back to photograph it.
 - **A campaign story.** The game master writes the background, named characters and a running account. Your unit keeps its own journal, written only from what it knows.
 
@@ -67,9 +68,9 @@ Each side only knows what it should. The enemy commander never sees your side, a
 - **Hand a campaign over.** A campaign is one file. Save a copy, send it, import it on another PC.
 
 ### Player Access (optional)
-- **Team boards on the web.** Each team gets its own encrypted board on a free GitHub Pages site, opened with a personal 12-character code: orders, intel, the map and the journal on a phone.
-- **Spot reports, map marks and debriefs from the board**, through a small free Cloudflare inbox, taken into the campaign by the app.
-- **Discord**: headlines in each team's channel (only the kind and grid square, never the content), receipts for reports, `/board`, `/status` and `/spotrep` slash commands, and invites sent as direct messages.
+- **Team boards on the web.** One free GitHub Pages site for every campaign you choose to show on it: orders, intel, the map and the journal on a phone. Anyone with the address can read it, with no sign-in. Nothing of the enemy's side is ever on it.
+- **Spot reports, map marks and debriefs from the board**, through a small free Cloudflare inbox, taken into the campaign by the app. Sending needs a personal 12-character code; each player has one, for every campaign.
+- **Discord**: headlines in your group's channel, a link to a new order, receipts for reports, `/board`, `/status`, `/spotrep` and `/me` slash commands, and invites sent as direct messages.
 - **Runs while you're away.** The app publishes automatically, and a Windows scheduled task can collect and publish every hour while it is closed.
 - **A setup wizard** at three levels (Basic, Standard, Full) and a Connections card that shows what is working.
 
@@ -90,6 +91,8 @@ See the **[User Guide](docs/USER_GUIDE.md)** for setup.
 
 Everything stays on your PC. Your AI key is encrypted with your Windows account and never written to a campaign, a log or `rw_import.txt`. Campaigns are plain files in `%APPDATA%\recondo-wars-backend-manager`. The app sends no analytics. The only outside services it talks to are the ones you set up: Anthropic for the AI, and GitHub, Cloudflare and Discord if you use Player Access.
 
+A campaign goes on the team boards site only when you tick **Show on the site** for it. The site is public: anyone with its address can read what your players can, including the names on your roster's player pages.
+
 ---
 
 ## For developers
@@ -102,4 +105,14 @@ Everything stays on your PC. Your AI key is encrypted with your Windows account 
 | `npm run registry` | Rebuild the RW_2 registry after the mod changes |
 | `npm run e2e` | Play a whole campaign end to end (see [docs/E2E_TESTS.md](docs/E2E_TESTS.md)) |
 
+Every push runs the types, the tests and the build on GitHub (`.github/workflows/checks.yml`). The few tests that read RW_2's own files run only on a PC with the mod in a folder beside this one.
+
 Electron, TypeScript and React. The design documents are in [docs/](docs/). Start with [ARCHITECTURE.md](docs/ARCHITECTURE.md) and [BACKEND_BRAIN_PROPOSAL.md](docs/BACKEND_BRAIN_PROPOSAL.md).
+
+---
+
+## Licence
+
+The code and the campaign content (profiles, guidance, rules, compositions, logos) are free to use under the [MIT Licence](LICENSE).
+
+It does not cover what belongs to others: the map sheets in `art/maps`, `src/renderer/assets/maps` and the terrain data in `resources/maps`, which come from the terrains' author, and the character portraits in `resources/portraits`, which show faces from RW_2's character addons. This project is not affiliated with Bohemia Interactive.

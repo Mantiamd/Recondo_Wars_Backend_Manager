@@ -1,6 +1,6 @@
 # The roster: one list of players for every campaign, invites by Discord DM, and straphangers
 
-Status: proposal (2026-11-24). Changes where teams and people are kept, not what a campaign does with them. Builds on `docs/PLAYER_ACCESS_PROPOSAL.md` (codes, boards) and `docs/PLAYER_ACCESS_SETUP_PROPOSAL.md` (invites, the wizard); its build order puts this first (decision 4 below).
+Status: built. Written 2026-11-24, before the open boards: a player now has one code for every campaign, needed only to write (`OPEN_BOARDS_PROPOSAL.md`). Changes where teams and people are kept, not what a campaign does with them. Builds on `docs/PLAYER_ACCESS_PROPOSAL.md` (codes, boards) and `docs/PLAYER_ACCESS_SETUP_PROPOSAL.md` (invites, the wizard); its build order puts this first (decision 4 below).
 
 ## 1. The idea in one paragraph
 

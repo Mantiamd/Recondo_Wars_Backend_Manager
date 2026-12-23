@@ -1,6 +1,6 @@
 # User Guide
 
-This guide takes a Game Master from nothing to a running campaign: installing the app, connecting the AI, playing a first mission, and, if your group wants it, putting each team's board on the web.
+This guide takes a Game Master from nothing to a running campaign: installing the app, connecting the AI, playing a first mission, and, if your group wants it, putting your campaigns on a website for your players to read.
 
 Only the Game Master installs the app. Players need Arma 3 with RW_2 and its mods, and a browser if you use Player Access.
 
@@ -30,8 +30,8 @@ You will need:
 |---|---|
 | A Windows 10 or 11 PC | The app runs on Windows only. |
 | **Arma 3** with **RW_2** and the mods it requires: **CBA**, **ACE**, the **S.O.G. Prairie Fire CDLC** (paid, on Steam), **Unsung** and the **QTVN** factions | RW_2 builds and plays the missions. Everyone who plays needs the same mods. |
-| The terrains you want to play on: Oscar Eight, Tien Giang, U Minh Forest or November Seven | The app already knows these four maps. Others can be added (see the [FAQ](#can-i-use-a-map-that-isnt-listed)). |
-| An **Anthropic account** with an API key, from console.anthropic.com | The AI runs the campaign. It is pay as you go on your own account. You can use the app without it, but then you build every mission by hand. |
+| The terrains you want to play on: Oscar Eight, Tien Giang, U Minh Forest, November Seven or the six Mo Cay maps (which also need RTBF Terrains Core) | The app already knows these ten maps. Others can be added (see the [FAQ](#can-i-use-a-map-that-isnt-listed)). |
+| An **Anthropic account** with an API key, from platform.claude.com | The AI runs the campaign. It is pay as you go on your own account. You can use the app without it, but then you build every mission by hand. |
 | **Node.js 22 or newer**, from nodejs.org | Needed to run the app until there is an installer. |
 
 > **An installer is coming.** For now the app runs from its source code, as described below. When the installer is released, this step becomes "download and run Setup.exe".
@@ -134,9 +134,11 @@ The app then checks the ID and writes `rw_import.txt` straight into that folder.
 
 1. Open **Team Room → S-3 Shop**.
 2. Choose the **team going out** and **who goes**.
-3. Press **Report to the Ops Officer for the Next Mission** (or **NILO** for SEAL Teams). Behind the scenes, time moves on, intel reports come in, a tasking or lead is issued, the mission is planned and the order is written. This takes a few minutes.
+3. Press **Report to the Ops Officer for the Next Mission** (or **NILO** for SEAL Teams). Behind the scenes, time moves on and intel reports come in. This takes a few minutes. What comes next depends on the unit:
+   - **MACV-SOG** is given a tasking. The mission is planned to it and the order is written.
+   - **SEAL Teams** are offered leads. Choose one with **Select Lead**, then press **Plan the Selected Lead**. The mission is planned and the order is written.
 4. **Read the order.** It is written for your team from what your side knows.
-5. Check the tasking or lead under the briefing officer's screen (for example **Ops Officer Taskings**) and press **Accept** (SOG) or **Select Lead** (SEAL).
+5. **MACV-SOG:** open **Ops Officer Taskings** and press **Accept** on the tasking before you play.
 6. **Send it to the game:**
    - With a mission folder chosen: press **Write rw_import.txt**.
    - Without one: press **Save rw_import.txt As…**, save it, and put it into the mission folder under the name `rw_import.txt` (or send it to whoever hosts).
@@ -208,36 +210,41 @@ The roster's **Discord** section can pair members with their Discord accounts, w
 
 ## 11. Player Access: team boards on the web (optional)
 
-Player Access puts each team's board on a free website: orders, intel reports, the Operations Map and the journal, readable on a phone. Each player signs in with their own code. Each board is encrypted, so a code opens only its own team's board, and nothing of the enemy is ever on it.
+Player Access puts your campaigns on a free website: orders, intel reports, the Operations Map, the after action reports, the journal and the player pages, readable on a phone.
 
-Open **Game Master → Player Access** in Dev mode. At the top, choose a level:
+- **There is one site for everything.** You set it up once. It lists each campaign and single mission you choose to show, with a tab for each team.
+- **Anyone with the address can read it.** There is no sign-in and nothing is hidden behind a code, so show only what you are happy for anyone to see. Nothing of the enemy's side is ever on it.
+- **A code is needed only to write.** Each player has one code of their own, good for every campaign, to send spot reports, debriefs and marks on the map.
+
+Open **Player Access** on the main menu, or under **Game Master** in a campaign (Dev mode). At the top, choose a level:
 
 | Level | What players get | Accounts you need | About |
 |---|---|---|---|
-| **Basic** | Each team's board on the web, opened with a code | GitHub | 10 min |
-| **Standard** | Plus spot reports, map notes and lines, and debriefs sent from the board | GitHub and Cloudflare (free) | 20 min |
-| **Full** | Plus Discord headlines, receipts and the `/board`, `/status`, `/spotrep` commands | GitHub, Cloudflare and a Discord server you manage | 35 min |
+| **Basic** | The boards on the web, for anyone with the address | GitHub | 10 min |
+| **Standard** | Plus spot reports, map notes and lines, and debriefs sent from the boards | GitHub and Cloudflare (free) | 20 min |
+| **Full** | Plus Discord headlines, receipts and the `/board`, `/status`, `/spotrep`, `/me` commands | GitHub, Cloudflare and a Discord server you manage | 35 min |
 
-The wizard shows numbered steps and ticks each one only once the app has checked it works. The steps are below.
+The wizard shows numbered steps and ticks each one only once the app has checked it works. The steps are below. Every setting is also under **Advanced: every setting** at the foot of the screen.
 
 ### Basic
 
 **Step 1. The team boards site (GitHub)**
 
 1. Make a free account at github.com if you have none.
-2. Make a new **public** repository for this campaign. The app suggests a name and a link that fills it in. Tick **Add a README file** (GitHub cannot publish to an empty repository) and press **Create repository**.
+2. Make a new **public** repository for the site. One serves every campaign. The app suggests a name and a link that fills it in. Tick **Add a README file** (GitHub cannot publish to an empty repository) and press **Create repository**.
 3. Make a token: GitHub → your picture → **Settings → Developer settings → Personal access tokens → Fine-grained tokens → Generate new token**. Give it a name and an expiry (up to a year), choose **Only select repositories** with your new repository, and under Repository permissions set **Contents** to **Read and write**. Nothing else. Generate it and copy it.
 4. In the app, paste the token, enter the repository as `your-name/repository-name`, and press **Check**.
-5. Press **Publish**.
-6. Once, after the first Publish: in the repository on GitHub, go to **Settings → Pages → Build and deployment → Deploy from a branch**, choose branch **gh-pages**, folder **/ (root)**, and Save. The site is up about a minute later at the address the app shows.
+5. In each campaign you want players to see, tick **Show on the site** (Campaign Setup in Dev mode, or Player Access opened from inside the campaign).
+6. Press **Publish**.
+7. Once, after the first Publish: in the repository on GitHub, go to **Settings → Pages → Build and deployment → Deploy from a branch**, choose branch **gh-pages**, folder **/ (root)**, and Save. The site is up about a minute later at the address the app shows.
 
 **Step 2. Invite your players**
 
-Under **Codes**, issue each player a code, or press **Send Invites** to send codes by Discord direct message (this needs the roster's Discord section set up). **A code is shown only once.** The app does not keep it, so pass it on straight away. If a code is lost, issue a new one. **Revoke** takes a code away.
+Codes go to the members of your [roster](#10-the-roster). Issue each player a code, or press **Send Invites** to send codes by Discord direct message (this needs the roster's Discord section set up). **A code is shown only once.** The app does not keep it, so pass it on straight away. If a code is lost, issue a new one. **Revoke** takes a code away. A player who only reads needs no code.
 
 **Step 3. See it work**
 
-Open the site on your own phone and sign in with a code. You should see that team's board.
+Open the site on your own phone. You should see your campaign and each team's board. With the inbox set up (Standard), press **Sign in to Write** and enter a code to see the forms for sending things.
 
 From now on the app **publishes on its own** a few minutes after anything players would see changes, while it is open. You can also press **Publish Boards** on the Dashboard. GitHub Pages can take up to **10 minutes** to show a change.
 
@@ -248,7 +255,9 @@ From now on the app **publishes on its own** a few minutes after anything player
 1. Make a free account at cloudflare.com (no card needed). Open **Workers & Pages**. If it asks you to choose a workers.dev name, choose one.
 2. Profile (top right) → **API Tokens → Create Token** → template **Edit Cloudflare Workers** → your account, all zones → **Continue → Create Token**. Copy it.
 3. In the app, under **Inbox for spot reports**, paste the token, press **Save Token**, then **Set Up the Inbox**.
-4. Publish. Boards now show a **Send a spot report** form and map tools.
+4. Publish. A player who has signed in to write now sees a **Send a spot report** form, the debrief and the map tools.
+
+> **After updating the app**, press **Set Up the Inbox Again** once. The inbox runs on Cloudflare, so it only gets fixes when you put it up again.
 
 **Step 5. Send a report from your phone**
 
@@ -258,11 +267,11 @@ Reports apply to the campaign straight away. To approve each one first, set **Pl
 
 ### Full
 
-**Step 6. Discord channels**
+**Step 6. The Discord channel**
 
-For each team: in its Discord channel, open the cog → **Integrations → Webhooks → New Webhook**, name it (for example *RW Backend*), and **Copy Webhook URL**. Paste it beside the team under **Discord** in the app, press **Save**, then **Test**.
+One channel serves the whole group. In it, open the cog → **Integrations → Webhooks → New Webhook**, name it (for example *RW Backend*), and **Copy Webhook URL**. Paste it under **Discord** in the app, press **Save**, then **Test**.
 
-After each Publish, the channel is told what is new on its board. It only says the kind of thing and its grid square, never what a report or order says.
+After each Publish, the channel is told in a line of words what is new, with a link to it. It also gets a receipt when a player's report arrives. To announce an order yourself, press **Post to Discord** beside it in the S-3 Shop: it posts a link that opens the order on the site.
 
 **Step 7. Slash commands**
 
@@ -273,7 +282,7 @@ After each Publish, the channel is told what is new on its board. It only says t
 5. In the app press **Set Up Slash Commands**. It shows an address ending `/interactions`.
 6. In the Developer Portal → **General Information**, paste that address into **Interactions Endpoint URL** and **Save Changes**.
 
-Players can now type `/board`, `/status` and `/spotrep` in their team's channel, even while your PC is off.
+Players can now type `/board`, `/status`, `/spotrep` and `/me` (their own service record), even while your PC is off. Only the one who asks sees the answer.
 
 ### Optional: while the app is closed
 
@@ -320,25 +329,28 @@ Make sure you copied all of the `#rwexport` text, from the first line to the las
 The app does not check your mods; Arma does. Make sure everyone, including the server, has RW_2, CBA, ACE, the S.O.G. Prairie Fire CDLC, Unsung, the QTVN factions and the terrain.
 
 ### Can I use a map that isn't listed?
-Yes. Export the terrain's **Map Index** from RW_2 in Arma and import it on the main menu, under **This computer → Map Library**. The app then knows its roads, water, buildings and open ground. Only the four official maps come with a map sheet image.
+Yes. Export the terrain's **Map Index** from RW_2 in Arma and import it on the main menu, under **This computer → Map Library**. The app then knows its roads, water, buildings and open ground. Only the ten official maps come with a map sheet image.
 
 ### Can players see the enemy?
 Not in Player mode, and never on their team boards. Only Dev mode shows the enemy's side. Set a Dev mode password if players use the same PC.
 
 ### Can we run more than one team?
-Yes. Add the teams under Task Organization. Each team has its own mission, and the S-3 Shop asks which team is going out. With Player Access, each team gets its own board.
+Yes. Add the teams under Task Organization. Each team has its own mission, and the S-3 Shop asks which team is going out. With Player Access, each team gets its own tab on the site.
 
 ### A player lost their code.
-Issue a new one under Player Access → Codes. The old code stops working at the next Publish. Codes can't be looked up, because the app never keeps them.
+Issue a new one on Player Access. The old code stops working at once. Codes can't be looked up, because the app never keeps them.
+
+### Who can read the team boards?
+Anyone with the site's address. Only campaigns you ticked **Show on the site** are there, and never anything of the enemy's side. To take one off, untick it and publish.
 
 ### Players don't see a change on their board.
-GitHub Pages can take up to 10 minutes to show a Publish. Wait, then press **Check for a Newer Board** or reload the page. Check the Connections card for anything red.
+GitHub Pages can take up to 10 minutes to show a Publish. Wait, then press **Check for Newer Boards** or reload the page. Check the Connections card for anything red.
 
 ### Where are my campaigns stored?
 In `%APPDATA%\recondo-wars-backend-manager\campaigns`, one file per campaign. Use **Save a Copy…** rather than copying these files while the app is open.
 
 ### How do I update the app?
-Until there is an installer: close the app, get the newer version (`git pull`, or download and unzip the new ZIP over the old folder), and start `Start RWBM.bat` again. Your campaigns are kept, and older campaign files open in newer versions of the app.
+Until there is an installer: close the app, get the newer version (`git pull`, or download and unzip the new ZIP over the old folder), open a console in the app's folder and run `npm install`, then start `Start RWBM.bat` again. Your campaigns are kept, and older campaign files open in newer versions of the app.
 
 ### Something went wrong and the app shows an error.
 Note the exact message and what you were doing, and report it as an issue on this project's GitHub page.

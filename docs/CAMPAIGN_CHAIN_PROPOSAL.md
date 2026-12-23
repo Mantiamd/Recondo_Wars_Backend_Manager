@@ -1,6 +1,6 @@
 # Proposal: the campaign chain (find, fix, finish)
 
-Not built. Its six questions were settled on 18 December 2026 (section 13). From the user's direction of 18 December 2026, after the Co Chien campaign: "everything is very
+Built: all five steps (18 December 2026). Its six questions were settled the same day (section 13). From the user's direction of 18 December 2026, after the Co Chien campaign: "everything is very
 scatterbrained and not really connecting… everyone is kinda lost." It says how a campaign would run toward one goal,
 with each mission's result opening the next, and at most two leads on offer.
 

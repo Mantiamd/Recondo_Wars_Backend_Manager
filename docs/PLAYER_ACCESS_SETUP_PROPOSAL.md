@@ -1,6 +1,6 @@
 # Player Access made simple: a setup wizard, a Connections card, fewer steps
 
-Status: proposal (2026-11-24). Builds on `docs/PLAYER_ACCESS_PROPOSAL.md` (steps 1 to 8, built and tested for real on 2026-11-24). Nothing here changes what players get; it changes how the Game Master sets it up and keeps it running.
+Status: built. Written 2026-11-24, before the open boards: Player Access is now set up once for the app, not per campaign (`OPEN_BOARDS_PROPOSAL.md`). Builds on `docs/PLAYER_ACCESS_PROPOSAL.md` (steps 1 to 8, built and tested for real on 2026-11-24). Nothing here changes what players get; it changes how the Game Master sets it up and keeps it running.
 
 ## 1. The problem
 
@@ -171,7 +171,7 @@ With automatic Publish, collection every five minutes and the hourly run, the Ga
 - `src/web/main.tsx`: send `opened` once per sign-in.
 - `src/renderer/screens/PlayerAccess.tsx`: the wizard, the Connections card, Advanced; today's panels become the steps' contents.
 - `src/renderer/Guide.tsx` and `src/shared/guide.ts`: the Dashboard's Team boards panel becomes the Connections card; the guide gains the wizard's next step and red lines as `aside` steps.
-- `docs/PLAYER_ACCESS_TEST_GUIDE.md`: shortened to the wizard's own "see it work" steps plus the checks a developer still wants.
+- `docs/archive/PLAYER_ACCESS_TEST_GUIDE.md`: shortened to the wizard's own "see it work" steps plus the checks a developer still wants.
 
 ## 7. Build order
 
