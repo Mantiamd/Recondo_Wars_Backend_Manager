@@ -40,9 +40,11 @@ import {
   checkImport,
   cleanBrief,
   cleanDebrief,
+  type Debrief,
   cleanMission,
   cleanParty,
   cleanRon,
+  type RonReport,
   laterOf,
   withWeather,
   startClock,
@@ -70,6 +72,7 @@ import { answeredQuestions, cleanAnswers, debriefBeliefs, debriefPrefill, debrie
 import { systemFor } from '../shared/rw2/registry'
 import { MapTools } from './mapTools'
 import type { CampaignStore } from './storage/campaignStore'
+import { inTransaction } from './storage/connections'
 import type { MapStore } from './storage/mapStore'
 import type { WorldStore } from './storage/worldStore'
 
@@ -1487,21 +1490,21 @@ export class MissionService {
     const campaign = this.campaigns.get(campaignId)
     if (!campaign) return fail('That campaign was not found.')
     try {
-      const refused = this.campaigns.withDb(campaignId, (db) => {
-        db.exec('BEGIN')
-        try {
-          const problem = fn(db, campaign, this.load(db, campaign))
-          db.exec(problem ? 'ROLLBACK' : 'COMMIT')
-          return problem
-        } catch (e) {
-          db.exec('ROLLBACK')
-          throw e
-        }
-      })
+      const refused = this.campaigns.withDb(campaignId, (db) => inTransaction(db, () => fn(db, campaign, this.load(db, campaign)), (problem) => !problem))
       if (refused) return fail(refused)
       return { ok: true, ...this.view(campaignId)! }
     } catch (e) {
       return fail((e as Error).message)
+    }
+  }
+
+  // A step that goes through several stores (people, enemy forces, reports, leads, the mission itself): all of it is
+  // kept, or none when any part is refused or breaks off, so it can be put right and pressed again.
+  private whole(campaignId: string, fn: () => MissionResult): MissionResult {
+    try {
+      return this.campaigns.atomic(campaignId, fn, (result) => result.ok)
+    } catch (e) {
+      return fail(`Nothing was changed: ${(e as Error).message}`)
     }
   }
 
@@ -1628,6 +1631,11 @@ export class MissionService {
   // `target` is given, to that file instead (anywhere the user chose: to keep, or to send to whoever hosts the
   // mission). Nothing is recorded unless the file was written.
   issue(campaignId: string, now = new Date(), target?: string): MissionResult {
+    if (!this.campaigns.get(campaignId)) return fail('That campaign was not found.')
+    return this.whole(campaignId, () => this.issueNow(campaignId, now, target))
+  }
+
+  private issueNow(campaignId: string, now: Date, target?: string): MissionResult {
     const file = this.campaigns.fileFor(campaignId)
     let issued: Mission | undefined
     const result = this.step(campaignId, (db, campaign, mission) => {
@@ -1773,7 +1781,11 @@ export class MissionService {
   acceptExport(campaignId: string, text: unknown, now = new Date(), spawns?: MissionSpawns): MissionResult {
     if (typeof text !== 'string' || text.trim() === '') return fail('Paste the text from the #rwexport window first.')
     if (text.length > 10 * 1024 * 1024) return fail('This text is too large to be an export.')
-    const trimmed = text.trim()
+    if (!this.campaigns.get(campaignId)) return fail('That campaign was not found.')
+    return this.whole(campaignId, () => this.takeExport(campaignId, text.trim(), now, spawns))
+  }
+
+  private takeExport(campaignId: string, trimmed: string, now: Date, spawns?: MissionSpawns): MissionResult {
     let message = ''
     let sensorsOn: { map: string; cycle: number } | undefined
     const result = this.step(campaignId, (db, campaign, mission) => {
@@ -1830,11 +1842,21 @@ export class MissionService {
     if (!debrief) return fail('The debrief could not be read.')
     const before = this.view(campaignId)
     if (!before) return fail('That campaign was not found.')
-    const { mission, campaign } = before
+    const { mission } = before
     if (mission.status !== 'results' && mission.status !== 'issued') return fail('There is no mission in play to debrief.')
 
     const file = this.campaigns.fileFor(campaignId)
     if (file) this.io.snapshot(file, `cycle-${mission.cycle}-before-debrief`)
+    const closed = this.whole(campaignId, () => this.closeNow(campaignId, before, debrief, now))
+    if (!closed.ok) return closed
+    // The chain, once the mission is closed for good, so a failure here never undoes the close: the yield's report, then
+    // the leads of a stage now passed withdrawn.
+    this.fileYieldReports(campaignId, now)
+    this.withdrawPassed(campaignId, now)
+    return { ok: true, ...this.view(campaignId)!, ...(closed.message ? { message: closed.message } : {}) }
+  }
+
+  private closeNow(campaignId: string, { mission, campaign }: MissionView, debrief: Debrief, now: Date): MissionResult {
     const reason = `Debrief, cycle ${mission.cycle}.`
     const people = this.leftInField(campaignId, mission, this.whoWent(mission, debrief.people), `Team debrief, cycle ${mission.cycle}`, now)
     for (const person of people) {
@@ -1933,10 +1955,6 @@ export class MissionService {
     })
     if (result.ok) {
       this.world.note(campaignId, `Cycle ${mission.cycle} closed. ${debrief.hours} hours pass; it is now ${formatGameTime(gameTime)}.`, { actor: 'human', reason: debrief.notes }, now)
-      // The chain, after the mission is closed, so a failure here never undoes the close: the yield's report, then the
-      // leads of a stage now passed withdrawn.
-      this.fileYieldReports(campaignId, now)
-      this.withdrawPassed(campaignId, now)
       const item = briefer.item
       const own =
         accepted.length === 0
@@ -1946,7 +1964,7 @@ export class MissionService {
             : `The ${item} was not finished, so the ${briefer.title} will follow up with the next mission.`
       const follow = played.length === 0 ? undefined : followUnfinished.length === 0 ? (played.length === 1 ? 'The follow-on is complete.' : 'The follow-ons are complete.') : `The follow-on was not finished, so the ${briefer.title} will follow up.`
       const message = [own, follow].filter(Boolean).join(' ') || undefined
-      return { ok: true, ...this.view(campaignId)!, ...(message ? { message } : {}) }
+      return { ...result, ...(message ? { message } : {}) }
     }
     return result
   }
@@ -1959,12 +1977,16 @@ export class MissionService {
     if (!report) return fail('The report could not be read.')
     const before = this.view(campaignId)
     if (!before) return fail('That campaign was not found.')
-    const { mission, campaign } = before
+    const { mission } = before
     if (mission.status === 'issued') return fail('Paste the day’s results first. The next day is built from them.')
     if (mission.status !== 'results') return fail('There is no mission in play.')
 
     const file = this.campaigns.fileFor(campaignId)
     if (file) this.io.snapshot(file, `cycle-${mission.cycle}-before-ron`)
+    return this.whole(campaignId, () => this.remainNow(campaignId, before, report, now))
+  }
+
+  private remainNow(campaignId: string, { mission, campaign }: MissionView, report: RonReport, now: Date): MissionResult {
     const reason = `Day ${dayOf(mission)} of the mission, cycle ${mission.cycle}: remained overnight.`
     for (const person of this.leftInField(campaignId, mission, this.whoWent(mission, report.people), `Team report, day ${dayOf(mission)}, cycle ${mission.cycle}`, now)) {
       const applied = this.world.apply(campaignId, { op: 'update', table: 'person', id: person.id, values: { status: person.status } }, { actor: 'human', reason: person.left ? `${reason} ${LEFT_REASON}` : reason }, now)

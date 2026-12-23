@@ -3,6 +3,7 @@ import { cleanElement, cleanSymbol, isMarkTime } from '../../shared/mapMark'
 import type { Point } from '../../shared/mapSearch'
 import { lineKey, stringKey, type MapLink, type MapReply, type MapString, type Paper, type Pen, type PinnedNote, type PinnedNoteChange, type Stroke, type StoredMapString, type StoredStroke } from '../../shared/tocMap'
 import type { CampaignStore } from './campaignStore'
+import { inTransaction } from './connections'
 
 // Keeps what people put on the Tactical Operations Map in the campaign file (schema version 9): the notes they
 // pinned (and the map symbols, version 19) and the grease pencil lines, and the measuring strings (version 12), and
@@ -110,18 +111,6 @@ const toStroke = (r: StrokeRow): Stroke => ({
 const toReply = (r: ReplyRow): MapReply => ({ id: r.id, target: r.target, body: r.body, author: r.author, by: r.made_by === 'gm' ? 'gm' : 'player', gameTime: r.game_time, createdAt: r.created_at, ...elementOf(r.element) })
 const toLink = (r: LinkRow): MapLink => ({ id: r.id, a: r.a, b: r.b, author: r.author, by: r.made_by === 'gm' ? 'gm' : 'player', createdAt: r.created_at })
 
-function inOne<T>(db: DatabaseSync, fn: () => T): T {
-  db.exec('BEGIN')
-  try {
-    const result = fn()
-    db.exec('COMMIT')
-    return result
-  } catch (e) {
-    db.exec('ROLLBACK')
-    throw e
-  }
-}
-
 export class TocMapStore {
   constructor(private readonly campaigns: CampaignStore) {}
 
@@ -151,7 +140,7 @@ export class TocMapStore {
 
   removePin(campaignId: string, id: number): void {
     this.campaigns.withDb(campaignId, (db) =>
-      inOne(db, () => {
+      inTransaction(db, () => {
         db.prepare('DELETE FROM map_note WHERE id = ?').run(id)
         this.dropTalk(db, [`pin:${id}`])
       })
@@ -175,7 +164,7 @@ export class TocMapStore {
   // Answers the new lines' ids, in order.
   addStrokes(campaignId: string, strokes: StoredStroke[], createdAt: string): number[] {
     return this.campaigns.withDb(campaignId, (db) =>
-      inOne(db, () => {
+      inTransaction(db, () => {
         const add = db.prepare('INSERT INTO map_stroke (map, sheet, pen, points, author, drawn_by, created_at, game_time, element) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)')
         return strokes.map((s) => Number(add.run(s.map, s.sheet, s.pen, JSON.stringify(s.points), s.author, s.by, createdAt, s.gameTime ?? '', s.element ?? '').lastInsertRowid))
       })
@@ -184,7 +173,7 @@ export class TocMapStore {
 
   removeStrokes(campaignId: string, ids: number[]): void {
     this.campaigns.withDb(campaignId, (db) =>
-      inOne(db, () => {
+      inTransaction(db, () => {
         const remove = db.prepare('DELETE FROM map_stroke WHERE id = ?')
         for (const id of ids) remove.run(id)
         this.dropTalk(db, ids.map(lineKey))
@@ -194,7 +183,7 @@ export class TocMapStore {
 
   wipe(campaignId: string, map: string, sheet: string): void {
     this.campaigns.withDb(campaignId, (db) =>
-      inOne(db, () => {
+      inTransaction(db, () => {
         const ids = (db.prepare('SELECT id FROM map_stroke WHERE map = ? COLLATE NOCASE AND sheet = ?').all(map, sheet) as { id: number }[]).map((r) => r.id)
         db.prepare('DELETE FROM map_stroke WHERE map = ? COLLATE NOCASE AND sheet = ?').run(map, sheet)
         this.dropTalk(db, ids.map(lineKey))
@@ -231,7 +220,7 @@ export class TocMapStore {
 
   removeString(campaignId: string, id: number): void {
     this.campaigns.withDb(campaignId, (db) =>
-      inOne(db, () => {
+      inTransaction(db, () => {
         db.prepare('DELETE FROM map_string WHERE id = ?').run(id)
         this.dropTalk(db, [stringKey(id)])
       })

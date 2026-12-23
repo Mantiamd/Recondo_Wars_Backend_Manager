@@ -1,22 +1,19 @@
 import { existsSync, mkdirSync } from 'node:fs'
 import { dirname } from 'node:path'
-import { DatabaseSync } from 'node:sqlite'
+import type { DatabaseSync } from 'node:sqlite'
+import { Connections } from './connections'
 
 // The app's own Player Access store (docs/OPEN_BOARDS_PROPOSAL.md section 4): players.sqlite in the app's data folder,
 // beside the roster, never in a campaign file. A plain key and value table; what each key holds is the service's.
 // Tokens are never here: they stay in KeyStore.
 export class SiteStore {
+  private readonly files = new Connections((db) => db.exec('CREATE TABLE IF NOT EXISTS setting (key TEXT PRIMARY KEY, value TEXT NOT NULL)'))
+
   constructor(private readonly file: string) {}
 
   private withDb<T>(fn: (db: DatabaseSync) => T): T {
     if (!existsSync(dirname(this.file))) mkdirSync(dirname(this.file), { recursive: true })
-    const db = new DatabaseSync(this.file)
-    try {
-      db.exec('CREATE TABLE IF NOT EXISTS setting (key TEXT PRIMARY KEY, value TEXT NOT NULL)')
-      return fn(db)
-    } finally {
-      db.close()
-    }
+    return this.files.use(this.file, fn)
   }
 
   get(key: string): string | undefined {

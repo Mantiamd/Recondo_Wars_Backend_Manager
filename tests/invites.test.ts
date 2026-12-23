@@ -26,7 +26,7 @@ describe('pairing players with Discord accounts', () => {
     expect(suggestDiscordMatches(roster, discord)).toEqual({ '1111111111111111': '100000000000000001' })
   })
 
-  it('never pairs one Discord account with two players', () => {
+  it('never pairs one Discord account with two players', async () => {
     const h = siteHarness()
     try {
       const roster = new RosterService(h.campaigns, new RosterStore(join(h.dir, 'roster.sqlite')))
@@ -41,6 +41,8 @@ describe('pairing players with Discord accounts', () => {
       expect(roster.matchDiscord({ [miller.id]: { id: MILLER_DISCORD, username: 'miller68' } })).toMatchObject({ ok: true })
       expect(roster.matchDiscord({ [jones.id]: { id: MILLER_DISCORD, username: 'miller68' } })).toEqual({ ok: false, message: 'miller68 is already Miller on the roster.' })
     } finally {
+      // The stores let go of their files once the work they were opened for has ended.
+      await Promise.resolve()
       h.done()
     }
   })

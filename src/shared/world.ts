@@ -431,10 +431,11 @@ export function undoOf(event: { table: WorldTable; recordId: number; before: Rec
 export function annotate(events: Omit<WorldEvent, 'correctedBy' | 'needsReview'>[]): WorldEvent[] {
   const correctedBy = new Map<number, number>()
   for (const e of events) if (e.corrects !== null) correctedBy.set(e.corrects, e.id)
+  // Few events are ever corrected, so only those are looked through for each of a long history's.
+  const corrected = events.filter((e) => correctedBy.has(e.id))
   return events.map((e) => {
-    const builtOnCorrected = events.some(
+    const builtOnCorrected = corrected.some(
       (earlier) =>
-        correctedBy.has(earlier.id) &&
         earlier.table === e.table &&
         earlier.recordId === e.recordId &&
         earlier.id < e.id &&

@@ -7,6 +7,7 @@ import { DatabaseSync } from 'node:sqlite'
 import { isAggressorId } from '../../shared/aggressors'
 import { isCampaignId, makeCampaignId, type CampaignSummary, type NewCampaign } from '../../shared/campaign'
 import { getProfile, isProfileId } from '../../shared/profiles'
+import { Connections, inTransaction, migrateTo } from './connections'
 
 // One SQLite file per campaign (<id>.sqlite in the campaigns folder), so a campaign can be copied, backed up or
 // deleted as a single file. node:sqlite ships with Electron's Node, so there is no native module to rebuild.
@@ -301,21 +302,7 @@ export function schemaVersion(): number {
   return MIGRATIONS.length
 }
 
-function migrate(db: DatabaseSync): void {
-  const { user_version: version } = db.prepare('PRAGMA user_version').get() as { user_version: number }
-  if (version > MIGRATIONS.length) throw new Error('This campaign was saved by a newer version of the app.')
-  for (let step = version; step < MIGRATIONS.length; step++) {
-    db.exec('BEGIN')
-    try {
-      db.exec(MIGRATIONS[step]!)
-      db.exec(`PRAGMA user_version = ${step + 1}`)
-      db.exec('COMMIT')
-    } catch (e) {
-      db.exec('ROLLBACK')
-      throw e
-    }
-  }
-}
+const migrate = (db: DatabaseSync): void => migrateTo(db, MIGRATIONS, 'This campaign was saved by a newer version of the app.')
 
 function readSummary(db: DatabaseSync): CampaignSummary | undefined {
   const row = db.prepare('SELECT * FROM campaign LIMIT 1').get() as CampaignRow | undefined
@@ -338,6 +325,8 @@ function readSummary(db: DatabaseSync): CampaignSummary | undefined {
 }
 
 export class CampaignStore {
+  private readonly files = new Connections(migrate)
+
   constructor(private readonly dir: string) {
     mkdirSync(dir, { recursive: true })
   }
@@ -347,15 +336,18 @@ export class CampaignStore {
     return join(this.dir, `${id}.sqlite`)
   }
 
-  // Opens the campaign file (upgrading its schema first) for the duration of fn.
+  // Gives fn the campaign file, its schema upgraded first. fn must do its work at once, never wait for anything. A
+  // campaign deleted meanwhile (while the AI worked on it) is refused, never made again as an empty file.
   withDb<T>(id: string, fn: (db: DatabaseSync) => T): T {
-    const db = new DatabaseSync(this.file(id))
-    try {
-      migrate(db)
-      return fn(db)
-    } finally {
-      db.close()
-    }
+    const file = this.file(id)
+    if (!existsSync(file)) throw new Error('That campaign was not found.')
+    return this.files.use(file, fn)
+  }
+
+  // Runs a step that writes through several stores so that all of it is kept, or none: none when it throws, or when
+  // `keep` says no to what it returned.
+  atomic<T>(id: string, fn: () => T, keep?: (result: T) => boolean): T {
+    return this.withDb(id, (db) => inTransaction(db, fn, keep))
   }
 
   // Newest-opened first. A file that can't be read is skipped rather than hiding every other campaign.
@@ -385,21 +377,16 @@ export class CampaignStore {
     let id = newId()
     while (existsSync(this.file(id))) id = newId()
     const stamp = now.toISOString()
-    this.withDb(id, (db) => {
-      db.exec('BEGIN')
-      try {
+    this.files.use(this.file(id), (db) =>
+      inTransaction(db, () => {
         db.prepare(
           'INSERT INTO campaign (id, name, profile_id, aggressor_id, cycle, game_time, created_at, last_opened_at, kind) VALUES (?, ?, ?, ?, 0, ?, ?, ?, ?)'
         ).run(id, input.name, input.profileId, input.aggressorId, input.gameTime ?? startingGameTime(getProfile(input.profileId).period.start), stamp, stamp, input.kind ?? 'campaign')
         const addMap = db.prepare('INSERT INTO campaign_map (world_name, position) VALUES (?, ?)')
         input.maps.forEach((map, position) => addMap.run(map, position))
         writeAssets(db, input.assets ?? startingCampaignAssets(input.aggressorId), stamp)
-        db.exec('COMMIT')
-      } catch (e) {
-        db.exec('ROLLBACK')
-        throw e
-      }
-    })
+      })
+    )
     return this.get(id)!
   }
 
@@ -415,24 +402,16 @@ export class CampaignStore {
   // Expects assets already checked with cleanCampaignAssets.
   setAssets(id: string, assets: CampaignAssets, now = new Date()): CampaignAssets | undefined {
     if (!this.get(id)) return undefined
-    this.withDb(id, (db) => {
-      db.exec('BEGIN')
-      try {
-        writeAssets(db, assets, now.toISOString())
-        db.exec('COMMIT')
-      } catch (e) {
-        db.exec('ROLLBACK')
-        throw e
-      }
-    })
+    this.withDb(id, (db) => inTransaction(db, () => writeAssets(db, assets, now.toISOString())))
     return this.assets(id)
   }
 
-  // The campaign's file, for removing it (the caller moves it to the Recycle Bin rather than erasing it).
-  // undefined when there is no such campaign.
+  // The campaign's file, for copying it or removing it (the caller moves it to the Recycle Bin rather than erasing it),
+  // so it is let go of first. undefined when there is no such campaign.
   fileFor(id: string): string | undefined {
     if (!isCampaignId(id)) return undefined
     const file = this.file(id)
+    this.files.release(file)
     return existsSync(file) ? file : undefined
   }
 

@@ -1,5 +1,6 @@
 import type { NewStoryEntry, StoryEntry, StoryKind, StoryView } from '../../shared/aiStory'
 import type { CampaignStore } from './campaignStore'
+import { inTransaction } from './connections'
 
 // Keeps the campaign's story in the campaign file (schema version 10): the background, an account of each mission
 // and the running account of the campaign, each in the game master's view and the players' view. One row for each
@@ -35,14 +36,9 @@ export class StoryStore {
         `INSERT INTO story (kind, view, cycle, title, text, game_time, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)
          ON CONFLICT (kind, view, cycle) DO UPDATE SET title = excluded.title, text = excluded.text, game_time = excluded.game_time, created_at = excluded.created_at`
       )
-      db.exec('BEGIN')
-      try {
+      inTransaction(db, () => {
         for (const e of entries) put.run(e.kind, e.view, e.cycle, e.title, e.text, e.gameTime, e.createdAt)
-        db.exec('COMMIT')
-      } catch (error) {
-        db.exec('ROLLBACK')
-        throw error
-      }
+      })
     })
   }
 }

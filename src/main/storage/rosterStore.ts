@@ -1,8 +1,9 @@
 import { existsSync, mkdirSync } from 'node:fs'
 import { dirname } from 'node:path'
-import { DatabaseSync } from 'node:sqlite'
+import type { DatabaseSync } from 'node:sqlite'
 import { cleanRoles, type Roster, type RosterMember, type RosterTeam } from '../../shared/roster'
 import type { CampaignService } from '../../shared/personnel'
+import { Connections, inTransaction, migrateTo } from './connections'
 
 // The roster's file (docs/ROSTER_PROPOSAL.md): roster.sqlite in the app's data folder, beside the map library. One
 // for the PC, shared by every campaign; never copied into a campaign. Discord names and ids live only here.
@@ -69,29 +70,13 @@ const rolesOf = (json: string): string[] => {
 }
 
 export class RosterStore {
+  private readonly files = new Connections((db) => migrateTo(db, MIGRATIONS, 'The roster was saved by a newer version of the app.'))
+
   constructor(private readonly file: string) {}
 
   private withDb<T>(fn: (db: DatabaseSync) => T): T {
     if (!existsSync(dirname(this.file))) mkdirSync(dirname(this.file), { recursive: true })
-    const db = new DatabaseSync(this.file)
-    try {
-      const { user_version: version } = db.prepare('PRAGMA user_version').get() as { user_version: number }
-      if (version > MIGRATIONS.length) throw new Error('The roster was saved by a newer version of the app.')
-      for (let step = version; step < MIGRATIONS.length; step++) {
-        db.exec('BEGIN')
-        try {
-          db.exec(MIGRATIONS[step]!)
-          db.exec(`PRAGMA user_version = ${step + 1}`)
-          db.exec('COMMIT')
-        } catch (error) {
-          db.exec('ROLLBACK')
-          throw error
-        }
-      }
-      return fn(db)
-    } finally {
-      db.close()
-    }
+    return this.files.use(this.file, fn)
   }
 
   get(): Roster {
@@ -168,16 +153,11 @@ export class RosterStore {
   // One campaign's parts, read again: replaces what the ledger held for that campaign.
   saveService(campaign: string, records: { member: string; record: CampaignService }[], now = new Date()): void {
     this.withDb((db) => {
-      db.exec('BEGIN')
-      try {
+      inTransaction(db, () => {
         db.prepare('DELETE FROM service WHERE campaign = ?').run(campaign)
         const put = db.prepare('INSERT INTO service (member, campaign, record, updated) VALUES (?, ?, ?, ?)')
         for (const r of records) put.run(r.member, campaign, JSON.stringify(r.record), now.toISOString())
-        db.exec('COMMIT')
-      } catch (error) {
-        db.exec('ROLLBACK')
-        throw error
-      }
+      })
     })
   }
 }

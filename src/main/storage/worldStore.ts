@@ -17,6 +17,7 @@ import {
   type WorldTable
 } from '../../shared/world'
 import type { CampaignStore } from './campaignStore'
+import { inTransaction } from './connections'
 
 // The change service: the one door through which a campaign's world is written. The rules live in shared/world.ts;
 // this class keeps the data in the campaign file. A change's record and its history event are written in the same
@@ -25,7 +26,9 @@ import type { CampaignStore } from './campaignStore'
 
 export type ApplyResult = { ok: true; state: WorldState; event: WorldEvent } | { ok: false; message: string }
 
-function read(db: DatabaseSync): WorldData {
+// `history` false reads only the newest event, all a change needs of it (the next event's ID): the whole history of a
+// long campaign is far larger than its world.
+function read(db: DatabaseSync, history = true): WorldData {
   const data = emptyWorldData()
   const records = db.prepare('SELECT tbl, id, data, created_at, updated_at FROM world_record ORDER BY id').all() as {
     tbl: string
@@ -40,7 +43,7 @@ function read(db: DatabaseSync): WorldData {
   for (const row of db.prepare('SELECT tbl, next FROM world_seq').all() as { tbl: string; next: number }[]) {
     if (isWorldTable(row.tbl)) data.next[row.tbl] = row.next
   }
-  const events = db.prepare('SELECT * FROM event ORDER BY id').all() as {
+  const events = db.prepare(history ? 'SELECT * FROM event ORDER BY id' : 'SELECT * FROM event ORDER BY id DESC LIMIT 1').all() as {
     id: number
     at: string
     cycle: number
@@ -111,13 +114,12 @@ export class WorldStore {
   constructor(private readonly campaigns: CampaignStore) {}
 
   // Runs one step against the campaign's world inside a transaction and stores what it produced.
-  private run(campaignId: string, now: Date, step?: (data: WorldData, campaign: { maps: string[]; cycle: number }) => Applied): { data: WorldData; event?: StoredEvent } | undefined {
+  private run(campaignId: string, now: Date, history: boolean, step?: (data: WorldData, campaign: { maps: string[]; cycle: number }) => Applied): { data: WorldData; event?: StoredEvent } | undefined {
     const campaign = this.campaigns.get(campaignId)
     if (!campaign) return undefined
-    return this.campaigns.withDb(campaignId, (db) => {
-      db.exec('BEGIN')
-      try {
-        let data = read(db)
+    return this.campaigns.withDb(campaignId, (db) =>
+      inTransaction(db, () => {
+        let data = read(db, history)
         const first = defaultTheater(data, campaign, now)
         if (first) {
           write(db, first)
@@ -125,20 +127,17 @@ export class WorldStore {
         }
         const applied = step?.(data, campaign)
         if (applied) write(db, applied)
-        db.exec('COMMIT')
         return { data: applied?.data ?? data, event: applied?.event }
-      } catch (e) {
-        db.exec('ROLLBACK')
-        throw e
-      }
-    })
+      })
+    )
   }
 
-  private result(campaignId: string, now: Date, step: (data: WorldData, campaign: { maps: string[]; cycle: number }) => Applied): ApplyResult {
+  private result(campaignId: string, now: Date, history: boolean, step: (data: WorldData, campaign: { maps: string[]; cycle: number }) => Applied): ApplyResult {
     try {
-      const done = this.run(campaignId, now, step)
+      const done = this.run(campaignId, now, history, step)
       if (!done?.event) return { ok: false, message: 'That campaign was not found.' }
-      return { ok: true, state: done.data.state, event: annotate(done.data.events).find((e) => e.id === done.event!.id)! }
+      // The newest event: nothing can have corrected it, or come after what it was built on, yet.
+      return { ok: true, state: done.data.state, event: { ...done.event, correctedBy: null, needsReview: false } }
     } catch (e) {
       return { ok: false, message: (e as Error).message }
     }
@@ -146,29 +145,29 @@ export class WorldStore {
 
   // The world with its history and ID counters, for trying a change without keeping it.
   data(campaignId: string, now = new Date()): WorldData | undefined {
-    return this.run(campaignId, now)?.data
+    return this.run(campaignId, now, true)?.data
   }
 
   // The campaign's world as it stands.
   state(campaignId: string, now = new Date()): WorldState | undefined {
-    return this.run(campaignId, now)?.data.state
+    return this.run(campaignId, now, false)?.data.state
   }
 
   // The full history, oldest first.
   events(campaignId: string, now = new Date()): WorldEvent[] {
-    return annotate(this.run(campaignId, now)?.data.events ?? [])
+    return annotate(this.run(campaignId, now, true)?.data.events ?? [])
   }
 
   apply(campaignId: string, change: Change, meta: ChangeMeta, now = new Date()): ApplyResult {
-    return this.result(campaignId, now, (data, campaign) => applyChange(data, campaign, change, meta, now))
+    return this.result(campaignId, now, false, (data, campaign) => applyChange(data, campaign, change, meta, now))
   }
 
   // Records something that happened to the campaign as a whole, such as a mission issued or time advanced.
   note(campaignId: string, summary: string, meta: ChangeMeta, now = new Date()): void {
-    this.run(campaignId, now, (data, campaign) => addNote(data, campaign.cycle, summary, meta, now))
+    this.run(campaignId, now, false, (data, campaign) => addNote(data, campaign.cycle, summary, meta, now))
   }
 
   correct(campaignId: string, eventId: number, meta: ChangeMeta, now = new Date()): ApplyResult {
-    return this.result(campaignId, now, (data, campaign) => applyCorrection(data, campaign, eventId, meta, now))
+    return this.result(campaignId, now, true, (data, campaign) => applyCorrection(data, campaign, eventId, meta, now))
   }
 }

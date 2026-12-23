@@ -1,11 +1,12 @@
 import { createHash } from 'node:crypto'
 import { existsSync, mkdirSync, readdirSync } from 'node:fs'
 import { join } from 'node:path'
-import { DatabaseSync } from 'node:sqlite'
+import type { DatabaseSync } from 'node:sqlite'
 import type { MapListSummary, MapPlace, MapSectionSummary, MapSummary, NewMapPlace, PlaceKind } from '../../shared/mapLibrary'
 import { gridOf, type Terrain } from '../../shared/mapSearch'
 import { isWorldName } from '../../shared/maps'
 import type { Box, MapFeature, MapIndexDoc } from '../../shared/rw2/mapIndex'
+import { Connections, inTransaction, migrateTo } from './connections'
 
 // The map library: one SQLite file per terrain (<worldname>.sqlite in the maps folder), shared by every campaign
 // on that terrain. It holds what RW_2's Map Index export says about the terrain, the text that was imported, and
@@ -62,21 +63,7 @@ const MIGRATIONS: string[] = [
    )`
 ]
 
-function migrate(db: DatabaseSync): void {
-  const { user_version: version } = db.prepare('PRAGMA user_version').get() as { user_version: number }
-  if (version > MIGRATIONS.length) throw new Error('This map was saved by a newer version of the app.')
-  for (let step = version; step < MIGRATIONS.length; step++) {
-    db.exec('BEGIN')
-    try {
-      db.exec(MIGRATIONS[step]!)
-      db.exec(`PRAGMA user_version = ${step + 1}`)
-      db.exec('COMMIT')
-    } catch (e) {
-      db.exec('ROLLBACK')
-      throw e
-    }
-  }
-}
+const migrate = (db: DatabaseSync): void => migrateTo(db, MIGRATIONS, 'This map was saved by a newer version of the app.')
 
 function readSummary(db: DatabaseSync): MapSummary | undefined {
   const map = db.prepare('SELECT * FROM map LIMIT 1').get() as { world_name: string; world_size: number; notes: string; updated_at: string } | undefined
@@ -112,6 +99,8 @@ function readSummary(db: DatabaseSync): MapSummary | undefined {
 }
 
 export class MapStore {
+  private readonly files = new Connections(migrate)
+
   // How many imports this store has made, so a reader that keeps a map's terrain can tell at once that it changed.
   imports = 0
 
@@ -126,13 +115,7 @@ export class MapStore {
   }
 
   private withDb<T>(worldName: string, fn: (db: DatabaseSync) => T): T {
-    const db = new DatabaseSync(this.file(worldName))
-    try {
-      migrate(db)
-      return fn(db)
-    } finally {
-      db.close()
-    }
+    return this.files.use(this.file(worldName), fn)
   }
 
   // A file that can't be read is skipped rather than hiding every other map.
@@ -175,8 +158,7 @@ export class MapStore {
     }
     const stamp = now.toISOString()
     this.withDb(doc.map, (db) => {
-      db.exec('BEGIN')
-      try {
+      inTransaction(db, () => {
         db.prepare(
           `INSERT INTO map (world_name, world_size, updated_at) VALUES (?, ?, ?)
            ON CONFLICT (world_name) DO UPDATE SET world_size = excluded.world_size, updated_at = excluded.updated_at`
@@ -212,11 +194,7 @@ export class MapStore {
           stamp,
           source.text
         )
-        db.exec('COMMIT')
-      } catch (e) {
-        db.exec('ROLLBACK')
-        throw e
-      }
+      })
     })
     return this.get(doc.map)!
   }

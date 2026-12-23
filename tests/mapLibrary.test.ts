@@ -193,7 +193,7 @@ const rw2 = process.env.RW2_PATH ?? fileURLToPath(new URL('../../RW_2/', import.
 const example = join(rw2, 'examples', 'tiengiang_map_index', 'TienGiang_map_index.txt')
 
 describe.skipIf(!existsSync(example))('RW_2 example map index', () => {
-  it('reads every section of the Tien Giang index without problems and stores it', () => {
+  it('reads every section of the Tien Giang index without problems and stores it', async () => {
     const text = readFileSync(example, 'utf8')
     const { doc, issues } = readMapIndex(text)
     expect(issues).toEqual([])
@@ -212,6 +212,8 @@ describe.skipIf(!existsSync(example))('RW_2 example map index', () => {
       const all = store.featuresIn('rtbf_tien_giang', 'flatAreas', 'sites', [0, 0, 10240, 10240])
       expect(all).toHaveLength(read['flatAreas.sites']!)
     } finally {
+      // The store lets go of its file once the work it was opened for has ended.
+      await Promise.resolve()
       rmSync(dir, { recursive: true, force: true })
     }
   })
