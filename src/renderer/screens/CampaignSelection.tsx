@@ -150,6 +150,7 @@ export function CampaignSelection({
           <span className="with-emblem">
             <img className="emblem-sm" src={logoFor(getProfile(c.profileId).emblem).emblem} alt="" />
             {c.name}
+            {c.ended && <span className="tag">Ended</span>}
           </span>
         </td>
         <td>{getProfile(c.profileId).label}</td>

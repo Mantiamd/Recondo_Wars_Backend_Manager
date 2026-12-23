@@ -237,6 +237,8 @@ export function MissionRoom({ campaign, profile, onCampaign, onGo }: Props) {
               {BUTTONS.saveCopy}
             </button>
           </p>
+        ) : mission.ending?.ended ? (
+          <p className="muted">The campaign has ended, so there is no next mission.</p>
         ) : ready ? (
           <p className="muted">
             {dayOf(m) > 1
@@ -372,7 +374,7 @@ export function MissionRoom({ campaign, profile, onCampaign, onGo }: Props) {
         {brief && <BriefBody brief={brief} photos={mission.photos} />}
       </section>
 
-      {ready && !inPlay && (
+      {ready && !inPlay && !mission.ending?.ended && (
         <section className="panel">
           <h1>Send it to the game</h1>
           <MissionFolder campaign={campaign} mission={mission} reload={reload} />

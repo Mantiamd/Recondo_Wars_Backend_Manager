@@ -6,6 +6,7 @@ import { basename, join, resolve } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { isAggressorId } from '../../shared/aggressors'
 import { isCampaignId, makeCampaignId, type CampaignSnapshot, type CampaignSummary, type NewCampaign, type UnreadableSave } from '../../shared/campaign'
+import { ENDED_KEY, readEnded } from '../../shared/ending'
 import { getProfile, isProfileId } from '../../shared/profiles'
 import { Connections, inTransaction, migrateTo } from './connections'
 import { keepCopy, snapshotFiles } from './snapshots'
@@ -329,6 +330,13 @@ export function schemaVersion(): number {
 
 const migrate = (db: DatabaseSync): void => migrateTo(db, MIGRATIONS, NEWER)
 
+// Read apart from the rest: a file from before the setting table (inspectFile opens one as it is) has not ended.
+function endedOf(db: DatabaseSync): Pick<CampaignSummary, 'ended'> {
+  if (!db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'setting'").get()) return {}
+  const ended = readEnded((db.prepare('SELECT value FROM setting WHERE key = ?').get(ENDED_KEY) as { value: string } | undefined)?.value)
+  return ended ? { ended } : {}
+}
+
 function readSummary(db: DatabaseSync): CampaignSummary | undefined {
   const row = db.prepare('SELECT * FROM campaign LIMIT 1').get() as CampaignRow | undefined
   if (!row || !isProfileId(row.profile_id) || !isAggressorId(row.aggressor_id)) return undefined
@@ -345,7 +353,8 @@ function readSummary(db: DatabaseSync): CampaignSummary | undefined {
     gameTime: isGameTime(row.game_time) ? row.game_time : startingGameTime(getProfile(row.profile_id).period.start),
     createdAt: row.created_at,
     lastOpenedAt: row.last_opened_at,
-    ...(row.kind === 'single' ? { kind: 'single' as const } : {})
+    ...(row.kind === 'single' ? { kind: 'single' as const } : {}),
+    ...endedOf(db)
   }
 }
 
@@ -546,6 +555,13 @@ export class CampaignStore {
         return 'problem' in checked || checked.campaign.id !== id ? [] : [{ ...s, cycle: checked.campaign.cycle, gameTime: checked.campaign.gameTime }]
       })
       .sort((a, b) => b.at.localeCompare(a.at))
+  }
+
+  // Keeps a snapshot of the campaign as it stands, before it is ended. Throws when it could not be made whole.
+  keepBeforeEnding(id: string, now = new Date()): void {
+    const file = this.fileFor(id)
+    if (!file) throw new Error('That campaign was not found.')
+    keepCopy(this.snapshotsOf(id), file, 'end', now)
   }
 
   // Puts a campaign back as it was in one of its snapshots. The campaign as it stands now is kept as a snapshot first,

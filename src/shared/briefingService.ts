@@ -1,3 +1,4 @@
+import { ENDED_TEXT } from './ending'
 import type { RwbmApi } from './api'
 import { prepareMission, prepareReport, prepareResponse, type BriefingData, type BriefingResult, type IntelReport, type MissionItem } from './briefing'
 import { isCampaignId, type CampaignSummary } from './campaign'
@@ -25,10 +26,12 @@ const fail = (message: string): BriefingResult => ({ ok: false, message })
 
 export function briefingApi(repo: BriefingRepo): BriefingApi {
   // Runs fn against an existing campaign, turning storage errors into a message rather than a crash.
-  const withCampaign = async (id: unknown, fn: (campaign: CampaignSummary) => BriefingResult): Promise<BriefingResult> => {
+  // Reading always works; anything else is refused once the campaign has ended (ending.ts).
+  const withCampaign = async (id: unknown, fn: (campaign: CampaignSummary) => BriefingResult, reads = false): Promise<BriefingResult> => {
     if (!isCampaignId(id)) return fail('That is not a campaign ID.')
     try {
       const campaign = repo.campaign(id)
+      if (campaign?.ended && !reads) return fail(ENDED_TEXT)
       return campaign ? fn(campaign) : fail(`Campaign ${id} was not found.`)
     } catch (e) {
       return fail(`Could not read or save the campaign: ${(e as Error).message}`)
@@ -40,7 +43,7 @@ export function briefingApi(repo: BriefingRepo): BriefingApi {
   }
 
   return {
-    getBriefing: (id) => withCampaign(id, (c) => ok(c.id, repo.get(c.id))),
+    getBriefing: (id) => withCampaign(id, (c) => ok(c.id, repo.get(c.id)), true),
 
     addIntelReport: (id, report) =>
       withCampaign(id, (c) => {

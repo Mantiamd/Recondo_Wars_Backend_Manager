@@ -193,6 +193,8 @@ export interface TeamBoard {
   version: number
   publishedAt: string
   campaign: { name: string; profile: string }
+  // The campaign has ended: the page says so and shows nothing to send with.
+  ended?: true
   // What the whole campaign works toward, as higher gives it to the unit (docs/CAMPAIGN_CHAIN_PROPOSAL.md). Words only.
   objective?: string
   // The team's patch (a PNG data URL).
@@ -323,6 +325,7 @@ export function teamBoard(sources: BoardSources, team: number, stamp: BoardStamp
     version: stamp.version,
     publishedAt: stamp.publishedAt,
     campaign: { name: campaign.name, profile: profile.label },
+    ...(campaign.ended ? { ended: true as const } : {}),
     ...optional('objective', sources.objective ? blurGrids(sources.objective) : undefined),
     team: { id: team, name: nameOf('team', record.values), ...(sources.patches?.[team] ? { patch: sources.patches[team] } : {}) },
     gameTime: inHand?.time ?? campaign.gameTime,

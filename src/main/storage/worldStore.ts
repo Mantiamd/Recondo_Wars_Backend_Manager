@@ -17,6 +17,7 @@ import {
   type WorldState,
   type WorldTable
 } from '../../shared/world'
+import { ENDED_TEXT } from '../../shared/ending'
 import type { CampaignStore } from './campaignStore'
 import { inTransaction } from './connections'
 
@@ -112,7 +113,11 @@ function write(db: DatabaseSync, { data, event, record }: Applied): void {
 }
 
 export class WorldStore {
-  constructor(private readonly campaigns: CampaignStore) {}
+  // `whenEnded`: for the roster, whose names and links are kept right in every campaign, ended ones too.
+  constructor(
+    private readonly campaigns: CampaignStore,
+    private readonly options: { whenEnded?: boolean } = {}
+  ) {}
 
   // Runs one step against the campaign's world inside a transaction and stores what it produced.
   private run(campaignId: string, now: Date, history: boolean, step?: (data: WorldData, campaign: ChangeCampaign) => Applied): { data: WorldData; event?: StoredEvent } | undefined {
@@ -159,7 +164,9 @@ export class WorldStore {
     return annotate(this.run(campaignId, now, true)?.data.events ?? [])
   }
 
+  // Refused once the campaign has ended (shared/ending.ts). A correction is not: it puts right what is already there.
   apply(campaignId: string, change: Change, meta: ChangeMeta, now = new Date()): ApplyResult {
+    if (!this.options.whenEnded && this.campaigns.get(campaignId)?.ended) return { ok: false, message: ENDED_TEXT }
     return this.result(campaignId, now, false, (data, campaign) => applyChange(data, campaign, change, meta, now))
   }
 

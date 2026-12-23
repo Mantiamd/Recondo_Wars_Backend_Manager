@@ -1,0 +1,167 @@
+import { useState } from 'react'
+import type { MissionResult } from '../../shared/api'
+import type { CampaignSummary } from '../../shared/campaign'
+import { PLAN_LIMITS } from '../../shared/campaignPlan'
+import { END_REASON_TEXT, SIGN_TEXT, type EndingView, type ReopenChoice } from '../../shared/ending'
+import { BUTTONS } from '../../shared/guide'
+import { formatGameTime } from '../../shared/mission'
+import { campaignChanged } from '../campaignChanged'
+
+// Ending a campaign, playing on and reopening it (docs/CAMPAIGN_ENDING_PROPOSAL.md sections 4 and 8): the game master's,
+// in Dev mode. On Campaign Setup always, and on the Dashboard once something says the campaign could end. It says nothing
+// of the enemy: both screens are the players' too.
+
+type Note = { ok: boolean; text: string }
+
+export function CampaignEnding({ campaign, ending, onChanged, onGo }: { campaign: CampaignSummary; ending: EndingView; onChanged?: () => Promise<void>; onGo: (screen: string) => void }) {
+  const [asking, setAsking] = useState(false)
+  const [busy, setBusy] = useState(false)
+  // The inbox could not be read: ending without it is offered.
+  const [inbox, setInbox] = useState(false)
+  const [note, setNote] = useState<Note>()
+
+  const act = async (call: () => Promise<MissionResult & { inbox?: true }>, done: string) => {
+    setBusy(true)
+    setNote(undefined)
+    try {
+      const result = await call()
+      setNote(result.ok ? { ok: true, text: done } : { ok: false, text: result.message })
+      setInbox(!result.ok && result.inbox === true)
+      if (result.ok) setAsking(false)
+    } finally {
+      setBusy(false)
+    }
+    await onChanged?.()
+    campaignChanged()
+  }
+  const said = note && <p className={note.ok ? 'ok' : 'issues error'}>{note.ok ? '✓' : '✗'} {note.text}</p>
+
+  if (ending.ended)
+    return (
+      <section className="panel">
+        <h1>The campaign has ended</h1>
+        <p>
+          It ended on {formatGameTime(campaign.gameTime)}. {END_REASON_TEXT[ending.ended.why]}
+        </p>
+        <p className="muted">
+          Everything in it can still be read, journal entries can be edited and a past result corrected. Nothing else changes, and nothing more is taken in from the site. Reopen it at any time: the enemy, the clock and the teams go on from where they stood.
+        </p>
+        <Reopen key={JSON.stringify(ending.reopen ?? {})} reopen={ending.reopen} busy={busy} onReopen={(choice) => void act(() => window.rwbm.reopenCampaign(campaign.id, choice), 'The campaign is open again.')} />
+        {said}
+      </section>
+    )
+
+  return (
+    <section className="panel">
+      <h1>{ending.signs.length > 0 ? 'The campaign could end here' : 'End the campaign'}</h1>
+      {ending.signs.map((s) => (
+        <p key={s.mark}>
+          <strong>{SIGN_TEXT[s.why]}</strong>
+        </p>
+      ))}
+      <p className="muted">
+        Ending it stops the campaign as it stands: no more missions, enemy moves, leads or reports, and nothing more is taken in from the site. It can still be read, and you can reopen it at any time.
+      </p>
+      {ending.blocked && <p className="warning-text">{ending.blocked}</p>}
+      {asking ? (
+        <>
+          <p>What players have sent from the site is taken in first, and a snapshot of the campaign is kept. End it now?</p>
+          <div className="button-row">
+            <button onClick={() => void act(() => window.rwbm.endCampaign(campaign.id), 'The campaign has ended.')} disabled={busy || ending.blocked !== undefined}>
+              {busy ? 'Ending…' : 'Yes, End It'}
+            </button>
+            {inbox && (
+              <button className="secondary" onClick={() => void act(() => window.rwbm.endCampaign(campaign.id, true), 'The campaign has ended.')} disabled={busy}>
+                End Without the Inbox
+              </button>
+            )}
+            <button
+              className="secondary"
+              onClick={() => {
+                setAsking(false)
+                setInbox(false)
+                setNote(undefined)
+              }}
+              disabled={busy}
+            >
+              Cancel
+            </button>
+          </div>
+        </>
+      ) : (
+        <div className="button-row">
+          <button
+            className={ending.signs.length > 0 ? undefined : 'secondary'}
+            onClick={() => {
+              setNote(undefined)
+              setAsking(true)
+            }}
+            disabled={busy || ending.blocked !== undefined}
+          >
+            {BUTTONS.endCampaign}
+          </button>
+          {ending.signs.length > 0 && (
+            <button className="secondary" onClick={() => void act(() => window.rwbm.playOn(campaign.id), 'The campaign goes on.')} disabled={busy} title="Hides this until something else says the campaign could end.">
+              {BUTTONS.playOn}
+            </button>
+          )}
+          {ending.signs.some((s) => s.why === 'objective') && (
+            <button className="secondary" onClick={() => onGo('plan')} disabled={busy}>
+              Set a New Objective
+            </button>
+          )}
+        </div>
+      )}
+      {!asking && ending.signs.some((s) => s.why !== 'objective') && (
+        <p className="muted">Playing on past an end date or the plan&apos;s last session gives no new missions until you change the date on Campaign Setup, or the length on Campaign Plan.</p>
+      )}
+      {said}
+    </section>
+  )
+}
+
+// What reopening needs: a new end date or length where the old one is used up, or it would be over again at once.
+function Reopen({ reopen, busy, onReopen }: { reopen: EndingView['reopen']; busy: boolean; onReopen: (choice: ReopenChoice) => void }) {
+  const [date, setDate] = useState('')
+  const [noDate, setNoDate] = useState(false)
+  const [sessions, setSessions] = useState('')
+  const [noLength, setNoLength] = useState(false)
+  const played = reopen?.played
+  const longer = Number(sessions)
+  const dateGiven = reopen?.after === undefined || noDate || date >= reopen.after
+  const lengthGiven = played === undefined || noLength || (Number.isInteger(longer) && longer > played && longer <= PLAN_LIMITS.sessions)
+  return (
+    <>
+      {reopen?.after !== undefined && (
+        <div className="field-row">
+          <label>
+            New end date <input type="date" value={date} min={reopen.after} onChange={(e) => setDate(e.target.value)} disabled={noDate} />
+          </label>
+          <label>
+            <input type="checkbox" checked={noDate} onChange={(e) => setNoDate(e.target.checked)} /> No end date
+          </label>
+        </div>
+      )}
+      {played !== undefined && (
+        <div className="field-row">
+          <label>
+            New length in sessions ({played} played) <input type="number" value={sessions} min={played + 1} max={PLAN_LIMITS.sessions} onChange={(e) => setSessions(e.target.value)} disabled={noLength} />
+          </label>
+          <label>
+            <input type="checkbox" checked={noLength} onChange={(e) => setNoLength(e.target.checked)} /> No set length
+          </label>
+        </div>
+      )}
+      <div className="button-row">
+        <button
+          onClick={() => onReopen({ ...(reopen?.after !== undefined ? { endDate: noDate ? '' : date } : {}), ...(played !== undefined ? { sessions: noLength ? null : longer } : {}) })}
+          disabled={busy || !dateGiven || !lengthGiven}
+        >
+          {BUTTONS.reopen}
+        </button>
+        {!dateGiven && <span className="muted">Give a new end date, or none.</span>}
+        {!lengthGiven && <span className="muted">Give a new length, or none.</span>}
+      </div>
+    </>
+  )
+}

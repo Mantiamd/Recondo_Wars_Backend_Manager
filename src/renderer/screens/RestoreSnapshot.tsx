@@ -11,7 +11,8 @@ const WHY: Record<SnapshotWhy, string> = {
   debrief: 'Before the debrief',
   ron: 'Before a night in the field',
   upgrade: 'Before a newer version of the app brought it up to date',
-  restore: 'Before another snapshot was restored'
+  restore: 'Before another snapshot was restored',
+  end: 'Before the campaign was ended'
 }
 
 const when = (iso: string): string => new Date(iso).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })

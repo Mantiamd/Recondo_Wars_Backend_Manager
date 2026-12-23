@@ -132,7 +132,8 @@ const parse = <T>(text: string | undefined, fallback: T): T => {
 // What became of one message from the inbox.
 type Taken =
   | { outcome: 'taken' | 'held'; kind: 'report' | 'mark' | 'erased' | 'debrief'; from: string }
-  | { outcome: 'dropped' | 'opened' }
+  // finished: for a campaign that has ended, which takes nothing more in.
+  | { outcome: 'dropped' | 'opened' | 'finished' }
   // The app itself failed on it: it stays in the inbox and is tried again.
   // for as long as the inbox holds it when `keep`, else not for ever.
   | { failed: string; keep?: true }
@@ -631,11 +632,20 @@ export class PlayerAccessService {
     return this.collecting
   }
 
+  // The last look in the inbox before a campaign is ended (EndingService): undefined when all of it is in, or there is
+  // no inbox to look in, else why not.
+  async collectBeforeEnding(campaignId: string): Promise<string | undefined> {
+    if (!this.store || !this.site.isShown(campaignId) || !this.site.setup().inbox) return undefined
+    const result = await this.collect()
+    return result.ok ? undefined : result.message
+  }
+
   private async collectOnce(now: Date): Promise<CollectResult> {
     if (!this.store) return { ok: false, message: NO_STORE }
     const inbox = this.site.setup().inbox
     if (!inbox) return { ok: false, message: 'Set up the inbox first.' }
     const counts = { taken: 0, held: 0, dropped: 0 }
+    let finished = 0
     const kinds = { report: 0, mark: 0, erased: 0, debrief: 0 }
     const senders = new Map<string, typeof kinds>()
     // Messages the app failed on in this run, by inbox key, and why.
@@ -664,6 +674,7 @@ export class PlayerAccessService {
         if (id !== undefined) this.put(SEEN, JSON.stringify([...new Set([...parse<string[]>(this.get(SEEN), []), id])].slice(-SEEN_KEPT)))
         done.push(message.key)
         if ('failed' in result || result.outcome === 'dropped') counts.dropped++
+        else if (result.outcome === 'finished') finished++
         else if ('kind' in result) {
           counts[result.outcome]++
           if (result.outcome === 'taken') kinds[result.kind]++
@@ -682,7 +693,7 @@ export class PlayerAccessService {
       // With nothing taken off the inbox, the next read would only find the same again.
       if (!read.more || !emptied || done.length === 0) break
     }
-    const total = counts.taken + counts.held + counts.dropped
+    const total = counts.taken + counts.held + counts.dropped + finished
     const plural = (n: number, one: string) => `${n} ${n === 1 ? one : `${one}s`}`
     const parts = [
       kinds.report > 0 || (kinds.mark === 0 && kinds.erased === 0 && kinds.debrief === 0 && counts.held === 0) ? `${plural(kinds.report, 'report')} taken in` : '',
@@ -690,7 +701,8 @@ export class PlayerAccessService {
       kinds.erased > 0 ? `${kinds.erased} erased from the Operations Map` : '',
       kinds.debrief > 0 ? `${plural(kinds.debrief, 'debrief')} for After Action` : '',
       counts.held > 0 ? `${counts.held} waiting under Approvals` : '',
-      counts.dropped > 0 ? `${counts.dropped} dropped (unsigned, repeated, for a campaign not shown, or not readable)` : ''
+      counts.dropped > 0 ? `${counts.dropped} dropped (unsigned, repeated, for a campaign not shown, or not readable)` : '',
+      finished > 0 ? `${finished} for a finished campaign, not taken in` : ''
     ].filter(Boolean)
     const from = [...senders]
       .map(([name, c]) => `${name} (${[c.report ? plural(c.report, 'report') : '', c.mark ? plural(c.mark, 'mark') : '', c.erased ? `${c.erased} erased` : '', c.debrief ? plural(c.debrief, 'debrief') : ''].filter(Boolean).join(', ')})`)
@@ -755,6 +767,7 @@ export class PlayerAccessService {
       }
       if (!campaign && this.unreadableShown()) return { result: { failed: 'a campaign on the site has a save file that cannot be read (see the campaign list)', keep: true } }
       if (!campaign || !sender) return { id: signed.id, result: dropped }
+      if (this.campaigns.get(campaign.id)?.ended) return { id: signed.id, result: { outcome: 'finished' } }
       return { id: signed.id, result: this.campaigns.atomic(campaign.id, () => this.takeSigned(campaign.id, message.key, signed, sender, now)) }
     } catch (error) {
       return { result: { failed: reasonOf(error) } }

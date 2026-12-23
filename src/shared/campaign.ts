@@ -1,5 +1,6 @@
 import { isAggressorId, type AggressorId } from './aggressors'
 import { cleanCampaignAssets, startingCampaignAssets, type CampaignAssets } from './assets/campaign'
+import type { CampaignEnded } from './ending'
 import { cleanMapList } from './maps'
 import { isGameTime } from './mission'
 import { isProfileId, type ProfileId } from './profiles'
@@ -14,8 +15,9 @@ export interface UnreadableSave {
 }
 
 // Why the app made a snapshot of a campaign's save file: before a mission was sent, debriefed or held overnight, before
-// the file was brought up to date for a newer version of the app, or before another snapshot was put back.
-export type SnapshotWhy = 'issue' | 'debrief' | 'ron' | 'upgrade' | 'restore'
+// the file was brought up to date for a newer version of the app, before another snapshot was put back, or before the
+// campaign was ended.
+export type SnapshotWhy = 'issue' | 'debrief' | 'ron' | 'upgrade' | 'restore' | 'end'
 
 // One snapshot of a campaign (CampaignStore.snapshots): where the campaign stood in it, and when it was last changed.
 export interface CampaignSnapshot {
@@ -45,6 +47,8 @@ export interface CampaignSummary {
   // Set on a single mission (shared/single.ts): one mission and its order on one map, with no campaign behind it.
   // It is kept in a file of the same kind as a campaign and listed apart from the campaigns.
   kind?: 'single'
+  // Set once the game master has ended the campaign (ending.ts): from then on nothing in it changes until it is reopened.
+  ended?: CampaignEnded
 }
 
 // Everything the Campaign Creation Wizard collects.

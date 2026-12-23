@@ -63,6 +63,7 @@ import type { MissionService } from './missionService'
 import { SensorWatch } from './sensorWatch'
 import { BriefingStore } from './storage/briefingStore'
 import type { MapStore } from './storage/mapStore'
+import { ENDED_TEXT } from '../shared/ending'
 import type { CampaignStore } from './storage/campaignStore'
 import type { WorldStore } from './storage/worldStore'
 import { guardFeints } from '../shared/landings'
@@ -316,12 +317,15 @@ export class AiService {
     return was === turnFor ? readOpforTurn(JSON.stringify(value)) : undefined
   }
 
-  // Why a job cannot start right now, or undefined when it can.
-  private blocked(campaignId: string): string | undefined {
+  // Why a job cannot start right now, or undefined when it can. `whenEnded`: a job that only writes up what has happened
+  // may run in a campaign that has ended (shared/ending.ts); every other moves it on, and may not.
+  private blocked(campaignId: string, whenEnded = false): string | undefined {
     const notReady = this.notReady()
     if (notReady) return notReady
     if (this.running.has(campaignId)) return 'The AI is already working on this campaign. Wait for it to finish.'
-    if (!this.campaigns.get(campaignId)) return 'That campaign was not found.'
+    const campaign = this.campaigns.get(campaignId)
+    if (!campaign) return 'That campaign was not found.'
+    if (campaign.ended && !whenEnded) return ENDED_TEXT
     return this.overLimit(campaignId)
   }
 
@@ -1035,6 +1039,7 @@ export class AiService {
   async evaluateResults(campaignId: string, now = new Date()): Promise<AiResult> {
     const campaign = this.campaigns.get(campaignId)
     if (!campaign) return fail('That campaign was not found.')
+    if (campaign.ended) return fail(ENDED_TEXT)
     const notReady = this.notReady()
     if (notReady) return fail(notReady)
     if (this.running.has(campaignId)) return fail('The AI is already working on this campaign. Wait for it to finish.')
@@ -1113,6 +1118,7 @@ export class AiService {
   async draftMission(campaignId: string, now = new Date()): Promise<AiResult> {
     const campaign = this.campaigns.get(campaignId)
     if (!campaign) return fail('That campaign was not found.')
+    if (campaign.ended) return fail(ENDED_TEXT)
     const notReady = this.notReady()
     if (notReady) return fail(notReady)
     if (this.running.has(campaignId)) return fail('The AI is already working on this campaign. Wait for it to finish.')
@@ -1451,7 +1457,9 @@ export class AiService {
   // Sets or clears the enemy commander's orders from higher. The game master's doing, from Dev mode. Empty clears
   // them, and the commander is then given none.
   setEnemyOrders(campaignId: string, text: unknown): StoryEditResult {
-    if (!this.campaigns.get(campaignId)) return { ok: false, message: 'That campaign was not found.' }
+    const campaign = this.campaigns.get(campaignId)
+    if (!campaign) return { ok: false, message: 'That campaign was not found.' }
+    if (campaign.ended) return { ok: false, message: ENDED_TEXT }
     const cleaned = cleanEnemyOrders(text)
     if (cleaned === undefined) return { ok: false, message: 'The orders are too long.' }
     this.campaigns.withDb(campaignId, (db) => {
@@ -1545,7 +1553,7 @@ export class AiService {
     const wantDigest = again === true || !have.some((e) => e.view === 'gm')
     const wantJournal = again === true || !have.some((e) => e.view === 'blufor')
     if (!wantDigest && !wantJournal) return this.done(campaignId, `The mission of cycle ${cycle} is already written up.`)
-    const blocked = this.blocked(campaignId)
+    const blocked = this.blocked(campaignId, true)
     if (blocked) return fail(blocked)
 
     const profile = getProfile(campaign.profileId)
@@ -1607,7 +1615,9 @@ export class AiService {
 
   // Approves or rejects one proposal. Approving applies the change through the change service, as made by the AI.
   decide(campaignId: string, proposalId: unknown, approve: unknown, note: unknown, now = new Date()): AiResult {
-    if (!this.campaigns.get(campaignId)) return fail('That campaign was not found.')
+    const campaign = this.campaigns.get(campaignId)
+    if (!campaign) return fail('That campaign was not found.')
+    if (campaign.ended) return fail(ENDED_TEXT)
     const decided = this.decideOne(campaignId, proposalId, approve, note, now)
     return decided.ok ? this.done(campaignId, decided.message) : fail(decided.message ?? '')
   }
@@ -1703,7 +1713,9 @@ export class AiService {
   // proposed, through the same path as an approval; one it cannot apply is set aside with the reason. Each is
   // still kept as a proposal and in the Duty Log, where it can be read and corrected in Dev mode.
   settle(campaignId: string, now = new Date()): AiResult {
-    if (!this.campaigns.get(campaignId)) return fail('That campaign was not found.')
+    const campaign = this.campaigns.get(campaignId)
+    if (!campaign) return fail('That campaign was not found.')
+    if (campaign.ended) return fail(ENDED_TEXT)
     let applied = 0
     let setAside = 0
     let held = 0
@@ -1735,7 +1747,7 @@ export class AiService {
   takePlayerReport(campaignId: string, change: Change, summary: string, reason: string, now = new Date()): { id: number; outcome: 'applied' | 'held' | 'setAside'; message?: string } | undefined {
     const campaign = this.campaigns.get(campaignId)
     const state = this.world.state(campaignId, now)
-    if (!campaign || !state) return undefined
+    if (!campaign || campaign.ended || !state) return undefined
     const id = this.campaigns.withDb(campaignId, (db) =>
       Number(
         db
@@ -1752,7 +1764,9 @@ export class AiService {
 
   // Approves every waiting proposal the app can apply, in the order they were proposed.
   approveAll(campaignId: string, now = new Date()): AiResult {
-    if (!this.campaigns.get(campaignId)) return fail('That campaign was not found.')
+    const campaign = this.campaigns.get(campaignId)
+    if (!campaign) return fail('That campaign was not found.')
+    if (campaign.ended) return fail(ENDED_TEXT)
     for (const proposal of this.campaigns.withDb(campaignId, (db) => readProposals(db, PENDING)).filter((p) => !p.problem)) {
       const result = this.decideOne(campaignId, proposal.id, true, '', now)
       if (!result.ok) return fail(result.message ?? '')

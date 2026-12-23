@@ -1,0 +1,149 @@
+// @vitest-environment happy-dom
+import { act } from 'react'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import worker from '../worker/index.js'
+import { Dashboard, NextStepBar, type Guide } from '../src/renderer/Guide'
+import { CampaignEnding } from '../src/renderer/screens/CampaignEnding'
+import { MissionRoom } from '../src/renderer/screens/MissionRoom'
+import { getProfile } from '../src/shared/profiles'
+import type { EndingView } from '../src/shared/ending'
+import { guideSteps } from '../src/shared/guide'
+import { button, CAMPAIGN, close, press, show, type, worldOf } from './screenHarness'
+import { inboxRig, MILLER } from './siteHarness'
+
+// What the ending looks like: the game master's panel, the guide, and the players' page of an ended campaign.
+
+afterEach(close)
+
+const GOING: EndingView = { signs: [] }
+const DONE: EndingView = { signs: [{ why: 'objective', mark: 'objective:1' }] }
+const ENDED: EndingView = { signs: [], ended: { at: '2026-12-23T10:00:00.000Z', why: 'objective' } }
+const words = (box: HTMLElement) => [...box.querySelectorAll('button')].map((b) => b.textContent?.trim())
+
+describe('the game master’s ending panel', () => {
+  it('ends the campaign only once it is said again', async () => {
+    const { box, calls } = await show(<CampaignEnding campaign={CAMPAIGN} ending={GOING} onGo={() => {}} />, { endCampaign: () => ({ ok: true }) })
+    expect(words(box)).toEqual(['End the Campaign'])
+    await press(button(box, 'End the Campaign'))
+    expect(calls).toEqual([])
+    await press(button(box, 'Cancel'))
+    expect(words(box)).toEqual(['End the Campaign'])
+    await press(button(box, 'End the Campaign'))
+    await press(button(box, 'Yes, End It'))
+    expect(calls).toEqual([{ name: 'endCampaign', args: [CAMPAIGN.id] }])
+  })
+
+  it('says why it could end, and offers to play on or set a new objective', async () => {
+    const went: string[] = []
+    const { box, calls } = await show(<CampaignEnding campaign={CAMPAIGN} ending={DONE} onGo={(s) => went.push(s)} />, { playOn: () => ({ ok: true }) })
+    expect(box.textContent).toContain('The campaign objective is finished.')
+    await press(button(box, 'Set a New Objective'))
+    expect(went).toEqual(['plan'])
+    await press(button(box, 'Play On'))
+    expect(calls).toEqual([{ name: 'playOn', args: [CAMPAIGN.id] }])
+    const date = await show(<CampaignEnding campaign={CAMPAIGN} ending={{ signs: [{ why: 'date', mark: 'd' }] }} onGo={() => {}} />, {})
+    expect(words(date.box)).toEqual(['End the Campaign', 'Play On'])
+    expect(date.box.textContent).toContain('no new missions until you change the date')
+  })
+
+  it('says what stands in the way, and offers to end without the inbox when it cannot be read', async () => {
+    const out = await show(<CampaignEnding campaign={CAMPAIGN} ending={{ signs: [], blocked: 'Alfa has a mission that is not over.' }} onGo={() => {}} />, {})
+    expect(out.box.textContent).toContain('Alfa has a mission that is not over.')
+    expect(button(out.box, 'End the Campaign').disabled).toBe(true)
+    const { box, calls } = await show(<CampaignEnding campaign={CAMPAIGN} ending={GOING} onGo={() => {}} />, { endCampaign: (_id: string, without?: boolean) => (without ? { ok: true } : { ok: false, message: 'No answer.', inbox: true }) })
+    await press(button(box, 'End the Campaign'))
+    expect(words(box)).not.toContain('End Without the Inbox')
+    await press(button(box, 'Yes, End It'))
+    expect(box.textContent).toContain('No answer.')
+    await press(button(box, 'End Without the Inbox'))
+    expect(calls.at(-1)).toEqual({ name: 'endCampaign', args: [CAMPAIGN.id, true] })
+  })
+
+  it('reopens at once, or with the new date and length it needs', async () => {
+    const plain = await show(<CampaignEnding campaign={CAMPAIGN} ending={ENDED} onGo={() => {}} />, { reopenCampaign: () => ({ ok: true }) })
+    expect(plain.box.textContent).toContain('Its objective was finished.')
+    await press(button(plain.box, 'Reopen the Campaign'))
+    expect(plain.calls).toEqual([{ name: 'reopenCampaign', args: [CAMPAIGN.id, {}] }])
+    const { box, calls } = await show(<CampaignEnding campaign={CAMPAIGN} ending={{ ...ENDED, reopen: { after: '1968-03-01', played: 4 } }} onGo={() => {}} />, { reopenCampaign: () => ({ ok: true }) })
+    const field = (kind: string) => box.querySelector<HTMLInputElement>(`input[type=${kind}]`)!
+    expect(button(box, 'Reopen the Campaign').disabled).toBe(true)
+    await type(field('date'), '1968-04-01')
+    await type(field('number'), '4')
+    expect(button(box, 'Reopen the Campaign').disabled).toBe(true)
+    await type(field('number'), '6')
+    await press(button(box, 'Reopen the Campaign'))
+    expect(calls).toEqual([{ name: 'reopenCampaign', args: [CAMPAIGN.id, { endDate: '1968-04-01', sessions: 6 }] }])
+    for (const none of box.querySelectorAll<HTMLInputElement>('input[type=checkbox]')) await press(none)
+    await press(button(box, 'Reopen the Campaign'))
+    expect(calls.at(-1)).toEqual({ name: 'reopenCampaign', args: [CAMPAIGN.id, { endDate: '', sessions: null }] })
+  })
+})
+
+describe('the Dashboard and the bar', () => {
+  const profile = getProfile(CAMPAIGN.profileId)
+  const input = { aiReady: true, people: 1, worldReady: true, mission: { status: 'draft' as const, cycle: 2, instructions: 0, errors: 0, hasOrder: false, folderReady: false, results: 0 }, openItems: 0, briefer: 'Ops Officer', flow: 'leads' as const, item: 'lead', order: 'Order' }
+  const guide = (ending: EndingView): Guide => ({
+    steps: guideSteps({ ...input, ...(ending.ended ? { ended: true } : {}), ...(ending.signs.length > 0 ? { couldEnd: { why: ending.signs.map((s) => s.why), over: false } } : {}) }),
+    ending,
+    teams: [],
+    time: CAMPAIGN.gameTime,
+    waiting: 0,
+    held: 0,
+    cost: { cycle: 0, limit: null, total: 0, perCycle: 0, calls: 0 }
+  })
+  const dashboard = async (ending: EndingView, mode: 'dev' | 'player') => (await show(<Dashboard campaign={CAMPAIGN} profile={profile} guide={guide(ending)} mode={mode} onGo={() => {}} />, {})).box
+
+  it('show the panel to the game master only, and only once there is something to decide', async () => {
+    expect(words(await dashboard(GOING, 'dev'))).not.toContain('End the Campaign')
+    expect(words(await dashboard(DONE, 'dev'))).toContain('End the Campaign')
+    const player = await dashboard(DONE, 'player')
+    expect(words(player)).not.toContain('End the Campaign')
+    expect(player.textContent).toContain('End the campaign, or play on')
+    expect(words(await dashboard(ENDED, 'dev'))).toContain('Reopen the Campaign')
+    expect(words(await dashboard(ENDED, 'player'))).not.toContain('Reopen the Campaign')
+  })
+
+  it('say that it has ended in place of a next step', async () => {
+    const { box } = await show(<NextStepBar guide={guide(ENDED)} profile={profile} screenId="blufor" onGo={() => {}} />, {})
+    expect(box.textContent).toContain('The campaign has ended.')
+    expect(box.textContent).not.toContain('Next')
+  })
+})
+
+describe('the S-3 Shop of an ended campaign', () => {
+  it('has no next mission to ask for', async () => {
+    const mission = { mission: { cycle: 2, status: 'draft', map: CAMPAIGN.maps[0], title: '', instructions: [], sections: {}, guidance: '', notes: '' }, issues: [], results: [], teams: [], time: CAMPAIGN.gameTime, campaign: CAMPAIGN, tourOver: true, ending: ENDED }
+    const { box } = await show(<MissionRoom campaign={CAMPAIGN} profile={getProfile(CAMPAIGN.profileId)} onCampaign={() => {}} onGo={() => {}} />, { mission: () => mission, aiView: () => ({ ready: true, runs: [], proposals: [] }), world: () => worldOf({}) })
+    expect(box.textContent).toContain('there is no next mission')
+    expect(words(box).filter((w) => /Report to|Patrol|Write rw_import|Save rw_import/.test(w ?? ''))).toEqual([])
+  })
+})
+
+describe('the players’ page of an ended campaign', () => {
+  it('says so, and has nothing to send with', async () => {
+    const rig = inboxRig()
+    const id = rig.h.campaign()
+    const { codes } = await rig.ready([MILLER])
+    expect(rig.h.missions.endCampaign(id)).toMatchObject({ ok: true })
+    expect(await rig.h.service.publish()).toMatchObject({ ok: true })
+    vi.stubGlobal('fetch', async (url: string, init: RequestInit = {}) => (url.startsWith('https://') ? worker.fetch(new Request(url, init), rig.env()) : new Response(rig.gh.files()[url] ?? '', { status: rig.gh.files()[url] === undefined ? 404 : 200 })))
+    const root = document.body.appendChild(document.createElement('div'))
+    try {
+      ;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
+      localStorage.setItem('rwbm-code', codes[MILLER]!)
+      root.id = 'root'
+      window.location.hash = `#${rig.key(id)}/1`
+      await act(async () => void (await import('../src/web/main')))
+      const until = () => /Signed in to write as/.test(root.textContent ?? '') && /This campaign has ended/.test(root.textContent ?? '')
+      for (let i = 0; i < 200 && !until(); i++) await act(async () => new Promise((done) => setTimeout(done, 10)))
+      expect(until()).toBe(true)
+      for (const send of [/Submit Work/, /Send My Debrief/, /Spot Report/i, /^Send/]) expect(words(root).filter((w) => send.test(w ?? ''))).toEqual([])
+      expect(root.querySelectorAll('textarea')).toHaveLength(0)
+    } finally {
+      vi.unstubAllGlobals()
+      root.remove()
+      await Promise.resolve()
+      rig.h.done()
+    }
+  })
+})

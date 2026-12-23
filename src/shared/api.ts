@@ -17,6 +17,7 @@ import type { BriefingResult, MissionStatus, NewIntelReport, NewMissionItem } fr
 import type { CampaignSnapshot, CampaignSummary, NewCampaign, UnreadableSave } from './campaign'
 import type { PlanDraft } from './aiPlan'
 import type { CampaignPlan, PlanProgress } from './campaignPlan'
+import type { EndingView, ReopenChoice } from './ending'
 import type { ObjectiveSetting } from './objective'
 import type { HandStep } from './chain'
 import type { MapImportResult, MapLayers, MapProbe, MapResult, MapSummary, NewMapPlace, RouteMode, RouteResult } from './mapLibrary'
@@ -100,6 +101,8 @@ export interface MissionView {
   tourOver?: boolean
   // Why no new mission is got, in words for the team: the end date passed, or the campaign plan's sessions are played.
   tourOverText?: string
+  // Whether the campaign has ended, or could now (ending.ts). None for a single mission.
+  ending?: EndingView
   // What is wrong with a draft. Empty once it is issued.
   issues: Issue[]
   // The mission folder chosen for the mission's map, and why it cannot be used, if it cannot.
@@ -177,6 +180,9 @@ export type SingleDiscordResult = ({ ok: true; message?: string } & SingleDiscor
 
 export type MissionResult = ({ ok: true; message?: string } & MissionView) | { ok: false; message: string; canceled?: true }
 
+// `inbox`: refused only because the players' inbox could not be read; the game master may end the campaign without it.
+export type EndResult = MissionResult & { inbox?: true }
+
 export type AiResult = ({ ok: true; message?: string } & AiView) | { ok: false; message: string }
 
 export interface RwbmApi {
@@ -225,6 +231,11 @@ export interface RwbmApi {
   setWorkingTeam: (id: string, team: number) => Promise<MissionResult>
   // The campaign's end date ("YYYY-MM-DD"), or "" for none. Dev mode.
   setCampaignEnd: (id: string, date: string) => Promise<MissionResult>
+  // Ending the campaign, playing on past what says it could end, and reopening it (docs/CAMPAIGN_ENDING_PROPOSAL.md).
+  // Dev mode. Ending takes in what players have sent first; `withoutInbox` ends it though the inbox cannot be read.
+  endCampaign: (id: string, withoutInbox?: boolean) => Promise<EndResult>
+  playOn: (id: string) => Promise<MissionResult>
+  reopenCampaign: (id: string, choice: ReopenChoice) => Promise<MissionResult>
   // The campaign plan (Game Master only): read it, or set it (an empty plan takes it away).
   campaignPlan: (id: string) => Promise<PlanView | undefined>
   setCampaignPlan: (id: string, plan: CampaignPlan) => Promise<PlanResult>

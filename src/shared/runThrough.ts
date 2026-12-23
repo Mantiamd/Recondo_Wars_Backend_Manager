@@ -1,3 +1,4 @@
+import { ENDED_TEXT } from './ending'
 import type { AiResult, RwbmApi } from './api'
 import type { CampaignSummary } from './campaign'
 import type { Debrief, RonReport } from './mission'
@@ -65,6 +66,7 @@ export async function prepareMission(api: Api, id: string, words: Words, say: (l
   const [ai, view] = await Promise.all([api.aiView(id), api.mission(id)])
   if (!ai || !view) return { ok: false, message: 'That campaign was not found.', cost: 0 }
   if (!ai.ready) return { ok: false, message: ai.notReady ?? 'The AI is not connected.', cost: 0 }
+  if (view.ending?.ended) return { ok: false, message: ENDED_TEXT, cost: 0 }
   if (view.mission.status !== 'draft') return { ok: false, message: 'The mission is already in play.', cost: 0 }
   // Past the campaign's end date, or once the campaign plan's sessions are played, no new mission is got; a day of a
   // mission already under way still goes out.

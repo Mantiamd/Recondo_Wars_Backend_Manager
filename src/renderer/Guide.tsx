@@ -9,16 +9,19 @@ import type { CampaignProfile } from '../shared/profiles'
 import type { Mode } from './navigation'
 import { SCREENS, screenLabel } from './navigation'
 import { ConnectionsCard } from './Connections'
+import type { EndingView } from '../shared/ending'
+import { CampaignEnding } from './screens/CampaignEnding'
 
 // The guide: every step of a campaign in order, which are done, and which is next. The Dashboard shows the whole
 // list; a bar under the top of every screen shows the next step with a button that goes there. The steps are the
 // player's own and give nothing of the enemy away, so both are shown in Player mode too.
 
-// Screens call this after anything that moves the campaign on, so the guide is worked out again.
-export const campaignChanged = (): void => void window.dispatchEvent(new Event('rwbm-changed'))
+export { campaignChanged } from './campaignChanged'
 
 export interface Guide {
   steps: GuideStep[]
+  // Where the campaign stands toward its end; undefined for one that has none.
+  ending?: EndingView
   // Every active team with where it is, and the one the user is working as. Each team has its own mission.
   teams: { id: number; name: string; where: string }[]
   workingTeam?: number
@@ -79,9 +82,11 @@ export function useGuide(campaign: CampaignSummary | undefined, profile: Campaig
         item: profile.briefer.item,
         order: getGuidance(campaign.profileId).order.document,
         ...(boards?.configured && boards.shown ? { boards: { configured: true, upToDate: boards.upToDate, auto: boards.auto } } : {}),
-        ...(connections?.worst ? { connections: connections.worst } : {})
+        ...(connections?.worst ? { connections: connections.worst } : {}),
+        ...(mission.ending?.ended ? { ended: true } : {}),
+        ...(mission.ending && mission.ending.signs.length > 0 ? { couldEnd: { why: mission.ending.signs.map((s) => s.why), over: mission.tourOver === true } } : {})
       })
-      setGuide({ steps, ...(connections?.worst ? { connections: connections.worst } : {}), teams: mission.teams, workingTeam: mission.workingTeam, time: mission.time, waiting: ai.proposals.filter((p) => p.status === 'pending').length, held: ai.held ?? 0, cost: (() => {
+      setGuide({ steps, ...(mission.ending ? { ending: mission.ending } : {}), ...(connections?.worst ? { connections: connections.worst } : {}), teams: mission.teams, workingTeam: mission.workingTeam, time: mission.time, waiting: ai.proposals.filter((p) => p.status === 'pending').length, held: ai.held ?? 0, cost: (() => {
         const spent = costSummary(ai.runs)
         return { cycle: ai.cycleCost, limit: ai.cycleLimit, total: spent.total, perCycle: spent.perCycle, calls: spent.calls }
       })() })
@@ -107,6 +112,14 @@ const Press = ({ step }: { step: GuideStep }) => (
 
 // The bar under the top of every screen: the next step and a way to get to it.
 export function NextStepBar({ guide, profile, screenId, onGo }: { guide: Guide | undefined; profile: CampaignProfile; screenId: string; onGo: (screen: string) => void }) {
+  if (guide?.ending?.ended)
+    return (
+      <div className="next-step">
+        <span className="tag">Ended</span>
+        <strong>The campaign has ended.</strong>
+        <span className="next-detail">It can still be read. The game master can reopen it in Dev mode, at the foot of Campaign Setup.</span>
+      </div>
+    )
   const next = guide && nextStep(guide.steps)
   if (!next) return null
   const here = next.screen === screenId
@@ -148,10 +161,14 @@ export function Dashboard({ campaign, profile, guide, mode, onGo }: { campaign: 
       <section className="panel">
         <h1>{campaign.name}</h1>
         <p>
-          Cycle {campaign.cycle}, {formatGameTime(campaign.gameTime)}. You play your side; the game master runs the rest behind the scenes. Set the campaign up
-          once, then each cycle is the same: get a mission, play it, and report back. The step marked Next is where you are.
+          Cycle {campaign.cycle}, {formatGameTime(campaign.gameTime)}.{' '}
+          {guide.ending?.ended
+            ? 'The campaign has ended.'
+            : 'You play your side; the game master runs the rest behind the scenes. Set the campaign up once, then each cycle is the same: get a mission, play it, and report back. The step marked Next is where you are.'}
         </p>
       </section>
+
+      {mode === 'dev' && guide.ending && (guide.ending.ended || guide.ending.signs.length > 0) && <CampaignEnding campaign={campaign} ending={guide.ending} onGo={onGo} />}
 
       <ConnectionsCard mode={mode} onFix={() => onGo('players')} />
 

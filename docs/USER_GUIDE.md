@@ -165,6 +165,20 @@ While you play, the **S-2 Shop** holds the intel your side has, and the **Operat
 - A feint too far from any enemy does nothing. Feints noticed on three or more of the last ten missions may make the enemy suspicious.
 - The after action report says how many feints were flown, never whether they worked.
 
+### Ending the campaign
+
+A campaign ends only when the Game Master ends it. When its objective is finished, its end date is past, or its planned sessions have all been played, the Dashboard says so in Dev mode and offers:
+
+- **End the Campaign**: takes in what players have sent from the site, keeps a snapshot, and stops the campaign as it stands.
+- **Play On**: carries on and hides the suggestion until something else says the campaign could end. Past an end date or the last planned session, no new missions are given until you change the date or the length.
+- **Set a New Objective**: opens the Campaign Plan, when it was the objective that was finished.
+
+You can also end a campaign at any time, in Dev mode, at the foot of **Campaign Setup**. Close or abandon every team's mission first, and decide anything waiting under **Approvals**.
+
+An ended campaign can still be read, journal entries can be edited and a past mistake corrected. Nothing else in it changes, and anything players send to it from the site is not taken in.
+
+**To reopen it**, press **Reopen the Campaign** in the same place, as often as you like. Everything goes on from where it stood. If the end date is past or the planned sessions are used up, you're asked for a new date or length, or none.
+
 ---
 
 ## 9. Player mode, Dev mode and passwords

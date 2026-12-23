@@ -343,7 +343,7 @@ function Workbench({ attempt }: { attempt: number }) {
           ) : screen.id === 'dashboard' ? (
             <Dashboard campaign={campaign} profile={profile} guide={guide} mode={mode} onGo={go} />
           ) : screen.id === 'setup' ? (
-            <CampaignSetup campaign={campaign} profile={profile} mode={mode} />
+            <CampaignSetup campaign={campaign} profile={profile} mode={mode} onGo={go} />
           ) : screen.id === 'after' ? (
             <AfterAction campaign={campaign} profile={profile} onCampaign={updateCampaign} onGo={go} />
           ) : screen.id === 'approvals' ? (

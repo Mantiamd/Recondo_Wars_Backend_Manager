@@ -309,6 +309,8 @@ function Page() {
     )
   }
   const entry = index.campaigns.find((c) => c.key === place.campaign)
+  // Nothing is sent to a campaign that has ended: the app would not take it in.
+  const writing = board?.ended ? undefined : writer
   return (
     <main style={{ maxWidth: 1100, margin: '0 auto', padding: 16 }}>
       <div className="button-row">
@@ -333,17 +335,22 @@ function Page() {
               ))}
             </div>
           )}
+          {board.ended && (
+            <section className="panel">
+              <p>This campaign has ended. It stays here to read; nothing more can be sent to it.</p>
+            </section>
+          )}
           {/* Each team's tab is a page of its own (the keys): nothing written for one team may show, or be sent, for another. */}
           <BoardView
             key={`board ${tab}`}
             board={board}
             {...(live ? { live } : {})}
             {...(writer ? { me: (board.site && writer.as?.[board.site]) || writer.name } : {})}
-            {...(writer && board.inbox
+            {...(writing && board.inbox
               ? {
                   onMark: async (mark: MapMark) => {
                     try {
-                      await sendToInbox(board, writer.keys, 'map', mark)
+                      await sendToInbox(board, writing.keys, 'map', mark)
                       void refreshLive()
                       return { ok: true, message: live ? 'Sent. It is on the map for everyone now.' : 'Sent. It shows on the map once the Game Master’s app has taken it in and published.' }
                     } catch (error) {
@@ -353,8 +360,8 @@ function Page() {
                 }
               : {})}
           />
-          {writer && <SpotReportForm key={`spot ${tab}`} board={board} keys={writer.keys} />}
-          {writer && <DebriefSend key={draftKey(board)} board={board} keys={writer.keys} />}
+          {writing && <SpotReportForm key={`spot ${tab}`} board={board} keys={writing.keys} />}
+          {writing && <DebriefSend key={draftKey(board)} board={board} keys={writing.keys} />}
         </>
       )}
     </main>

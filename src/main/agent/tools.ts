@@ -1,3 +1,4 @@
+import { SIGN_TEXT } from '../../shared/ending'
 import type { MissionView, RwbmApi } from '../../shared/api'
 import { AGGRESSOR_IDS } from '../../shared/aggressors'
 import { costSummary } from '../../shared/aiJobs'
@@ -103,7 +104,7 @@ export function agentTools(api: RwbmApi): AgentTool[] {
         if (!campaign || !view || !ai) return { error: 'That campaign was not found.' }
         const m = view.mission
         return text({
-          campaign: { name: campaign.name, profile: campaign.profileId, cycle: campaign.cycle, gameTime: campaign.gameTime, maps: campaign.maps, ...(view.endDate ? { endsOn: view.endDate } : {}), ...(view.tourOver ? { over: view.tourOverText ?? true } : {}) },
+          campaign: { name: campaign.name, profile: campaign.profileId, cycle: campaign.cycle, gameTime: campaign.gameTime, maps: campaign.maps, ...(view.endDate ? { endsOn: view.endDate } : {}), ...(view.tourOver ? { over: view.tourOverText ?? true } : {}), ...(view.ending?.ended ? { ended: view.ending.ended } : {}), ...(view.ending?.signs.length ? { couldEnd: view.ending.signs.map((s) => SIGN_TEXT[s.why]) } : {}) },
           mission: { cycle: m.cycle, status: m.status, day: m.day ?? 1, map: m.map, title: m.title, team: m.team, missionType: m.missionType, instructions: m.instructions.length, orderWritten: m.brief !== undefined, clock: view.time },
           ...(view.choice ? { leadChoice: view.choice } : {}),
           ...(view.callOut ? { callOut: view.callOut } : {}),

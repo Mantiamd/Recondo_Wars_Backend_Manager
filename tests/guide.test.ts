@@ -19,6 +19,28 @@ const state = (input: GuideInput) => Object.fromEntries(guideSteps(input).map((s
 const next = (input: GuideInput) => nextStep(guideSteps(input))?.id
 
 describe('the guide', () => {
+  it('offers the end when something says the campaign could end, and holds the player there only when no mission is given', () => {
+    const input = { ...fresh(), aiReady: true, people: 4, worldReady: true }
+    expect(next({ ...input, couldEnd: { why: [], over: false } })).toBe('mission')
+    const offered = { ...input, couldEnd: { why: ['objective' as const], over: false } }
+    expect(next(offered)).toBe('mission')
+    expect(state(offered)['end']).toBe('later')
+    const over = { ...input, couldEnd: { why: ['date' as const, 'sessions' as const], over: true } }
+    expect(next(over)).toBe('end')
+    // A mission already planned is still sent.
+    expect(next({ ...over, mission: { ...over.mission, instructions: 3, hasOrder: true } })).toBe('issue')
+    const step = guideSteps(over).find((s) => s.id === 'end')!
+    expect(step.detail).toContain('past its end date')
+    expect(SCREENS.find((s) => s.id === step.screen)!.devOnly).toBeUndefined()
+    expect(step.detail).not.toMatch(/enemy|approv/i)
+  })
+
+  it('has no next step once the campaign has ended', () => {
+    const steps = guideSteps({ ...fresh(), ended: true })
+    expect(steps).toMatchObject([{ id: 'ended', state: 'done', press: BUTTONS.reopen }])
+    expect(nextStep(steps)).toBeUndefined()
+  })
+
   it('is the player’s own steps: setup, the mission, after the mission', () => {
     const steps = guideSteps(fresh())
     expect(steps.map((s) => s.id)).toEqual(['ai', 'roster', 'world', 'folder', 'mission', 'issue', 'accept', 'results', 'close'])

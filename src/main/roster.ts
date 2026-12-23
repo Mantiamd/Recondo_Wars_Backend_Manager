@@ -23,6 +23,7 @@ import {
   type DiscordStatus
 } from '../shared/roster'
 import { editableFields, find, WORLD, type Change, type ChangeMeta } from '../shared/world'
+import { ENDED_TEXT } from '../shared/ending'
 import type { CampaignStore } from './storage/campaignStore'
 import type { RosterStore } from './storage/rosterStore'
 import { WorldStore, type ApplyResult } from './storage/worldStore'
@@ -50,7 +51,8 @@ export class RosterService {
     // Every day of every mission of a campaign, for the players' service records (docs/PLAYER_PAGES_PROPOSAL.md).
     private readonly missions?: (campaignId: string) => Mission[]
   ) {
-    this.world = new WorldStore(campaigns)
+    // Names, teams and links are kept right in an ended campaign too: they say who someone is, not what happened.
+    this.world = new WorldStore(campaigns, { whenEnded: true })
   }
 
   roster(): Roster {
@@ -386,6 +388,7 @@ export class RosterService {
   // team the campaign is working as.
   addToCampaign(campaignId: unknown, memberIds: unknown, teams: unknown = 'all', now = new Date()): LinkResult {
     if (!isCampaignId(campaignId) || !this.world.state(campaignId)) return { ok: false, message: 'That campaign was not found.' }
+    if (this.campaigns.get(campaignId)?.ended) return { ok: false, message: ENDED_TEXT }
     if (!Array.isArray(memberIds) || !memberIds.every(isRosterId)) return { ok: false, message: 'Choose who to bring in.' }
     const roster = this.roster()
     const meta: ChangeMeta = { actor: 'app', reason: 'Brought in from the roster.' }
@@ -420,6 +423,7 @@ export class RosterService {
   // in the roster, then every campaign is brought into line; the rest of the change (status, rank, notes) is the
   // campaign's own and is applied as it is. undefined: not the roster's business, apply it as usual.
   applyFromCampaign(campaignId: string, change: Change, meta: ChangeMeta, now = new Date()): ApplyResult | undefined {
+    if (this.campaigns.get(campaignId)?.ended) return { ok: false, message: ENDED_TEXT }
     if (change.op !== 'remove' && Object.keys(change.values ?? {}).some((key) => WORLD[change.table]?.fields.some((f) => f.key === key && f.app))) {
       return { ok: false, message: 'That is kept by the app itself, so it cannot be set by hand.' }
     }

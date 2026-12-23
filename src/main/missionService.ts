@@ -4,6 +4,7 @@ import { blurGrids, itemGrid, squaredReport } from '../shared/squares'
 import { targetKind } from '../shared/recipes'
 import { judgedWithoutTaskOf, playsWithNothingPlaced, recipeOutcome, withJudged, type JudgeFacts, type RecipeOutcome } from '../shared/judges'
 import { normalizeGrid } from '../shared/rw2/contract'
+import { ENDED_KEY, ENDED_TEXT, endSigns, PLAYED_ON_KEY, readPlayedOn, type CampaignEnded, type EndingView, type EndSign, type ReopenChoice } from '../shared/ending'
 import { baseChangesFromResults, baseNews, baseZones, homeBasesIn, type HomeBase } from '../shared/homeBases'
 import { operationsOf } from '../shared/tocMap'
 import { playersDetectedIn, type RuleHistory, ruleContext } from '../shared/rules'
@@ -31,7 +32,7 @@ import type { MissionResult, MissionView, ObjectiveResult, ObjectiveView, PlanRe
 import { chainProgress, goneFromLead, handClosed, handResultsAt, HAND_KEY, isOutsideChain, readHandSteps, type ClosedStep, type HandResult, type HandStep, type Stage, detectedNear, movedBefore, runningObjective, chainNow, documentClasses, fixesObjective, offerableWays, passedLeads, waysText, yieldOf, yieldReport, type ChainNow, type ChainStep, type ObjectiveMoves } from '../shared/chain'
 import { cleanObjectiveSetting, finishesFor, finishId, finishLabel, fitsFinish, objectiveCandidates, objectiveProblem, objectiveTarget, OBJECTIVE_KEY, playerObjective, readObjectiveSetting, resolveObjective, type CampaignObjective, type ObjectiveSetting } from '../shared/objective'
 import type { PlanDraft } from '../shared/aiPlan'
-import { cleanPlan, EMPTY_PLAN, isEmptyPlan, planProgress, planRules, readPlan, ronStepDue, type CampaignPlan, type PlanContext, type PlanProgress, type PlanStep } from '../shared/campaignPlan'
+import { cleanPlan, EMPTY_PLAN, isEmptyPlan, PLAN_LIMITS, planProgress, planRules, readPlan, ronStepDue, type CampaignPlan, type PlanContext, type PlanProgress, type PlanStep } from '../shared/campaignPlan'
 import { cleanEndDate, tourIsOver, type CampaignSummary } from '../shared/campaign'
 import {
   advanceGameTime,
@@ -325,10 +326,121 @@ export class MissionService {
   // or the campaign plan's sessions have all been played.
   private endOf(db: DatabaseSync, campaign: CampaignSummary): Pick<MissionView, 'endDate' | 'tourOver' | 'tourOverText'> {
     const endDate = this.setting(db, END_KEY)
+    if (campaign.ended) return { ...(endDate ? { endDate } : {}), tourOver: true, tourOverText: ENDED_TEXT }
     const plan = this.planOf(db, campaign)
     if (endDate && tourIsOver(campaign.gameTime, endDate)) return { endDate, tourOver: true, tourOverText: `The campaign ended on ${endDate}. No new missions are given.` }
     if (plan?.sessions && this.progressOf(db, campaign, plan).over) return { ...(endDate ? { endDate } : {}), tourOver: true, tourOverText: 'The campaign’s planned sessions have all been played. No new missions are given.' }
     return endDate ? { endDate, tourOver: false } : {}
+  }
+
+  // What says the campaign could end now (ending.ts): its objective finished, its end date past, its sessions played.
+  // The objective is read whether or not its target still stands: finishing it is often what destroyed it.
+  private signsOf(db: DatabaseSync, campaign: CampaignSummary): EndSign[] {
+    const endDate = this.setting(db, END_KEY)
+    const plan = this.planOf(db, campaign)
+    const objective = this.objectiveOf(db, campaign)
+    const finished = objective?.on && objective.objective && chainProgress(this.chainSteps(db), objective.objective).stage === 'done'
+    return endSigns({
+      ...(finished ? { objectiveDone: objective.objective!.since ?? '' } : {}),
+      ...(endDate && tourIsOver(campaign.gameTime, endDate) ? { datePast: endDate } : {}),
+      ...(plan?.sessions && this.progressOf(db, campaign, plan).over ? { sessionsPlayed: plan.sessions.max } : {})
+    })
+  }
+
+  // The teams whose mission is not over: out, waiting for the debrief, or overnight in the field. By name.
+  private teamsOut(db: DatabaseSync, campaign: CampaignSummary): string[] {
+    const state = this.world.state(campaign.id)
+    return this.all(db)
+      .filter((m) => m.status === 'issued' || m.status === 'results' || (m.status === 'draft' && dayOf(m) > 1))
+      .map((m) => {
+        const team = state?.team.find((t) => t.id === m.team)
+        return team ? nameOf('team', team.values) : 'The team'
+      })
+  }
+
+  private endingOf(db: DatabaseSync, campaign: CampaignSummary): Pick<MissionView, 'ending'> {
+    if (campaign.kind === 'single') return {}
+    const signs = this.signsOf(db, campaign)
+    if (campaign.ended) {
+      const played = signs.find((s) => s.why === 'sessions') ? this.progressOf(db, campaign, this.planOf(db, campaign)!).sessionsGoneOut : undefined
+      const reopen = { ...(signs.some((s) => s.why === 'date') ? { after: campaign.gameTime.slice(0, 10) } : {}), ...(played !== undefined ? { played } : {}) }
+      return { ending: { ended: campaign.ended, signs: [], ...(Object.keys(reopen).length > 0 ? { reopen } : {}) } }
+    }
+    const out = this.teamsOut(db, campaign)
+    if (out.length > 0) return { ending: { signs: [], blocked: `${out.join(' and ')} ${out.length === 1 ? 'has' : 'have'} a mission that is not over. Close or abandon it first.` } }
+    const past = readPlayedOn(this.setting(db, PLAYED_ON_KEY))
+    return { ending: { signs: signs.filter((s) => !past.includes(s.mark)) } }
+  }
+
+  // Where the campaign stands toward its end. Undefined for a single mission, which has none.
+  ending(campaignId: string): EndingView | undefined {
+    const campaign = this.campaigns.get(campaignId)
+    return campaign && this.campaigns.withDb(campaignId, (db) => this.endingOf(db, campaign)).ending
+  }
+
+  private put(db: DatabaseSync, key: string, value: string): void {
+    db.prepare('INSERT INTO setting (key, value) VALUES (?, ?) ON CONFLICT (key) DO UPDATE SET value = excluded.value').run(key, value)
+  }
+
+  // Ends the campaign: from here nothing in it changes until it is reopened. A mission still being readied is left as it
+  // is, for a reopened campaign to take up. What comes before it (the inbox, the snapshot) is EndingService's.
+  endCampaign(campaignId: string, now = new Date()): MissionResult {
+    const campaign = this.campaigns.get(campaignId)
+    if (!campaign) return fail('That campaign was not found.')
+    if (campaign.kind === 'single') return fail('A single mission has no ending: its debrief is one.')
+    return this.whole(campaignId, () => {
+      const ended = this.step(campaignId, (db) => {
+        const blocked = this.endingOf(db, campaign).ending?.blocked
+        if (blocked) return blocked
+        this.put(db, ENDED_KEY, JSON.stringify({ at: now.toISOString(), why: this.signsOf(db, campaign)[0]?.why ?? 'choice' } satisfies CampaignEnded))
+      })
+      if (ended.ok) this.world.note(campaignId, `The game master ended the campaign on ${formatGameTime(campaign.gameTime)}.`, { actor: 'human' }, now)
+      return ended
+    })
+  }
+
+  // The game master plays on past every sign there is now: they are not shown again, and a later one is.
+  playOn(campaignId: string): MissionResult {
+    return this.step(campaignId, (db, campaign) => {
+      this.put(db, PLAYED_ON_KEY, JSON.stringify([...new Set([...readPlayedOn(this.setting(db, PLAYED_ON_KEY)), ...this.signsOf(db, campaign).map((s) => s.mark)])]))
+    })
+  }
+
+  // Reopens an ended campaign, as often as the game master likes. The world, the clock and the teams go on from where they
+  // stood. Where the end date is past or the plan's sessions are played it would be over again at once, so it asks for a
+  // new end date or length (or none). An objective already finished is played on past.
+  reopenCampaign(campaignId: string, choice: unknown, now = new Date()): MissionResult {
+    const campaign = this.campaigns.get(campaignId)
+    if (!campaign) return fail('That campaign was not found.')
+    if (!campaign.ended) return fail('The campaign has not ended.')
+    const given = (typeof choice === 'object' && choice !== null ? choice : {}) as ReopenChoice
+    return this.whole(campaignId, () => {
+      const opened = this.step(
+        campaignId,
+        (db) => {
+          const needs = this.endingOf(db, campaign).ending?.reopen
+          if (needs?.after !== undefined) {
+            const date = given.endDate === undefined ? undefined : cleanEndDate(given.endDate)
+            if (date === undefined || (date !== '' && tourIsOver(campaign.gameTime, date))) return `The end date is past. Give a new one, on or after ${needs.after}, or none.`
+            if (date === '') db.prepare('DELETE FROM setting WHERE key = ?').run(END_KEY)
+            else this.put(db, END_KEY, date)
+          }
+          if (needs?.played !== undefined) {
+            const most = given.sessions
+            if (most !== null && !(typeof most === 'number' && Number.isInteger(most) && most > needs.played && most <= PLAN_LIMITS.sessions)) return `The plan’s ${needs.played} sessions have been played. Give a new length of more than ${needs.played} (at most ${PLAN_LIMITS.sessions}), or none.`
+            const { sessions, ...plan } = this.planOf(db, campaign)!
+            const next: CampaignPlan = most === null ? plan : { ...plan, sessions: { min: Math.min(sessions?.min ?? most, most), max: most } }
+            if (isEmptyPlan(next)) db.prepare('DELETE FROM setting WHERE key = ?').run(PLAN_KEY)
+            else this.put(db, PLAN_KEY, JSON.stringify(next))
+          }
+          db.prepare('DELETE FROM setting WHERE key = ?').run(ENDED_KEY)
+          this.put(db, PLAYED_ON_KEY, JSON.stringify([...new Set([...readPlayedOn(this.setting(db, PLAYED_ON_KEY)), ...this.signsOf(db, campaign).map((s) => s.mark)])]))
+        },
+        true
+      )
+      if (opened.ok) this.world.note(campaignId, `The game master reopened the campaign, which had ended on ${formatGameTime(campaign.gameTime)}.`, { actor: 'human' }, now)
+      return opened
+    })
   }
 
   private planContext(campaign: CampaignSummary): PlanContext {
@@ -400,6 +512,7 @@ export class MissionService {
   setPlan(campaignId: string, value: unknown): PlanResult {
     const campaign = this.campaigns.get(campaignId)
     if (!campaign) return { ok: false, message: 'That campaign was not found.' }
+    if (campaign.ended) return { ok: false, message: ENDED_TEXT }
     // A new step never takes an id a lead or tasking still points at.
     const cleaned = cleanPlan(value, this.planCheckContext(campaignId)!)
     if ('problem' in cleaned) return { ok: false, message: cleaned.problem }
@@ -459,6 +572,7 @@ export class MissionService {
   countByHand(campaignId: string, value: { result?: unknown; note?: unknown; report?: unknown }, now = new Date()): { ok: true } | { ok: false; message: string } {
     const campaign = this.campaigns.get(campaignId)
     if (!campaign) return { ok: false, message: 'That campaign was not found.' }
+    if (campaign.ended) return { ok: false, message: ENDED_TEXT }
     const chain = this.chain(campaignId)
     if (!chain) return { ok: false, message: 'The chain is not running, so there is nothing to count.' }
     const result = String(value.result ?? '') as HandResult
@@ -479,7 +593,9 @@ export class MissionService {
 
   // Takes back a step counted by hand. Leads it caused to be withdrawn stay withdrawn.
   uncountByHand(campaignId: string, id: unknown, now = new Date()): { ok: true } | { ok: false; message: string } {
-    if (!this.campaigns.get(campaignId)) return { ok: false, message: 'That campaign was not found.' }
+    const campaign = this.campaigns.get(campaignId)
+    if (!campaign) return { ok: false, message: 'That campaign was not found.' }
+    if (campaign.ended) return { ok: false, message: ENDED_TEXT }
     const found = this.campaigns.withDb(campaignId, (db) => {
       const steps = readHandSteps(this.setting(db, HAND_KEY))
       if (!steps.some((s) => s.id === id)) return false
@@ -499,7 +615,9 @@ export class MissionService {
 
   // Withdraws every open lead or tasking from before the chain save those kept, while the chain runs.
   withdrawUnstaged(campaignId: string, keep: unknown, now = new Date()): { ok: true; withdrawn: number } | { ok: false; message: string } {
-    if (!this.campaigns.get(campaignId)) return { ok: false, message: 'That campaign was not found.' }
+    const campaign = this.campaigns.get(campaignId)
+    if (!campaign) return { ok: false, message: 'That campaign was not found.' }
+    if (campaign.ended) return { ok: false, message: ENDED_TEXT }
     if (!this.chain(campaignId)) return { ok: false, message: 'The chain is not running.' }
     const kept = new Set(Array.isArray(keep) ? keep.filter((k): k is number => typeof k === 'number') : [])
     const briefing = new BriefingStore(this.campaigns)
@@ -694,6 +812,7 @@ export class MissionService {
     const campaign = this.campaigns.get(campaignId)
     if (!campaign) return { ok: false, message: 'That campaign was not found.' }
     if (campaign.kind === 'single') return { ok: false, message: 'A single mission has no campaign objective.' }
+    if (campaign.ended) return { ok: false, message: ENDED_TEXT }
     const state = this.world.state(campaignId)
     if (!state) return { ok: false, message: 'That campaign was not found.' }
     const cleaned = cleanObjectiveSetting(value, { guidance: getGuidance(campaign.profileId), state })
@@ -789,6 +908,8 @@ export class MissionService {
     // Every AI job works on the working team's mission, so the team never changes under one.
     if (this.aiWorking(campaignId) && team !== this.workingTeamOf(campaignId)) return fail('The AI is working on this team’s mission. Wait for it to finish, then switch teams.')
     return this.step(campaignId, (db, campaign) => {
+      // In an ended campaign only whose screens are shown changes; nothing is handed from one team to another.
+      if (campaign.ended) return this.put(db, WORKING_TEAM, String(team))
       // A mission already under way from before keeps its team, and takes the old team-less taskings with it.
       const under = this.all(db).find((m) => (m.status === 'issued' || m.status === 'results') && m.team !== undefined)
       if (under) this.adoptItems(db, under.team!)
@@ -802,7 +923,7 @@ export class MissionService {
         db.prepare('DELETE FROM setting WHERE key = ?').run(folderKey(current.map))
       }
       db.prepare('INSERT INTO setting (key, value) VALUES (?, ?) ON CONFLICT (key) DO UPDATE SET value = excluded.value').run(WORKING_TEAM, String(team))
-    })
+    }, true)
   }
 
   // The cycle leads and taskings are judged at for the team the user is working as: the first cycle of its mission in
@@ -1356,6 +1477,7 @@ export class MissionService {
       ...this.choiceOf(db, campaign, mission, briefing.missions, workingTeam),
       ...this.callOutView(mission, briefing.missions, workingTeam),
       ...this.endOf(db, campaign),
+      ...this.endingOf(db, campaign),
       ...this.objectiveWords(db, campaign),
       issues,
       ...(missing.length > 0 ? { targetsMissing: missing.length } : {}),
@@ -1496,9 +1618,11 @@ export class MissionService {
   }
 
   // Runs one step on the mission in hand and returns the new view, or the reason it was refused.
-  private step(campaignId: string, fn: (db: DatabaseSync, campaign: CampaignSummary, mission: Mission) => string | void): MissionResult {
+  // Refused in a campaign that has ended, save a step that says it may run there (`whenEnded`).
+  private step(campaignId: string, fn: (db: DatabaseSync, campaign: CampaignSummary, mission: Mission) => string | void, whenEnded = false): MissionResult {
     const campaign = this.campaigns.get(campaignId)
     if (!campaign) return fail('That campaign was not found.')
+    if (campaign.ended && !whenEnded) return fail(ENDED_TEXT)
     try {
       const refused = this.campaigns.withDb(campaignId, (db) => inTransaction(db, () => fn(db, campaign, this.load(db, campaign)), (problem) => !problem))
       if (refused) return fail(refused)

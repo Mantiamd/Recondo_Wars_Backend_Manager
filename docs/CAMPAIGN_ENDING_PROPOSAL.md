@@ -1,6 +1,6 @@
 # Proposal: a proper campaign ending
 
-Not built yet. From the user's decisions of 23 December 2026 (sections 2 and 15). It says how a campaign ends: who decides
+Step 1 of section 14 is built; the rest is not. From the user's decisions of 23 December 2026 (sections 2 and 15). It says how a campaign ends: who decides
 it, what the app works out, what the players read, how they are shown the enemy's side, and what stays on the site.
 
 **Marks**, as in the other proposals:
@@ -257,7 +257,9 @@ campaign's spending limit like every other job.
 Each step is useful by itself, and nothing of the enemy's side can reach a player before step 4.
 
 1. **Ending and reopening:** the states, the suggestion, what stops, and the guide. Reopening's choices after a release
-   come with step 4.
+   come with step 4. **[built 23 December 2026]** Beyond the text above: ending also waits for anything pending under
+   Approvals; if the inbox cannot be read, the game master may end without it; and there is no agent tool to end, play
+   on or reopen.
 2. **The outcome:** both halves and the verdict, on a new Ending screen.
 3. **The final chapter:** the journal's last entry and the Campaign Record's.
 4. **The Other Side in the app:** prepare, read, release, take back.

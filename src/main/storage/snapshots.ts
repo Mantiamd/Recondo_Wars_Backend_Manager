@@ -3,13 +3,13 @@ import { join } from 'node:path'
 import type { SnapshotWhy } from '../../shared/campaign'
 
 // A campaign's snapshots: whole copies of its save file, in a folder of its own (snapshots/<campaign id>). The app
-// makes one before a mission is sent, debriefed or held overnight (`missionIo` in missions.ts), and the two kinds below:
-// before it brings an older file up to date, and before it puts a snapshot back. Only files named here are ever listed
+// makes one before a mission is sent, debriefed or held overnight (`missionIo` in missions.ts), and the three kinds below:
+// before it brings an older file up to date, before it puts a snapshot back, and before a campaign is ended. Only files named here are ever listed
 // or dropped.
 
-const NAMED = /^(?:cycle-\d+-before-(issue|debrief|ron)|before-(upgrade|restore)-\d{8}T\d{9}Z)\.sqlite$/
+const NAMED = /^(?:cycle-\d+-before-(issue|debrief|ron)|before-(upgrade|restore|end)-\d{8}T\d{9}Z)\.sqlite$/
 
-// How many copies from before an upgrade, and from before a restore, are kept for each campaign.
+// How many copies from before an upgrade, from before a restore, and from before an ending, are kept for each campaign.
 export const COPIES_KEPT = 3
 
 export interface SnapshotFile {
@@ -28,7 +28,7 @@ export function snapshotFiles(folder: string): SnapshotFile[] {
 }
 
 // Copies a campaign's file aside. Throws when the copy could not be made whole: what was to follow must then not happen.
-export function keepCopy(folder: string, file: string, why: 'upgrade' | 'restore', now = new Date()): void {
+export function keepCopy(folder: string, file: string, why: 'upgrade' | 'restore' | 'end', now = new Date()): void {
   mkdirSync(folder, { recursive: true })
   const name = `before-${why}-${now.toISOString().replace(/[-:.]/g, '')}.sqlite`
   const part = join(folder, `${name}.part`)

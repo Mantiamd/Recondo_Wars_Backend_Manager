@@ -5,6 +5,7 @@ import { BUTTONS } from '../../shared/guide'
 import { mapLabel } from '../../shared/maps'
 import { buildWorld } from '../../shared/runThrough'
 import { campaignChanged } from '../Guide'
+import { CampaignEnding } from './CampaignEnding'
 import { RosterInCampaign } from '../RosterInCampaign'
 import { useWorld, WorldRecords } from '../WorldRecords'
 import { MissingMapData } from './MapLibrary'
@@ -32,7 +33,7 @@ function Step({ n, title, done, children }: { n: number; title: string; done: bo
 
 // Campaign Setup: everything done once, on one page, top to bottom.
 // mode: the campaign's passwords are set here, in Dev mode only.
-export function CampaignSetup({ campaign, profile, mode }: Pick<Props, 'campaign' | 'profile'> & { mode: Mode }) {
+export function CampaignSetup({ campaign, profile, mode, onGo }: Pick<Props, 'campaign' | 'profile' | 'onGo'> & { mode: Mode }) {
   const { mission, ai, reload } = usePlay(campaign)
   const [world, setWorld] = useWorld(campaign)
   const [map, setMap] = useState(campaign.maps[0] ?? '')
@@ -133,7 +134,14 @@ export function CampaignSetup({ campaign, profile, mode }: Pick<Props, 'campaign
         <MissionFolder campaign={campaign} mission={mission} reload={reload} />
       </Step>
 
-      {mode === 'dev' && <CampaignEnd campaign={campaign} mission={mission} reload={reload} />}
+      {mode === 'dev' && !mission.ending?.ended && <CampaignEnd campaign={campaign} mission={mission} reload={reload} />}
+      {mode === 'dev' && mission.ending && <CampaignEnding campaign={campaign} ending={mission.ending} onChanged={reload} onGo={onGo} />}
+      {mode === 'player' && mission.ending && (mission.ending.ended || mission.ending.signs.length > 0) && (
+        <section className="panel">
+          <h1>{mission.ending.ended ? 'The campaign has ended' : 'The campaign could end here'}</h1>
+          <p className="muted">The game master {mission.ending.ended ? 'can reopen it' : 'ends it or plays on'} here in Dev mode.</p>
+        </section>
+      )}
       {mode === 'dev' && <ShowOnSite campaignId={campaign.id} postOrders />}
       {mode === 'dev' && <CampaignPasswords campaign={campaign} />}
     </>
@@ -153,7 +161,7 @@ function CampaignEnd({ campaign, mission, reload }: { campaign: CampaignSummary;
   }
   return (
     <section className="panel">
-      <h1>Campaign end</h1>
+      <h1>End date</h1>
       <p className="muted">
         Optional. By default a campaign has no end. With an end date, the game master and the briefing staff are told it so the campaign builds toward it, and once the campaign&apos;s clock is past that day no new mission is given. A mission already under way can still be finished.
       </p>

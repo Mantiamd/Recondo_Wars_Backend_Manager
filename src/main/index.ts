@@ -4,6 +4,7 @@ import { app, BrowserWindow, dialog, safeStorage } from 'electron'
 import { registerAiIpc, registerAiJobsIpc } from './ai/ipc'
 import { KeyStore } from './ai/keyStore'
 import { AiSettingsStore } from './ai/settingsStore'
+import { EndingService, registerEndingIpc } from './ending'
 import { registerIpc, registerSnapshotIpc } from './ipc'
 import { seedBundledMaps } from './bundledMaps'
 import { registerMapIpc } from './mapLibrary'
@@ -134,6 +135,13 @@ async function start(): Promise<void> {
     reports: { take: (id, change, summary, reason, now) => ai.takePlayerReport(id, change, summary, reason, now) }
   })
   registerPlayerAccessIpc(players)
+  registerEndingIpc(
+    new EndingService(campaigns, missions, {
+      isGm,
+      waiting: (id) => ai.view(id)?.proposals.filter((p) => p.status === 'pending' && !p.problem).length ?? 0,
+      collect: (id) => players.collectBeforeEnding(id)
+    })
+  )
   startWindowed = () => {
     if (windowed) return
     windowed = true

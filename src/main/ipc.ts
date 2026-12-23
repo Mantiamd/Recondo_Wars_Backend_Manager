@@ -13,6 +13,7 @@ import { cleanCampaignAssets } from '../shared/assets/campaign'
 import { cleanNewCampaign, deleteConfirmed, isCampaignId, type CampaignSnapshot } from '../shared/campaign'
 import { checkExportText, inspectImportFile } from './exchange'
 import { briefingApi } from '../shared/briefingService'
+import { ENDED_TEXT } from '../shared/ending'
 import { BriefingStore } from './storage/briefingStore'
 import { SensorWatch } from './sensorWatch'
 import type { CampaignStore } from './storage/campaignStore'
@@ -74,6 +75,7 @@ export function registerIpc(campaigns: CampaignStore, workingTeam: (campaignId: 
   ipcMain.handle('campaigns:setAssets', (_event, id: unknown, assets: unknown): AssetsResult => {
     const campaign = isCampaignId(id) ? campaigns.get(id) : undefined
     if (!campaign) return { ok: false, message: 'That campaign was not found.' }
+    if (campaign.ended) return { ok: false, message: ENDED_TEXT }
     const checked = cleanCampaignAssets(assets, campaign.aggressorId)
     if ('problem' in checked) return { ok: false, message: checked.problem }
     try {

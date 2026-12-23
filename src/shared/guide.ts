@@ -1,3 +1,4 @@
+import { SIGN_TEXT, type EndSign } from './ending'
 import type { MissionStatus } from './mission'
 
 // The guide: where a campaign is in its loop and what to do next. It is worked out from the campaign's own state
@@ -68,6 +69,10 @@ export interface GuideInput {
   boards?: { configured: boolean; upToDate: boolean; auto: boolean }
   // The worst line of the Connections card (connections.ts): red adds a step pointing at the Dashboard's card.
   connections?: 'ok' | 'warn' | 'bad'
+  // The campaign has ended: there is nothing left to do in it.
+  ended?: boolean
+  // What says the campaign could end now (ending.ts), and whether no new mission is given until it is ended or changed.
+  couldEnd?: { why: EndSign['why'][]; over: boolean }
 }
 
 // The words on the buttons the steps name, in title case like every button. The screens use these same constants,
@@ -98,10 +103,28 @@ export const BUTTONS = {
   ron: 'Remain Overnight',
   close: (cycle: number) => `Close Cycle ${cycle}`,
   publish: 'Publish Boards',
-  fix: 'Fix on Player Access'
+  fix: 'Fix on Player Access',
+  // The game master's, in Dev mode, on Campaign Setup.
+  endCampaign: 'End the Campaign',
+  playOn: 'Play On',
+  reopen: 'Reopen the Campaign'
 }
 
 export function guideSteps(input: GuideInput): GuideStep[] {
+  // An ended campaign has no next step.
+  if (input.ended)
+    return [
+      {
+        id: 'ended',
+        phase: 'After the mission',
+        title: 'The campaign has ended',
+        detail: 'Everything in it can still be read. The game master can reopen it in Dev mode, at the foot of Campaign Setup.',
+        screen: 'setup',
+        press: BUTTONS.reopen,
+        optional: true,
+        state: 'done'
+      }
+    ]
   const { mission } = input
   const inPlay = mission.status === 'issued' || mission.status === 'results'
   const drafted = mission.instructions > 0
@@ -158,6 +181,22 @@ export function guideSteps(input: GuideInput): GuideStep[] {
       aside: true,
       done: inPlay || mission.folderReady
     },
+    ...(input.couldEnd && input.couldEnd.why.length > 0
+      ? [
+          {
+            id: 'end',
+            phase: 'The mission' as const,
+            title: 'End the campaign, or play on',
+            detail: `${input.couldEnd.why.map((why) => SIGN_TEXT[why]).join(' ')} The game master ends it or plays on in Dev mode, at the foot of Campaign Setup.`,
+            screen: 'setup',
+            press: BUTTONS.endCampaign,
+            optional: !input.couldEnd.over,
+            // Holds the player up only when no new mission is given anyway.
+            aside: !input.couldEnd.over || drafted || inPlay,
+            done: false
+          }
+        ]
+      : []),
     {
       id: 'mission',
       phase: 'The mission',
