@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import { act } from 'react'
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
-import { AfterAction } from '../src/renderer/screens/Play'
+import { AfterAction } from '../src/renderer/screens/AfterAction'
 import { mayLeave } from '../src/renderer/unsaved'
 import { App } from '../src/renderer/App'
 import { aiHarness } from './aiHarness'

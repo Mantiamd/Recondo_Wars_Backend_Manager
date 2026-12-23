@@ -13,7 +13,7 @@ import type { PhotoView } from '../../shared/photos'
 import { useUnsaved } from '../unsaved'
 
 // The mission brief: what the team reads before it goes. The game master can write or edit it by hand in the
-// Mission Builder; the S-3 Shop (screens/Play.tsx) shows the same brief to the team.
+// Mission Builder; the S-3 Shop (screens/MissionRoom.tsx) shows the same brief to the team.
 
 export function BriefBody({ brief, photos = [] }: { brief: MissionBrief; photos?: PhotoView[] }) {
   return (

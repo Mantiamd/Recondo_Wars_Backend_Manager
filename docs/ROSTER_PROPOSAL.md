@@ -103,7 +103,7 @@ The codes are not kept. A failed DM shows that player's code on screen once, to 
 - `src/main/roster.ts` (new): the Roster service and its IPC; bringing linked campaign records into line through `WorldStore` with actor `app` (at once for the open campaign, on opening for the others).
 - `src/shared/world.ts`: `member` on `person` and `rosterTeam` on `team`, left out of every AI view; Task Organization's name and team fields write to the roster for linked records.
 - `src/renderer/screens/Roster.tsx` (new) on the main menu; **Who is playing** in `CampaignWizard` (campaign and single mission); **Add from the roster** and **Link to the roster** on Task Organization.
-- `PartyPicker` in `screens/Play.tsx`: straphangers.
+- `screens/PartyPicker.tsx`: straphangers.
 - `src/main/discord.ts`: list a server's members, open a DM and send it; the install link gains the `bot` scope.
 - `src/main/playerAccess.ts`: `sendInvites`.
 
