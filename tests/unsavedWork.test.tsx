@@ -198,4 +198,33 @@ describe('After Action', () => {
     expect(c.missions.view(c.id)!.mission.status).toBe('draft')
     expect(localStorage.length).toBe(0)
   })
+
+  it('follows corrected results where the app filled it in, and keeps what the team wrote', async () => {
+    const c = h.campaign({})
+    const team = c.team('Alpha')
+    const miller = c.person('Miller', team)
+    c.missions.setWorkingTeam(c.id, team)
+    c.missions.setParty(c.id, team, [miller])
+    c.missions.saveDraft(c.id, { ...c.missions.view(c.id)!.mission, instructions: [c.objective('The cache')] })
+    expect(c.missions.issue(c.id)).toMatchObject({ ok: true })
+    const pasted = (resultsPastedAt: string, killed: number) => {
+      const view = c.missions.view(c.id)!
+      const question = view.debrief!.questions.find((q) => q.prefill === 'enemyKilled')!
+      return { ...view, mission: { ...view.mission, status: 'results' as const }, results: [{ id: 'x', known: false, fields: [] }] as never, resultsPastedAt, debrief: { ...view.debrief!, prefill: { [question.id]: { counts: { [question.counts![0]!.id]: killed } } } } }
+    }
+    let view = pasted('2026-12-23T10:00:00Z', 3)
+    const api = { mission: () => view, world: () => ({ state: c.world.state(c.id), events: [] }), teamPatches: () => ({}), roster: () => undefined, aiView: () => undefined }
+    const screen = <AfterAction campaign={c.campaigns.get(c.id)!} profile={undefined as never} onCampaign={() => {}} onGo={() => {}} />
+    const counts = (box: HTMLElement) => [...box.querySelectorAll<HTMLInputElement>('.debrief-question input.short')]
+    const numbers = (box: HTMLElement) => counts(box).map((i) => i.value).filter((v) => v !== '')
+
+    let { box } = await show(screen, api)
+    expect(numbers(box)).toEqual(['3'])
+    const other = counts(box).findIndex((i) => i.value === '')
+    await type(counts(box)[other]!, '7')
+    view = pasted('2026-12-23T11:00:00Z', 5)
+    ;({ box } = await show(screen, api))
+    expect(numbers(box).sort()).toEqual(['5', '7'])
+    expect(counts(box)[other]!.value).toBe('7')
+  })
 })
