@@ -162,6 +162,8 @@ const toProposal = (r: ProposalRow): Proposal => ({
 export class AiService {
   // One run per campaign at a time: a second click while the model is answering must not pay twice.
   private readonly running = new Set<string>()
+  // The campaigns whose mission in hand is being planned now, which nothing else may change meanwhile.
+  private readonly planning = new Set<string>()
 
   constructor(
     private readonly campaigns: CampaignStore,
@@ -174,6 +176,7 @@ export class AiService {
     this.briefing = new BriefingStore(campaigns)
     this.story = new StoryStore(campaigns)
     this.sensors = new SensorWatch(campaigns, world, this.briefing)
+    missions.aiWorking = (id) => (this.planning.has(id) ? 'planning' : this.running.has(id) ? 'working' : undefined)
   }
 
   private readonly mapTools: MapTools
@@ -1133,6 +1136,7 @@ export class AiService {
     const base = { at: now.toISOString(), cycle: campaign.cycle, job: request.job, effort: settings.effort, prompt: `${request.system}\n\n---\n\n${request.user}` }
 
     this.running.add(campaignId)
+    this.planning.add(campaignId)
     const started = Date.now()
     try {
       // The plan is asked for once more, and only once (a second full planner call), when it misses what the mission is
@@ -1214,12 +1218,12 @@ export class AiService {
       // A second plan that places nothing never replaces the first.
       if (kept && placed === 0) break
       const toSave = markHunted(drafted, needs)
-      const saved = this.missions.saveDraft(campaignId, toSave, now)
+      const saved = this.missions.saveDraft(campaignId, toSave, now, { cycle: mission.cycle })
       if (!saved.ok) return fail(`The AI's draft could not be saved: ${saved.message}`)
       const missing = this.missions.missingTargets(campaignId)
       if (kept && missing.length >= kept.missing) {
         // No better than the first: the first plan is put back.
-        const back = this.missions.saveDraft(campaignId, kept.toSave, now)
+        const back = this.missions.saveDraft(campaignId, kept.toSave, now, { cycle: mission.cycle })
         if (back.ok) kept = { ...kept, saved: back }
         break
       }
@@ -1254,6 +1258,7 @@ export class AiService {
       this.record(campaign, { ...base, model: settings.model, status: 'failed', usage: NO_USAGE, cost: 0, durationMs: Date.now() - started, reply: '', summary: '', error })
       return fail(error)
     } finally {
+      this.planning.delete(campaignId)
       this.running.delete(campaignId)
     }
   }
@@ -1373,7 +1378,7 @@ export class AiService {
       const { order } = getGuidance(campaign.profileId)
       const asked = await this.ask(campaign, request, (text) => readBrief(text, now, order), (brief) => brief.sections.find((s) => s.heading.startsWith('2.'))?.body ?? brief.title, now)
       if (!asked.ok) return fail(asked.message)
-      const saved = this.missions.setBrief(campaignId, asked.value, now)
+      const saved = this.missions.setBrief(campaignId, asked.value, now, mission.cycle)
       if (!saved.ok) return fail(`The brief was written but could not be saved: ${saved.message}`)
       return this.done(campaignId, `The ${order.document} is written (about ${formatCost(asked.cost)}). Read it through before it goes to the team.`)
     } finally {

@@ -29,6 +29,7 @@ import { SingleMissionShell } from './screens/SingleMission'
 import { TocMap } from './screens/TocMap'
 import { CampaignRecordScreen, UnitJournal } from './screens/Journal'
 import { PersonnelScreen } from './screens/Personnel'
+import { clearNotes, SWITCH_WAIT, useRuns } from './runs'
 import { loadTheme, saveTheme, THEMES, type Theme } from './theme'
 
 function ThemePicker({ theme, onChange }: { theme: Theme; onChange: (theme: Theme) => void }) {
@@ -49,6 +50,11 @@ function ThemePicker({ theme, onChange }: { theme: Theme; onChange: (theme: Them
 export function App() {
   const [theme, setTheme] = useState<Theme>(loadTheme)
   const [campaign, setCampaign] = useState<CampaignSummary>()
+  // What a screen tells of the open campaign. A chain that ends after another campaign was opened changes nothing here.
+  const updateCampaign = (next: CampaignSummary) => setCampaign((open) => (open?.id === next.id ? next : open))
+  const { busy } = useRuns(campaign?.id)
+  // Why the last switch of teams was refused.
+  const [teamNote, setTeamNote] = useState<string>()
   // A page of the main menu: a wizard, the roster, or one of the app's own screens.
   const [creating, setCreating] = useState<'campaign' | 'single' | 'roster' | 'settings' | 'maps' | 'registry' | 'site'>()
   const [mode, setMode] = useState<Mode>('dev')
@@ -159,7 +165,7 @@ export function App() {
         profile={profile}
         version={version}
         themePicker={<ThemePicker theme={theme} onChange={setTheme} />}
-        onCampaign={setCampaign}
+        onCampaign={updateCampaign}
         onLeave={() => {
           void window.rwbm.leaveCampaign(campaign.id)
           setCampaign(undefined)
@@ -232,9 +238,14 @@ export function App() {
             Working as{' '}
             <select
               value={guide.workingTeam ?? ''}
+              disabled={busy !== undefined}
+              title={busy !== undefined ? SWITCH_WAIT : undefined}
               onChange={async (e) => {
                 const result = await window.rwbm.setWorkingTeam(campaign.id, Number(e.target.value))
-                if (result.ok) campaignChanged()
+                setTeamNote(result.ok ? undefined : result.message)
+                if (!result.ok) return
+                clearNotes(campaign.id)
+                campaignChanged()
               }}
             >
               {guide.workingTeam === undefined && <option value="">Choose a team…</option>}
@@ -246,6 +257,7 @@ export function App() {
             </select>
           </label>
         )}
+        {teamNote && <span className="warning-text">{teamNote}</span>}
         <span className="spacer" />
         <ThemePicker theme={theme} onChange={setTheme} />
         <label>
@@ -303,17 +315,17 @@ export function App() {
         ) : screen.id === 'dashboard' ? (
           <Dashboard campaign={campaign} profile={profile} guide={guide} mode={mode} onGo={go} />
         ) : screen.id === 'setup' ? (
-          <CampaignSetup campaign={campaign} profile={profile} mode={mode} onCampaign={setCampaign} onGo={go} />
+          <CampaignSetup campaign={campaign} profile={profile} mode={mode} onCampaign={updateCampaign} onGo={go} />
         ) : screen.id === 'after' ? (
-          <AfterAction campaign={campaign} profile={profile} onCampaign={setCampaign} onGo={go} />
+          <AfterAction campaign={campaign} profile={profile} onCampaign={updateCampaign} onGo={go} />
         ) : screen.id === 'approvals' ? (
           <Approvals campaign={campaign} />
         ) : screen.id === 'ailog' ? (
           <AiHistory campaign={campaign} />
         ) : screen.id === 'operations' ? (
-          <Operations campaign={campaign} profile={profile} onCampaign={setCampaign} />
+          <Operations campaign={campaign} profile={profile} onCampaign={updateCampaign} />
         ) : screen.id === 'blufor' ? (
-          <MissionRoom campaign={campaign} profile={profile} onCampaign={setCampaign} onGo={go} />
+          <MissionRoom campaign={campaign} profile={profile} onCampaign={updateCampaign} onGo={go} />
         ) : screen.id === 'theaters' ? (
           <TheatersScreen campaign={campaign} mode={mode} />
         ) : screen.id === 'opfor' ? (

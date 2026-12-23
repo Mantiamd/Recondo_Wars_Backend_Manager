@@ -130,6 +130,18 @@ const leadsAskedFor = (mission: Mission, team: number | undefined): string => `$
 // one of these is played even with nothing placed for it.
 const JUDGED_WITHOUT_TASKS = [SNATCH, ROAD_WATCH, ELDEST_SON, RECOVERY]
 
+// A planned mission with who goes and the order as they stand on the stored one, which may have changed while it was planned.
+function withPeopleOf(planned: Mission, stored: Mission): Mission {
+  const { team: _t, party: _p, support: _s, brief: _b, ...rest } = planned
+  return {
+    ...rest,
+    ...(stored.team !== undefined ? { team: stored.team } : {}),
+    ...(stored.party ? { party: stored.party } : {}),
+    ...(stored.support ? { support: stored.support } : {}),
+    ...(stored.brief ? { brief: stored.brief } : {})
+  }
+}
+
 export class MissionService {
   constructor(
     private readonly campaigns: CampaignStore,
@@ -137,6 +149,15 @@ export class MissionService {
     private readonly maps: MapStore,
     private readonly io: MissionIo
   ) {}
+
+  // What the AI is doing in a campaign now (AiService sets this): planning the mission in hand, or some other job. A job
+  // works on the mission in hand for minutes, so what would pull it from under the job is refused until it ends.
+  aiWorking: (campaignId: string) => 'planning' | 'working' | undefined = () => undefined
+
+  // Why the mission in hand cannot be changed right now, or undefined when it can.
+  private beingPlanned(campaignId: string): string | undefined {
+    return this.aiWorking(campaignId) === 'planning' ? 'The AI is planning this mission. Wait for it to finish.' : undefined
+  }
 
   private mapTools?: MapTools
   private get tools(): MapTools {
@@ -754,6 +775,8 @@ export class MissionService {
     const state = this.world.state(campaignId, now)
     if (!state) return fail('That campaign was not found.')
     if (!state.team.some((t) => t.id === team && isPatrolTeam(t))) return fail('Choose one of your active teams.')
+    // Every AI job works on the working team's mission, so the team never changes under one.
+    if (this.aiWorking(campaignId) && team !== this.workingTeamOf(campaignId)) return fail('The AI is working on this team’s mission. Wait for it to finish, then switch teams.')
     return this.step(campaignId, (db, campaign) => {
       // A mission already under way from before keeps its team, and takes the old team-less taskings with it.
       const under = this.all(db).find((m) => (m.status === 'issued' || m.status === 'results') && m.team !== undefined)
@@ -939,6 +962,8 @@ export class MissionService {
   takeCallOut(campaignId: string, now = new Date()): MissionResult {
     const items = new BriefingStore(this.campaigns).get(campaignId).missions
     return this.step(campaignId, (db, _campaign, current) => {
+      const planning = this.beingPlanned(campaignId)
+      if (planning) return planning
       if (current.status !== 'draft' || dayOf(current) > 1) return 'The team is already out. A call-out can only be answered from base.'
       const team = this.workingTeam(db, campaignId)
       const callOut = openCallOut(items, team)
@@ -962,6 +987,8 @@ export class MissionService {
   notTonight(campaignId: string, now = new Date()): MissionResult {
     const items = new BriefingStore(this.campaigns).get(campaignId).missions
     return this.step(campaignId, (db) => {
+      const planning = this.beingPlanned(campaignId)
+      if (planning) return planning
       const callOut = openCallOut(items, this.workingTeam(db, campaignId))
       if (!callOut) return 'There is no call-out waiting.'
       db.prepare('UPDATE mission_item SET status = ?, response = ?, call_out = ?, updated_at = ? WHERE id = ?').run('cancelled', 'Not tonight: another unit answered it.', JSON.stringify({ handledElsewhere: 'pending' }), now.toISOString(), callOut.id)
@@ -1478,11 +1505,17 @@ export class MissionService {
     }
   }
 
-  saveDraft(campaignId: string, input: unknown, now = new Date()): MissionResult {
+  // `job` is given by the AI's own save: the cycle of the mission it planned. It is refused when that is no longer the
+  // mission in hand, and what a person may change while the AI plans (who goes, the order) is kept as it stands now.
+  saveDraft(campaignId: string, input: unknown, now = new Date(), job?: { cycle: number }): MissionResult {
     return this.step(campaignId, (db, _campaign, current) => {
+      const planning = job ? undefined : this.beingPlanned(campaignId)
+      if (planning) return planning
+      if (job && job.cycle !== current.cycle) return 'Another mission is in hand now, so the plan was not kept.'
       if (current.status !== 'draft') return 'This mission has been issued. Take it back to a draft before changing it.'
-      const cleaned = cleanMission(input, current.cycle)
-      if (!cleaned) return 'The mission could not be read.'
+      const read = cleanMission(input, current.cycle)
+      if (!read) return 'The mission could not be read.'
+      const cleaned = job ? withPeopleOf(read, current) : read
       const mission = this.withLeadTargets(db, _campaign, this.withFollowOnTasks(db, cleaned))
       // The munitions left in place and the RON saves come only from the last day's export; an edit to the draft never
       // changes them. Nor the FRAGOs sent to the team in the field, or whether the staff were asked for one tonight.
@@ -1599,6 +1632,8 @@ export class MissionService {
     let issued: Mission | undefined
     const result = this.step(campaignId, (db, campaign, mission) => {
       if (mission.status !== 'draft') return 'This mission has already been issued.'
+      const planning = this.beingPlanned(campaignId)
+      if (planning) return planning
       const issues: Issue[] = checkImport(mission, this.context(campaign, this.history(db, mission.cycle, mission.map, mission)))
       if (hasErrors(issues)) return `The mission has problems to fix first: ${issues.find((i) => i.level === 'error')!.message}`
       const folder = target === undefined ? this.folderOf(db, mission.map, mission.team) : undefined
@@ -1713,10 +1748,12 @@ export class MissionService {
   }
 
   // Keeps the mission brief with the mission in hand, whatever step it is at. Clearing it is passing undefined.
-  setBrief(campaignId: string, input: unknown, now = new Date()): MissionResult {
+  // `cycle` is given with an order the AI wrote: the mission it wrote it for, which must still be the one in hand.
+  setBrief(campaignId: string, input: unknown, now = new Date(), cycle?: number): MissionResult {
     const brief = input === undefined || input === null ? undefined : cleanBrief(input)
     if (input !== undefined && input !== null && !brief) return fail('The brief could not be read.')
     return this.step(campaignId, (db, _campaign, mission) => {
+      if (cycle !== undefined && mission.cycle !== cycle) return 'Another mission is in hand now.'
       const { brief: _old, ...rest } = mission
       this.store(db, brief ? { ...rest, brief } : rest, now)
     })

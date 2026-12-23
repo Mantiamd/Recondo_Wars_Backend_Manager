@@ -29,6 +29,7 @@ import { MissingMapData } from './MapLibrary'
 import { AiSettings, CampaignPasswords } from './Settings'
 import { PostOrderButton, ShowOnSite } from './OpenBoards'
 import { Busy } from '../Hourglass'
+import { clearNotes, SWITCH_WAIT, useRun, useRuns, type Note } from '../runs'
 import { SCREENS, screenLabel } from '../navigation'
 import { LeadMan } from '../BoardView'
 
@@ -45,11 +46,7 @@ interface Props {
 
 type Mode = 'dev' | 'player'
 
-type Note = { ok: boolean; text: string }
-
 export const Message = ({ note }: { note: Note | undefined }) => (note ? <p className={note.ok ? 'ok' : 'issues error'}>{note.ok ? '✓' : '✗'} {note.text}</p> : null)
-
-const withCost = (result: RunResult): Note => ({ ok: result.ok, text: result.cost > 0 ? `${result.message} (about $${result.cost.toFixed(2)})` : result.message })
 
 // The mission in hand and the AI's state, loaded together and again after anything changes.
 export function usePlay(campaign: CampaignSummary): { mission?: MissionView; ai?: AiView; reload: () => Promise<void> } {
@@ -60,34 +57,11 @@ export function usePlay(campaign: CampaignSummary): { mission?: MissionView; ai?
     setMission(m)
     setAi(a)
   }
-  useEffect(() => {
-    setMission(undefined)
-    void reload()
-  }, [campaign.id])
+  // Loaded again when a chain ends: it may have been started on an earlier visit to this screen.
+  const { ended } = useRuns(campaign.id)
+  useEffect(() => setMission(undefined), [campaign.id])
+  useEffect(() => void reload(), [campaign.id, ended])
   return { mission, ai, reload }
-}
-
-// A long-running chain: one at a time, with the line it is on shown while it works.
-export function useRun(): { busy: string | undefined; note: Note | undefined; setNote: (note: Note | undefined) => void; run: (work: (say: (line: string) => void) => Promise<RunResult>) => Promise<RunResult | undefined> } {
-  const [busy, setBusy] = useState<string>()
-  const [note, setNote] = useState<Note>()
-  const run = async (work: (say: (line: string) => void) => Promise<RunResult>) => {
-    if (busy !== undefined) return undefined
-    setNote(undefined)
-    setBusy('Starting…')
-    try {
-      const result = await work(setBusy)
-      setNote(withCost(result))
-      return result
-    } catch (e) {
-      setNote({ ok: false, text: (e as Error).message })
-      return undefined
-    } finally {
-      setBusy(undefined)
-      campaignChanged()
-    }
-  }
-  return { busy, note, setNote, run }
 }
 
 export const Working = ({ line }: { line: string | undefined }) =>
@@ -171,7 +145,7 @@ export function CampaignSetup({ campaign, profile, mode }: Props & { mode: Mode 
   const [world, setWorld] = useWorld(campaign)
   const [map, setMap] = useState(campaign.maps[0] ?? '')
   const [guidance, setGuidance] = useState('')
-  const { busy, note, run } = useRun()
+  const { busy, note, run } = useRun(campaign.id, 'setup')
   if (!mission || !ai || !world) return <div className="panel">Loading…</div>
 
   const worldReady = world.state.entity.some((e) => e.values.side === 'opfor')
@@ -466,9 +440,10 @@ function PartyPicker({
 
 // The unit's other teams and where each is, with a button to work as one of them: how the second group gets its own
 // mission while the first is out.
-function OtherTeams({ mission, campaign, onSwitched }: { mission: MissionView; campaign: CampaignSummary; onSwitched: () => Promise<void> }) {
+function OtherTeams({ mission, campaign, busy, onSwitched }: { mission: MissionView; campaign: CampaignSummary; busy: boolean; onSwitched: () => Promise<void> }) {
   const me = mission.teams.find((t) => t.id === mission.workingTeam)
   const others = mission.teams.filter((t) => t.id !== mission.workingTeam)
+  const [problem, setProblem] = useState<string>()
   return (
     <div className="brief-card">
       <strong>{me ? `Working as ${me.name}` : 'Which team are you working as?'}</strong>
@@ -478,9 +453,13 @@ function OtherTeams({ mission, campaign, onSwitched }: { mission: MissionView; c
           <button
             key={t.id}
             className="secondary"
+            disabled={busy}
+            title={busy ? SWITCH_WAIT : undefined}
             onClick={async () => {
               const result = await window.rwbm.setWorkingTeam(campaign.id, t.id)
+              setProblem(result.ok ? undefined : result.message)
               if (result.ok) {
+                clearNotes(campaign.id)
                 await onSwitched()
                 campaignChanged()
               }
@@ -490,6 +469,7 @@ function OtherTeams({ mission, campaign, onSwitched }: { mission: MissionView; c
           </button>
         ))}
       </div>
+      {problem && <p className="error-text">✗ {problem}</p>}
     </div>
   )
 }
@@ -551,7 +531,7 @@ function LeadChoice({ campaign, mission, onChanged }: { campaign: CampaignSummar
 export function MissionRoom({ campaign, profile, onCampaign, onGo }: Props) {
   const { mission, ai, reload } = usePlay(campaign)
   const [world, setWorld] = useWorld(campaign)
-  const { busy, note, setNote, run } = useRun()
+  const { busy, note, setNote, run } = useRun(campaign.id, 'mission')
   if (!mission || !ai || !world) return <div className="panel">Loading…</div>
 
   const order = getGuidance(campaign.profileId).order.document
@@ -643,7 +623,7 @@ export function MissionRoom({ campaign, profile, onCampaign, onGo }: Props) {
           {brief && m.team !== undefined && <PostOrderButton campaignId={campaign.id} team={m.team} />}
         </div>
         {mission.teams.length > 1 && (
-          <OtherTeams mission={mission} campaign={campaign} onSwitched={reload} />
+          <OtherTeams mission={mission} campaign={campaign} busy={busy !== undefined} onSwitched={reload} />
         )}
         {inPlay ? (
           <p>
@@ -1099,7 +1079,7 @@ export function AfterAction({ campaign, onCampaign, onGo }: Props) {
   // The debrief's answers, started from what the game confirmed of the team's own tasks once the results are in.
   const [answers, setAnswers] = useState<DebriefAnswers>({})
   const [prefilled, setPrefilled] = useState<string>()
-  const { busy, note, setNote, run } = useRun()
+  const { busy, note, setNote, run } = useRun(campaign.id, 'after')
   const prefillKey = mission ? `${mission.mission.cycle}@${mission.resultsPastedAt ?? ''}` : undefined
   useEffect(() => {
     if (!mission?.debrief || prefillKey === prefilled) return

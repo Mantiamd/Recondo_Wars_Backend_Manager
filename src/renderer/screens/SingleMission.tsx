@@ -19,7 +19,8 @@ import { BriefBody, CopyButton } from './Brief'
 import { EnemyAssets } from './EnemyAssets'
 import { MissingMapData } from './MapLibrary'
 import { Operations } from './Operations'
-import { folderReady, Message, MissionFolder, usePlay, useRun, Working } from './Play'
+import { folderReady, Message, MissionFolder, usePlay, Working } from './Play'
+import { useRun } from '../runs'
 import { AiSettings } from './Settings'
 import { TocMap } from './TocMap'
 import { ShowOnSite } from './OpenBoards'
@@ -53,7 +54,7 @@ function MissionTab({ campaign, profile, onCampaign, onTab }: { campaign: Campai
   const { mission, ai, reload } = usePlay(campaign)
   const [world, setWorld] = useWorld(campaign)
   const patches = usePatches(campaign.id, world)
-  const { busy, note, setNote, run } = useRun()
+  const { busy, note, setNote, run } = useRun(campaign.id, 'single')
   const [type, setType] = useState<string>()
   const [kindChosen, setKindChosen] = useState<string>()
   const [notes, setNotes] = useState<string>()
