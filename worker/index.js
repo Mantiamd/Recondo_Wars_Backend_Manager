@@ -63,6 +63,10 @@ const readConfig = async (env) => {
   }
 }
 
+// What the app put under a name, never what every object is born with: a name comes from whoever sent the request, and
+// "constructor" or "toString" would otherwise pass for a known code.
+const own = (map, name) => (map && typeof map === 'object' && typeof name === 'string' && Object.hasOwn(map, name) ? map[name] : undefined)
+
 const hexBytes = (hex) => (typeof hex === 'string' && /^([0-9a-f]{2})+$/i.test(hex) ? new Uint8Array(hex.match(/../g).map((h) => parseInt(h, 16))) : undefined)
 
 // Discord signs each interaction with the application's key (Ed25519 over the timestamp and the raw body).
@@ -105,7 +109,7 @@ async function answer(env, config, interaction) {
   else if (name === 'board') content = `Read the [Team Boards](${site}): every campaign, open to everyone in the group. Sign in to write with your own code.`
   else if (name === 'me') {
     const user = (interaction.member && interaction.member.user) || interaction.user || {}
-    const line = typeof user.id === 'string' ? (config.me || {})[user.id] : undefined
+    const line = own(config.me, user.id)
     content = line ? `${line} [Team Boards](${site})` : `The Game Master has not paired your Discord account with the roster yet. [Team Boards](${site})`
   } else if (name === 'spotrep') content = `[Send a spot report](${site}): open the campaign, press Sign in to write and enter your code; the form is under the board.`
   else if (name === 'status') {
@@ -123,13 +127,13 @@ async function answer(env, config, interaction) {
 async function receipt(config, message, now, post) {
   // Signing in is not a report, and a map mark shows on the site at once (live marks): no receipt for either.
   if (message.kind === 'opened' || message.kind === 'map') return
-  const holder = (config.lookups || {})[message.lookup]
+  const holder = own(config.lookups, message.lookup)
   if (!holder || typeof config.hook !== 'string' || !WEBHOOK.test(config.hook)) return
   if (now - (lastReceipt.get(message.lookup) || 0) < RECEIPT_GAP) return
   lastReceipt.set(message.lookup, now)
-  const kind = KINDS[message.kind] || 'Report'
+  const kind = own(KINDS, message.kind) || 'Report'
   const who = `${holder.name}${holder.team ? ` (${holder.team})` : ''}`
-  const campaign = typeof message.campaign === 'string' ? (config.campaigns || {})[message.campaign] : undefined
+  const campaign = own(config.campaigns, message.campaign)
   const content = `${kind} received from ${who}${campaign ? `, ${campaign}` : ''}. The Game Master's app takes it in when it next checks.`
   await post(config.hook, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ content, allowed_mentions: { parse: [] } }) }).catch(() => undefined)
 }
@@ -273,17 +277,17 @@ export default {
       // A code the app has not told it of is refused before anything is kept.
       const config = await readConfig(env)
       const lookup = typeof m.lookup === 'string' ? m.lookup.slice(0, 100) : ''
-      if (!(config.lookups || {})[lookup]) return json({ ok: false, message: 'That code is not known. Check it, or ask the Game Master for a new one.' }, 403, cors)
+      const holder = own(config.lookups, lookup)
+      if (!holder) return json({ ok: false, message: 'That code is not known. Check it, or ask the Game Master for a new one.' }, 403, cors)
       // Arrival order: the time, then a count kept by this copy of the Worker, so two reports in the same millisecond
       // are collected in the order they came.
       arrivals = (arrivals + 1) % 1e9
       const key = `msg:${String(Date.now()).padStart(15, '0')}:${String(arrivals).padStart(9, '0')}:${crypto.randomUUID()}`
       await env.INBOX.put(key, text, { expirationTtl: KEEP_SECONDS, metadata: { lookup, kind: typeof m.kind === 'string' ? m.kind.slice(0, 20) : '' } })
       // A map mark for a shown campaign goes up live at once, under the same key the app will settle it by.
-      const live = m.kind === 'map' && typeof m.campaign === 'string' && (config.campaigns || {})[m.campaign] ? liveMark(m.payload) : undefined
+      const live = m.kind === 'map' && own(config.campaigns, m.campaign) ? liveMark(m.payload) : undefined
       // Under the name the app signs the sender's marks with in that campaign, so a live mark reads as it will published.
-      const holder = config.lookups[lookup]
-      if (live) await addLive(env, m.campaign, { key, team: Number.isInteger(m.team) ? m.team : 0, name: (holder.as && holder.as[m.campaign]) || holder.name, sentAt: new Date().toISOString(), mark: live })
+      if (live) await addLive(env, m.campaign, { key, team: Number.isInteger(m.team) ? m.team : 0, name: own(holder.as, m.campaign) || holder.name, sentAt: new Date().toISOString(), mark: live })
       const sent = receipt(config, m, Date.now(), post)
       if (ctx && typeof ctx.waitUntil === 'function') ctx.waitUntil(sent)
       else await sent
@@ -292,7 +296,7 @@ export default {
 
     if (url.pathname === '/known' && request.method === 'GET') {
       const config = await readConfig(env)
-      const holder = (config.lookups || {})[(url.searchParams.get('lookup') || '').slice(0, 100)]
+      const holder = own(config.lookups, (url.searchParams.get('lookup') || '').slice(0, 100))
       return json(holder ? { ok: true, name: holder.name, ...(holder.team ? { team: holder.team } : {}), ...(holder.as ? { as: holder.as } : {}) } : { ok: false }, 200, cors)
     }
 

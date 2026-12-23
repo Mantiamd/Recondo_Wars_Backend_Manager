@@ -82,6 +82,32 @@ describe('the inbox Worker', () => {
     expect(await (await call(e, 'GET', '/known?lookup=L1')).json()).toEqual({ ok: false })
   })
 
+  it('never takes a name every object is born with for a code, a campaign or a player', async () => {
+    const posts: string[] = []
+    const post = async (_url: string, init: { body?: unknown }) => {
+      posts.push(String(init.body))
+      return new Response('{}')
+    }
+    const names = [...Object.getOwnPropertyNames(Object.prototype), 'prototype']
+    const mark = { op: 'pin', map: 'rtbf_tien_giang', pos: [100, 100], title: 'Forged', body: '' }
+    const hook = 'https://discord.com/api/webhooks/123456789012345678/abcdefghijklmnopqrstuvwxyz'
+    const e = env()
+    await configure(e, { hook, campaigns: { abc123: 'Delta' }, lookups: { L1: { name: 'PO2 Miller' } } })
+    for (const lookup of names) {
+      expect(await (await call(e, 'GET', `/known?lookup=${lookup}`)).json(), lookup).toEqual({ ok: false })
+      for (const kind of ['spot', 'map', 'debrief'])
+        expect((await call(e, 'POST', '/submit', JSON.stringify({ id: 'x', sig: 's', lookup, kind, campaign: 'abc123', team: 1, payload: mark }), undefined, post as never)).status, lookup).toBe(403)
+    }
+    expect((e.INBOX as MemoryKv).messages()).toEqual([])
+    expect(posts).toEqual([])
+    expect(await (await call(e, 'GET', '/live?campaign=abc123')).json()).toEqual({ ok: true, marks: [] })
+    // A known code still works, but a campaign by such a name is not one that is shown.
+    expect((await call(e, 'POST', '/submit', JSON.stringify({ id: 'y', sig: 's', lookup: 'L1', kind: 'map', campaign: 'constructor', team: 1, payload: mark }), undefined, post as never)).status).toBe(200)
+    expect(await (await call(e, 'GET', '/live?campaign=constructor')).json()).toEqual({ ok: true, marks: [] })
+    expect((await call(e, 'POST', '/submit', JSON.stringify({ id: 'z', sig: 's', lookup: 'L1', kind: 'map', campaign: 'abc123', team: 1, payload: mark }), undefined, post as never)).status).toBe(200)
+    expect(await (await call(e, 'GET', '/live?campaign=abc123')).json()).toMatchObject({ marks: [{ name: 'PO2 Miller' }] })
+  })
+
   it('keeps a report until the app collects it with the key, then deletes it', async () => {
     const e = env()
     await configure(e, { lookups: { L1: { name: 'PO2 Miller' } } })
