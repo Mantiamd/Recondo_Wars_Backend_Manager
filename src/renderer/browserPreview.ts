@@ -326,6 +326,7 @@ export function installBrowserPreview(): void {
         missions.delete(id)
       }),
     aiView: async (id) => aiViewOf(id),
+    aiRun: async (id, runId) => ai.get(id)?.runs.find((r) => r.id === runId),
     // The preview calls no model: it answers from a canned reply built from the pasted results, so the screens
     // can be tried without a key or any cost.
     aiEvaluateResults: async (id) => {

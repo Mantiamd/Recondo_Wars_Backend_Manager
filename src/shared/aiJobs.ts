@@ -532,6 +532,9 @@ export interface AiRun {
   error: string
 }
 
+// A run as the lists have it: all but the exchange itself, which is long and is asked for one run at a time.
+export type AiRunLine = Omit<AiRun, 'prompt' | 'reply'>
+
 export type ProposalStatus = 'pending' | 'approved' | 'rejected'
 
 // What an approved proposal does: a change to the world, or a new item on the briefing officer's screens.
@@ -576,7 +579,7 @@ export interface AiView {
   fragoDue?: boolean
   notReady?: string
   model: string
-  runs: AiRun[]
+  runs: AiRunLine[]
   proposals: Proposal[]
   // Spend this cycle, and the limit if one is set.
   cycle: number

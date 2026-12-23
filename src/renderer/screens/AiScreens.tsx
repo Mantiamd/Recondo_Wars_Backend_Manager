@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { costSummary, formatCost, JOB_LABELS, proposalFields, type AiView, type Proposal } from '../../shared/aiJobs'
+import { costSummary, formatCost, JOB_LABELS, proposalFields, type AiRun, type AiView, type Proposal } from '../../shared/aiJobs'
 import { AUTONOMY_MODES, DEFAULT_AUTONOMY, isHeld, RESPONSIBILITIES, responsibilityLabel, responsibilityOf, type AutonomyMode } from '../../shared/autonomy'
 import type { AiResult } from '../../shared/api'
 import type { CampaignSummary } from '../../shared/campaign'
@@ -135,9 +135,15 @@ export function Approvals({ campaign }: { campaign: CampaignSummary }) {
 export function AiHistory({ campaign }: { campaign: CampaignSummary }) {
   const { view, message, take } = useAi(campaign)
   const [selected, setSelected] = useState<number>()
+  // What was sent and what came back, fetched for the run being read: the list does without.
+  const [full, setFull] = useState<AiRun>()
+  useEffect(() => {
+    if (selected !== undefined) void window.rwbm.aiRun(campaign.id, selected).then(setFull)
+  }, [campaign.id, selected])
   const [limit, setLimit] = useState<string>()
   if (!view) return <div className="panel">Loading…</div>
   const run = view.runs.find((r) => r.id === selected)
+  const text = full?.id === selected ? full : undefined
   const limitText = limit ?? (view.cycleLimit === null ? '' : String(view.cycleLimit))
   const spent = costSummary(view.runs)
   const total = spent.total
@@ -265,11 +271,11 @@ export function AiHistory({ campaign }: { campaign: CampaignSummary }) {
           </p>
           <details>
             <summary>What the model was sent</summary>
-            <pre className="mono run-text">{run.prompt}</pre>
+            <pre className="mono run-text">{text?.prompt ?? 'Loading…'}</pre>
           </details>
           <details>
             <summary>What it answered</summary>
-            <pre className="mono run-text">{run.reply}</pre>
+            <pre className="mono run-text">{text?.reply ?? 'Loading…'}</pre>
           </details>
         </section>
       )}

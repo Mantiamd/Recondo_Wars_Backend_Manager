@@ -64,6 +64,7 @@ export function registerAiJobsIpc(campaigns: CampaignStore, missions: MissionSer
   const bad: AiResult = { ok: false, message: 'That campaign was not found.' }
 
   ipcMain.handle('aijobs:view', (_event, id: unknown) => (isCampaignId(id) ? service.view(id) : undefined))
+  ipcMain.handle('aijobs:run', (_event, id: unknown, runId: unknown) => (isCampaignId(id) ? service.run(id, runId) : undefined))
   ipcMain.handle('aijobs:evaluate', (_event, id: unknown) => (isCampaignId(id) ? service.evaluateResults(id) : bad))
   ipcMain.handle('aijobs:draft', (_event, id: unknown) => (isCampaignId(id) ? service.draftMission(id) : bad))
   ipcMain.handle('aijobs:advance', (_event, id: unknown) => (isCampaignId(id) ? service.advanceWorld(id) : bad))

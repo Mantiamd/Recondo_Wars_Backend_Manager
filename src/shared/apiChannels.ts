@@ -45,6 +45,7 @@ export function makeApi(invoke: Invoke): RwbmApi {
     setMissionParty: (id, team, people, support) => invoke('missions:party', id, team, people, support ?? []),
     voidMission: (id, reason) => invoke('missions:void', id, reason),
     aiView: (id) => invoke('aijobs:view', id),
+    aiRun: (id, runId) => invoke('aijobs:run', id, runId),
     aiEvaluateResults: (id) => invoke('aijobs:evaluate', id),
     aiDraftMission: (id) => invoke('aijobs:draft', id),
     aiAdvanceWorld: (id) => invoke('aijobs:advance', id),

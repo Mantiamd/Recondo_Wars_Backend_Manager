@@ -5,7 +5,7 @@ import type { SetupLevel, SetupView } from './playerSetup'
 import type { DiscordPerson, DiscordStatus, LinkPlan, LinkResult, Roster, RosterResult, RosterView } from './roster'
 import type { AccessMode, AccessResult, CampaignAccess, TransferResult } from './access'
 import type { AfterActionReport } from './afterAction'
-import type { AiView } from './aiJobs'
+import type { AiRun, AiView } from './aiJobs'
 import type { Autonomy } from './autonomy'
 import type { CampaignRecord, Journal, StoryEditResult } from './aiStory'
 import type { Debrief, Mission, MissionBrief, ResultRow, RonReport } from './mission'
@@ -246,6 +246,8 @@ export interface RwbmApi {
   // AI jobs. Every run is kept in full with its estimated cost, and every change the model proposes waits for
   // the user's decision. An approved change goes through the change service, recorded as made by the AI.
   aiView: (id: string) => Promise<AiView | undefined>
+  // One run with what was sent and what came back.
+  aiRun: (id: string, runId: number) => Promise<AiRun | undefined>
   // Asks the model what the newest pasted results changed. This is billed to the user's API key.
   aiEvaluateResults: (id: string) => Promise<AiResult>
   // Drafts the mission in hand from its guidance. The draft is saved for review; nothing is sent to the game.

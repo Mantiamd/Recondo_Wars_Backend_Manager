@@ -193,7 +193,9 @@ describe('the AI service', () => {
     expect(request.user).toContain('"name": "Trail patrol"')
     expect(request.system).toContain('never how hard anything is to fight')
     expect(request.user).toContain('"debriefNotesFromTheUser"')
-    const run = service.view(id)!.runs[0]!
+    const line = service.view(id)!.runs[0]!
+    expect(line).not.toHaveProperty('prompt')
+    const run = service.run(id, line.id)!
     expect(run.prompt).toContain('Evaluate the results of the mission for cycle 1.')
     expect(JSON.stringify(service.view(id))).not.toContain('sk-ant-test')
   })

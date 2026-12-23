@@ -26,6 +26,7 @@ import {
   type AiJob,
   type AiRequest,
   type AiRun,
+  type AiRunLine,
   type AiUsage,
   type AiView,
   type CheckedProposal,
@@ -93,7 +94,7 @@ const ENEMY_ORDERS_KEY = 'opfor.orders'
 const NO_USAGE: AiUsage = { inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0 }
 const fail = (message: string): AiResult => ({ ok: false, message })
 
-interface RunRow {
+interface RunLineRow {
   id: number
   at: string
   cycle: number
@@ -108,11 +109,16 @@ interface RunRow {
   cache_write_tokens: number
   cost: number
   duration_ms: number
-  prompt: string
-  reply: string
   summary: string
   error: string
 }
+
+interface RunRow extends RunLineRow {
+  prompt: string
+  reply: string
+}
+
+const RUN_LINE = 'id, at, cycle, billed_cycle, job, model, effort, status, input_tokens, output_tokens, cache_read_tokens, cache_write_tokens, cost, duration_ms, summary, error'
 
 interface ProposalRow {
   id: number
@@ -130,7 +136,7 @@ interface ProposalRow {
   event_id: number | null
 }
 
-const toRun = (r: RunRow): AiRun => ({
+const toRunLine = (r: RunLineRow): AiRunLine => ({
   id: r.id,
   at: r.at,
   cycle: r.cycle,
@@ -142,11 +148,12 @@ const toRun = (r: RunRow): AiRun => ({
   usage: { inputTokens: r.input_tokens, outputTokens: r.output_tokens, cacheReadTokens: r.cache_read_tokens, cacheWriteTokens: r.cache_write_tokens },
   cost: r.cost,
   durationMs: r.duration_ms,
-  prompt: r.prompt,
-  reply: r.reply,
   summary: r.summary,
   error: r.error
 })
+
+const readProposals = (db: DatabaseSync, only = '', ...values: number[]): Proposal[] => (db.prepare(`SELECT * FROM proposal ${only} ORDER BY id`).all(...values) as unknown as ProposalRow[]).map(toProposal)
+const PENDING = "WHERE status = 'pending'"
 
 const toProposal = (r: ProposalRow): Proposal => ({
   id: r.id,
@@ -266,7 +273,7 @@ export class AiService {
   private inTheWay(campaignId: string): Proposal[] {
     const state = this.world.state(campaignId)
     const autonomy = this.autonomy(campaignId)
-    return (this.view(campaignId)?.proposals ?? []).filter((p) => p.status === 'pending' && !(state && !p.problem && isHeld(p, state, autonomy)))
+    return this.campaigns.withDb(campaignId, (db) => readProposals(db, PENDING)).filter((p) => !(state && !p.problem && isHeld(p, state, autonomy)))
   }
 
   // The part of the world a job about one map is given (proposal section 13): that map's theater, when the
@@ -938,8 +945,8 @@ export class AiService {
     const autonomy = this.autonomy(campaignId)
     const state = this.world.state(campaignId)
     return this.campaigns.withDb(campaignId, (db) => {
-      const runs = (db.prepare('SELECT * FROM ai_run ORDER BY id DESC').all() as unknown as RunRow[]).map(toRun)
-      const proposals = (db.prepare('SELECT * FROM proposal ORDER BY id').all() as unknown as ProposalRow[]).map(toProposal)
+      const runs = (db.prepare(`SELECT ${RUN_LINE} FROM ai_run ORDER BY id DESC`).all() as unknown as RunLineRow[]).map(toRunLine)
+      const proposals = readProposals(db)
       const advancedTo = (db.prepare('SELECT value FROM setting WHERE key = ?').get(advancedKey) as { value: string } | undefined)?.value
       return {
         ready: notReady === undefined,
@@ -958,6 +965,13 @@ export class AiService {
         held: state ? proposals.filter((p) => p.status === 'pending' && !p.problem && isHeld(p, state, autonomy)).length : 0
       }
     })
+  }
+
+  // One run in full, with what was sent and what came back.
+  run(campaignId: string, runId: unknown): AiRun | undefined {
+    if (!Number.isInteger(runId) || !this.campaigns.get(campaignId)) return undefined
+    const row = this.campaigns.withDb(campaignId, (db) => db.prepare('SELECT * FROM ai_run WHERE id = ?').get(runId as number)) as unknown as RunRow | undefined
+    return row && { ...toRunLine(row), prompt: row.prompt, reply: row.reply }
   }
 
   private done(campaignId: string, message?: string): AiResult {
@@ -1586,16 +1600,31 @@ export class AiService {
 
   // Approves or rejects one proposal. Approving applies the change through the change service, as made by the AI.
   decide(campaignId: string, proposalId: unknown, approve: unknown, note: unknown, now = new Date()): AiResult {
-    const view = this.view(campaignId)
-    if (!view) return fail('That campaign was not found.')
-    const proposal = view.proposals.find((p) => p.id === proposalId)
-    if (!proposal) return fail('That proposal was not found.')
-    if (proposal.status !== 'pending') return fail('That proposal has already been decided.')
+    if (!this.campaigns.get(campaignId)) return fail('That campaign was not found.')
+    const decided = this.decideOne(campaignId, proposalId, approve, note, now)
+    return decided.ok ? this.done(campaignId, decided.message) : fail(decided.message ?? '')
+  }
+
+  // The deciding itself, without the whole view a screen wants afterwards. What it changes and the decision are kept
+  // together or not at all, so a proposal can never be applied and still be waiting.
+  private decideOne(campaignId: string, proposalId: unknown, approve: unknown, note: unknown, now: Date): { ok: boolean; message?: string } {
+    try {
+      return this.campaigns.atomic(campaignId, () => this.applyDecision(campaignId, proposalId, approve, note, now), (result) => result.ok)
+    } catch (e) {
+      return { ok: false, message: (e as Error).message }
+    }
+  }
+
+  private applyDecision(campaignId: string, proposalId: unknown, approve: unknown, note: unknown, now: Date): { ok: boolean; message?: string } {
+    const refuse = (message: string) => ({ ok: false, message })
+    const proposal = Number.isInteger(proposalId) ? this.campaigns.withDb(campaignId, (db) => readProposals(db, 'WHERE id = ?', proposalId as number))[0] : undefined
+    if (!proposal) return refuse('That proposal was not found.')
+    if (proposal.status !== 'pending') return refuse('That proposal has already been decided.')
     const why = typeof note === 'string' ? note.trim().slice(0, 500) : ''
     let eventId: number | null = null
     let afterNote: string | undefined
     if (approve === true) {
-      if (proposal.problem) return fail(`This proposal cannot be applied: ${proposal.problem}`)
+      if (proposal.problem) return refuse(`This proposal cannot be applied: ${proposal.problem}`)
       const change = proposal.change
       if (isWorldChange(change)) {
         // A player's report is written as the player's; everything else here was proposed by the AI.
@@ -1605,7 +1634,7 @@ export class AiService {
         const campaign = this.campaigns.get(campaignId)!
         const struck = before && isStrike(campaign.profileId, proposal.job, change, before) ? find(before, 'entity', (change as { id: number }).id) : undefined
         const applied = this.world.apply(campaignId, resolveAreaName(change, this.world.state(campaignId, now)!), { actor, reason: proposal.reason.slice(0, 500) }, now)
-        if (!applied.ok) return fail(`The world has changed since this was proposed: ${applied.message}`)
+        if (!applied.ok) return refuse(`The world has changed since this was proposed: ${applied.message}`)
         eventId = applied.event.id
         // The objective given a place: any yield that came home before it can now be reported.
         if (change.table === 'entity') this.missions.fileYieldReports(campaignId, now)
@@ -1620,13 +1649,13 @@ export class AiService {
         if (change.op === 'report') {
           // Dated by the clock of the team's mission, so the team can tell how fresh it is.
           const checked = prepareReport(change.report, campaign, now, this.clock(campaignId, campaign))
-          if ('problem' in checked) return fail(checked.problem)
+          if ('problem' in checked) return refuse(checked.problem)
           this.briefing.addReport(campaignId, checked.value)
         } else if (change.item.followOn) {
           // A follow-on goes to the team in the field, through the same check as the game master's own; one for a day
           // that has since gone to the game is refused.
           const given = this.missions.giveFollowOn(campaignId, change.item, now)
-          if (!given.ok) return fail(given.message)
+          if (!given.ok) return refuse(given.message)
           // Approved by hand after the night's draft, it has no task yet: say so, or it is withdrawn when the day goes out.
           const mission = this.missions.view(campaignId)?.mission
           if (mission && !mission.instructions.some((i) => i.followOn !== undefined && followOnFor(this.briefing.get(campaignId).missions, mission)?.id === i.followOn)) {
@@ -1635,7 +1664,7 @@ export class AiService {
         } else if (change.item.callOut) {
           // A call-out needs no room and replaces nothing: it waits for the team in the S-3 Shop.
           const checked = prepareCallOut(change.item, campaign, this.briefing.get(campaignId).missions, now, this.missions.fallenOn(campaignId))
-          if ('problem' in checked) return fail(checked.problem)
+          if ('problem' in checked) return refuse(checked.problem)
           this.briefing.addMission(campaignId, checked.value)
         } else {
           // The reports of the same answer it rests on are tied to it now, if they were approved.
@@ -1645,7 +1674,7 @@ export class AiService {
           const leadCycle = this.missions.leadCycle(campaignId)
           const old = change.replaces ? replacedItem({ replaces: change.replaces }, held.missions.filter((m) => isOrdinary(m) && forTeam(m, change.item.team)), leadCycle) : undefined
           const checked = prepareMission({ ...change.item, basis }, campaign, held.missions.filter((m) => m.id !== old?.id), leadCycle, now, this.missions.fallenOn(campaignId), this.missions.chain(campaignId)?.limit)
-          if ('problem' in checked) return fail(checked.problem)
+          if ('problem' in checked) return refuse(checked.problem)
           this.briefing.addMission(campaignId, checked.value)
           if (old) {
             const { briefer } = getProfile(campaign.profileId)
@@ -1659,7 +1688,7 @@ export class AiService {
     )
     // An enemy that moved past one of the players' sensors is picked up at once.
     if (eventId !== null) this.sensors.sweep(campaignId, now)
-    return this.done(campaignId, afterNote)
+    return { ok: true, ...(afterNote ? { message: afterNote } : {}) }
   }
 
   // Running straight through (decision B19): the user plays in the missions and must not read the game master's
@@ -1667,13 +1696,12 @@ export class AiService {
   // proposed, through the same path as an approval; one it cannot apply is set aside with the reason. Each is
   // still kept as a proposal and in the Duty Log, where it can be read and corrected in Dev mode.
   settle(campaignId: string, now = new Date()): AiResult {
-    const view = this.view(campaignId)
-    if (!view) return fail('That campaign was not found.')
+    if (!this.campaigns.get(campaignId)) return fail('That campaign was not found.')
     let applied = 0
     let setAside = 0
     let held = 0
     const autonomy = this.autonomy(campaignId)
-    for (const proposal of view.proposals.filter((p) => p.status === 'pending')) {
+    for (const proposal of this.campaigns.withDb(campaignId, (db) => readProposals(db, PENDING))) {
       // Held for the game master: left waiting under Approvals, and the campaign goes on without it. The world is
       // read afresh each time, since the proposals before this one may have changed it.
       const state = this.world.state(campaignId, now)
@@ -1682,13 +1710,13 @@ export class AiService {
         held += 1
         continue
       }
-      const result = proposal.problem ? undefined : this.decide(campaignId, proposal.id, true, 'Applied without review (running straight through).', now)
+      const result = proposal.problem ? undefined : this.decideOne(campaignId, proposal.id, true, 'Applied without review (running straight through).', now)
       if (result?.ok) {
         applied += 1
         continue
       }
-      const why = proposal.problem || (result && !result.ok ? result.message : 'It could not be applied.')
-      this.decide(campaignId, proposal.id, false, `Set aside without review: ${why}`.slice(0, 500), now)
+      const why = proposal.problem || (result?.message ?? 'It could not be applied.')
+      this.decideOne(campaignId, proposal.id, false, `Set aside without review: ${why}`.slice(0, 500), now)
       setAside += 1
     }
     return this.done(campaignId, `${applied} applied${setAside > 0 ? `, ${setAside} set aside` : ''}${held > 0 ? `, ${held} held for the game master` : ''}.`)
@@ -1709,19 +1737,18 @@ export class AiService {
       )
     )
     if (isHeld({ job: PLAYER_REPORT, change }, state, this.autonomy(campaignId))) return { id, outcome: 'held' }
-    const result = this.decide(campaignId, id, true, 'Applied on its own (player report).', now)
+    const result = this.decideOne(campaignId, id, true, 'Applied on its own (player report).', now)
     if (result.ok) return { id, outcome: 'applied' }
-    this.decide(campaignId, id, false, `Set aside: ${result.message}`.slice(0, 500), now)
+    this.decideOne(campaignId, id, false, `Set aside: ${result.message}`.slice(0, 500), now)
     return { id, outcome: 'setAside', message: result.message }
   }
 
   // Approves every waiting proposal the app can apply, in the order they were proposed.
   approveAll(campaignId: string, now = new Date()): AiResult {
-    const view = this.view(campaignId)
-    if (!view) return fail('That campaign was not found.')
-    for (const proposal of view.proposals.filter((p) => p.status === 'pending' && !p.problem)) {
-      const result = this.decide(campaignId, proposal.id, true, '', now)
-      if (!result.ok) return result
+    if (!this.campaigns.get(campaignId)) return fail('That campaign was not found.')
+    for (const proposal of this.campaigns.withDb(campaignId, (db) => readProposals(db, PENDING)).filter((p) => !p.problem)) {
+      const result = this.decideOne(campaignId, proposal.id, true, '', now)
+      if (!result.ok) return fail(result.message ?? '')
     }
     return this.done(campaignId)
   }

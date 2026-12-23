@@ -1817,7 +1817,7 @@ async function main(): Promise<number> {
     ]
     const ai = await api.aiView(id)
     const opforRuns = (ai?.runs ?? []).filter((r) => r.job === 'opforTurn' && r.at >= (feintNight?.at ?? ''))
-    opforRuns.filter((r) => FALSE_WORDS.test(r.prompt)).forEach((r) => leaks.push(`opforTurn run ${r.id}`))
+    for (const r of opforRuns) if (FALSE_WORDS.test((await api.aiRun(id, r.id))?.prompt ?? '')) leaks.push(`opforTurn run ${r.id}`)
     out.push({ level: leaks.length === 0 ? 'pass' : 'fail', what: `Feints: nothing of the enemy's side says a landing was false (${opforRuns.length} enemy turn(s) read)${leaks.length ? `: ${leaks.join(', ')}` : ''}.` })
     const aar = (await api.mission(id))!.afterAction
     const flown = aar?.report.feints ?? []

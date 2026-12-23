@@ -539,7 +539,7 @@ describe('drafting on a real map', () => {
       expect(view.issues.filter((i) => i.level === 'error')).toEqual([])
       expect(view.campaign.cycle).toBe(0)
 
-      const run = service.view(id)!.runs[0]!
+      const run = service.run(id, service.view(id)!.runs[0]!.id)!
       expect(run).toMatchObject({ job: 'draftMission', status: 'ok', cost: 0.14, summary: 'One patrol near the launch site.' })
       expect(run.reply).toContain('What it looked up on the map (2 calls)')
       expect(world.events(id).at(-1)).toMatchObject({ actor: 'llm', kind: 'note', summary: expect.stringContaining('drafted the mission for cycle 1') })
