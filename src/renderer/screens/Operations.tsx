@@ -253,16 +253,21 @@ function InstructionEditor({
       {system.settings
         .filter((s) => s.key in instruction.overrides)
         .map((s) => (
-          <label key={s.key} className="field">
+          // The button stays outside the label: inside it, a click on the setting's name would press it.
+          <div key={s.key} className="field">
+            <label className="field">
+              <span>
+                {s.label || s.key} <code>{s.key}</code>
+              </span>
+              <SettingInput setting={s} value={instruction.overrides[s.key]!} onChange={(value) => setOverride(s.key, value)} />
+              {s.help && <span className="muted">{s.help}</span>}
+            </label>
             <span>
-              {s.label || s.key} <code>{s.key}</code>{' '}
               <button className="link" onClick={() => dropOverride(s.key)}>
                 use the mod&apos;s default
               </button>
             </span>
-            <SettingInput setting={s} value={instruction.overrides[s.key]!} onChange={(value) => setOverride(s.key, value)} />
-            {s.help && <span className="muted">{s.help}</span>}
-          </label>
+          </div>
         ))}
       <div className="button-row">
         <select
@@ -382,6 +387,14 @@ export function Operations({ campaign, profile, onCampaign }: { campaign: Campai
     const result = await window.rwbm.issueMission(campaign.id, saveAs)
     if (!result.ok && result.canceled) return
     take(result, saveAs ? 'rw_import.txt saved. Put it into the mission folder under that name. The mission is in play.' : 'rw_import.txt written. The mission is in play.')
+  }
+  // The folder is kept apart from the mission, so what is typed in the draft stays as it is, still to be saved.
+  const chooseFolder = async () => {
+    const result = await window.rwbm.chooseMissionFolder(campaign.id, draft.map)
+    if (!result.ok) return setMessage({ ok: false, text: result.message })
+    setView(result)
+    setMessage(undefined)
+    campaignChanged()
   }
   const saveCopy = async () => {
     const result = await window.rwbm.saveImportCopy(campaign.id)
@@ -505,7 +518,7 @@ export function Operations({ campaign, profile, onCampaign }: { campaign: Campai
 
             <p>
               Mission folder for {mapLabel(draft.map)}: {view.folder ? <code>{view.folder}</code> : <span className="muted">none (optional)</span>}{' '}
-              <button className="secondary" onClick={async () => take(await window.rwbm.chooseMissionFolder(campaign.id, draft.map))}>
+              <button className="secondary" onClick={() => void chooseFolder()}>
                 Choose Folder…
               </button>
             </p>
