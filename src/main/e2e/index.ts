@@ -41,7 +41,7 @@ import { readImport, validateImport } from '../../shared/rw2/importDocument'
 import { checkExport, readExport } from '../../shared/rw2/exportDocument'
 import { FIXED_RESULT_IDS } from '../../shared/rw2/contract'
 import { systemFor } from '../../shared/rw2/registry'
-import { directivesFor, EXIT_CODES, expectedAfter, NO_RESULT, parseRpt, resultsFromRpt, rolledAbsent, runFolderOf, simulateGame, writeDirectives, type Directive, type HarnessResults, type RptRun } from '../../shared/e2e/harness'
+import { directivesFor, EXIT_CODES, EXPECTED_WARNINGS, sortWarnings, expectedAfter, NO_RESULT, parseRpt, resultsFromRpt, rolledAbsent, runFolderOf, simulateGame, writeDirectives, type Directive, type HarnessResults, type RptRun } from '../../shared/e2e/harness'
 import { recordHookScript, rptChecks } from '../../shared/e2e/rptChecks'
 import { analysePerf, judgeRow, parsePerf, perfMarkdown, perfRowName, type PerfAnalysis } from '../../shared/e2e/perf'
 import { gridOf } from '../../shared/mapSearch'
@@ -1393,7 +1393,11 @@ async function main(): Promise<number> {
     const unreported = sentIds.filter((i) => !reported.has(i))
     if (unreported.length) check('fail', `No PASS/WARN/ERROR/SKIP line for: ${unreported.join(', ')}.`)
     for (const i of rpt.instructions) {
-      if (i.status === 'WARN') check('fail', `RW_2 warned about ${i.id} (${i.type}).`, i.warnings.join('\n'))
+      if (i.status === 'WARN') {
+        const { expected, other } = sortWarnings(i.warnings)
+        if (other.length || !expected.length) check('fail', `RW_2 warned about ${i.id} (${i.type}).`, i.warnings.join('\n'))
+        else check('warn', `RW_2 warned about ${i.id} (${i.type}), as expected.`, expected.map((w) => `${w} (${EXPECTED_WARNINGS.find((e) => e.pattern.test(w))!.why})`).join('\n'))
+      }
       else if (i.status === 'ERROR') check('fail', `RW_2 reported an error for ${i.id} (${i.type}).`, i.detail)
       else if (i.status === 'SKIP') check('info', `RW_2 skipped ${i.id} (${i.type}): ${i.detail}`)
     }

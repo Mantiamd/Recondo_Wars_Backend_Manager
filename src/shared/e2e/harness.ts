@@ -70,6 +70,22 @@ export interface HarnessResults {
   durationSec?: number
 }
 
+// RW_2 warnings the runner expects, each with why. An instruction whose warnings are all on this list is reported as a
+// warning, not a failure; any other warning still fails the run.
+export const EXPECTED_WARNINGS: { pattern: RegExp; why: string }[] = [
+  {
+    // The planner may name a camp in place of one of the library's stash cards, and the app keeps the line.
+    pattern: /stash stage \d+ has no composition, so nothing marks it/,
+    why: "the planner chose no stash composition from the library, so RW_2 has nothing to mark the stash with (by design)",
+  },
+]
+
+// Splits an instruction's warnings into those the runner expects and the rest.
+export function sortWarnings(warnings: string[]): { expected: string[]; other: string[] } {
+  const expected = warnings.filter((w) => EXPECTED_WARNINGS.some((e) => e.pattern.test(w)))
+  return { expected, other: warnings.filter((w) => !expected.includes(w)) }
+}
+
 export const EXIT_CODES: Record<number, string> = {
   0: 'finished clean',
   1: 'finished with warnings or errors',

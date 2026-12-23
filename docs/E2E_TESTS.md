@@ -29,6 +29,9 @@ RW_2's unattended runner plays an import in Arma (`tools/test-run.ps1 -Mode impo
 - Results are logged as `RWT ...` lines in the RPT: `RWT IMPORT LOADED / PASS / WARN / ERROR / SKIP`,
   `RWT DIRECTIVE OK / FAIL`, and the export as `RWT EXPORT begin / line / end`. The run folder also holds
   `results.json`, `rw_export.txt` and `arma.rpt`. The last stdout line is `RWT RUN FOLDER <path>`.
+- An instruction RW_2 marks `WARN` fails the run, unless every one of its warnings is listed in `EXPECTED_WARNINGS`
+  (`src/shared/e2e/harness.ts`, each with why), when it is a warning. So far only a Logistics Route stash with no
+  composition ("has no composition, so nothing marks it") is listed: the planner may name a camp, not a stash card.
 - Exit codes: 0 clean; 1 warnings or errors; 2 the mission did not start; 3 Arma exited early or the run timed
   out; 4 setup error.
 - `python tools\static_check.py --import <file>` checks an import offline. The driver runs it before each Arma run

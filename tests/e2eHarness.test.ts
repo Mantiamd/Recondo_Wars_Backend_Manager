@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { directivesFor, expectedAfter, parseRpt, rolledAbsent, runFolderOf, simulateGame, writeDirectives } from '../src/shared/e2e/harness'
+import { directivesFor, sortWarnings, expectedAfter, parseRpt, rolledAbsent, runFolderOf, simulateGame, writeDirectives } from '../src/shared/e2e/harness'
 import { readExport } from '../src/shared/rw2/exportDocument'
 import { emplacedFrom } from '../src/shared/mission'
 import { parseSqf } from '../src/shared/sqf/codec'
@@ -157,5 +157,13 @@ describe('end-to-end harness', () => {
     expect(heard[0]![0]).toBe('He says "the boats come at night" and points north')
     expect(heard[0]![7]).toBe(-1)
     expect(doc!.results.get('weather')!.get('time')).toBe(6.5)
+  })
+
+  it('counts the stash warning as expected and every other warning as not', () => {
+    const stash = "Logistics Route: Logistics Route 'logisticsRoute_1_1' stash stage 2 has no composition, so nothing marks it."
+    const trail = "Logistics Route: Logistics Route 'logisticsRoute_1_1' stage 5 has no trail for part of its way, so the mules walk straight there."
+    expect(sortWarnings([stash])).toEqual({ expected: [stash], other: [] })
+    expect(sortWarnings([stash, trail])).toEqual({ expected: [stash], other: [trail] })
+    expect(sortWarnings([])).toEqual({ expected: [], other: [] })
   })
 })
