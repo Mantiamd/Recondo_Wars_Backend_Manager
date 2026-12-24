@@ -354,7 +354,7 @@ export class MissionService {
 
   // How an ended campaign came out (outcome.ts), both halves: EndingService hands the enemy's out in Dev mode only.
   // Undefined while it runs.
-  outcome(campaignId: string, now = new Date()): Required<OutcomeView> | undefined {
+  outcome(campaignId: string, now = new Date()): Required<Pick<OutcomeView, 'players' | 'gm'>> | undefined {
     const campaign = this.campaigns.get(campaignId)
     const state = this.world.state(campaignId, now)
     if (!campaign?.ended || !state) return undefined
@@ -1614,6 +1614,19 @@ export class MissionService {
       const days = this.all(db).filter((d) => d.status !== 'void' && firstCycleOf(d) === firstCycleOf(last) && d.cycle <= last.cycle)
       const report = this.operationReport(db, last)
       return report ? { days, report } : { days }
+    })
+  }
+
+  // Every mission of an ended campaign, the oldest first, as lastOperation gives the last one, whichever team flew it: for
+  // the final chapter. One whose last day was called off while the team was out counts by the days before it.
+  finishedOperations(campaignId: string): { days: Mission[]; report?: AfterActionReport }[] {
+    return this.campaigns.withDb(campaignId, (db) => {
+      const all = this.all(db).filter((m) => m.status === 'closed')
+      return operationsOf(all).map((last) => {
+        const days = all.filter((d) => firstCycleOf(d) === firstCycleOf(last))
+        const report = this.operationReport(db, last)
+        return report ? { days, report } : { days }
+      })
     })
   }
 

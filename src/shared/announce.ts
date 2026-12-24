@@ -62,7 +62,7 @@ export function boardMarks(board: TeamBoard): BoardMark[] {
   if (board.order) marks.push({ key: `order:${board.order.mission}:${board.order.writtenAt}`, kind: 'order', line: `${ORDER_READY}: ${short(board.order.title)}` })
   for (const frago of board.order?.fragos ?? []) marks.push({ key: `frago:${board.order!.mission}:${frago.day}`, kind: 'order', line: `FRAGO for day ${frago.day}: ${short(frago.title)}` })
   if (board.afterAction) marks.push({ key: `afterAction:${board.afterAction.mission}`, kind: 'afterAction', line: `After action report: ${short(board.afterAction.title)}` })
-  for (const entry of board.journal.entries) marks.push({ key: `journal:${entry.cycle}`, kind: 'journal', line: `Unit journal: ${short(entry.title)}` })
+  for (const entry of board.journal.entries) marks.push({ key: `journal:${entry.ending ? 'ending:' : ''}${entry.cycle}`, kind: 'journal', line: `Unit journal: ${short(entry.title)}` })
   return marks
 }
 

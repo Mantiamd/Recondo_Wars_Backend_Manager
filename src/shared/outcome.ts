@@ -1,4 +1,5 @@
 import type { AfterActionReport, TaskReport } from './afterAction'
+import type { StoryEntry } from './aiStory'
 import { prisonersTaken } from './afterAction'
 import { goalsView } from './aiJobs'
 import { countAnswered } from './debrief'
@@ -158,8 +159,10 @@ export function suggestedVerdict(met: boolean | undefined, goals: readonly Pick<
 // The game master's line above both halves: one line, "" for none. Undefined when it is not text.
 export const cleanVerdict = (value: unknown): string | undefined => (typeof value === 'string' ? value.replace(/\s+/g, ' ').trim().slice(0, VERDICT_MAX) : undefined)
 
-// What the Ending screen is given. `gm` is there in Dev mode only.
+// What the Ending screen is given: how it came out, and the final chapter once it is written (aiEnding.ts), the unit's own
+// and the game master's. `gm` is there in Dev mode only.
 export interface OutcomeView {
   players: PlayersOutcome
-  gm?: { enemy: EnemyOutcome; verdict: string; suggested?: string }
+  chapter?: StoryEntry
+  gm?: { enemy: EnemyOutcome; verdict: string; suggested?: string; chapter?: StoryEntry }
 }

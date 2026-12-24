@@ -120,7 +120,7 @@ export function guideSteps(input: GuideInput): GuideStep[] {
         id: 'ended',
         phase: 'After the mission',
         title: 'The campaign has ended',
-        detail: 'How it came out is on the Ending screen, and everything in it can still be read. The game master can reopen it in Dev mode, at the foot of Campaign Setup.',
+        detail: 'How it came out and the final chapter are on the Ending screen, and everything in it can still be read. The game master can reopen it in Dev mode, at the foot of Campaign Setup.',
         screen: 'ending',
         press: BUTTONS.readEnding,
         optional: true,

@@ -21,7 +21,7 @@ import { useUnsaved } from '../unsaved'
 const when = (entry: StoryEntry) => (isGameTime(entry.gameTime) ? formatGameTime(entry.gameTime) : '')
 
 // One entry. With onSaved it can be changed by hand: the heading and the words.
-function Entry({ campaignId, entry, label, onSaved }: { campaignId: string; entry: StoryEntry; label?: string; onSaved?: () => Promise<void> }) {
+export function Entry({ campaignId, entry, label, onSaved }: { campaignId: string; entry: StoryEntry; label?: string; onSaved?: () => Promise<void> }) {
   const [editing, setEditing] = useState<{ title: string; text: string }>()
   const [problem, setProblem] = useState<string>()
   useUnsaved(`the entry “${entry.title}”`, editing !== undefined && (editing.title !== entry.title || editing.text !== entry.text))
@@ -165,7 +165,7 @@ export function UnitJournal({ campaign, profile, mode }: { campaign: CampaignSum
           )}
         </div>
         <p className="muted">
-          The record {profile.terms.force} keeps of itself: the background you were briefed on, and an entry for each mission once the team is back at {profile.terms.base}.
+          The record {profile.terms.force} keeps of itself: the background you were briefed on, an entry for each mission once the team is back at {profile.terms.base}, and a final chapter when the campaign ends.
           It is written from your own side&apos;s picture only: the order, who went, what was confirmed and your debrief.
           {mode === 'dev' ? ' In Dev mode any entry can be corrected with Edit.' : ''}
         </p>
@@ -197,7 +197,7 @@ export function CampaignRecordScreen({ campaign }: { campaign: CampaignSummary }
   const [message, setMessage] = useState<{ ok: boolean; text: string }>()
   const [guidance, setGuidance] = useState('')
 
-  const load = async () => setRecord((await window.rwbm.campaignRecord(campaign.id)) ?? { missions: [], enemyTurns: [] })
+  const load = async () => setRecord((await window.rwbm.campaignRecord(campaign.id)) ?? { missions: [], endings: [], enemyTurns: [] })
   useEffect(() => {
     void load()
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -251,6 +251,13 @@ export function CampaignRecordScreen({ campaign }: { campaign: CampaignSummary }
         )}
         {message && <p className={message.ok ? 'ok' : 'issues error'}>{message.ok ? '✓' : '✗'} {message.text}</p>}
       </section>
+
+      {record.endings.length > 0 && (
+        <section className="panel">
+          <h1>How it ended</h1>
+          {record.endings.map((e) => entry(e))}
+        </section>
+      )}
 
       <section className="panel">
         <h1>The campaign so far</h1>

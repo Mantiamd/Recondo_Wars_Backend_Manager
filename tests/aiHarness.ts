@@ -11,6 +11,7 @@ import { CampaignStore } from '../src/main/storage/campaignStore'
 import { MapStore } from '../src/main/storage/mapStore'
 import { WorldStore } from '../src/main/storage/worldStore'
 import { DEFAULT_AI_SETTINGS } from '../src/shared/ai'
+import type { AiRequest } from '../src/shared/aiJobs'
 import type { MissionItem, NewMissionItem } from '../src/shared/briefing'
 import { newInstruction, type MissionInstruction } from '../src/shared/mission'
 
@@ -38,12 +39,14 @@ export async function aiHarness() {
       missions.setFolder(id, map, folder)
     }
     const calls: string[] = []
+    const requests: AiRequest[] = []
     const provider: AiProvider = {
       id: 'anthropic',
       label: 'Recorded',
       testConnection: async () => ({ ok: true, message: '' }),
       run: async (call) => {
         calls.push(call.request.job)
+        requests.push(call.request)
         return { text: JSON.stringify(await answer(call.request.job)), model: 'claude-opus-5-5', usage: { inputTokens: 100_000, outputTokens: 10_000, cacheReadTokens: 0, cacheWriteTokens: 0 }, refused: false, toolCalls: [] }
       }
     }
@@ -62,6 +65,8 @@ export async function aiHarness() {
       service,
       provider,
       calls,
+      // What the model was sent, in the order of `calls`.
+      requests,
       team: (name: string) => create('team', { name, status: 'active' }),
       person: (name: string, team: number) => create('person', { name, team, status: 'active' }),
       items: () => briefing.get(id).missions,

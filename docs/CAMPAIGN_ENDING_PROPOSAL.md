@@ -1,6 +1,6 @@
 # Proposal: a proper campaign ending
 
-Steps 1 and 2 of section 14 are built; the rest is not. From the user's decisions of 23 December 2026 (sections 2 and 15). It says how a campaign ends: who decides
+Steps 1 to 3 of section 14 are built; the rest is not. From the user's decisions of 23 December 2026 (sections 2 and 15). It says how a campaign ends: who decides
 it, what the app works out, what the players read, how they are shown the enemy's side, and what stays on the site.
 
 **Marks**, as in the other proposals:
@@ -263,7 +263,12 @@ Each step is useful by itself, and nothing of the enemy's side can reach a playe
 2. **The outcome:** both halves and the verdict, on a new Ending screen. **[built 23 December 2026]** It is worked out
    each time it is read, never stored, so a correction shows at once; only the verdict is kept, and reopening drops it.
    A goal with no target cannot be judged and does not count toward the suggested verdict.
-3. **The final chapter:** the journal's last entry and the Campaign Record's.
+3. **The final chapter:** the journal's last entry and the Campaign Record's. **[built 23 December 2026]** Two jobs rather
+   than one job of two parts, `writeEnding` and `writeEndingRecord`, so that each has its own view and its own line in the
+   AI Decision History. Both are asked for as soon as a campaign is ended; the Ending screen shows them and can have either
+   written again or by hand. A campaign ended again with nothing played since keeps the chapter it has, and with no
+   mission played there is none to write. As a journal entry the unit's own is also in the journal on the site. After a
+   reopening no job is given an old chapter: it would be told that the story is over.
 4. **The Other Side in the app:** prepare, read, release, take back.
 5. **The site:** the Finished mark, the ending page, The Other Side and the headlines.
 

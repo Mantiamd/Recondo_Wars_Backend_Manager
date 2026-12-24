@@ -29,7 +29,7 @@ import { applyChange, ChangeRefused, find, nameOf, type Change, type WorldData, 
 // Unit Journal screen shows and what the order writer is given; the game master's view ('gm') goes only to game
 // master jobs and the Campaign Record screen. The enemy commander is given neither.
 
-export const STORY_KINDS = ['backstory', 'mission', 'campaign', 'turn', 'plan'] as const
+export const STORY_KINDS = ['backstory', 'mission', 'campaign', 'turn', 'plan', 'ending'] as const
 export type StoryKind = (typeof STORY_KINDS)[number]
 // gm: the truth, for the game master. blufor: the players' own. opfor: the enemy commander's own, written by it
 // from what the enemy knows; the game master may read it, the players never.
@@ -39,7 +39,8 @@ export interface StoryEntry {
   id: number
   // backstory: written once at the start. mission: one mission, filed under its first cycle. campaign: the running
   // account of the whole campaign as it stood after that mission. turn and plan are the enemy commander's: what it
-  // made of the situation on one turn, and its standing plan as it left it then.
+  // made of the situation on one turn, and its standing plan as it left it then. ending: the final chapter of an ended
+  // campaign (aiEnding.ts), one for each end it has come to.
   kind: StoryKind
   view: StoryView
   cycle: number
@@ -51,7 +52,7 @@ export interface StoryEntry {
 }
 export type NewStoryEntry = Omit<StoryEntry, 'id'>
 
-// What the team reads: the background, and an entry for each mission, newest first.
+// What the team reads: the background, and an entry for each mission and each end of the campaign, newest first.
 export interface Journal {
   background?: StoryEntry
   entries: StoryEntry[]
@@ -62,6 +63,8 @@ export interface CampaignRecord {
   background?: StoryEntry
   campaignSoFar?: StoryEntry
   missions: StoryEntry[]
+  // How the campaign really ended, once for each time it did, newest first.
+  endings: StoryEntry[]
   // The enemy commander's own record: its standing plan as it now is, and its turns, newest first.
   enemyPlan?: StoryEntry
   enemyTurns: StoryEntry[]
@@ -95,7 +98,7 @@ const lastWritten = (entries: StoryEntry[]) => [...entries].sort((a, b) => b.cre
 
 export function journalOf(entries: StoryEntry[]): Journal {
   const mine = entries.filter((e) => e.view === 'blufor')
-  return { background: mine.find((e) => e.kind === 'backstory'), entries: newest(mine.filter((e) => e.kind === 'mission')) }
+  return { background: mine.find((e) => e.kind === 'backstory'), entries: newest(mine.filter((e) => e.kind === 'mission' || e.kind === 'ending')) }
 }
 
 export function recordOf(entries: StoryEntry[]): CampaignRecord {
@@ -105,6 +108,7 @@ export function recordOf(entries: StoryEntry[]): CampaignRecord {
     background: mine.find((e) => e.kind === 'backstory'),
     campaignSoFar: lastWritten(mine.filter((e) => e.kind === 'campaign')),
     missions: newest(mine.filter((e) => e.kind === 'mission')),
+    endings: newest(mine.filter((e) => e.kind === 'ending')),
     enemyPlan: newest(enemy.filter((e) => e.kind === 'plan'))[0],
     enemyTurns: newest(enemy.filter((e) => e.kind === 'turn'))
   }
@@ -130,6 +134,8 @@ export function cleanStoryEdit(value: unknown): { title: string; text: string } 
   return title !== '' && words !== '' && title.length <= LIMITS.title && words.length <= LIMITS.text ? { title, text: words } : undefined
 }
 
+// Neither the game master's jobs nor the order writer are given a final chapter: they run only while the campaign goes on,
+// and in one that was reopened it would tell them the story is over.
 export function gmStoryOf(entries: StoryEntry[]): GmStory | undefined {
   const record = recordOf(entries)
   if (!record.background && !record.campaignSoFar && record.missions.length === 0) return undefined
@@ -142,8 +148,9 @@ export function gmStoryOf(entries: StoryEntry[]): GmStory | undefined {
 
 export function playerStoryOf(entries: StoryEntry[]): PlayerStory | undefined {
   const journal = journalOf(entries)
-  if (!journal.background && journal.entries.length === 0) return undefined
-  return { ...(journal.background ? { background: journal.background.text } : {}), journal: journal.entries.slice(0, 2).reverse().map((e) => ({ title: e.title, text: e.text })) }
+  const missions = journal.entries.filter((e) => e.kind === 'mission')
+  if (!journal.background && missions.length === 0) return undefined
+  return { ...(journal.background ? { background: journal.background.text } : {}), journal: missions.slice(0, 2).reverse().map((e) => ({ title: e.title, text: e.text })) }
 }
 
 const text = (value: unknown, max: number): string | undefined => (typeof value === 'string' && value.trim() !== '' ? value.trim().slice(0, max) : undefined)
@@ -282,11 +289,11 @@ export interface Operation {
   report?: AfterActionReport
 }
 
-const lastDay = (operation: Operation): Mission => operation.days[operation.days.length - 1]!
-const notesOf = (operation: Operation): string[] => operation.days.map((d) => d.notes.trim()).filter((n) => n !== '')
+export const lastDay = (operation: Operation): Mission => operation.days[operation.days.length - 1]!
+export const notesOf = (operation: Operation): string[] => operation.days.map((d) => d.notes.trim()).filter((n) => n !== '')
 // The team's answers to the debrief's questions, given when it came home. The journal is not given the ones meant for
 // the game master alone.
-const answersOf = (operation: Operation, journal = false) =>
+export const answersOf = (operation: Operation, journal = false) =>
   operation.days
     .flatMap((d) => d.debriefAnswers ?? [])
     .filter((a) => !(journal && a.gameMasterOnly))

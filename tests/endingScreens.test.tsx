@@ -31,7 +31,19 @@ describe('the game master’s ending panel', () => {
     expect(words(box)).toEqual(['End the Campaign'])
     await press(button(box, 'End the Campaign'))
     await press(button(box, 'Yes, End It'))
-    expect(calls).toEqual([{ name: 'endCampaign', args: [CAMPAIGN.id] }])
+    // The final chapter is asked for as soon as it has ended.
+    expect(calls).toEqual([{ name: 'endCampaign', args: [CAMPAIGN.id] }, { name: 'writeEnding', args: [CAMPAIGN.id] }])
+  })
+
+  it('says it has ended whatever becomes of the final chapter', async () => {
+    const { box } = await show(<CampaignEnding campaign={CAMPAIGN} ending={GOING} onGo={() => {}} />, { endCampaign: () => ({ ok: true }), writeEnding: () => ({ ok: false, message: 'The AI is switched off.' }) })
+    await press(button(box, 'End the Campaign'))
+    await press(button(box, 'Yes, End It'))
+    expect(box.textContent).toContain('The campaign has ended. The AI is switched off. You can have the final chapter written, or write it yourself, on the Ending screen.')
+    const refused = await show(<CampaignEnding campaign={CAMPAIGN} ending={GOING} onGo={() => {}} />, { endCampaign: () => ({ ok: false, message: 'Not yet.' }) })
+    await press(button(refused.box, 'End the Campaign'))
+    await press(button(refused.box, 'Yes, End It'))
+    expect(refused.calls.map((c) => c.name)).toEqual(['endCampaign'])
   })
 
   it('says why it could end, and offers to play on or set a new objective', async () => {
@@ -57,7 +69,7 @@ describe('the game master’s ending panel', () => {
     await press(button(box, 'Yes, End It'))
     expect(box.textContent).toContain('No answer.')
     await press(button(box, 'End Without the Inbox'))
-    expect(calls.at(-1)).toEqual({ name: 'endCampaign', args: [CAMPAIGN.id, true] })
+    expect(calls.slice(-2)).toEqual([{ name: 'endCampaign', args: [CAMPAIGN.id, true] }, { name: 'writeEnding', args: [CAMPAIGN.id] }])
   })
 
   it('reopens at once, or with the new date and length it needs', async () => {
@@ -133,6 +145,44 @@ describe('the Ending screen', () => {
     expect(calls.at(-1)).toEqual({ name: 'setVerdict', args: [CAMPAIGN.id, 'The enemy’s campaign'] })
     expect(box.textContent).toContain('Saved.')
     expect(button(box, 'Save Verdict').disabled).toBe(true)
+  })
+
+  const chapter = (view: 'blufor' | 'gm', text: string) => ({ id: view === 'gm' ? 2 : 1, kind: 'ending' as const, view, cycle: 4, title: 'End of tour', text, gameTime: CAMPAIGN.gameTime, createdAt: '2026-12-23T10:00:00.000Z' })
+
+  it('shows the players the final chapter, and never the game master’s account', async () => {
+    const { box } = await show(<EndingScreen campaign={CAMPAIGN} mode="player" />, { outcome: () => ({ players, chapter: chapter('blufor', 'The platoon came home.'), gm: { ...gm, chapter: chapter('gm', 'SECRET ACCOUNT') } }) })
+    expect(box.textContent).toContain('The platoon came home.')
+    expect(box.textContent).not.toContain('SECRET')
+    expect(words(box)).toEqual([])
+    expect((await show(<EndingScreen campaign={CAMPAIGN} mode="player" />, { outcome: () => ({ players }) })).box.textContent).toContain('not written yet')
+  })
+
+  it('lets the game master have each account written, again or by hand', async () => {
+    let written = false
+    const { box, calls } = await show(<EndingScreen campaign={CAMPAIGN} mode="dev" />, {
+      outcome: () => (written ? { players, chapter: chapter('blufor', 'The platoon came home.'), gm } : { players, gm }),
+      writeEnding: () => ((written = true), { ok: true, message: 'The final chapter is written (about $0.12).' }),
+      keepChapter: () => ({ ok: true })
+    })
+    await press(button(box, 'Write the Final Chapter'))
+    expect(calls.find((c) => c.name === 'writeEnding')!.args).toEqual([CAMPAIGN.id, undefined])
+    expect(box.textContent).toContain('The platoon came home.')
+    expect(box.textContent).toContain('about $0.12')
+    await press(button(box, 'Write It Again'))
+    expect(calls.filter((c) => c.name === 'writeEnding').at(-1)!.args).toEqual([CAMPAIGN.id, 'blufor'])
+    // The game master's own is still missing, and is written by hand.
+    await press(button(box, 'Write It Yourself'))
+    expect(button(box, 'Save Entry').disabled).toBe(true)
+    await type(box.querySelector<HTMLInputElement>('.journal-entry input')!, 'How it went')
+    await type(box.querySelector('textarea')!, 'They never found the camp.')
+    await press(button(box, 'Save Entry'))
+    expect(calls.find((c) => c.name === 'keepChapter')!.args).toEqual([CAMPAIGN.id, 'gm', { title: 'How it went', text: 'They never found the camp.' }])
+  })
+
+  it('offers nothing to the AI when no mission was played', async () => {
+    const { box } = await show(<EndingScreen campaign={CAMPAIGN} mode="dev" />, { outcome: () => ({ players: { ...players, missions: 0 }, gm }) })
+    expect(words(box)).not.toContain('Write the Final Chapter')
+    expect(words(box)).toContain('Write It Yourself')
   })
 
   it('says a campaign with no objective reached the end of its tour, and a running one is running', async () => {

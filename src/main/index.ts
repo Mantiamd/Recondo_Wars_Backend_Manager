@@ -136,7 +136,7 @@ async function start(): Promise<void> {
   })
   registerPlayerAccessIpc(players)
   registerEndingIpc(
-    new EndingService(campaigns, missions, {
+    new EndingService(campaigns, missions, ai, {
       isGm,
       waiting: (id) => ai.view(id)?.proposals.filter((p) => p.status === 'pending' && !p.problem).length ?? 0,
       collect: (id) => players.collectBeforeEnding(id)

@@ -151,7 +151,8 @@ export interface BoardAfterAction {
 
 export interface BoardJournal {
   background?: { title: string; text: string }
-  entries: { cycle: number; title: string; text: string; gameTime: string }[]
+  // `ending`: the final chapter of a campaign that ended, not a mission's entry.
+  entries: { cycle: number; title: string; text: string; gameTime: string; ending?: true }[]
 }
 
 export interface BoardDebrief {
@@ -416,7 +417,7 @@ export function teamBoard(sources: BoardSources, team: number, stamp: BoardStamp
       : {}),
     journal: {
       ...(journal.background ? { background: { title: journal.background.title, text: journal.background.text } } : {}),
-      entries: journal.entries.map((e) => ({ cycle: e.cycle, title: e.title, text: e.text, gameTime: e.gameTime }))
+      entries: journal.entries.map((e) => ({ cycle: e.cycle, title: e.title, text: e.text, gameTime: e.gameTime, ...(e.kind === 'ending' ? { ending: true as const } : {}) }))
     },
     ...(stamp.inbox ? { inbox: stamp.inbox } : {}),
     ...(stamp.site ? { site: stamp.site } : {}),

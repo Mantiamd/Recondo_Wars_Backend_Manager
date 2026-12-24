@@ -311,6 +311,8 @@ export function installBrowserPreview(): void {
     reopenCampaign: async () => ({ ok: false, message: 'Not available in a browser preview: start the app with npm run dev.' }),
     outcome: async () => undefined,
     setVerdict: async () => ({ ok: false, message: 'Not available in a browser preview: start the app with npm run dev.' }),
+    writeEnding: async () => ({ ok: false, message: 'Not available in a browser preview: start the app with npm run dev.' }),
+    keepChapter: async () => ({ ok: false, message: 'Not available in a browser preview: start the app with npm run dev.' }),
     campaignPlan: async () => undefined,
     setCampaignPlan: async () => ({ ok: false, message: 'Not available in a browser preview: start the app with npm run dev.' }),
     discardPlanDraft: async () => ({ ok: false, message: 'Not available in a browser preview: start the app with npm run dev.' }),
@@ -378,7 +380,7 @@ export function installBrowserPreview(): void {
     aiFollowOn: async () => ({ ok: false, message: 'Follow-ons need the model, so they are not available in a browser preview: start the app with npm run dev.' }),
     aiWriteFrago: async () => ({ ok: false, message: 'The FRAGO needs the model, so it is not available in a browser preview: start the app with npm run dev.' }),
     journal: async (id) => (campaigns.some((c) => c.id === id) ? { entries: [] } : undefined),
-    campaignRecord: async (id) => (campaigns.some((c) => c.id === id) ? { missions: [], enemyTurns: [] } : undefined),
+    campaignRecord: async (id) => (campaigns.some((c) => c.id === id) ? { missions: [], endings: [], enemyTurns: [] } : undefined),
     editStoryEntry: async () => ({ ok: false, message: 'Not available in a browser preview: start the app with npm run dev.' }),
     setEnemyOrders: async () => ({ ok: false, message: 'Not available in a browser preview: start the app with npm run dev.' }),
     aiDecide: async (id, proposalId, approve, note) => {

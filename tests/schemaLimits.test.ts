@@ -4,6 +4,7 @@ import { followOnRequest } from '../src/shared/aiFollowOn'
 import { callOutRequest } from '../src/shared/aiCallOut'
 import { draftMissionRequest } from '../src/shared/aiDraft'
 import { draftPlanRequest } from '../src/shared/aiPlan'
+import { writeEndingRecordRequest, writeEndingRequest } from '../src/shared/aiEnding'
 import { evaluateResultsRequest, SCHEMA_LIMITS, schemaComplexity, type AiRequest } from '../src/shared/aiJobs'
 import { setupCampaignRequest } from '../src/shared/aiSetup'
 import { writeBackstoryRequest } from '../src/shared/aiStory'
@@ -26,7 +27,10 @@ describe('every AI request stays inside the API’s limits on structured outputs
     const mission = emptyMission(2, 'rtbf_tien_giang')
     const profile = getProfile(profileId)
     const guidance = getGuidance(profileId)
+    const players = { missions: 0, tasks: { given: 0, done: 0 }, days: 0, nights: 0, enemyKilled: 0, prisoners: 0, civiliansKilled: 0, wounded: 0, killed: 0, missing: [], fallen: [] }
     return [
+      writeEndingRequest({ campaign, profile, guidance, operations: [], state, outcome: players, journal: { entries: [] }, items: [] }),
+      writeEndingRecordRequest({ campaign, record: { missions: [], endings: [], enemyTurns: [] }, outcome: { players, enemy: { goals: [], places: [], counts: { standing: 0, destroyed: 0, withdrawn: 0 } }, verdict: '' } }),
       draftMissionRequest({ campaign, mission, assets, state, profileId }),
       evaluateResultsRequest({ campaign, mission, results: [], state }),
       advanceWorldRequest(world, { assessment: '', intents: [] }),

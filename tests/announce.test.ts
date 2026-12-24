@@ -92,6 +92,9 @@ describe('headlines for Discord', () => {
     b.journal.entries.push({ cycle: 2, title: 'Second week', text: 't', gameTime: 'x' })
     expect(headlines(b, before)).toEqual(['Intel report: Sampans again', 'Unit journal: Second week'])
     expect(headlines(b, before, ['journal'])).toEqual(['Intel report: Sampans again'])
+    // The final chapter is news of its own, though the last mission's entry has the same cycle.
+    const over = { ...b, journal: { entries: [...b.journal.entries, { cycle: 2, title: 'End of tour', text: 'HIDDEN', gameTime: 'x', ending: true as const }] } }
+    expect(headlines(over, boardMarks(b).map((m) => m.key))).toEqual(['Unit journal: End of tour'])
     // A new order for the same mission (written again) is news; a closed tasking is not.
     b.order = { ...b.order!, writtenAt: '2026-11-25T10:00:00Z' }
     b.items.push({ id: 11, kind: 'tasking', type: 't', target: 'HIDDEN-CLOSED', summary: 's', status: 'Closed', active: false, issuedCycle: 2 })

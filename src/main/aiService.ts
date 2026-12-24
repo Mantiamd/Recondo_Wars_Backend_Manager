@@ -3,10 +3,11 @@ import type { AiSettings } from '../shared/ai'
 import { readBrief, writeFragoRequest, writeOpordRequest } from '../shared/aiBrief'
 import { followOnRequest, metresFromTheTeam, readFollowOn, shownReports, stepAsFollowOn, toFollowOn } from '../shared/aiFollowOn'
 import { draftPlanRequest, MAX_PLAN_WORDS, planFromDraft, readPlanDraft } from '../shared/aiPlan'
-import { checkCharacters, cleanEnemyOrders, cleanStoryEdit, opforStoryOf, type StoryEditResult, gmStoryOf, journalOf, playerStoryOf, readBackstory, readDigest, readJournal, recordOf, writeBackstoryRequest, writeDigestRequest, writeJournalRequest, type CampaignRecord, type Journal, type NewStoryEntry } from '../shared/aiStory'
+import { checkCharacters, cleanEnemyOrders, cleanStoryEdit, opforStoryOf, type StoryEditResult, gmStoryOf, journalOf, playerStoryOf, readBackstory, readDigest, readJournal, recordOf, writeBackstoryRequest, writeDigestRequest, writeJournalRequest, type CampaignRecord, type Journal, type NewStoryEntry, type StoryEntry } from '../shared/aiStory'
 import { BUTTONS } from '../shared/guide'
 import { firstCycleOf } from '../shared/mission'
 import { StoryStore } from './storage/storyStore'
+import { chapterCycle, chapterNow, writeEndingRecordRequest, writeEndingRequest, type ChapterView } from '../shared/aiEnding'
 import { checkSetup, readSetup, resolveAreaName, setupCampaignRequest } from '../shared/aiSetup'
 import { mapLabel } from '../shared/maps'
 import { draftMissionRequest, draftToMission, gridToPoint, missedTargetsFor, readDraft, roadKindsOf, runJoinedMapTool, runMapTool, type DraftInput, type MapLookups } from '../shared/aiDraft'
@@ -1608,6 +1609,87 @@ export class AiService {
       }
       this.world.note(campaignId, `The AI wrote up the mission of cycle ${cycle} (about ${formatCost(cost)}).`, { actor: 'llm' }, now)
       return this.done(campaignId, `The mission of cycle ${cycle} is written up (about ${formatCost(cost)}).`)
+    } finally {
+      this.running.delete(campaignId)
+    }
+  }
+
+  // The final chapter of the end the campaign stands at (shared/aiEnding.ts), in one view. EndingService gives the game
+  // master's to no one else.
+  chapter(campaignId: string, view: ChapterView): StoryEntry | undefined {
+    return this.campaigns.get(campaignId)?.ended ? chapterNow(this.story.all(campaignId), view, this.lastPlayed(campaignId)) : undefined
+  }
+
+  // When the last mission was closed.
+  private lastPlayed(campaignId: string): string | undefined {
+    return this.missions.finishedOperations(campaignId).map((o) => o.days[o.days.length - 1]!.closedAt ?? '').sort().at(-1)
+  }
+
+  // Files a chapter: in the place of the one this end already has, or beside those of earlier ends.
+  private putChapter(campaign: CampaignSummary, view: ChapterView, title: string, text: string, now: Date): void {
+    const cycle = this.chapter(campaign.id, view)?.cycle ?? chapterCycle(this.story.all(campaign.id), view, campaign.cycle)
+    this.story.put(campaign.id, [{ kind: 'ending', view, cycle, title, text, gameTime: campaign.gameTime, createdAt: now.toISOString() }])
+  }
+
+  // Keeps a chapter the game master wrote by hand.
+  keepChapter(campaignId: string, view: ChapterView, change: unknown, now = new Date()): StoryEditResult {
+    const campaign = this.campaigns.get(campaignId)
+    if (!campaign?.ended) return { ok: false, message: 'The final chapter is written once the campaign has ended.' }
+    const cleaned = cleanStoryEdit(change)
+    if (!cleaned) return { ok: false, message: 'An entry needs a heading and some words, and neither can be too long.' }
+    this.putChapter(campaign, view, cleaned.title, cleaned.text, now)
+    return { ok: true }
+  }
+
+  // Writes the final chapter of an ended campaign: the unit's own last entry, then the game master's account of how it
+  // really went. Two calls with two different views. Whichever this end already has is not written, or paid for, again
+  // unless it is the one named in `again`, which is then the only one written.
+  async writeEnding(campaignId: string, again: ChapterView | undefined, now = new Date()): Promise<{ ok: boolean; message: string }> {
+    const refuse = (message: string) => ({ ok: false, message })
+    const campaign = this.campaigns.get(campaignId)
+    if (!campaign) return refuse('That campaign was not found.')
+    if (!campaign.ended) return refuse('The final chapter is written once the campaign has ended.')
+    const operations = this.missions.finishedOperations(campaignId)
+    if (operations.length === 0) return refuse('No mission was played, so there is no final chapter to write.')
+    const wanted = (['blufor', 'gm'] as const).filter((view) => (again ? view === again : !this.chapter(campaignId, view)))
+    if (wanted.length === 0) return { ok: true, message: 'The final chapter is already written.' }
+    const blocked = this.blocked(campaignId, true)
+    if (blocked) return refuse(blocked)
+
+    const profile = getProfile(campaign.profileId)
+    const when = ruleContext(campaign.gameTime, campaign.maps)
+    this.running.add(campaignId)
+    try {
+      const outcome = this.missions.outcome(campaignId, now)!
+      let cost = 0
+      for (const view of wanted) {
+        const entries = this.story.all(campaignId)
+        const request =
+          view === 'blufor'
+            ? writeEndingRequest({
+                campaign: { name: campaign.name, gameTime: campaign.gameTime },
+                profile,
+                guidance: getGuidance(campaign.profileId),
+                operations,
+                state: this.world.state(campaignId, now)!,
+                outcome: outcome.players,
+                journal: journalOf(entries),
+                items: this.briefing.get(campaignId).missions,
+                rules: ruleTexts(campaign.profileId, 'bluforToc', when)
+              })
+            : writeEndingRecordRequest({
+                campaign: { name: campaign.name, gameTime: campaign.gameTime, blufor: profile.label, enemy: getAggressor(campaign.aggressorId).label },
+                record: recordOf(entries),
+                outcome: { players: outcome.players, enemy: outcome.gm.enemy, verdict: outcome.gm.verdict },
+                rules: this.gmRules(campaign, when)
+              })
+        const asked = await this.ask(campaign, request, readJournal, (v) => v.title, now)
+        if (!asked.ok) return refuse(view === 'gm' && !again ? `The final chapter is written, but the game master’s own account of the end is not: ${asked.message}` : asked.message)
+        cost += asked.cost
+        this.putChapter(campaign, view, asked.value.title, asked.value.entry, now)
+      }
+      this.world.note(campaignId, `The AI wrote ${wanted.includes('blufor') ? 'the final chapter' : 'the game master’s account of the end'} (about ${formatCost(cost)}).`, { actor: 'llm' }, now)
+      return { ok: true, message: `${wanted.includes('blufor') ? 'The final chapter' : 'Your account of the end'} is written (about ${formatCost(cost)}).` }
     } finally {
       this.running.delete(campaignId)
     }

@@ -6,6 +6,7 @@ import { END_REASON_TEXT, SIGN_TEXT, type EndingView, type ReopenChoice } from '
 import { BUTTONS } from '../../shared/guide'
 import { formatGameTime } from '../../shared/mission'
 import { campaignChanged } from '../campaignChanged'
+import { Busy } from '../Hourglass'
 
 // Ending a campaign, playing on and reopening it (docs/CAMPAIGN_ENDING_PROPOSAL.md sections 4 and 8): the game master's,
 // in Dev mode. On Campaign Setup always, and on the Dashboard once something says the campaign could end. It says nothing
@@ -19,8 +20,10 @@ export function CampaignEnding({ campaign, ending, onChanged, onGo }: { campaign
   // The inbox could not be read: ending without it is offered.
   const [inbox, setInbox] = useState(false)
   const [note, setNote] = useState<Note>()
+  const [writing, setWriting] = useState(false)
 
-  const act = async (call: () => Promise<MissionResult & { inbox?: true }>, done: string) => {
+  const act = async (call: () => Promise<MissionResult & { inbox?: true }>, done: string): Promise<boolean> => {
+    let ok = false
     setBusy(true)
     setNote(undefined)
     try {
@@ -28,10 +31,25 @@ export function CampaignEnding({ campaign, ending, onChanged, onGo }: { campaign
       setNote(result.ok ? { ok: true, text: done } : { ok: false, text: result.message })
       setInbox(!result.ok && result.inbox === true)
       if (result.ok) setAsking(false)
+      ok = result.ok
     } finally {
       setBusy(false)
     }
     await onChanged?.()
+    campaignChanged()
+    return ok
+  }
+
+  // Once it has ended, the final chapter is written. The end stands whatever becomes of that.
+  const end = async (withoutInbox?: true) => {
+    if (!(await act(() => (withoutInbox ? window.rwbm.endCampaign(campaign.id, true) : window.rwbm.endCampaign(campaign.id)), 'The campaign has ended.'))) return
+    setWriting(true)
+    try {
+      const written = await window.rwbm.writeEnding(campaign.id)
+      setNote(written.ok ? { ok: true, text: `The campaign has ended. ${written.message}` } : { ok: false, text: `The campaign has ended. ${written.message} You can have the final chapter written, or write it yourself, on the Ending screen.` })
+    } finally {
+      setWriting(false)
+    }
     campaignChanged()
   }
   const said = note && <p className={note.ok ? 'ok' : 'issues error'}>{note.ok ? '✓' : '✗'} {note.text}</p>
@@ -44,14 +62,19 @@ export function CampaignEnding({ campaign, ending, onChanged, onGo }: { campaign
           It ended on {formatGameTime(campaign.gameTime)}. {END_REASON_TEXT[ending.ended.why]}
         </p>
         <p className="muted">
-          Everything in it can still be read, journal entries can be edited and a past result corrected. Nothing else changes, and nothing more is taken in from the site. Reopen it at any time: the enemy, the clock and the teams go on from where they stood, and how it came out is worked out afresh at the next end.
+          Everything in it can still be read, journal entries can be edited and a past result corrected. Nothing else changes, and nothing more is taken in from the site. Reopen it at any time: the enemy, the clock and the teams go on from where they stood, how it came out is worked out afresh at the next end, and the final chapter stays in the journal.
         </p>
         <div className="button-row">
           <button className="secondary" onClick={() => onGo('ending')}>
             {BUTTONS.readEnding}
           </button>
         </div>
-        <Reopen key={JSON.stringify(ending.reopen ?? {})} reopen={ending.reopen} busy={busy} onReopen={(choice) => void act(() => window.rwbm.reopenCampaign(campaign.id, choice), 'The campaign is open again.')} />
+        <Reopen key={JSON.stringify(ending.reopen ?? {})} reopen={ending.reopen} busy={busy || writing} onReopen={(choice) => void act(() => window.rwbm.reopenCampaign(campaign.id, choice), 'The campaign is open again.')} />
+        {writing && (
+          <p>
+            <Busy>The final chapter is being written, which can take a minute…</Busy>
+          </p>
+        )}
         {said}
       </section>
     )
@@ -70,13 +93,13 @@ export function CampaignEnding({ campaign, ending, onChanged, onGo }: { campaign
       {ending.blocked && <p className="warning-text">{ending.blocked}</p>}
       {asking ? (
         <>
-          <p>What players have sent from the site is taken in first, and a snapshot of the campaign is kept. End it now?</p>
+          <p>What players have sent from the site is taken in first, and a snapshot of the campaign is kept. If the AI is switched on, it then writes the final chapter of the journal and your own account of the end, billed to your API key. End it now?</p>
           <div className="button-row">
-            <button onClick={() => void act(() => window.rwbm.endCampaign(campaign.id), 'The campaign has ended.')} disabled={busy || ending.blocked !== undefined}>
+            <button onClick={() => void end()} disabled={busy || ending.blocked !== undefined}>
               {busy ? 'Ending…' : 'Yes, End It'}
             </button>
             {inbox && (
-              <button className="secondary" onClick={() => void act(() => window.rwbm.endCampaign(campaign.id, true), 'The campaign has ended.')} disabled={busy}>
+              <button className="secondary" onClick={() => void end(true)} disabled={busy}>
                 End Without the Inbox
               </button>
             )}

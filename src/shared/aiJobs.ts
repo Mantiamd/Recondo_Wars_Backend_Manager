@@ -18,7 +18,7 @@ import { APP_ENTITY_KINDS, applyChange, isGoal, NOT_PROPOSED_KINDS, ChangeRefuse
 // app checks every proposed change against the same rules a person's edit goes through, and holds it for
 // approval. Everything here is free of storage and of the network, so tests run it against recorded replies.
 
-export const AI_JOBS = ['evaluateResults', 'draftMission', 'opforTurn', 'advanceWorld', 'findOpportunities', 'writeOpord', 'setupCampaign', 'writeBackstory', 'writeDigest', 'writeJournal', 'callOut', 'draftPlan', 'followOn', 'writeFrago'] as const
+export const AI_JOBS = ['evaluateResults', 'draftMission', 'opforTurn', 'advanceWorld', 'findOpportunities', 'writeOpord', 'setupCampaign', 'writeBackstory', 'writeDigest', 'writeJournal', 'callOut', 'draftPlan', 'followOn', 'writeFrago', 'writeEnding', 'writeEndingRecord'] as const
 export type AiJob = (typeof AI_JOBS)[number]
 // A proposal comes from an AI job, or from a player's report sent from their team board (Player Access), which the
 // app turns into a proposal like any other.
@@ -39,7 +39,9 @@ export const JOB_LABELS: Record<AiJob, string> = {
   callOut: 'Call-out',
   draftPlan: 'Campaign plan',
   followOn: 'Follow-on',
-  writeFrago: 'FRAGO'
+  writeFrago: 'FRAGO',
+  writeEnding: 'Final chapter',
+  writeEndingRecord: 'Final chapter, game master’s'
 }
 
 // --- Cost --------------------------------------------------------------------------------------------------------

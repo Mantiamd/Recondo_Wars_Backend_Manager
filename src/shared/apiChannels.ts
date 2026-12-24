@@ -40,6 +40,8 @@ export function makeApi(invoke: Invoke): RwbmApi {
     reopenCampaign: (id, choice) => invoke('ending:reopen', id, choice),
     outcome: (id) => invoke('ending:outcome', id),
     setVerdict: (id, text) => invoke('ending:verdict', id, text),
+    writeEnding: (id, again) => invoke('ending:write', id, again),
+    keepChapter: (id, view, change) => invoke('ending:keep', id, view, change),
     campaignPlan: (id) => invoke('plan:view', id),
     setCampaignPlan: (id, plan) => invoke('plan:set', id, plan),
     discardPlanDraft: (id) => invoke('plan:discardDraft', id),

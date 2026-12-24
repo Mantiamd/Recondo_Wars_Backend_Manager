@@ -1,6 +1,9 @@
 import { ipcMain } from 'electron'
 import type { EndResult, MissionResult } from '../shared/api'
 import { isCampaignId } from '../shared/campaign'
+import { CHAPTER_VIEWS, type ChapterView } from '../shared/aiEnding'
+import type { StoryEditResult } from '../shared/aiStory'
+import type { AiService } from './aiService'
 import type { MissionService } from './missionService'
 import type { OutcomeView } from '../shared/outcome'
 import type { CampaignStore } from './storage/campaignStore'
@@ -22,10 +25,13 @@ export interface EndingOptions {
 
 const fail = (message: string): { ok: false; message: string } => ({ ok: false, message })
 
+const viewOf = (value: unknown): ChapterView | undefined => CHAPTER_VIEWS.find((v) => v === value)
+
 export class EndingService {
   constructor(
     private readonly campaigns: CampaignStore,
     private readonly missions: MissionService,
+    private readonly ai: Pick<AiService, 'chapter' | 'writeEnding' | 'keepChapter'>,
     private readonly options: EndingOptions
   ) {}
 
@@ -67,14 +73,34 @@ export class EndingService {
 
   reopen(id: string, choice: unknown, now = new Date()): MissionResult {
     if (!this.options.isGm(id)) return fail('A campaign is reopened in Dev mode.')
+    // The final chapter may be being written: it belongs to the campaign as it ended.
+    if (this.missions.aiWorking(id)) return fail('The AI is working on this campaign. Wait for it to finish, then reopen it.')
     return this.missions.reopenCampaign(id, choice, now)
   }
 
-  // How it came out. The enemy's half and the verdict leave the main process only while the campaign is open in Dev mode.
+  // How it came out, with the final chapter. The enemy's half, the verdict and the game master's own account leave the main
+  // process only while the campaign is open in Dev mode.
   outcome(id: string): OutcomeView | undefined {
     const found = this.missions.outcome(id)
     if (!found) return undefined
-    return this.options.isGm(id) ? found : { players: found.players }
+    const chapter = this.ai.chapter(id, 'blufor')
+    const players = { players: found.players, ...(chapter ? { chapter } : {}) }
+    if (!this.options.isGm(id)) return players
+    const own = this.ai.chapter(id, 'gm')
+    return { ...players, gm: { ...found.gm, ...(own ? { chapter: own } : {}) } }
+  }
+
+  // The final chapter, written by the AI: whatever this end still lacks, or one of the two again.
+  async write(id: string, again: unknown, now = new Date()): Promise<{ ok: boolean; message: string }> {
+    if (!this.options.isGm(id)) return fail('The final chapter is written in Dev mode.')
+    return this.ai.writeEnding(id, viewOf(again), now)
+  }
+
+  // The same, by hand.
+  keep(id: string, view: unknown, change: unknown, now = new Date()): StoryEditResult {
+    const which = viewOf(view)
+    if (!which || !this.options.isGm(id)) return fail('The final chapter is written in Dev mode.')
+    return this.ai.keepChapter(id, which, change, now)
   }
 
   setVerdict(id: string, text: unknown): { ok: true } | { ok: false; message: string } {
@@ -89,5 +115,7 @@ export function registerEndingIpc(service: EndingService): void {
   ipcMain.handle('ending:playOn', (_event, id: unknown) => (isCampaignId(id) ? service.playOn(id) : bad))
   ipcMain.handle('ending:reopen', (_event, id: unknown, choice: unknown) => (isCampaignId(id) ? service.reopen(id, choice) : bad))
   ipcMain.handle('ending:outcome', (_event, id: unknown) => (isCampaignId(id) ? service.outcome(id) : undefined))
+  ipcMain.handle('ending:write', (_event, id: unknown, again: unknown) => (isCampaignId(id) ? service.write(id, again) : bad))
+  ipcMain.handle('ending:keep', (_event, id: unknown, view: unknown, change: unknown) => (isCampaignId(id) ? service.keep(id, view, change) : bad))
   ipcMain.handle('ending:verdict', (_event, id: unknown, text: unknown) => (isCampaignId(id) ? service.setVerdict(id, text) : bad))
 }

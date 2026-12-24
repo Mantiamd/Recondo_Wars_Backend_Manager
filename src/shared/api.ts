@@ -1,3 +1,4 @@
+import type { ChapterView } from './aiEnding'
 import type { DebriefAnswers, DebriefQuestion } from './debrief'
 import type { ConnectionsView } from './connections'
 import type { OpenBoardsResult, OpenBoardsView } from './openBoards'
@@ -242,6 +243,10 @@ export interface RwbmApi {
   outcome: (id: string) => Promise<OutcomeView | undefined>
   // The game master's one-line verdict on an ended campaign, "" for none. Dev mode.
   setVerdict: (id: string, text: string) => Promise<{ ok: true } | { ok: false; message: string }>
+  // The final chapter of an ended campaign (aiEnding.ts), the unit's own and the game master's: written by the AI (billed;
+  // whatever this end still lacks, or the one named in `again` once more), or kept as written by hand. Dev mode.
+  writeEnding: (id: string, again?: ChapterView) => Promise<{ ok: boolean; message: string }>
+  keepChapter: (id: string, view: ChapterView, change: { title: string; text: string }) => Promise<StoryEditResult>
   // The campaign plan (Game Master only): read it, or set it (an empty plan takes it away).
   campaignPlan: (id: string) => Promise<PlanView | undefined>
   setCampaignPlan: (id: string, plan: CampaignPlan) => Promise<PlanResult>
