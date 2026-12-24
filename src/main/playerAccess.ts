@@ -2,8 +2,10 @@ import { createHash } from 'node:crypto'
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs'
 import { join, relative, sep } from 'node:path'
 import { ipcMain } from 'electron'
-import { announcement, ANNOUNCE_KINDS, boardMarks, FROM_THE_BOARD, headlines, ORDER_ANCHOR } from '../shared/announce'
-import { teamBoards, type TeamBoard } from '../shared/board'
+import { announcement, ANNOUNCE_KINDS, boardMarks, campaignMarks, campaignPost, FROM_THE_BOARD, headlines, ORDER_ANCHOR } from '../shared/announce'
+import { teamBoards, type BoardSources, type TeamBoard } from '../shared/board'
+import { endingPage, type EndingPage } from '../shared/endingPage'
+import { otherSideOpen, type OtherSidePage } from '../shared/otherSide'
 import type { Personnel } from '../shared/personnel'
 import { cleanElement, isMarkRef, isMarkTime, parseLiveRef } from '../shared/mapMark'
 import { cleanDetail, cleanNewNote, cleanReply, cleanStrokes, cleanString, lineKey, LIMITS, stringKey } from '../shared/tocMap'
@@ -11,7 +13,7 @@ import { answeredQuestions, cleanAnswers, questionsFor, type DebriefQuestion } f
 import { missionTypesBuiltTo } from '../shared/briefing'
 import { firstCycleOf } from '../shared/mission'
 import { mergeDebriefs, type PlayerDebrief } from '../shared/debriefMerge'
-import { campaignFile, DEFAULT_ITERATIONS, deriveKeys, INDEX_FILE, newCode, newSalt, SITE_FORMAT, toBase64, verifySubmission, type CampaignFile, type PlayerKeys, type SiteEntry, type SiteIndex, type Submission } from '../shared/boardCrypto'
+import { campaignFile, DEFAULT_ITERATIONS, deriveKeys, INDEX_FILE, newCode, newSalt, otherSideFile, SITE_FORMAT, toBase64, verifySubmission, type CampaignFile, type OtherSideFile, type PlayerKeys, type SiteEntry, type SiteIndex, type Submission } from '../shared/boardCrypto'
 import { isCampaignId } from '../shared/campaign'
 import type { BoardsStatus, CloudflareStatus, CollectResult, DiscordResult, DiscordView, GitHubStatus, LastCollect, LastNotice, LastPublish, PlayerAccessPerson, PlayerAccessResult, PlayerAccessView, PlayerDebriefsView, PublishResult, ScheduleStatus, InvitesResult, HandOver } from '../shared/playerAccess'
 import { inviteText } from '../shared/playerAccess'
@@ -33,6 +35,7 @@ import type { MapStore } from './storage/mapStore'
 import type { SiteStore } from './storage/siteStore'
 import type { TaskScheduler } from './schedule'
 import type { Roster } from '../shared/roster'
+import { OtherSideStore } from './storage/otherSideStore'
 import { TocMapStore } from './storage/tocMapStore'
 import { WorldStore } from './storage/worldStore'
 import { formatGameTime } from '../shared/mission'
@@ -53,7 +56,8 @@ import { formatGameTime } from '../shared/mission'
 //   site:seen           ids of the messages already taken in, so a message sent twice counts once
 //   site:lastCollect, site:lastBrought  the last collection, and the last that brought anything in
 //   site:failing        messages the app failed on, by inbox key, and how often, so each is tried again but not for ever
-//   site:announced      per board (campaign key and team), the keys of what the channel has been told about
+//   site:announced      per board (campaign key and team) and per campaign (key and "campaign"), the keys of what the channel
+//                       has been told about
 //   site:lastAnnounce, site:receiptsSent, site:lastReceipts  the last Discord post, and what the inbox was last told
 //   site:level, site:seenAt, site:connections  the setup wizard's level, the first sign-in to write, the last checks
 //   site:liveRows       live marks taken in: the note, lines or string each became, for an erase sent while it was live
@@ -160,7 +164,14 @@ interface BuiltCampaign {
   key: string
   entry: SiteEntry
   boards: TeamBoard[]
+  // Once it has ended: when, and its ending page. And the enemy's side, only while it is released for the site.
+  ended?: string
+  ending?: EndingPage
+  otherSide?: OtherSidePage
 }
+
+// A campaign's own news in site:announced, beside its boards'.
+const CAMPAIGN_NEWS = 'campaign'
 
 // Who sent a message: the roster member, and who they are in the campaign it was sent to.
 interface Sender {
@@ -207,12 +218,13 @@ const NO_STORE = 'Player Access is not available here.'
 export class PlayerAccessService {
   private readonly world: WorldStore
   private readonly toc: TocMapStore
+  private readonly pages: OtherSideStore
   private readonly iterations: number
 
   constructor(
     private readonly campaigns: CampaignStore,
     private readonly maps: Pick<MapStore, 'get'>,
-    private readonly missions: Pick<MissionService, 'operations' | 'playerObjective'> & Partial<Pick<MissionService, 'leadPeople'>>,
+    private readonly missions: Pick<MissionService, 'operations' | 'playerObjective' | 'outcome' | 'finishedOperations'> & Partial<Pick<MissionService, 'leadPeople'>>,
     // The app's setup and which campaigns are shown.
     private readonly site: OpenBoardsService,
     // The app's store; none in the e2e runner and the agent entry, which then have no Player Access.
@@ -221,6 +233,7 @@ export class PlayerAccessService {
   ) {
     this.world = new WorldStore(campaigns)
     this.toc = new TocMapStore(campaigns)
+    this.pages = new OtherSideStore(campaigns)
     this.iterations = options.iterations ?? DEFAULT_ITERATIONS
   }
 
@@ -387,10 +400,12 @@ export class PlayerAccessService {
     return this.site.shown().flatMap(({ id, key, name, single }) => {
       let sources: ReturnType<PlayerAccessService['sources']>
       let boards: TeamBoard[]
+      let over: Pick<BuiltCampaign, 'ended' | 'ending' | 'otherSide'>
       try {
         sources = this.sources(id)
         if (!sources) return []
         boards = teamBoards(sources, { version, publishedAt, site: key, ...(inbox ? { inbox } : {}) })
+        over = this.over(id, sources)
       } catch (error) {
         // Never published without it: the campaign would vanish from the site.
         throw new Error(`the boards of ${name} could not be made (${reasonOf(error)})`)
@@ -402,10 +417,26 @@ export class PlayerAccessService {
         single,
         maps: sources.campaign.maps.map((m) => mapLabel(m)),
         gameTimeText: formatGameTime(sources.campaign.gameTime),
-        teams: boards.map((b) => ({ id: b.team.id, name: b.team.name, ...(b.team.patch ? { patch: b.team.patch } : {}) }))
+        teams: boards.map((b) => ({ id: b.team.id, name: b.team.name, ...(b.team.patch ? { patch: b.team.patch } : {}) })),
+        ...(over.ending ? { finished: over.ending.lastDate } : {}),
+        ...(over.otherSide ? { otherSide: true as const } : {})
       }
-      return [{ id, key, entry, boards }]
+      return [{ id, key, entry, boards, ...over }]
     })
+  }
+
+  // What a finished campaign has besides its boards. The enemy's side is on the site only when otherSideOpen says that this
+  // release, at this end, covers the site; what goes there is the frozen copy the game master released.
+  private over(id: string, sources: BoardSources): Pick<BuiltCampaign, 'ended' | 'ending' | 'otherSide'> {
+    const { ended } = sources.campaign
+    const outcome = ended && this.missions.outcome(id)
+    if (!ended || !outcome) return {}
+    const kept = this.pages.released(id)
+    return {
+      ended: ended.at,
+      ending: endingPage(sources, this.missions.finishedOperations(id), outcome.players),
+      ...(kept && otherSideOpen(ended, kept.release, 'site') ? { otherSide: kept.page } : {})
+    }
   }
 
   private siteFiles(built: BuiltCampaign[], version: number, publishedAt: string): Record<string, string> {
@@ -413,18 +444,22 @@ export class PlayerAccessService {
     const inbox = this.site.setup().inbox?.url
     const index: SiteIndex = { format: SITE_FORMAT, version, publishedAt, salt, iterations, ...(inbox ? { inbox } : {}), campaigns: built.map((b) => b.entry) }
     const files: Record<string, string> = { [INDEX_FILE]: JSON.stringify(index) }
-    for (const b of built) files[campaignFile(b.key)] = JSON.stringify({ format: SITE_FORMAT, key: b.key, boards: b.boards } satisfies CampaignFile)
+    for (const b of built) {
+      files[campaignFile(b.key)] = JSON.stringify({ format: SITE_FORMAT, key: b.key, boards: b.boards, ...(b.ending ? { ending: b.ending } : {}) } satisfies CampaignFile)
+      // A Publish replaces the whole site, so a page taken back is gone with it.
+      if (b.otherSide) files[otherSideFile(b.key)] = JSON.stringify({ format: SITE_FORMAT, key: b.key, page: b.otherSide, maps: b.ending?.maps.map((m) => ({ worldName: m.worldName, label: m.label })) ?? [] } satisfies OtherSideFile)
+    }
     return files
   }
 
   private webPrint: string | undefined
 
   // A fingerprint of what a Publish would put up, leaving out what changes every time (the version and the time):
-  // every shown campaign's boards as built with a fixed stamp, the inbox, and the page's own files. Two equal
+  // every shown campaign's boards as built with a fixed stamp, its ending and its other side, the inbox, and the page's own files. Two equal
   // fingerprints mean nothing a player could see has changed.
   private fingerprint(): string {
     const hash = createHash('sha256')
-    hash.update(JSON.stringify(this.built(0, '').map((b) => [b.entry, b.boards])))
+    hash.update(JSON.stringify(this.built(0, '').map((b) => [b.entry, b.boards, b.ending, b.otherSide])))
     hash.update(this.site.setup().inbox?.url ?? '')
     if (this.webPrint === undefined && existsSync(this.options.webDir)) {
       const web = createHash('sha256')
@@ -516,8 +551,9 @@ export class PlayerAccessService {
       return { ok: false, message: result.message, ...(result.overwrite ? { overwrite: true } : {}) }
     }
     const announced = await this.announce(built, siteUrl(repo), now)
+    const open = built.filter((b) => b.otherSide).map((b) => b.entry.name)
     const boards = built.reduce((n, b) => n + b.boards.length, 0)
-    const message = `Published version ${version}: ${built.length} ${built.length === 1 ? 'campaign' : 'campaigns'}, ${boards} ${boards === 1 ? 'board' : 'boards'}, ${result.uploaded} of ${result.files} files sent. Players see it within about ${CACHE_MINUTES} minutes, as GitHub keeps each file that long.${announced ? ` ${announced}` : ''}`
+    const message = `Published version ${version}: ${built.length} ${built.length === 1 ? 'campaign' : 'campaigns'}, ${boards} ${boards === 1 ? 'board' : 'boards'}, ${result.uploaded} of ${result.files} files sent. Players see it within about ${CACHE_MINUTES} minutes, as GitHub keeps each file that long.${open.length > 0 ? ` Open to anyone on the site: the enemy’s side of ${open.join(', ')}.` : ''}${announced ? ` ${announced}` : ''}`
     record(true, message)
     // The map marks taken in before this Publish went out in it: the site no longer needs them live.
     this.queueSettle(carried, version)
@@ -1059,9 +1095,14 @@ export class PlayerAccessService {
   // everything already on the site.
   private baseline(): void {
     const announced: Record<string, string[]> = {}
-    for (const b of this.built(0, '')) for (const board of b.boards) announced[`${b.key}:${board.team.id}`] = boardMarks(board).map((m) => m.key)
+    for (const b of this.built(0, '')) {
+      announced[`${b.key}:${CAMPAIGN_NEWS}`] = this.newsOf(b).map((m) => m.key)
+      for (const board of b.boards) announced[`${b.key}:${board.team.id}`] = boardMarks(board).map((m) => m.key)
+    }
     this.put(ANNOUNCED, JSON.stringify(announced))
   }
+
+  private newsOf = (b: BuiltCampaign) => campaignMarks({ name: b.entry.name, ...(b.ended !== undefined ? { ended: b.ended } : {}), otherSide: b.otherSide !== undefined })
 
   // Sets or removes the group's channel's webhook. A new one starts from what the boards hold now.
   async setWebhook(url: unknown): Promise<DiscordResult> {
@@ -1160,13 +1201,32 @@ export class PlayerAccessService {
 
   // After a Publish: one message to the channel per board with anything new, naming the campaign (and the team, when
   // the campaign has several). What has been told is remembered only once Discord has it, so a failed post is tried
-  // again at the next Publish. A board the channel has not seen before is taken as told, so it is not flooded.
+  // again at the next Publish. A board the channel has not seen before is taken as told, so it is not flooded. A campaign's
+  // end and the release of its other side are posts of their own, once each.
   private async announce(built: BuiltCampaign[], url: string, now: Date): Promise<string | undefined> {
     const setup = this.site.setup()
     const announced = parse<Record<string, string[]>>(this.get(ANNOUNCED), {})
     const told: string[] = []
     const failed: string[] = []
     for (const b of built) {
+      const own = `${b.key}:${CAMPAIGN_NEWS}`
+      // A campaign whose boards the channel knows is known, if it was last published before campaigns had news of their own.
+      const known = announced[own] ?? (Object.keys(announced).some((k) => k.startsWith(`${b.key}:`)) ? [] : undefined)
+      const heard = new Set(known)
+      for (const mark of this.newsOf(b)) {
+        if (heard.has(mark.key)) continue
+        if (setup.webhook && known !== undefined && !setup.off.includes(mark.kind)) {
+          const sent = await postWebhook(setup.webhook, campaignPost(mark, `${url}#${b.key}`), this.options.discordFetch)
+          if (!sent.ok) {
+            failed.push(`${b.entry.name} (${sent.message})`)
+            continue
+          }
+          told.push(b.entry.name)
+        }
+        heard.add(mark.key)
+      }
+      // Kept when the page is taken back or the campaign reopened, so that the same end is not told twice.
+      announced[own] = [...heard]
       for (const board of b.boards) {
         const key = `${b.key}:${board.team.id}`
         const marks = boardMarks(board).map((m) => m.key)
@@ -1188,7 +1248,7 @@ export class PlayerAccessService {
         announced[key] = marks
       }
     }
-    const message = [told.length > 0 ? `Posted to Discord for ${told.join(', ')}.` : '', failed.length > 0 ? `Could not post to Discord for ${failed.join('; ')}` : ''].filter(Boolean).join(' ')
+    const message = [told.length > 0 ? `Posted to Discord for ${[...new Set(told)].join(', ')}.` : '', failed.length > 0 ? `Could not post to Discord for ${failed.join('; ')}` : ''].filter(Boolean).join(' ')
     this.put(ANNOUNCED, JSON.stringify(announced))
     if (message) this.put(LAST_ANNOUNCE, JSON.stringify({ at: now.toISOString(), ok: failed.length === 0, message }))
     return message || undefined

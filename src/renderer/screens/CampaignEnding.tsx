@@ -77,7 +77,7 @@ export function CampaignEnding({ campaign, ending, onChanged, onGo }: { campaign
           It ended on {formatGameTime(campaign.gameTime)}. {END_REASON_TEXT[ending.ended.why]}
         </p>
         <p className="muted">
-          Everything in it can still be read, journal entries can be edited and a past result corrected. Nothing else changes, and nothing more is taken in from the site. Reopen it at any time: the enemy, the clock and the teams go on from where they stood, how it came out is worked out afresh at the next end, and the final chapter stays in the journal.
+          Everything in it can still be read, journal entries can be edited and a past result corrected. Nothing else changes, and nothing more is taken in from the site. Reopen it at any time: the enemy, the clock and the teams go on from where they stood, how it came out is worked out afresh at the next end, and the final chapter stays in the journal.{ending.released ? ' The enemy’s side is locked again at once, and leaves your players’ web site with the next Publish if it is there.' : ''}
         </p>
         <div className="button-row">
           <button className="secondary" onClick={() => onGo('ending')}>
@@ -87,7 +87,7 @@ export function CampaignEnding({ campaign, ending, onChanged, onGo }: { campaign
             {BUTTONS.otherSide}
           </button>
         </div>
-        <p className="muted">{ending.released ? 'The enemy’s side is released: your players can read it in Player mode.' : 'The enemy’s side is locked. You can prepare it for your players, read it and release it on The Other Side.'}</p>
+        <p className="muted">{ending.released ? 'The enemy’s side is released. The Other Side says where your players can read it.' : 'The enemy’s side is locked. You can prepare it for your players, read it and release it on The Other Side.'}</p>
         <Reopen key={JSON.stringify([ending.reopen ?? {}, ending.enemySideRead ?? false])} reopen={ending.reopen} read={ending.enemySideRead === true} busy={busy || writing} onReopen={(choice) => void reopen(choice)} />
         {writing && (
           <p>

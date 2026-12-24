@@ -1,6 +1,6 @@
 # Proposal: a proper campaign ending
 
-Steps 1 to 4 of section 14 are built; step 5 (the site) is not. From the user's decisions of 23 December 2026 (sections 2 and 15). It says how a campaign ends: who decides
+All five steps of section 14 are built. From the user's decisions of 23 December 2026 (sections 2 and 15). It says how a campaign ends: who decides
 it, what the app works out, what the players read, how they are shown the enemy's side, and what stays on the site.
 
 **Marks**, as in the other proposals:
@@ -283,7 +283,17 @@ Each step is useful by itself, and nothing of the enemy's side can reach a playe
      ordinary turn. The app itself refuses to move a village, a base, a route or a tunnel. If the AI cannot be reached the
      campaign is open all the same, and the turn is due before the next mission is planned.
    - What is left out of the page is also left out of what the AI is given for a mission's account.
-5. **The site:** the Finished mark, the ending page, The Other Side and the headlines.
+5. **The site:** the Finished mark, the ending page, The Other Side and the headlines. **[built 23 December 2026]** As
+   described in section 9, with these differences:
+   - **A page released before this step stays off the site** until the game master releases it again, on words that name the
+     site. The Other Side says so.
+   - **A release covers the site even while the campaign is not shown there**, and says so: turning on Show on the site
+     later puts the page there too.
+   - The map shows each mission at the 1 km squares its tasks were in, or its area of operations where the task was at no
+     one place. Even a task the game confirmed done is given as its square here.
+   - The journal on the ending page runs from its background on, oldest first, with the final chapter above it.
+   - **The final chapter no longer makes a "Unit journal" headline**: the end is announced once, for the campaign.
+   - A release is announced once for each end. Taking the page back and releasing it again posts nothing more.
 
 Steps 1 to 3 give a campaign a proper end. Co Chien is on its fourth and last planned session, so they are the ones it
 would need first.

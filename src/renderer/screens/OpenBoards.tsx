@@ -156,7 +156,7 @@ export function ShowOnSite({ campaignId, postOrders }: { campaignId: string; pos
       <p className="muted">
         {here.e2e
           ? 'An E2E test campaign is never shown.'
-          : "Everyone with the site's address can read what players may see of it: orders, leads, reports, the map, the journal and Personnel. Never the enemy's side. Set up the site on the main menu's Player Access."}
+          : "Everyone with the site's address can read what players may see of it: orders, leads, reports, the map, the journal and Personnel, and how it came out once it has ended. The enemy's side only if you have released it at the end. Set up the site on the main menu's Player Access."}
       </p>
       {message && <p className={message.ok ? 'ok' : 'issues error'}>{message.ok ? '✓' : '✗'} {message.text}</p>}
       {postOrders && view.webhook && <PostOrders campaignId={campaignId} />}

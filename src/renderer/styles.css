@@ -451,6 +451,32 @@ button.danger {
   margin-bottom: 8px;
   font-family: var(--font-body);
 }
+/* A table that may be wider than a phone: it scrolls, not the page. */
+.wide {
+  overflow-x: auto;
+}
+/* Tabs on the players' page are links, so that each has its own address. */
+.tab-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 12px 0;
+}
+a.button {
+  padding: 6px 12px;
+  border: 1px solid var(--accent);
+  border-radius: 2px;
+  background: var(--accent);
+  color: var(--accent-text);
+  font-weight: 600;
+  text-decoration: none;
+}
+a.button.secondary {
+  background: transparent;
+  color: var(--text);
+  border-color: var(--line);
+  font-weight: normal;
+}
 button.secondary {
   background: transparent;
   color: var(--text);
@@ -2384,6 +2410,13 @@ input.short {
 .side-mark.spotted {
   fill: none;
   stroke: #7a1fa2;
+}
+.mission-area rect {
+  fill: rgba(240, 201, 58, 0.18);
+  stroke: #1d1d1b;
+}
+.mission-area circle {
+  fill: #1d1d1b;
 }
 .side-mark-label {
   fill: #1d1d1b;

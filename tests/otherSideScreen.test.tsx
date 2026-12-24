@@ -2,9 +2,11 @@
 import { afterEach, describe, expect, it } from 'vitest'
 import { isListed, SCREENS } from '../src/renderer/navigation'
 import { CampaignEnding } from '../src/renderer/screens/CampaignEnding'
-import { marksOf, OtherSideScreen, placeLabels } from '../src/renderer/screens/OtherSide'
+import { marksOf } from '../src/renderer/OtherSideView'
+import { OtherSideScreen } from '../src/renderer/screens/OtherSide'
+import { placeLabels } from '../src/renderer/sheetCut'
 import type { EndingView } from '../src/shared/ending'
-import type { OtherMission, OtherSidePage, OtherSideView } from '../src/shared/otherSide'
+import type { OtherMission, OtherSidePage, OtherSideView, SitePlace } from '../src/shared/otherSide'
 import { button, CAMPAIGN, close, press, show, type } from './screenHarness'
 
 // The Other Side as it looks: the game master's workroom, what players are shown, and reopening after a release.
@@ -50,7 +52,7 @@ describe('what players are shown', () => {
     expect((await screen(undefined, 'player')).box.textContent).toContain('still running')
     expect((await screen({}, 'player')).box.textContent).toContain('has not released')
     // Nor would a screen in Player mode draw the workroom if it were ever handed it.
-    const { box } = await screen({ gm: { draft: DRAFT } }, 'player')
+    const { box } = await screen({ gm: { site: 'none', draft: DRAFT } }, 'player')
     expect(box.textContent).not.toContain('Canal guard')
   })
 
@@ -77,20 +79,39 @@ describe('the labels on the map', () => {
 
 describe('the game master’s workroom', () => {
   it('prepares, and releases only once it is said again, with what was read', async () => {
-    const first = await screen({ gm: {} }, 'dev', { prepareOtherSide: () => ({ ok: true, message: 'The page is ready.' }) })
+    const first = await screen({ gm: { site: 'none' } }, 'dev', { prepareOtherSide: () => ({ ok: true, message: 'The page is ready.' }) })
     expect(first.box.textContent).toContain('Locked: only you can read it.')
     await press(button(first.box, 'Prepare the Enemy\'s Side'))
     expect(first.calls.map((c) => c.name)).toContain('prepareOtherSide')
     expect(first.box.textContent).toContain('The page is ready.')
-    const { box, calls } = await screen({ gm: { draft: DRAFT } }, 'dev', { releaseOtherSide: () => ({ ok: true, message: 'Released.' }) })
+    const { box, calls } = await screen({ gm: { site: 'none', draft: DRAFT } }, 'dev', { releaseOtherSide: () => ({ ok: true, message: 'Released.' }) })
     await press(button(box, 'Release the Enemy’s Side'))
     expect(calls.map((c) => c.name)).toEqual(['otherSide'])
     await press(button(box, 'Yes, Release It'))
     expect(calls[1]).toEqual({ name: 'releaseOtherSide', args: [CAMPAIGN.id, DRAFT.preparedAt] })
   })
 
+  it('says before a release whether it goes on the site too, and what a release from before that lacks', async () => {
+    const ask = async (site: SitePlace) => {
+      const { box } = await screen({ gm: { site, draft: DRAFT } }, 'dev')
+      await press(button(box, 'Release the Enemy’s Side'))
+      expect(box.textContent).toContain('what has been read or copied cannot be taken back')
+      expect(box.textContent).toMatch(/the site is open to anyone who has its address/i)
+      return box.textContent!
+    }
+    expect(await ask('shown')).toContain('It also goes on your players’ web site with the next Publish')
+    expect(await ask('hidden')).toContain('it does not go there now')
+    expect(await ask('none')).toContain('You have no web site')
+    const released = { page: PAGE, at: '2026-12-23T10:00:00.000Z' }
+    expect((await screen({ released, gm: { site: 'shown', draft: { ...DRAFT, isReleased: true } } }, 'dev')).box.textContent).toContain('anyone can read it on your players’ web site')
+    const old = await screen({ released, gm: { site: 'shown', appOnly: true, draft: DRAFT } }, 'dev')
+    expect(old.box.textContent).toContain('it can be read in this app only')
+    expect(old.box.textContent).not.toContain('anyone can read it')
+    expect(words(old.box)).toContain('Release It Again')
+  })
+
   it('changes words, leaves parts out, and shows it as players will have it', async () => {
-    const { box, calls } = await screen({ gm: { draft: { ...DRAFT, left: ['m1/spotted'], noAccount: [1] } } }, 'dev', { editOtherSide: () => ({ ok: true, message: '' }), leaveOutOfOtherSide: () => ({ ok: true, message: '' }) })
+    const { box, calls } = await screen({ gm: { site: 'none', draft: { ...DRAFT, left: ['m1/spotted'], noAccount: [1] } } }, 'dev', { editOtherSide: () => ({ ok: true, message: '' }), leaveOutOfOtherSide: () => ({ ok: true, message: '' }) })
     expect(box.textContent).toContain('No account is written for “Patrol order 1”.')
     expect(box.textContent).not.toContain('By Canal guard')
     expect(box.querySelectorAll('.sides-map svg[role=img] text')).toHaveLength(4)
@@ -111,12 +132,12 @@ describe('the game master’s workroom', () => {
   })
 
   it('says so when players still have an older one, and takes it back', async () => {
-    const { box, calls } = await screen({ released: { page: PAGE, at: '2026-12-23T10:00:00.000Z' }, gm: { draft: DRAFT } }, 'dev', { takeBackOtherSide: () => ({ ok: true, message: 'Locked again.' }) })
+    const { box, calls } = await screen({ released: { page: PAGE, at: '2026-12-23T10:00:00.000Z' }, gm: { site: 'none', draft: DRAFT } }, 'dev', { takeBackOtherSide: () => ({ ok: true, message: 'Locked again.' }) })
     expect(box.textContent).toContain('Your players still have the page as it was')
     expect(words(box)).toContain('Release It Again')
     await press(button(box, 'Take It Back'))
     expect(calls.map((c) => c.name)).toContain('takeBackOtherSide')
-    expect((await screen({ gm: { outOfDate: true } }, 'dev')).box.textContent).toContain('earlier end')
+    expect((await screen({ gm: { site: 'none', outOfDate: true } }, 'dev')).box.textContent).toContain('earlier end')
   })
 })
 

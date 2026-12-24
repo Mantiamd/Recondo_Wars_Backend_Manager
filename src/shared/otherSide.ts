@@ -6,12 +6,15 @@ import { distance, type Point } from './mapSearch'
 import { dayOf, firstCycleOf, type Mission, type MissionInstruction } from './mission'
 import data from './otherSide.json'
 import type { EnemyOutcome, Stood } from './outcome'
+import { FATE_WORDS, FATES, MISSION_PARTS, missionKey, partKey, WHOLE_PARTS, type Believed, type EnemyPlacement, type Fate, type MissionPart, type OtherMission, type OtherSidePage, type PageCharacter, type Spotted, type WholePart } from './otherSidePage'
 import prompts from './prompts.json'
 import { placesOf } from './rules'
 import { normalizeGrid } from './rw2/contract'
 import type { ExportDocument } from './rw2/exportDocument'
 import { systemFor } from './rw2/registry'
 import { find, nameOf, type FieldValue, type WorldEvent, type WorldRecord, type WorldState } from './world'
+
+export * from './otherSidePage'
 
 // The Other Side (docs/CAMPAIGN_ENDING_PROPOSAL.md sections 7 and 10): what the enemy really had, beside what the players
 // believed, mission by mission and for the whole campaign. It is the ONE exception to "three views, kept apart": the
@@ -28,8 +31,11 @@ import { find, nameOf, type FieldValue, type WorldEvent, type WorldRecord, type 
 
 // --- Who may see it ------------------------------------------------------------------------------------------------------
 
-// Where a release puts the page. Kept with each release, so that one made for the app alone never puts it anywhere else.
-export type ReleasePlace = 'app'
+// Where a release lets the page be read: the app's Player mode, and the players' web site while the campaign is shown there,
+// which anyone with its address can read. Kept with each release: one made before the site could show the page (23 December
+// 2026) covers the app alone, and never puts it on the site.
+export type ReleasePlace = 'app' | 'site'
+export const RELEASE_COVERS: ReleasePlace[] = ['app', 'site']
 
 export interface Release {
   // Real time, ISO.
@@ -39,128 +45,10 @@ export interface Release {
   covers: ReleasePlace[]
 }
 
-// Whether players may see the page. Player mode asks this, and anything else that would ever show it must.
+// Whether players may see the page. Player mode asks this, and so does Publish, for the site; anything else that would ever
+// show it must.
 export const otherSideOpen = (ended: CampaignEnded | undefined, release: Release | undefined, place: ReleasePlace = 'app'): boolean =>
   ended !== undefined && release !== undefined && release.end === ended.at && release.covers.includes(place)
-
-// --- The page ------------------------------------------------------------------------------------------------------------
-
-// What became of something the enemy had on a mission: the team and it met; it was there and never touched; the game never
-// brought it up (nobody came near, or it was never called); or the results do not say.
-export const FATES = ['met', 'untouched', 'notUp', 'unknown'] as const
-export type Fate = (typeof FATES)[number]
-export const FATE_WORDS: Record<Fate, string> = {
-  met: 'Met the team',
-  untouched: 'There, and never touched',
-  notUp: 'Never called or brought up',
-  unknown: 'Not recorded'
-}
-
-export interface EnemyPlacement {
-  id: string
-  name: string
-  // What it was, by the system's own label: "Area Patrol".
-  what: string
-  // Eight digits each; an enemy with several positions (guns) has several.
-  grids: string[]
-  fate: Fate
-  // Its own men lost and those it killed, when the game counted them.
-  lost?: number
-  killed?: number
-  // The nearest of the team's landings: how far, and which.
-  landing?: { use: LandingUse; metres: number }
-}
-
-export interface Believed {
-  id: string
-  text: string
-  grid?: string
-  status: string
-  // Held when the team went out, or brought home from this mission.
-  when: 'before' | 'after'
-  // How far off it was from the thing it was about, when that thing was on this mission.
-  off?: number
-}
-
-export interface Spotted {
-  by: string
-  day: number
-  // The game's clock ("09:01") and place, when it gave them.
-  clock?: string
-  grid?: string
-}
-
-export interface PageLanding {
-  use: LandingUse
-  method: string
-  grid: string
-  time: string
-  day?: number
-  // Who was near enough to notice, nearest first; undefined when the app does not judge it (a boat, on foot).
-  seenBy?: { name: string; metres: number }[]
-}
-
-export interface OtherMission {
-  // The mission's first cycle, which names it.
-  cycle: number
-  title: string
-  map: string
-  // The map's width in metres, for drawing on its sheet.
-  metres?: number
-  team?: string
-  wentOut?: string
-  days: number
-  account?: string
-  enemy?: EnemyPlacement[]
-  believed?: Believed[]
-  spotted?: Spotted[]
-  landings?: PageLanding[]
-  // What the enemy commander made of it, by turn.
-  commander?: { title: string; text: string }[]
-}
-
-export interface PageCharacter {
-  id: string
-  name: string
-  role: string
-  became: string
-}
-
-export interface OtherWhole {
-  outcome?: EnemyOutcome
-  verdict?: string
-  background?: string
-  plan?: { cycle: number; gameTime: string; text: string }[]
-  people?: PageCharacter[]
-}
-
-export interface OtherSidePage {
-  endedOn: string
-  missions: OtherMission[]
-  whole: OtherWhole
-}
-
-export const MISSION_PARTS = ['account', 'enemy', 'believed', 'spotted', 'landings', 'commander'] as const
-export type MissionPart = (typeof MISSION_PARTS)[number]
-export const WHOLE_PARTS = ['outcome', 'verdict', 'background', 'plan', 'people'] as const
-export type WholePart = (typeof WHOLE_PARTS)[number]
-export const PART_WORDS: Record<MissionPart | WholePart, string> = {
-  account: 'Both sides of it',
-  enemy: 'What the enemy had there',
-  believed: 'What you believed',
-  spotted: 'Where you were spotted',
-  landings: 'Your landings, and who noticed',
-  commander: 'What the enemy commander made of it',
-  outcome: 'How it came out for the enemy',
-  verdict: 'The verdict',
-  background: 'What was really behind it',
-  plan: 'The enemy’s plan, as it changed',
-  people: 'What became of them'
-}
-
-// A part of the page by name: "m3" a mission, "m3/enemy" a part of one, "whole/plan" a part of the campaign's.
-export const missionKey = (cycle: number): string => `m${cycle}`
-export const partKey = (section: string, part: MissionPart | WholePart): string => `${section}/${part}`
 
 // --- Building it -----------------------------------------------------------------------------------------------------------
 
@@ -579,6 +467,8 @@ export function withLeft(draft: OtherSideDraft, key: unknown, out: boolean): Oth
   return { ...draft, left: out ? [...others, key] : others }
 }
 
+export type SitePlace = 'shown' | 'hidden' | 'none'
+
 // --- What a screen is given ---------------------------------------------------------------------------------------------------
 
 export interface OtherSideView {
@@ -586,6 +476,10 @@ export interface OtherSideView {
   released?: { page: OtherSidePage; at: string }
   // Dev mode only.
   gm?: {
+    // Whether the campaign is on the players' web site, where a release puts the page too; `none`: there is no site.
+    site: SitePlace
+    // Released before a release covered the site, so it can be read in the app only until it is released again.
+    appOnly?: true
     draft?: {
       page: OtherSidePage
       // As players would have it if it were released now.

@@ -2,8 +2,10 @@ import { StrictMode, useEffect, useRef, useState } from 'react'
 import { createRoot } from 'react-dom/client'
 import type { TeamBoard } from '../shared/board'
 import type { LiveMark, MapMark } from '../shared/mapMark'
-import { campaignFile, deriveKeys, INDEX_FILE, normalizeCode, SITE_FORMAT, type CampaignFile, type SignInKeys, type SiteIndex } from '../shared/boardCrypto'
+import { campaignFile, deriveKeys, ENDING_TAB, INDEX_FILE, normalizeCode, OTHER_SIDE_TAB, otherSideFile, SITE_FORMAT, type CampaignFile, type OtherSideFile, type SignInKeys, type SiteEntry, type SiteIndex } from '../shared/boardCrypto'
 import { BoardView } from '../renderer/BoardView'
+import { EndingPageView } from '../renderer/EndingView'
+import { OtherSidePageView } from '../renderer/OtherSideView'
 import { DebriefSend, draftKey } from './DebriefSend'
 import { SpotReportForm } from './SpotReportForm'
 import { sendToInbox } from './send'
@@ -16,7 +18,8 @@ import '../renderer/styles.css'
 // and shows the forms that send spot reports, map marks and debriefs.
 //
 // The address says what is open: #<campaign>, #<campaign>/<team>, and #<campaign>/<team>/order, which opens the board
-// at the order (Discord's "Read the Order" link).
+// at the order (Discord's "Read the Order" link). A finished campaign opens on how it ended, which is also
+// #<campaign>/ending; #<campaign>/other-side is the enemy's side, there only while the game master has it released.
 //
 // This file and everything it imports are published in the clear, so it may import only the board's types, the
 // signing, the spot report rules, BoardView and the forms. tests/webBundle.test.ts checks this.
@@ -69,13 +72,14 @@ const readLive = async (inbox: string, campaign: string): Promise<LiveMark[] | '
 interface Place {
   campaign?: string
   team?: number
+  tab?: typeof ENDING_TAB | typeof OTHER_SIDE_TAB
   order: boolean
 }
 
 const placeOf = (hash: string): Place => {
   const [campaign, team, order] = hash.replace(/^#/, '').split('/')
   const n = Number(team)
-  return { ...(campaign ? { campaign } : {}), ...(team && Number.isInteger(n) ? { team: n } : {}), order: order === 'order' }
+  return { ...(campaign ? { campaign } : {}), ...(team && Number.isInteger(n) ? { team: n } : {}), ...(team === ENDING_TAB || team === OTHER_SIDE_TAB ? { tab: team } : {}), order: order === 'order' }
 }
 
 interface Writer {
@@ -180,30 +184,63 @@ function SignIn({ index, writer, onWriter }: { index: SiteIndex; writer: Writer 
   )
 }
 
+function CampaignRows({ campaigns }: { campaigns: SiteEntry[] }) {
+  return (
+    <ul>
+      {campaigns.map((c) => (
+        <li key={c.key} style={{ margin: '0.5em 0' }}>
+          <a href={`#${c.key}`}>
+            <strong>{c.name}</strong>
+          </a>{' '}
+          <span className="muted">
+            {c.finished ? 'Finished · ' : ''}
+            {c.single ? 'single mission · ' : ''}
+            {c.profile} · {c.maps.join(', ')} · {c.finished ? `ended ${c.finished}` : c.gameTimeText}
+          </span>
+        </li>
+      ))}
+    </ul>
+  )
+}
+
 function CampaignList({ index }: { index: SiteIndex }) {
+  const running = index.campaigns.filter((c) => !c.finished)
+  const finished = index.campaigns.filter((c) => c.finished)
   return (
     <section className="panel">
       <h1>Team Boards</h1>
       {index.campaigns.length === 0 ? (
         <p className="muted">No campaign is on the site yet.</p>
       ) : (
-        <ul>
-          {index.campaigns.map((c) => (
-            <li key={c.key} style={{ margin: '0.5em 0' }}>
-              <a href={`#${c.key}`}>
-                <strong>{c.name}</strong>
-              </a>{' '}
-              <span className="muted">
-                {c.single ? 'single mission · ' : ''}
-                {c.profile} · {c.maps.join(', ')} · {c.gameTimeText}
-              </span>
-            </li>
-          ))}
-        </ul>
+        <>
+          {running.length > 0 && <CampaignRows campaigns={running} />}
+          {finished.length > 0 && (
+            <>
+              <h2>Finished campaigns</h2>
+              <CampaignRows campaigns={finished} />
+            </>
+          )}
+        </>
       )}
       <p className="muted">Published {new Date(index.publishedAt).toLocaleString()}.</p>
     </section>
   )
+}
+
+// The enemy's side of a finished campaign. Its file is read only when the tab is opened, and again with each newer site: a
+// page the game master has taken back is gone from the next one.
+function OtherSideTab({ entry, version }: { entry: SiteEntry; version: number }) {
+  const [file, setFile] = useState<OtherSideFile | null>()
+  useEffect(() => {
+    let current = true
+    void read<OtherSideFile>(otherSideFile(entry.key)).then((f) => current && setFile(f && f.format === SITE_FORMAT ? f : null))
+    return () => {
+      current = false
+    }
+  }, [entry.key, version])
+  if (file === undefined) return <section className="panel">Loading the other side…</section>
+  if (file === null) return <section className="panel">The other side of {entry.name} could not be read. Press Check for Newer Boards in a moment.</section>
+  return <OtherSidePageView name={entry.name} page={file.page} several={file.maps.length > 1} label={(map) => file.maps.find((m) => m.worldName.toLowerCase() === map.toLowerCase())?.label ?? map} />
 }
 
 function Page() {
@@ -238,8 +275,11 @@ function Page() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [place.campaign, index?.version])
 
-  const board: TeamBoard | undefined = file ? (file.boards.find((b) => b.team.id === place.team) ?? file.boards[0]) : undefined
-  const tab = board ? `${board.site ?? ''} ${board.team.id}` : ''
+  const entry = index?.campaigns.find((c) => c.key === place.campaign)
+  // A finished campaign opens on how it ended; an address that names a team still opens its board.
+  const tab: Place['tab'] = file?.ending && place.team === undefined ? (place.tab === OTHER_SIDE_TAB && entry?.otherSide ? OTHER_SIDE_TAB : ENDING_TAB) : undefined
+  const board: TeamBoard | undefined = file && !tab ? (file.boards.find((b) => b.team.id === place.team) ?? file.boards[0]) : undefined
+  const onBoard = board ? `${board.site ?? ''} ${board.team.id}` : ''
 
   // The live marks: read when a board opens, every LIVE_SECONDS while the page is in view, when it comes back into
   // view, and just after this player sends one.
@@ -308,7 +348,6 @@ function Page() {
       </main>
     )
   }
-  const entry = index.campaigns.find((c) => c.key === place.campaign)
   // Nothing is sent to a campaign that has ended: the app would not take it in.
   const writing = board?.ended ? undefined : writer
   return (
@@ -324,17 +363,30 @@ function Page() {
       {place.campaign && !entry && <section className="panel">That campaign is not on the site. <a href="#">See the campaigns</a>.</section>}
       {entry && file === undefined && <section className="panel">Loading {entry.name}…</section>}
       {entry && file === null && <section className="panel">{entry.name} could not be read. Press Check for Newer Boards in a moment.</section>}
+      {entry && file && (file.ending || file.boards.length > 1) && (
+        <nav className="tab-row" aria-label={entry.name}>
+          {file.ending && (
+            <a href={`#${entry.key}/${ENDING_TAB}`} className={tab === ENDING_TAB ? 'button' : 'button secondary'} aria-current={tab === ENDING_TAB ? 'page' : undefined}>
+              How It Ended
+            </a>
+          )}
+          {file.ending && entry.otherSide && (
+            <a href={`#${entry.key}/${OTHER_SIDE_TAB}`} className={tab === OTHER_SIDE_TAB ? 'button' : 'button secondary'} aria-current={tab === OTHER_SIDE_TAB ? 'page' : undefined}>
+              The Other Side
+            </a>
+          )}
+          {file.boards.map((b) => (
+            <a key={b.team.id} href={`#${entry.key}/${b.team.id}`} className={b.team.id === board?.team.id ? 'button' : 'button secondary'} aria-current={b.team.id === board?.team.id ? 'page' : undefined}>
+              {b.team.name}
+            </a>
+          ))}
+        </nav>
+      )}
+      {entry && file?.ending && place.tab === OTHER_SIDE_TAB && !entry.otherSide && <section className="panel">The other side of this campaign is not on the site.</section>}
+      {entry && file?.ending && tab === ENDING_TAB && <EndingPageView name={entry.name} page={file.ending} pages={file.boards[0]?.personnel ?? []} />}
+      {entry && tab === OTHER_SIDE_TAB && <OtherSideTab key={entry.key} entry={entry} version={index.version} />}
       {entry && file && board && (
         <>
-          {file.boards.length > 1 && (
-            <div className="button-row">
-              {file.boards.map((b) => (
-                <a key={b.team.id} href={`#${entry.key}/${b.team.id}`} className={b.team.id === board.team.id ? 'button' : 'button secondary'}>
-                  {b.team.name}
-                </a>
-              ))}
-            </div>
-          )}
           {board.ended && (
             <section className="panel">
               <p>This campaign has ended. It stays here to read; nothing more can be sent to it.</p>
@@ -342,7 +394,7 @@ function Page() {
           )}
           {/* Each team's tab is a page of its own (the keys): nothing written for one team may show, or be sent, for another. */}
           <BoardView
-            key={`board ${tab}`}
+            key={`board ${onBoard}`}
             board={board}
             {...(live ? { live } : {})}
             {...(writer ? { me: (board.site && writer.as?.[board.site]) || writer.name } : {})}
@@ -360,7 +412,7 @@ function Page() {
                 }
               : {})}
           />
-          {writing && <SpotReportForm key={`spot ${tab}`} board={board} keys={writing.keys} />}
+          {writing && <SpotReportForm key={`spot ${onBoard}`} board={board} keys={writing.keys} />}
           {writing && <DebriefSend key={draftKey(board)} board={board} keys={writing.keys} />}
         </>
       )}

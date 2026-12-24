@@ -7,7 +7,7 @@ import type { AiService } from './aiService'
 import type { MissionService } from './missionService'
 import type { OutcomeView } from '../shared/outcome'
 import { ENEMY_SIDE_READ_KEY } from '../shared/ending'
-import { accountsInDoubt, accountsWanted, buildOtherSide, draftFrom, draftPage, missionKey, otherSideOpen, releasable, withAccount, withLeft, withWords, type OtherSideDraft, type OtherSideView } from '../shared/otherSide'
+import { accountsInDoubt, accountsWanted, buildOtherSide, draftFrom, draftPage, missionKey, otherSideOpen, RELEASE_COVERS, releasable, withAccount, withLeft, withWords, type OtherSideDraft, type OtherSideView, type SitePlace } from '../shared/otherSide'
 import { OtherSideStore } from './storage/otherSideStore'
 import { StoryStore } from './storage/storyStore'
 import type { WorldStore } from './storage/worldStore'
@@ -26,6 +26,8 @@ export interface EndingOptions {
   // Takes in what players have sent from the site. Answers with why the inbox could not be read, or undefined when there
   // is nothing more to take in.
   collect: (campaignId: string) => Promise<string | undefined>
+  // Whether the campaign is on the players' web site, where a release puts the enemy's side too.
+  site: (campaignId: string) => SitePlace
 }
 
 const fail = (message: string): { ok: false; message: string } => ({ ok: false, message })
@@ -134,12 +136,15 @@ export class EndingService {
     const view: OtherSideView = open ? { released: { page: kept.page, at: kept.release.at } } : {}
     if (!this.options.isGm(id)) return view
     const draft = this.pages.draft(id)
-    if (!draft) return { ...view, gm: {} }
-    if (draft.end !== campaign.ended.at) return { ...view, gm: { outOfDate: true } }
+    const onSite = kept !== undefined && otherSideOpen(campaign.ended, kept.release, 'site')
+    const about = { site: this.options.site(id), ...(open && !onSite ? { appOnly: true as const } : {}) }
+    if (!draft) return { ...view, gm: about }
+    if (draft.end !== campaign.ended.at) return { ...view, gm: { ...about, outOfDate: true } }
     const asReleased = releasable(draft)
     return {
       ...view,
       gm: {
+        ...about,
         draft: {
           page: draftPage(draft),
           asReleased,
@@ -147,7 +152,7 @@ export class EndingService {
           left: draft.left,
           noAccount: draft.page.missions.filter((m) => !draft.accounts[missionKey(m.cycle)]?.text).map((m) => m.cycle),
           inDoubt: accountsInDoubt(draft),
-          isReleased: open && JSON.stringify(kept.page) === JSON.stringify(asReleased)
+          isReleased: open && onSite && JSON.stringify(kept.page) === JSON.stringify(asReleased)
         }
       }
     }
@@ -217,7 +222,8 @@ export class EndingService {
   }
 
   // Shows the players the page as it stands, frozen: nothing changed later reaches them until it is released again. `seen` is
-  // when the page the game master read was prepared, so that one prepared again behind them is not released unread.
+  // when the page the game master read was prepared, so that one prepared again behind them is not released unread. One release
+  // covers Player mode and the players' web site, where it goes with the next Publish while the campaign is shown there.
   releaseOtherSide(id: string, seen: unknown, now = new Date()): Said {
     const mine = this.mine(id)
     if ('refused' in mine) return fail(mine.refused)
@@ -227,21 +233,23 @@ export class EndingService {
     if (page.missions.length === 0 && Object.keys(page.whole).length === 0) return fail('Everything on the page is left out, so there is nothing to release.')
     const again = this.otherSide(id)?.released !== undefined
     this.campaigns.atomic(id, () => {
-      this.pages.release(id, { at: now.toISOString(), end: mine.draft.end, covers: ['app'] }, page)
+      this.pages.release(id, { at: now.toISOString(), end: mine.draft.end, covers: RELEASE_COVERS }, page)
       this.campaigns.withDb(id, (db) => db.prepare("INSERT INTO setting (key, value) VALUES (?, '1') ON CONFLICT (key) DO NOTHING").run(ENEMY_SIDE_READ_KEY))
-      this.world.note(id, `The game master released the enemy’s side to the players${again ? ' again, as it now stands' : ''}: it can be read in Player mode.`, { actor: 'human' }, now)
+      this.world.note(id, `The game master released the enemy’s side to the players${again ? ' again, as it now stands' : ''}: it can be read in Player mode, and on the players’ web site while the campaign is shown there.`, { actor: 'human' }, now)
     })
-    return { ok: true, message: 'Your players can now read the enemy’s side in Player mode.' }
+    return { ok: true, message: `Your players can now read the enemy’s side in Player mode.${this.options.site(id) === 'shown' ? ' It goes on your players’ web site with the next Publish.' : ''}` }
   }
 
   takeBackOtherSide(id: string, now = new Date()): Said {
     if (!this.options.isGm(id)) return fail('The enemy’s side is taken back in Dev mode.')
-    if (!this.otherSide(id)?.released) return fail('The enemy’s side is not released.')
+    const before = this.otherSide(id)
+    if (!before?.released) return fail('The enemy’s side is not released.')
     this.campaigns.atomic(id, () => {
       this.pages.takeBack(id)
       this.world.note(id, 'The game master took back the enemy’s side: players can no longer read it.', { actor: 'human' }, now)
     })
-    return { ok: true, message: 'The enemy’s side is locked again. What your players have already read, they have read.' }
+    const site = before.gm?.site === 'shown' && !before.gm.appOnly ? ' It leaves your players’ web site with the next Publish (to do that at once, press Publish on Player Access), and GitHub may go on showing the old page for up to ten minutes after that.' : ''
+    return { ok: true, message: `The enemy’s side is locked again in this app.${site} What your players have already read, they have read.` }
   }
 }
 

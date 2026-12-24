@@ -4,11 +4,12 @@ import { LIMITS, type StoryEntry } from '../../shared/aiStory'
 import type { CampaignSummary } from '../../shared/campaign'
 import { mapLabel } from '../../shared/maps'
 import { formatGameTime } from '../../shared/mission'
-import { VERDICT_MAX, type EnemyOutcome, type OutcomeView, type PlayersOutcome } from '../../shared/outcome'
+import { VERDICT_MAX, type EnemyOutcome, type OutcomeView } from '../../shared/outcome'
 import { campaignChanged } from '../campaignChanged'
 import { Busy } from '../Hourglass'
 import type { Mode } from '../navigation'
 import { useUnsaved } from '../unsaved'
+import { OutcomePanel } from '../EndingView'
 import { Entry } from './Journal'
 
 // The Ending screen (docs/CAMPAIGN_ENDING_PROPOSAL.md section 5): how an ended campaign came out. The players read their
@@ -50,7 +51,7 @@ export function EndingScreen({ campaign, mode }: { campaign: CampaignSummary; mo
         <p>The campaign ended on {formatGameTime(campaign.gameTime)}.</p>
         {gm && <Verdict key={campaign.id} campaignId={campaign.id} verdict={gm.verdict} suggested={gm.suggested} />}
       </section>
-      <PlayersHalf outcome={view.players} />
+      <OutcomePanel outcome={view.players} />
       <Chapter campaignId={campaign.id} view="blufor" entry={view.chapter} played={view.players.missions > 0} gm={gm !== undefined} writing={writing} setWriting={setWriting} onChanged={load} />
       {gm && <EnemyHalf enemy={gm.enemy} />}
       {gm && <Chapter campaignId={campaign.id} view="gm" entry={gm.chapter} played={view.players.missions > 0} gm writing={writing} setWriting={setWriting} onChanged={load} />}
@@ -193,41 +194,6 @@ function Chapter({ campaignId, view, entry, played, gm, writing, setWriting, onC
         </p>
       )}
       {note && <p className={note.ok ? 'ok' : 'issues error'}>{note.ok ? '✓' : '✗'} {note.text}</p>}
-    </section>
-  )
-}
-
-const Line = ({ label, children }: { label: string; children: React.ReactNode }) => (
-  <tr>
-    <th scope="row">{label}</th>
-    <td>{children}</td>
-  </tr>
-)
-
-function PlayersHalf({ outcome: o }: { outcome: PlayersOutcome }) {
-  const brought = o.fallen.filter((f) => f.home).map((f) => f.name)
-  const out = o.fallen.filter((f) => !f.home).map((f) => f.name)
-  return (
-    <section className="panel">
-      <h1>{o.objective ? (o.objective.met ? 'Objective met' : 'Objective not met') : 'End of tour'}</h1>
-      {o.objective && <p style={{ whiteSpace: 'pre-wrap' }}>{o.objective.words}</p>}
-      <table>
-        <tbody>
-          <Line label="Missions run">{o.missions}</Line>
-          <Line label="Tasks done">{o.tasks.given > 0 ? `${o.tasks.done} of ${o.tasks.given}` : 'none were given'}</Line>
-          <Line label="Days in the field">{o.days}</Line>
-          <Line label="Nights out">{o.nights}</Line>
-          <Line label="Enemy killed">{o.enemyKilled}</Line>
-          <Line label="Prisoners brought in">{o.prisoners}</Line>
-          <Line label="Civilians killed">{o.civiliansKilled}</Line>
-          <Line label="Times wounded">{o.wounded}</Line>
-          <Line label="Times killed">{o.killed}</Line>
-          {o.missing.length > 0 && <Line label="Missing">{o.missing.join(', ')}</Line>}
-          {brought.length > 0 && <Line label="Left in the field, brought home since">{brought.join(', ')}</Line>}
-          {out.length > 0 && <Line label="Still in the field">{out.join(', ')}</Line>}
-        </tbody>
-      </table>
-      <p className="muted">Counted from the after action reports, the debriefs and the unit&apos;s own records. A result corrected later changes it.</p>
     </section>
   )
 }

@@ -1,18 +1,24 @@
-import { mkdtempSync, rmSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { DatabaseSync } from 'node:sqlite'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
 import { EndingService } from '../src/main/ending'
+import { OpenBoardsService } from '../src/main/openBoards'
+import { PlayerAccessService } from '../src/main/playerAccess'
 import { CampaignStore } from '../src/main/storage/campaignStore'
+import { OtherSideStore } from '../src/main/storage/otherSideStore'
+import { SiteStore } from '../src/main/storage/siteStore'
 import { StoryStore } from '../src/main/storage/storyStore'
+import { campaignFile, INDEX_FILE, otherSideFile, type CampaignFile, type OtherSideFile, type SiteIndex } from '../src/shared/boardCrypto'
 import { ENEMY_SIDE_READ_KEY } from '../src/shared/ending'
 import { newInstruction } from '../src/shared/mission'
 import { ENEMY_FIRST_KEY, guardEnemyFirst, otherSideOpen, wordsOf, type OtherSidePage } from '../src/shared/otherSide'
 import type { Change } from '../src/shared/world'
 import { aiHarness } from './aiHarness'
 import { worldOf } from './screenHarness'
-import { inboxRig, MILLER } from './siteHarness'
+import { FakeGitHub } from './fakeGitHub'
+import { plainKeyStore, ROUNDS } from './siteHarness'
 
 vi.mock('electron', () => ({ ipcMain: { handle: () => {} } }))
 
@@ -60,7 +66,7 @@ function start(answer: (job: string) => unknown = () => ({ account: ACCOUNT })) 
   r.missions.setWorkingTeam(r.id, team)
   r.service.setEnemyOrders(r.id, 'NEVER ENEMY ORDERS')
   const gm = { on: true }
-  const ending = new EndingService(r.campaigns, r.missions, r.service, r.world, { isGm: () => gm.on, waiting: () => 0, collect: async () => undefined })
+  const ending = new EndingService(r.campaigns, r.missions, r.service, r.world, { isGm: () => gm.on, waiting: () => 0, collect: async () => undefined, site: () => 'none' })
   const story = new StoryStore(r.campaigns)
   const play = (): number => {
     const mission = r.missions.view(r.id)!.mission
@@ -121,6 +127,9 @@ describe('who may read it', () => {
     expect(otherSideOpen(ended, undefined)).toBe(false)
     expect(otherSideOpen({ ...ended, at: 'B' }, release)).toBe(false)
     expect(otherSideOpen(ended, { ...release, covers: [] })).toBe(false)
+    expect(otherSideOpen(ended, release, 'site')).toBe(false)
+    expect(otherSideOpen(ended, { ...release, covers: ['app', 'site'] }, 'site')).toBe(true)
+    expect(otherSideOpen(undefined, { ...release, covers: ['app', 'site'] }, 'site')).toBe(false)
   })
 
   it('is locked in every state but Released', async () => {
@@ -150,7 +159,7 @@ describe('who may read it', () => {
     expect(r.players()).toBeUndefined()
     expect(await r.ending.end(r.id, false, new Date(Date.now() + 5000))).toMatchObject({ ok: true })
     expect(r.players()).toEqual({})
-    expect(r.ending.otherSide(r.id)).toEqual({ gm: { outOfDate: true } })
+    expect(r.ending.otherSide(r.id)).toEqual({ gm: { site: 'none', outOfDate: true } })
     expect(r.release).toThrow()
     const said = r.world.events(r.id)!.map((e) => JSON.stringify(e)).join('\n')
     expect(said).toContain('released the enemy’s side to the players')
@@ -214,28 +223,245 @@ describe('who may read it', () => {
       rmSync(elsewhere, { recursive: true, force: true })
     }
   })
+})
 
-  it('never reaches the site or Discord, released or not', async () => {
-    const posts: string[] = []
-    const rig = inboxRig()
+// The players' web site and Discord over a campaign, with stand-ins for both.
+async function onSite(r: ReturnType<typeof start>) {
+  const dir = mkdtempSync(join(tmpdir(), 'rwbm-ending-site-'))
+  const gh = new FakeGitHub()
+  const store = new SiteStore(join(dir, 'players.sqlite'))
+  const tokenStore = plainKeyStore(join(dir, 'token.bin'))
+  const site = new OpenBoardsService(r.campaigns, store, () => true, { tokenStore })
+  mkdirSync(join(dir, 'web'))
+  writeFileSync(join(dir, 'web', 'index.html'), '<title>Team Boards</title>')
+  const posts: string[] = []
+  const down = { on: false }
+  const service = new PlayerAccessService(r.campaigns, { get: () => undefined }, r.missions, site, store, {
+    webDir: join(dir, 'web'),
+    tokenStore,
+    iterations: ROUNDS,
+    fetch: gh.fetch,
+    discordFetch: async (_url, init) => {
+      if (init.method === 'GET') return { status: 200, json: async () => ({ channel_id: '900000000000000001', guild_id: '800000000000000001' }) }
+      if (down.on) return { status: 500, json: async () => ({}) }
+      posts.push((JSON.parse(String(init.body)) as { content: string }).content)
+      return { status: 204, json: async () => ({}) }
+    }
+  })
+  service.setToken(gh.token)
+  service.setRepo('me/team-boards')
+  expect(site.setShown(r.id, true)).toMatchObject({ ok: true })
+  const key = site.shown()[0]!.key
+  const publish = async () => {
+    const said = await service.publish()
+    if (!said.ok) throw new Error(said.message)
+    const files = gh.files()
+    return {
+      said: said.message,
+      index: files[INDEX_FILE] ? (JSON.parse(files[INDEX_FILE]) as SiteIndex) : undefined,
+      campaign: files[campaignFile(key)] ? (JSON.parse(files[campaignFile(key)]!) as CampaignFile) : undefined,
+      otherSide: files[otherSideFile(key)] ? (JSON.parse(files[otherSideFile(key)]!) as OtherSideFile) : undefined,
+      // Everything on the site but the enemy's side's own file.
+      rest: Object.entries(files)
+        .filter(([path]) => path !== otherSideFile(key))
+        .map(([path, text]) => `${path} ${text}`)
+        .join('\n'),
+      all: Object.entries(files).map(([path, text]) => `${path} ${text}`).join('\n')
+    }
+  }
+  return { gh, site, store, service, key, posts, down, publish, done: () => rmSync(dir, { recursive: true, force: true }) }
+}
+const HOOK = 'https://discord.com/api/webhooks/123456789012345678/abcdefghijklmnopqrstuvwxyz_ABCDEF-123'
+const ENEMYS = /TRUTH|QUIET PATROL|NEVER|Tran\b|Tunnel|never woke/
+
+describe('on the players’ web site', () => {
+  it('is there only while a release that covers the site stands, in a file of its own', async () => {
+    const r = start()
+    const w = await onSite(r)
     try {
-      const id = rig.h.campaign()
-      await rig.ready([MILLER])
-      rig.h.world.apply(id, { op: 'create', table: 'entity', values: { name: 'TRUTH CAMP', kind: 'camp', side: 'opfor', theater: 1, map: MAP, grid: '0310 0410', status: 'active' } }, human)
-      const ending = new EndingService(rig.h.campaigns, rig.h.missions, { writeOtherSide: async () => ({ ok: true, message: '' }) } as never, rig.h.world, { isGm: () => true, waiting: () => 0, collect: async () => undefined })
-      expect(await ending.end(id, false)).toMatchObject({ ok: true })
-      await ending.prepareOtherSide(id)
-      expect(ending.releaseOtherSide(id, ending.otherSide(id)!.gm!.draft!.preparedAt)).toMatchObject({ ok: true })
-      expect(JSON.stringify(ending.otherSide(id)!.released)).toContain('TRUTH CAMP')
-      await rig.h.service.publish()
-      const boards = rig.boards(id)
-      expect(boards.length).toBeGreaterThan(0)
-      posts.push(JSON.stringify(boards))
-      expect(posts.join()).not.toMatch(/TRUTH|other side|otherSide|released/i)
+      const nothing = async (state: string) => {
+        const put = await w.publish()
+        expect(put.otherSide, state).toBeUndefined()
+        expect(put.index!.campaigns[0], state).not.toHaveProperty('otherSide')
+        expect(put.all, state).not.toMatch(ENEMYS)
+        expect(put.said, state).not.toContain('Open to anyone')
+        return put
+      }
+      expect((await nothing('running')).campaign).not.toHaveProperty('ending')
+      await r.ended()
+      await nothing('ended')
+      await r.ending.prepareOtherSide(r.id)
+      await nothing('prepared')
+      expect(w.service.status(r.id).upToDate).toBe(true)
+
+      // Released: automatic Publish sees that something has changed.
+      r.release()
+      expect(w.service.status(r.id).upToDate).toBe(false)
+      const put = await w.publish()
+      expect(put.otherSide).toMatchObject({ key: w.key, page: r.players()!.released!.page, maps: [{ worldName: MAP }] })
+      expect(put.index!.campaigns[0]).toMatchObject({ otherSide: true })
+      expect(put.said).toContain('Open to anyone on the site: the enemy’s side of Test.')
+      expect(JSON.stringify(put.otherSide)).toMatch(/TRUTH PATROL/)
+      expect(put.rest).not.toMatch(ENEMYS)
+      expect(put.all).not.toMatch(new RegExp(`NEVER|${STEAM}`))
+      // It is the frozen copy: work on the page since does not reach the site.
+      expect(r.ending.editOtherSide(r.id, { 'whole/background/text': 'Changed since.' })).toMatchObject({ ok: true })
+      expect(w.service.status(r.id).upToDate).toBe(true)
+
+      r.ending.takeBackOtherSide(r.id)
+      expect(w.service.status(r.id).upToDate).toBe(false)
+      await nothing('taken back')
+
+      // Hidden with the campaign.
+      r.release()
+      expect((await w.publish()).otherSide).toBeDefined()
+      w.site.setShown(r.id, false)
+      expect((await w.publish()).all).not.toMatch(ENEMYS)
+      w.site.setShown(r.id, true)
+      expect((await w.publish()).otherSide).toBeDefined()
+
+      expect(r.ending.reopen(r.id, { enemyFirst: false })).toMatchObject({ ok: true })
+      expect((await nothing('reopened')).campaign).not.toHaveProperty('ending')
+      expect(await r.ending.end(r.id, false, new Date(Date.now() + 5000))).toMatchObject({ ok: true })
+      await nothing('ended again')
     } finally {
-      // The stores let go of their files a moment after the last read.
       await Promise.resolve()
-      rig.h.done()
+      w.done()
+    }
+  })
+
+  it('stays off it for a release made before one covered the site, until it is released again', async () => {
+    const r = start()
+    const w = await onSite(r)
+    try {
+      await r.ended()
+      await r.ending.prepareOtherSide(r.id)
+      r.release()
+      const pages = new OtherSideStore(r.campaigns)
+      const { release, page } = pages.released(r.id)!
+      expect(release.covers).toEqual(['app', 'site'])
+      pages.release(r.id, { ...release, covers: ['app'] }, page)
+      expect(r.players()!.released).toBeDefined()
+      expect(r.ending.otherSide(r.id)!.gm).toMatchObject({ appOnly: true, draft: { isReleased: false } })
+      expect((await w.publish()).all).not.toMatch(ENEMYS)
+      expect(r.release()).toMatchObject({ ok: true })
+      expect(r.ending.otherSide(r.id)!.gm).toMatchObject({ draft: { isReleased: true } })
+      expect(r.ending.otherSide(r.id)!.gm).not.toHaveProperty('appOnly')
+      expect((await w.publish()).otherSide).toBeDefined()
+    } finally {
+      await Promise.resolve()
+      w.done()
+    }
+  })
+
+  it('shows how a finished campaign ended, from the players’ side only', async () => {
+    const r = start()
+    const w = await onSite(r)
+    try {
+      const cycle = await r.ended()
+      expect(r.ending.keep(r.id, 'blufor', { title: 'End of tour', text: 'The squad went home.' })).toMatchObject({ ok: true })
+      expect(r.ending.keep(r.id, 'gm', { title: 'x', text: 'NEVER GM ACCOUNT' })).toMatchObject({ ok: true })
+      expect(r.ending.setVerdict(r.id, 'NEVER VERDICT')).toMatchObject({ ok: true })
+      const { index, campaign, all } = await w.publish()
+      expect(all).not.toMatch(ENEMYS)
+      expect(index!.campaigns[0]!.finished).toMatch(/^\d{1,2} \w{3} 19\d\d$/)
+      const page = campaign!.ending!
+      expect(page).toMatchObject({
+        lastDate: index!.campaigns[0]!.finished,
+        chapter: { title: 'End of tour', text: 'The squad went home.' },
+        outcome: { missions: 1, tasks: { given: 1, done: 0 }, enemyKilled: 2 },
+        journal: { entries: [{ title: 'First patrol', text: 'The squad reached the canal.' }] },
+        served: [{ name: 'Miller', team: 'Alfa Squad' }]
+      })
+      // The mission is where its task was, as a 1 km square: the enemy patrols on it are nowhere.
+      expect(page.missions).toMatchObject([{ number: 1, title: `Patrol order ${cycle}`, team: 'Alfa Squad', map: MAP, days: 1, tasks: { given: 1, done: 0 }, areas: [{ sw: [4000, 8000], ne: [5000, 9000] }] }])
+      expect(page.missions[0]!.areas).toHaveLength(1)
+      expect(JSON.stringify(page)).not.toMatch(/0460 ?0880|0470 ?0890|0600 ?0900/)
+      // The boards stay as they were.
+      expect(campaign!.boards.map((b) => [b.team.name, b.ended])).toEqual([['Alfa Squad', true]])
+    } finally {
+      await Promise.resolve()
+      w.done()
+    }
+  })
+})
+
+describe('in Discord', () => {
+  it('is one post at the end and one at the release, each a link and nothing of what is behind it', async () => {
+    const r = start()
+    const w = await onSite(r)
+    try {
+      await w.service.setWebhook(HOOK)
+      await w.publish()
+      await r.ended()
+      // The mission itself is the board's news; the end is a post of its own, tried again when Discord was down.
+      w.down.on = true
+      await w.publish()
+      w.down.on = false
+      await w.publish()
+      const url = `https://me.github.io/team-boards/#${w.key}`
+      const own = () => w.posts.filter((p) => !p.startsWith('**New in'))
+      expect(own()).toEqual([`**Test has ended**\n[How It Ended](${url}/ending)`])
+      expect(r.ending.keep(r.id, 'blufor', { title: 'End of tour', text: 'The squad went home.' })).toMatchObject({ ok: true })
+      await r.ending.prepareOtherSide(r.id)
+      const before = w.posts.length
+      await w.publish()
+      expect(w.posts).toHaveLength(before)
+      r.release()
+      await w.publish()
+      await w.publish()
+      expect(own()[1]).toBe(`**Test: the other side can be read now**\n[The Other Side](${url}/other-side)`)
+      // Taken back and released again at the same end: not told twice.
+      r.ending.takeBackOtherSide(r.id)
+      await w.publish()
+      r.release()
+      await w.publish()
+      expect(own()).toHaveLength(2)
+      expect(w.posts.join('\n')).not.toMatch(ENEMYS)
+    } finally {
+      await Promise.resolve()
+      w.done()
+    }
+  })
+
+  it('can be switched off, and says nothing of what was there when the channel or the campaign was new', async () => {
+    const r = start()
+    const w = await onSite(r)
+    try {
+      await r.ended()
+      await r.ending.prepareOtherSide(r.id)
+      await w.publish()
+      // Known since before the channel was saved.
+      await w.service.setWebhook(HOOK)
+      await w.publish()
+      expect(w.posts).toEqual([])
+      expect(await w.service.setAnnounce({ off: ['ended', 'otherSide'] })).toMatchObject({ ok: true })
+      r.release()
+      await w.publish()
+      await w.service.setAnnounce({ off: [] })
+      await w.publish()
+      expect(w.posts).toEqual([])
+    } finally {
+      await Promise.resolve()
+      w.done()
+    }
+  })
+
+  it('is told of a campaign the channel knew before campaigns had news of their own', async () => {
+    const r = start()
+    const w = await onSite(r)
+    try {
+      await w.service.setWebhook(HOOK)
+      await w.publish()
+      const kept = JSON.parse(w.store.get('site:announced')!) as Record<string, string[]>
+      delete kept[`${w.key}:campaign`]
+      w.store.put('site:announced', JSON.stringify(kept))
+      await r.ended()
+      await w.publish()
+      expect(w.posts.filter((p) => p.includes('has ended'))).toHaveLength(1)
+    } finally {
+      await Promise.resolve()
+      w.done()
     }
   })
 })

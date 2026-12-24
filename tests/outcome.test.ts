@@ -31,7 +31,7 @@ function start() {
   r.world.apply(r.id, { op: 'create', table: 'entity', values: camp() }, human)
   r.missions.setWorkingTeam(r.id, team)
   const gm = { on: true }
-  const ending = new EndingService(r.campaigns, r.missions, r.service, r.world, { isGm: () => gm.on, waiting: () => 0, collect: async () => undefined })
+  const ending = new EndingService(r.campaigns, r.missions, r.service, r.world, { isGm: () => gm.on, waiting: () => 0, collect: async () => undefined, site: () => 'none' })
   // One mission out and home: a target, a day's results (none when undefined) and the debrief.
   const play = (results: ((id: string) => string) | undefined, debrief: Record<string, unknown> = {}) => {
     const mission = r.missions.view(r.id)!.mission

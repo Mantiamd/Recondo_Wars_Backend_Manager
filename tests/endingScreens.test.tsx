@@ -8,6 +8,7 @@ import { EndingScreen } from '../src/renderer/screens/Ending'
 import { MissionRoom } from '../src/renderer/screens/MissionRoom'
 import { getProfile } from '../src/shared/profiles'
 import type { EndingView } from '../src/shared/ending'
+import { OtherSideStore } from '../src/main/storage/otherSideStore'
 import { guideSteps } from '../src/shared/guide'
 import { button, CAMPAIGN, close, press, show, type, worldOf } from './screenHarness'
 import { inboxRig, MILLER } from './siteHarness'
@@ -202,13 +203,14 @@ describe('the S-3 Shop of an ended campaign', () => {
 })
 
 describe('the players’ page of an ended campaign', () => {
-  it('says so, and has nothing to send with', async () => {
+  it('opens on how it ended, has nothing to send with, and has the other side only once it is released', async () => {
     const rig = inboxRig()
     const id = rig.h.campaign()
     const { codes } = await rig.ready([MILLER])
     expect(rig.h.missions.endCampaign(id)).toMatchObject({ ok: true })
     expect(await rig.h.service.publish()).toMatchObject({ ok: true })
-    vi.stubGlobal('fetch', async (url: string, init: RequestInit = {}) => (url.startsWith('https://') ? worker.fetch(new Request(url, init), rig.env()) : new Response(rig.gh.files()[url] ?? '', { status: rig.gh.files()[url] === undefined ? 404 : 200 })))
+    const asked: string[] = []
+    vi.stubGlobal('fetch', async (url: string, init: RequestInit = {}) => (asked.push(url), url.startsWith('https://') ? worker.fetch(new Request(url, init), rig.env()) : new Response(rig.gh.files()[url] ?? '', { status: rig.gh.files()[url] === undefined ? 404 : 200 })))
     const root = document.body.appendChild(document.createElement('div'))
     try {
       ;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
@@ -221,6 +223,40 @@ describe('the players’ page of an ended campaign', () => {
       expect(until()).toBe(true)
       for (const send of [/Submit Work/, /Send My Debrief/, /Spot Report/i, /^Send/]) expect(words(root).filter((w) => send.test(w ?? ''))).toEqual([])
       expect(root.querySelectorAll('textarea')).toHaveLength(0)
+
+      const settled = async (done: () => boolean) => {
+        for (let i = 0; i < 200 && !done(); i++) await act(async () => new Promise((next) => setTimeout(next, 10)))
+        expect(done(), root.textContent ?? '').toBe(true)
+      }
+      const says = (words: string | RegExp) => (typeof words === 'string' ? (root.textContent ?? '').includes(words) : words.test(root.textContent ?? ''))
+      const go = async (hash: string, words: string | RegExp) => {
+        window.location.hash = hash
+        window.dispatchEvent(new Event('hashchange'))
+        await settled(() => says(words))
+      }
+      const tabs = () => [...root.querySelectorAll('nav a')].map((a) => a.textContent)
+      const key = rig.key(id)
+      // The campaign by itself opens on how it ended; its boards are behind their tabs.
+      await go(`#${key}`, 'Game Warden: how it ended')
+      expect(tabs()).toEqual(['How It Ended', 'Alpha Squad', 'Bravo Squad'])
+      expect(root.querySelector('nav [aria-current=page]')?.textContent).toBe('How It Ended')
+      for (const said of ['End of tour', 'Missions run', 'Who served', 'Miller', 'Ruiz']) expect(says(said), said).toBe(true)
+      expect(says(/Leads and Taskings/)).toBe(false)
+      await go(`#${key}/other-side`, 'The other side of this campaign is not on the site.')
+      // Released: the tab is there once a newer site is read, and its file is asked for only when it is opened.
+      new OtherSideStore(rig.h.campaigns).release(id, { at: 'x', end: rig.h.campaigns.get(id)!.ended!.at, covers: ['app', 'site'] }, { endedOn: '1968-03-01T06:00', missions: [], whole: { background: 'It was always the tax men.' } })
+      expect(await rig.h.service.publish()).toMatchObject({ ok: true })
+      await go(`#${key}/ending`, 'how it ended')
+      await act(async () => button(root, 'Check for Newer Boards').click())
+      await settled(() => tabs().includes('The Other Side'))
+      expect(asked.filter((url) => url.includes('other-side'))).toEqual([])
+      await go(`#${key}/other-side`, 'It was always the tax men.')
+      expect(says('Game Warden: the other side')).toBe(true)
+      // The list keeps finished campaigns apart, below those that run.
+      rig.h.campaign('Second Op')
+      expect(await rig.h.service.publish()).toMatchObject({ ok: true })
+      await act(async () => button(root, 'Check for Newer Boards').click())
+      await go('#', /Second Op[\s\S]*Finished campaigns[\s\S]*Game Warden[\s\S]*ended \d+ \w+ 19\d\d/)
     } finally {
       vi.unstubAllGlobals()
       root.remove()

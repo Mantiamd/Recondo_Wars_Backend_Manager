@@ -1,3 +1,4 @@
+import { formatGameTime } from './gameTime'
 import type { ChainStep } from './chain'
 import type { CastPerson } from './cast'
 import type { Landing } from './habits'
@@ -831,13 +832,7 @@ export function hoursBetween(from: string, to: string): number {
   return Number.isFinite(hours) && hours > 0 ? hours : 0
 }
 
-const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
-
-// "1 Mar 1968, 0600"
-export function formatGameTime(gameTime: string): string {
-  const m = GAME_TIME.exec(gameTime)
-  return m ? `${Number(m[3])} ${MONTHS[Number(m[2]) - 1]} ${m[1]}, ${m[4]}${m[5]}` : gameTime
-}
+export { formatGameTime }
 
 // A campaign starts at 0600 on the first day of its profile's period.
 export const startingGameTime = (periodStart: string): string => `${periodStart}T06:00`

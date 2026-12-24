@@ -107,4 +107,4 @@ Each step is tested and shown to the user before the next. Steps 1 to 4 go live 
 
 - **Show on the site** starts off for every new campaign and single mission; the Game Master turns it on. E2E campaigns are always off and cannot be turned on.
 - The repository is renamed `jsar-rw-boards` when the open boards go live (steps 2 and 3), not before: GitHub Pages does not redirect a renamed project site, so the old address stops working at the rename.
-- A finished campaign stays on the site, marked finished, until the Game Master turns its switch off.
+- A finished campaign stays on the site, marked finished, until the Game Master turns its switch off. (Built 23 December 2026: `CAMPAIGN_ENDING_PROPOSAL.md` section 9.)

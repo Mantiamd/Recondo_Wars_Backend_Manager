@@ -1,4 +1,6 @@
 import type { TeamBoard } from './board'
+import type { EndingPage } from './endingPage'
+import type { OtherSidePage } from './otherSidePage'
 
 // Player codes, the open site's files, and what players send back (docs/OPEN_BOARDS_PROPOSAL.md sections 5 to 7).
 // Everything here uses the Web Crypto API only, so the same code runs in the app's main process, in its window, in
@@ -22,6 +24,11 @@ export const DEFAULT_ITERATIONS = 600_000
 export const INDEX_FILE = 'site.json'
 // A campaign's boards, by its key on the site.
 export const campaignFile = (key: string): string => `campaigns/${key}.json`
+// The enemy's side of a finished campaign, in a file of its own that is there only while the game master has it released.
+export const otherSideFile = (key: string): string => `campaigns/${key}-other-side.json`
+// What the page opens at #<campaign>/<...> besides a team's number: how a finished campaign ended, and its other side.
+export const ENDING_TAB = 'ending'
+export const OTHER_SIDE_TAB = 'other-side'
 
 const subtle = () => globalThis.crypto.subtle
 const random = (n: number): Uint8Array<ArrayBuffer> => globalThis.crypto.getRandomValues(new Uint8Array(n))
@@ -82,6 +89,10 @@ export interface SiteEntry {
   // The campaign's clock, in words.
   gameTimeText: string
   teams: { id: number; name: string; patch?: string }[]
+  // A finished campaign: its last date, in words.
+  finished?: string
+  // Its other side is on the site.
+  otherSide?: true
 }
 
 export interface SiteIndex {
@@ -100,6 +111,16 @@ export interface CampaignFile {
   format: typeof SITE_FORMAT
   key: string
   boards: TeamBoard[]
+  // How a finished campaign ended (endingPage.ts): the players' side only.
+  ending?: EndingPage
+}
+
+// The Other Side of a finished campaign (otherSidePage.ts), as the game master released it, with its maps' names.
+export interface OtherSideFile {
+  format: typeof SITE_FORMAT
+  key: string
+  page: OtherSidePage
+  maps: { worldName: string; label: string }[]
 }
 
 // --- What players send back (proposal section 6.2) -----------------------------------------------------------------

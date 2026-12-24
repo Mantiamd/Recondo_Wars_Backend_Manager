@@ -30,7 +30,7 @@ function start(over: { fails?: () => string | undefined } = {}) {
   r.world.apply(r.id, { op: 'create', table: 'knowledge', values: { side: 'opfor', belief: 'SECRET BELIEF', status: 'reported' } }, human)
   r.missions.setWorkingTeam(r.id, team)
   const gm = { on: true }
-  const ending = new EndingService(r.campaigns, r.missions, r.service, r.world, { isGm: () => gm.on, waiting: () => 0, collect: async () => undefined })
+  const ending = new EndingService(r.campaigns, r.missions, r.service, r.world, { isGm: () => gm.on, waiting: () => 0, collect: async () => undefined, site: () => 'none' })
   const story = new StoryStore(r.campaigns)
   const play = (debrief: Record<string, unknown> = {}): number => {
     const mission = r.missions.view(r.id)!.mission

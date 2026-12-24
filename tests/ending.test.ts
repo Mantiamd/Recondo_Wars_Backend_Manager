@@ -39,7 +39,8 @@ function start(): Run & { ending: EndingService; gm: { on: boolean }; inbox: { a
     collect: async () => {
       inbox.read++
       return inbox.answer
-    }
+    },
+    site: () => 'none'
   })
   return { ...r, ending, gm, inbox }
 }
@@ -147,7 +148,7 @@ describe('End the Campaign', () => {
       expect(await r.ending.end(r.id, true), s).toMatchObject({ ok: false, message: expect.stringContaining('a mission that is not over') })
     }
     status(r, 'draft')
-    const waiting = new EndingService(r.campaigns, r.missions, r.service, r.world, { isGm: () => true, waiting: () => 2, collect: async () => undefined })
+    const waiting = new EndingService(r.campaigns, r.missions, r.service, r.world, { isGm: () => true, waiting: () => 2, collect: async () => undefined, site: () => 'none' })
     expect(await waiting.end(r.id, false)).toMatchObject({ ok: false, message: expect.stringContaining('2 changes are waiting') })
     expect(r.campaigns.get(r.id)!.ended).toBeUndefined()
     expect(r.campaigns.snapshots(r.id)).toEqual([])
@@ -165,9 +166,9 @@ describe('End the Campaign', () => {
   it('looks again after the inbox: a change it brought in, or a team sent out meanwhile, stops it', async () => {
     const r = start()
     let waiting = 0
-    const brings = new EndingService(r.campaigns, r.missions, r.service, r.world, { isGm: () => true, waiting: () => waiting, collect: async () => void (waiting = 1) })
+    const brings = new EndingService(r.campaigns, r.missions, r.service, r.world, { isGm: () => true, waiting: () => waiting, collect: async () => void (waiting = 1), site: () => 'none' })
     expect(await brings.end(r.id, false)).toMatchObject({ ok: false, message: expect.stringContaining('1 change is waiting') })
-    const sends = new EndingService(r.campaigns, r.missions, r.service, r.world, { isGm: () => true, waiting: () => 0, collect: async () => void status(r, 'issued') })
+    const sends = new EndingService(r.campaigns, r.missions, r.service, r.world, { isGm: () => true, waiting: () => 0, collect: async () => void status(r, 'issued'), site: () => 'none' })
     expect(await sends.end(r.id, false)).toMatchObject({ ok: false, message: expect.stringContaining('not over') })
     expect(r.campaigns.get(r.id)!.ended).toBeUndefined()
   })

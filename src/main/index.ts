@@ -140,7 +140,8 @@ async function start(): Promise<void> {
     new EndingService(campaigns, missions, ai, new WorldStore(campaigns), {
       isGm,
       waiting: (id) => ai.view(id)?.proposals.filter((p) => p.status === 'pending' && !p.problem).length ?? 0,
-      collect: (id) => players.collectBeforeEnding(id)
+      collect: (id) => players.collectBeforeEnding(id),
+      site: (id) => (site.setup().repo === undefined ? 'none' : site.isShown(id) ? 'shown' : 'hidden')
     })
   )
   startWindowed = () => {

@@ -1,11 +1,12 @@
 import type { TeamBoard } from './board'
+import { ENDING_TAB, OTHER_SIDE_TAB } from './boardCrypto'
 import { squareOf } from './squares'
 
 // Headlines for the group's Discord channel (docs/OPEN_BOARDS_PROPOSAL.md section 8). The site is open, so a headline
 // says in words what is new, but only from the board's own fields after it is filtered: never more than the board
 // shows, and nothing of the enemy. tests/announce.test.ts checks this.
 
-export const ANNOUNCE_KINDS = ['tasking', 'report', 'spot', 'order', 'afterAction', 'journal'] as const
+export const ANNOUNCE_KINDS = ['tasking', 'report', 'spot', 'order', 'afterAction', 'journal', 'ended', 'otherSide'] as const
 export type AnnounceKind = (typeof ANNOUNCE_KINDS)[number]
 
 export const ANNOUNCE_LABELS: Record<AnnounceKind, string> = {
@@ -14,7 +15,9 @@ export const ANNOUNCE_LABELS: Record<AnnounceKind, string> = {
   spot: 'A new spot report (not the ones players send, which get a receipt)',
   order: 'The order ready',
   afterAction: 'The after action report ready',
-  journal: 'A new journal entry'
+  journal: 'A new journal entry',
+  ended: 'A campaign has ended',
+  otherSide: 'The enemy’s side of an ended campaign released'
 }
 
 // The end of the source a spot report sent from a team board is given (PlayerAccessService.collect). Those are not
@@ -62,9 +65,31 @@ export function boardMarks(board: TeamBoard): BoardMark[] {
   if (board.order) marks.push({ key: `order:${board.order.mission}:${board.order.writtenAt}`, kind: 'order', line: `${ORDER_READY}: ${short(board.order.title)}` })
   for (const frago of board.order?.fragos ?? []) marks.push({ key: `frago:${board.order!.mission}:${frago.day}`, kind: 'order', line: `FRAGO for day ${frago.day}: ${short(frago.title)}` })
   if (board.afterAction) marks.push({ key: `afterAction:${board.afterAction.mission}`, kind: 'afterAction', line: `After action report: ${short(board.afterAction.title)}` })
-  for (const entry of board.journal.entries) marks.push({ key: `journal:${entry.ending ? 'ending:' : ''}${entry.cycle}`, kind: 'journal', line: `Unit journal: ${short(entry.title)}` })
+  // The final chapter is not news of its own: the end is announced once, for the campaign (campaignMarks).
+  for (const entry of board.journal.entries.filter((e) => !e.ending)) marks.push({ key: `journal:${entry.cycle}`, kind: 'journal', line: `Unit journal: ${short(entry.title)}` })
   return marks
 }
+
+// A campaign's own news, told once each and never a board's: that it has ended, and that its other side is on the site. Each
+// is one post with a link, and says nothing of what is behind it. `ended` is when it ended (CampaignEnded.at), which tells
+// this end from an earlier one the campaign was reopened from; releasing the page again at the same end is not told again.
+export interface CampaignMark {
+  key: string
+  kind: AnnounceKind
+  line: string
+  link: { words: string; tab: string }
+}
+export function campaignMarks(campaign: { name: string; ended?: string; otherSide: boolean }): CampaignMark[] {
+  const { ended } = campaign
+  if (ended === undefined) return []
+  const name = short(campaign.name)
+  return [
+    { key: `ended:${ended}`, kind: 'ended', line: `${name} has ended`, link: { words: 'How It Ended', tab: ENDING_TAB } },
+    ...(campaign.otherSide ? [{ key: `otherSide:${ended}`, kind: 'otherSide' as const, line: `${name}: the other side can be read now`, link: { words: 'The Other Side', tab: OTHER_SIDE_TAB } }] : [])
+  ]
+}
+// `url` is the campaign's own address (site#campaign).
+export const campaignPost = (mark: CampaignMark, url: string): string => `**${mark.line}**\n[${mark.link.words}](${url}/${mark.link.tab})`
 
 // What is new on a board since the marks last announced, less the kinds switched off.
 export function headlines(board: TeamBoard, announced: readonly string[], off: readonly AnnounceKind[] = []): string[] {
