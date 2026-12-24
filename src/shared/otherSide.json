@@ -1,0 +1,9 @@
+{
+  "about": "The Other Side (otherSide.ts): what of a mission is the enemy's, and what an enemy told to move first leaves where it is. enemySystems: systems with no faction of their own that are the enemy's all the same (anything with a faction is). notEnemySystems: never the enemy's, whatever faction they carry: the people, animals and traffic of the place, and the players' own. signs: result fields that show the team and a system met, when they hold a number above zero, a true, a name or a non-empty list; progress counts by its first number. notUp: result fields that say the game never brought it up, by the value that says so. fixedKinds and fixedWords: world entities that stay where they are when the enemy moves first after a release, by kind, and by a word in the name of a site (a force named after its village moves).",
+  "enemySystems": ["boobyTrapArea"],
+  "notEnemySystems": ["ambientSound", "areaArsenal", "civilianActivity", "civilianTraffic", "civilianTrailPatrol", "homeBase", "intelTurnIn", "jip", "landAnimals", "spectator", "stabo", "waterwayAmbience", "kitCarson", "brightlight"],
+  "signs": ["detected", "contacts", "kia", "enemyKilled", "progress", "completedBy", "completedAt", "alerted", "triggered", "detonated", "disarmed", "trapsDetonated", "trapsDisarmed", "aircraftKilled", "vehiclesLost", "boatsDestroyed", "dogsKilled"],
+  "notUp": { "spawned": false, "spawnCount": 0, "triggered": false },
+  "fixedKinds": ["village", "base", "route"],
+  "fixedWords": ["tunnel"]
+}

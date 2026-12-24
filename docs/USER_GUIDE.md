@@ -188,6 +188,23 @@ On the Ending screen, in Dev mode, you can have either written again, correct it
 
 **To reopen it**, press **Reopen the Campaign** in the same place, as often as you like. Everything goes on from where it stood. If the end date is past or the planned sessions are used up, you're asked for a new date or length, or none. Your verdict is dropped, and how it came out is worked out afresh at the next end. The final chapter stays in the journal, and the next end adds its own.
 
+#### Showing your players the other side
+
+Once a campaign has ended you can let your players read what the enemy really had and thought. Until you release it, nobody but you can see any of it. It is all on **The Other Side**, listed under Campaign in Dev mode once the campaign has ended.
+
+1. **Prepare the Enemy's Side** builds the page from the campaign's record: for each mission a map of both sides, what the enemy had there and what became of it, what your players believed, where they were spotted, who noticed their landings, and what the enemy commander made of it. For the whole campaign it adds what was really behind it, the enemy's plan and goals, and what became of its people. If the AI is switched on, it also writes a short account of each mission, billed to your API key.
+2. **Read all of it.** You can change any of the words, leave out a part or a whole mission, and have an account written again or write it yourself. **See It as Your Players Will** shows the page without your buttons.
+3. **Release the Enemy's Side** lets anyone who opens the campaign in Player mode in this app read it, exact places and all. It does not go on the site or to Discord.
+
+Your players get a copy of the page as it stood when you released it. If you change it later, press **Release It Again** to give them the new one. **Take It Back** locks it at once, but what has been read cannot be unread.
+
+The game keeps no track of where your players walked, so the page never says what they passed on the way. Steam and Discord accounts, notes on people, debrief answers meant for you, and your own guidance and orders are never on it.
+
+**If you reopen the campaign after a release**, the page is locked again and you choose what the enemy does:
+
+- **Go on as it is**: the enemy stays where it was.
+- **Let the enemy move first**: the AI moves what could have moved, in one turn billed to your API key. Villages, bases, routes and tunnels stay. If the AI is switched off, the campaign opens all the same and the enemy moves before the next mission is planned.
+
 ---
 
 ## 9. Player mode, Dev mode and passwords

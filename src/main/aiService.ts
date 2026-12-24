@@ -7,6 +7,7 @@ import { checkCharacters, cleanEnemyOrders, cleanStoryEdit, opforStoryOf, type S
 import { BUTTONS } from '../shared/guide'
 import { firstCycleOf } from '../shared/mission'
 import { StoryStore } from './storage/storyStore'
+import { ENEMY_FIRST_HOURS, ENEMY_FIRST_KEY, guardEnemyFirst, readAccount, readEnemyFirst, writeOtherSideRequest, type OtherMission } from '../shared/otherSide'
 import { chapterCycle, chapterNow, writeEndingRecordRequest, writeEndingRequest, type ChapterView } from '../shared/aiEnding'
 import { checkSetup, readSetup, resolveAreaName, setupCampaignRequest } from '../shared/aiSetup'
 import { mapLabel } from '../shared/maps'
@@ -310,6 +311,23 @@ export class AiService {
     return theater ? `${ADVANCED_KEY}:t${theater.id}` : ADVANCED_KEY
   }
 
+  // Whether the enemy still has to move first at this clock's next turn (shared/otherSide.ts): the campaign was reopened after
+  // its players could read the enemy's side, and the game master let the enemy move first.
+  private enemyFirst(campaignId: string, advancedKey: string): boolean {
+    const moved = readEnemyFirst(this.setting(campaignId, ENEMY_FIRST_KEY))
+    return moved !== undefined && !moved.includes(advancedKey)
+  }
+
+  // It has, on this turn. Each theater is advanced on its own, so the campaign is done with it once every one has been.
+  private enemyMovedFirst(campaignId: string, advancedKey: string): void {
+    const moved = [...(readEnemyFirst(this.setting(campaignId, ENEMY_FIRST_KEY)) ?? []), advancedKey]
+    const theaters = Math.max(1, this.world.state(campaignId)?.theater.length ?? 1)
+    this.campaigns.withDb(campaignId, (db) => {
+      if (moved.length >= theaters) db.prepare('DELETE FROM setting WHERE key = ?').run(ENEMY_FIRST_KEY)
+      else db.prepare('UPDATE setting SET value = ? WHERE key = ?').run(JSON.stringify(moved), ENEMY_FIRST_KEY)
+    })
+  }
+
   // The enemy commander's turn kept from a try that got no further, when it was for this very turn.
   private keptEnemyTurn(campaignId: string, turnFor: string): OpforReply | undefined {
     const kept = this.setting(campaignId, ENEMY_TURN_KEY)
@@ -419,10 +437,11 @@ export class AiService {
   // The campaign plan as the game master's jobs see it: the whole of it and where it stands. Undefined without one.
   // The chain's hold on the objective over a job's proposals (chain.ts): never ended between missions, and moved only
   // once a chain, between missions, after the team was detected near it. Nothing while no chain runs.
-  private guardObjective<T extends CheckedProposal>(campaignId: string, state: WorldState, checked: T[], night: boolean): T[] {
+  // `free`: the enemy moves first after a release, and the objective with it (shared/otherSide.ts).
+  private guardObjective<T extends CheckedProposal>(campaignId: string, state: WorldState, checked: T[], night: boolean, free = false): T[] {
     if (!this.missions.chain(campaignId)) return checked
     const objective = runningObjective(this.missions.objectiveSetting(campaignId), state)
-    const moves = this.missions.objectiveMoves(campaignId)
+    const moves = free ? { movedBefore: false, detectedNear: true, underWay: false } : this.missions.objectiveMoves(campaignId)
     const spared = sparesObjective(checked, objective)
     return moves ? holdsObjectiveMove(spared, objective, objective ? objectiveTarget(objective, state) : undefined, moves, night) : spared
   }
@@ -496,36 +515,43 @@ export class AiService {
     // and later ones the game time since the last.
     const night = this.nightDue(campaignId)
     const hours = night ? (night.nightHours ?? RON_HOURS) : last === undefined ? 24 : hoursBetween(last, campaign.gameTime)
-    if (hours === 0) return fail('No game time has passed since the world was last advanced. Close a cycle first.')
+    // The enemy moves first after a release (shared/otherSide.ts): with this turn's other work, or, when no game time has
+    // passed since the last, as a turn of nothing else, which the enemy commander has no part in.
+    const first = !night && this.enemyFirst(campaignId, advancedKey)
+    const only = first && hours === 0
+    if (hours === 0 && !first) return fail('No game time has passed since the world was last advanced. Close a cycle first.')
     const mapName = this.missions.view(campaignId)!.mission.map
     if (!this.maps.get(mapName)) return fail(`The AI places things from map data, and ${mapName} is not in the Map Library yet. Import its Map Index first.`)
 
     this.running.add(campaignId)
     try {
-      const input = this.worldInput(campaign, hours, now)
+      const input = this.worldInput(campaign, only ? ENEMY_FIRST_HOURS : hours, now)
       // Only the game master is told where the team was; the enemy commander works from what the enemy knows.
       // Call-outs the players left to another unit leave their mark on the world in a full turn, never a night's.
       // Only those on this turn's maps: another theater's wait for its own turn.
       const turnMaps = this.worldWhen(campaignId, campaign, this.clock(campaignId, campaign), mapName).maps ?? campaign.maps
-      const elsewhere = night ? [] : this.briefing.get(campaignId).missions.filter((m) => m.callOut?.handledElsewhere === 'pending' && (!m.map || turnMaps.some((x) => x.toLowerCase() === m.map!.toLowerCase())))
+      const elsewhere = night || only ? [] : this.briefing.get(campaignId).missions.filter((m) => m.callOut?.handledElsewhere === 'pending' && (!m.map || turnMaps.some((x) => x.toLowerCase() === m.map!.toLowerCase())))
       const guidance = getGuidance(campaign.profileId)
       const handled = elsewhere.map((m) => ({ kind: choiceLabel(guidance.missionTypes, m.missionType), ...(m.map ? { map: m.map } : {}), ...(m.grid ? { grid: m.grid } : {}), target: m.target, whatTheTocKnew: m.summary, cameIn: m.createdAt }))
       const gmPlan = this.gmPlan(campaign)
-      const gmObjective = this.gmObjective(campaign, turnMaps, night !== undefined)
-      const forGameMaster = { ...(night ? { ...input, night: { day: dayOf(night) - 1, around: night.instructions.filter((i) => isObjective(taskType(i)) && i.grid).map((i) => i.grid) } } : { ...input, ...(handled.length > 0 ? { callOutsHandledElsewhere: handled } : {}) }), ...(gmPlan ? { gmPlan } : {}), ...(gmObjective ? { gmObjective } : {}) }
+      const mine = this.gmObjective(campaign, turnMaps, night !== undefined)
+      const gmObjective = mine && first && 'grid' in mine && mine.grid ? { ...mine, mayMoveNow: true } : mine
+      const forGameMaster = { ...(first ? { enemyFirst: { only } } : {}), ...(night ? { ...input, night: { day: dayOf(night) - 1, around: night.instructions.filter((i) => isObjective(taskType(i)) && i.grid).map((i) => i.grid) } } : { ...input, ...(handled.length > 0 ? { callOutsHandledElsewhere: handled } : {}) }), ...(gmPlan ? { gmPlan } : {}), ...(gmObjective ? { gmObjective } : {}) }
       // A turn already decided for these very hours, when the world could not be advanced after it, is taken as it is.
       const turnFor = [advancedKey, last ?? '', campaign.gameTime, night?.cycle ?? '', input.enemyOrders ?? ''].join('|')
-      const decided = this.keptEnemyTurn(campaignId, turnFor)
+      const decided: OpforReply | undefined = only ? { assessment: '', intents: [] } : this.keptEnemyTurn(campaignId, turnFor)
       const turn = decided ? { ok: true as const, value: decided, cost: 0 } : await this.ask(campaign, opforTurnRequest({ ...input, opforStory: opforStoryOf(this.story.all(campaignId)) }), readOpforTurn, (v) => v.assessment, now)
       if (!turn.ok) return fail(turn.message)
-      this.campaigns.withDb(campaignId, (db) => db.prepare('INSERT INTO setting (key, value) VALUES (?, ?) ON CONFLICT (key) DO UPDATE SET value = excluded.value').run(ENEMY_TURN_KEY, JSON.stringify({ for: turnFor, value: turn.value })))
-      // The commander's own account of this turn is kept as its memory. It was written from what the enemy knows.
-      const kept = { view: 'opfor' as const, cycle: campaign.cycle, gameTime: campaign.gameTime, createdAt: now.toISOString() }
-      const orders = turn.value.intents.map((i) => `- ${i.description}`).join('\n')
-      this.story.put(campaignId, [
-        { ...kept, kind: 'turn', title: `The enemy’s turn after cycle ${campaign.cycle}`, text: `${turn.value.assessment.trim()}${orders ? `\n\n${orders}` : ''}`.slice(0, 6000) },
-        ...(turn.value.standingPlan?.trim() ? [{ ...kept, kind: 'plan' as const, title: 'The enemy commander’s standing plan', text: turn.value.standingPlan.trim().slice(0, 6000) }] : [])
-      ])
+      if (!only) {
+        this.campaigns.withDb(campaignId, (db) => db.prepare('INSERT INTO setting (key, value) VALUES (?, ?) ON CONFLICT (key) DO UPDATE SET value = excluded.value').run(ENEMY_TURN_KEY, JSON.stringify({ for: turnFor, value: turn.value })))
+        // The commander's own account of this turn is kept as its memory. It was written from what the enemy knows.
+        const kept = { view: 'opfor' as const, cycle: campaign.cycle, gameTime: campaign.gameTime, createdAt: now.toISOString() }
+        const orders = turn.value.intents.map((i) => `- ${i.description}`).join('\n')
+        this.story.put(campaignId, [
+          { ...kept, kind: 'turn', title: `The enemy’s turn after cycle ${campaign.cycle}`, text: `${turn.value.assessment.trim()}${orders ? `\n\n${orders}` : ''}`.slice(0, 6000) },
+          ...(turn.value.standingPlan?.trim() ? [{ ...kept, kind: 'plan' as const, title: 'The enemy commander’s standing plan', text: turn.value.standingPlan.trim().slice(0, 6000) }] : [])
+        ])
+      }
       const advance = await this.ask(campaign, advanceWorldRequest(forGameMaster, turn.value), readEvaluation, (v) => v.summary, now, input.joinedMaps ? this.joinedLookups(campaign, mapName) : this.mapLookups(mapName))
       if (!advance.ok) return fail(`The enemy's turn was decided, but the world could not be advanced: ${advance.message}`)
 
@@ -535,16 +561,22 @@ export class AiService {
       // And never the campaign objective's end: the team finishes it (chain.ts).
       // It moves at most once a chain, between missions, and only after the team was detected near it.
       // Nor does the enemy learn that a landing was a feint (landings.ts).
-      const checked = guardFeints(this.guardObjective(campaignId, data.state, strikeLimits(campaign.profileId, advance.value.changes.map((proposed) => checkProposal(proposed, data, campaign, mapName, [], hours)), data.state, { night: night !== undefined, inPlay }), night !== undefined), data.state, input.teamHabits?.falseLandings !== undefined)
+      const held = guardFeints(this.guardObjective(campaignId, data.state, strikeLimits(campaign.profileId, advance.value.changes.map((proposed) => checkProposal(proposed, data, campaign, mapName, [], hours)), data.state, { night: night !== undefined, inPlay }), night !== undefined, first), data.state, input.teamHabits?.falseLandings !== undefined)
+      const checked = first ? guardEnemyFirst(held, data.state, only) : held
       this.propose(campaign, advance.runId, 'advanceWorld', checked, now)
       this.campaigns.withDb(campaignId, (db) =>
         db.prepare('INSERT INTO setting (key, value) VALUES (?, ?) ON CONFLICT (key) DO UPDATE SET value = excluded.value').run(advancedKey, campaign.gameTime)
       )
       this.campaigns.withDb(campaignId, (db) => db.prepare('DELETE FROM setting WHERE key = ?').run(ENEMY_TURN_KEY))
       if (night) this.missions.markNightWorked(campaignId, now)
+      if (first) this.enemyMovedFirst(campaignId, advancedKey)
       // Handed to the game master once: what it proposed is what came of them.
       for (const m of elsewhere) this.briefing.updateMission(campaignId, m.id, { status: m.status, response: m.response, callOut: { handledElsewhere: 'done' }, updatedAt: now.toISOString() })
       const cost = turn.cost + advance.cost
+      if (only) {
+        this.world.note(campaignId, `The enemy moved first after the campaign was reopened: the AI proposed ${checked.length} moves (about ${formatCost(cost)}).`, { actor: 'llm' }, now)
+        return this.done(campaignId, checked.length === 0 ? `The AI found nothing of the enemy that could move (about ${formatCost(cost)}).` : `The AI proposed ${checked.length} moves for the enemy (about ${formatCost(cost)}). They are waiting below.`)
+      }
       this.world.note(campaignId, `The AI advanced the world by ${hours} hours: the enemy set ${turn.value.intents.length} intentions and ${checked.length} changes were proposed (about ${formatCost(cost)}).`, { actor: 'llm' }, now)
       return this.done(campaignId, checked.length === 0 ? `The AI found nothing that changes in ${hours} hours (about ${formatCost(cost)}).` : `The AI proposed ${checked.length} changes for the ${hours} hours that passed (about ${formatCost(cost)}). They are waiting below.`)
     } finally {
@@ -964,7 +996,7 @@ export class AiService {
         ready: notReady === undefined,
         notReady,
         // Nothing is due before the first mission: the world has only just been laid out.
-        worldDue: (campaign.cycle > 0 && (advancedTo === undefined || hoursBetween(advancedTo, campaign.gameTime) > 0)) || this.nightDue(campaignId) !== undefined,
+        worldDue: (!campaign.ended && this.enemyFirst(campaignId, advancedKey)) || (campaign.cycle > 0 && (advancedTo === undefined || hoursBetween(advancedTo, campaign.gameTime) > 0)) || this.nightDue(campaignId) !== undefined,
         followOnDue: getGuidance(campaign.profileId).followOn !== undefined && this.missions.followOnDue(campaignId) !== undefined,
         fragoDue: this.fragoDue(campaignId) !== undefined,
         model: this.access.settings().model,
@@ -1693,6 +1725,36 @@ export class AiService {
       return { ok: true, message: `${wanted.includes('blufor') ? 'The final chapter' : 'Your account of the end'} is written (about ${formatCost(cost)}).` }
     } finally {
       this.running.delete(campaignId)
+    }
+  }
+
+  // The accounts of The Other Side (shared/otherSide.ts), one mission at a time. Each request holds what the page shows of the
+  // mission and the unit's own journal entry, and nothing else. Each is kept (`keep`) as soon as it is written, so one that
+  // fails costs nothing already paid for.
+  async writeOtherSide(campaignId: string, missions: readonly OtherMission[], keep: (cycle: number, account: string) => void, now = new Date()): Promise<{ ok: boolean; message: string }> {
+    const refuse = (message: string) => ({ ok: false, message })
+    const campaign = this.campaigns.get(campaignId)
+    if (!campaign) return refuse('That campaign was not found.')
+    const blocked = this.blocked(campaignId, true)
+    if (blocked) return refuse(blocked)
+    const entries = journalOf(this.story.all(campaignId)).entries.filter((e) => e.kind === 'mission')
+    // The players' side's rules only: the game master's could tell what the page leaves out.
+    const rules = ruleTexts(campaign.profileId, 'bluforToc', ruleContext(campaign.gameTime, campaign.maps))
+    this.running.add(campaignId)
+    let cost = 0
+    let written = 0
+    try {
+      for (const mission of missions) {
+        const asked = await this.ask(campaign, writeOtherSideRequest(mission, entries.find((e) => e.cycle === mission.cycle)?.text, rules), readAccount, (v) => v.account.slice(0, 200), now)
+        if (!asked.ok) return refuse(`${written > 0 ? `${written} of ${missions.length} accounts are written. ` : ''}${asked.message}`)
+        cost += asked.cost
+        written++
+        keep(mission.cycle, asked.value.account)
+      }
+      return { ok: true, message: `${written === 1 ? 'One account is' : `${written} accounts are`} written (about ${formatCost(cost)}).` }
+    } finally {
+      this.running.delete(campaignId)
+      if (written > 0) this.world.note(campaignId, `The AI wrote ${written === 1 ? 'one account' : `${written} accounts`} for The Other Side (about ${formatCost(cost)}).`, { actor: 'llm' }, now)
     }
   }
 

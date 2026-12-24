@@ -85,6 +85,10 @@ export interface WorldInput {
   // The campaign objective (objective.ts gmObjectiveView), while the chain runs and its target is on this turn's maps
   // or has no place yet. For advanceWorld only, like gmPlan: never in the enemy commander's request.
   gmObjective?: NonNullable<ReturnType<typeof gmObjectiveView>> & { mayMoveNow?: boolean }
+  // The campaign was reopened after its players could read the enemy's side, and the enemy moves first (otherSide.ts). `only`:
+  // no game time has passed, so the turn does nothing else. For advanceWorld only: the enemy commander is never told that
+  // the campaign ended, or that anything was read.
+  enemyFirst?: { only: boolean }
   // The players' fallen left in the field (remains.ts): the team's word and the truth, where the bodies and bags lie
   // and how long. For the game master only, like teamHabits: never in the enemy commander's request, which learns of
   // them only through an enemy belief the game master records.
@@ -218,7 +222,8 @@ export function advanceWorldRequest(input: WorldInput, opfor: OpforReply): AiReq
     ...((input.callOutsHandledElsewhere ?? []).length > 0 ? { callOutsHandledElsewhere: input.callOutsHandledElsewhere } : {}),
     ...(input.gmPlan ? { theCampaignPlan: { ...input.gmPlan, howToUseIt: prompts.advanceWorld.campaignPlan } } : {}),
     ...(input.gmObjective ? { theCampaignObjective: { ...input.gmObjective, howToUseIt: prompts.advanceWorld.objective } } : {}),
-    whatTheEnemyIntends: { assessment: opfor.assessment, ...(opfor.standingPlan ? { standingPlan: opfor.standingPlan } : {}), intents: opfor.intents },
+    ...(input.enemyFirst ? { theEnemyMovesFirst: { noTimeHasPassed: input.enemyFirst.only, howToUseIt: prompts.advanceWorld.enemyMovesFirst } } : {}),
+    ...(input.enemyFirst?.only ? {} : { whatTheEnemyIntends: { assessment: opfor.assessment, ...(opfor.standingPlan ? { standingPlan: opfor.standingPlan } : {}), intents: opfor.intents } }),
     world: {
       areas: areasOf(state),
       entities: state.entity.filter((e) => !isGoal(e)).map((e) => ({ ...entityOf(e), side: e.values.side })),

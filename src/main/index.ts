@@ -5,6 +5,7 @@ import { registerAiIpc, registerAiJobsIpc } from './ai/ipc'
 import { KeyStore } from './ai/keyStore'
 import { AiSettingsStore } from './ai/settingsStore'
 import { EndingService, registerEndingIpc } from './ending'
+import { WorldStore } from './storage/worldStore'
 import { registerIpc, registerSnapshotIpc } from './ipc'
 import { seedBundledMaps } from './bundledMaps'
 import { registerMapIpc } from './mapLibrary'
@@ -136,7 +137,7 @@ async function start(): Promise<void> {
   })
   registerPlayerAccessIpc(players)
   registerEndingIpc(
-    new EndingService(campaigns, missions, ai, {
+    new EndingService(campaigns, missions, ai, new WorldStore(campaigns), {
       isGm,
       waiting: (id) => ai.view(id)?.proposals.filter((p) => p.status === 'pending' && !p.problem).length ?? 0,
       collect: (id) => players.collectBeforeEnding(id)

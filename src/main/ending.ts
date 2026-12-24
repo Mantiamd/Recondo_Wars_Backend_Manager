@@ -6,6 +6,11 @@ import type { StoryEditResult } from '../shared/aiStory'
 import type { AiService } from './aiService'
 import type { MissionService } from './missionService'
 import type { OutcomeView } from '../shared/outcome'
+import { ENEMY_SIDE_READ_KEY } from '../shared/ending'
+import { accountsInDoubt, accountsWanted, buildOtherSide, draftFrom, draftPage, missionKey, otherSideOpen, releasable, withAccount, withLeft, withWords, type OtherSideDraft, type OtherSideView } from '../shared/otherSide'
+import { OtherSideStore } from './storage/otherSideStore'
+import { StoryStore } from './storage/storyStore'
+import type { WorldStore } from './storage/worldStore'
 import type { CampaignStore } from './storage/campaignStore'
 
 // Ending a campaign (docs/CAMPAIGN_ENDING_PROPOSAL.md section 4.2), playing on and reopening it: the game master's, in
@@ -27,13 +32,22 @@ const fail = (message: string): { ok: false; message: string } => ({ ok: false, 
 
 const viewOf = (value: unknown): ChapterView | undefined => CHAPTER_VIEWS.find((v) => v === value)
 
+type Said = { ok: boolean; message: string }
+
 export class EndingService {
+  private readonly pages: OtherSideStore
+  private readonly story: StoryStore
+
   constructor(
     private readonly campaigns: CampaignStore,
     private readonly missions: MissionService,
-    private readonly ai: Pick<AiService, 'chapter' | 'writeEnding' | 'keepChapter'>,
+    private readonly ai: Pick<AiService, 'chapter' | 'writeEnding' | 'keepChapter' | 'writeOtherSide'>,
+    private readonly world: WorldStore,
     private readonly options: EndingOptions
-  ) {}
+  ) {
+    this.pages = new OtherSideStore(campaigns)
+    this.story = new StoryStore(campaigns)
+  }
 
   private notYet(id: string): string | undefined {
     const campaign = this.campaigns.get(id)
@@ -107,6 +121,128 @@ export class EndingService {
     if (!this.options.isGm(id)) return fail('The verdict is written in Dev mode.')
     return this.missions.setVerdict(id, text)
   }
+
+  // --- The Other Side (shared/otherSide.ts; the proposal's sections 7 and 10) ---
+
+  // What a screen is given of it. Players get the released page, only while otherSideOpen says they may, and never a word that
+  // anything else exists. Undefined while the campaign runs.
+  otherSide(id: string): OtherSideView | undefined {
+    const campaign = this.campaigns.get(id)
+    if (!campaign?.ended) return undefined
+    const kept = this.pages.released(id)
+    const open = kept !== undefined && otherSideOpen(campaign.ended, kept.release)
+    const view: OtherSideView = open ? { released: { page: kept.page, at: kept.release.at } } : {}
+    if (!this.options.isGm(id)) return view
+    const draft = this.pages.draft(id)
+    if (!draft) return { ...view, gm: {} }
+    if (draft.end !== campaign.ended.at) return { ...view, gm: { outOfDate: true } }
+    const asReleased = releasable(draft)
+    return {
+      ...view,
+      gm: {
+        draft: {
+          page: draftPage(draft),
+          asReleased,
+          preparedAt: draft.preparedAt,
+          left: draft.left,
+          noAccount: draft.page.missions.filter((m) => !draft.accounts[missionKey(m.cycle)]?.text).map((m) => m.cycle),
+          inDoubt: accountsInDoubt(draft),
+          isReleased: open && JSON.stringify(kept.page) === JSON.stringify(asReleased)
+        }
+      }
+    }
+  }
+
+  // The draft the game master may work on, or why not.
+  private mine(id: string): { draft: OtherSideDraft } | { refused: string } {
+    const campaign = this.campaigns.get(id)
+    if (!campaign) return { refused: 'That campaign was not found.' }
+    if (!this.options.isGm(id)) return { refused: 'The enemy’s side is prepared and released in Dev mode.' }
+    if (!campaign.ended) return { refused: 'The enemy’s side can be shown once the campaign has ended.' }
+    const draft = this.pages.draft(id)
+    if (!draft || draft.end !== campaign.ended.at) return { refused: 'Prepare the enemy’s side first.' }
+    return { draft }
+  }
+
+  // Changes the draft as it stands at that moment: the AI may have added to it since the screen last read it.
+  private change(id: string, how: (draft: OtherSideDraft) => OtherSideDraft | undefined, no: string): Said {
+    const mine = this.mine(id)
+    if ('refused' in mine) return fail(mine.refused)
+    const next = how(mine.draft)
+    if (!next) return fail(no)
+    this.pages.keepDraft(id, next)
+    return { ok: true, message: 'Saved.' }
+  }
+
+  // Builds the page from the record as it stands and has the AI write the accounts it lacks. Nothing of it is shown to anyone.
+  // The page is kept whatever becomes of the accounts.
+  async prepareOtherSide(id: string, now = new Date()): Promise<Said> {
+    const campaign = this.campaigns.get(id)
+    if (!campaign) return fail('That campaign was not found.')
+    if (!this.options.isGm(id)) return fail('The enemy’s side is prepared in Dev mode.')
+    if (!campaign.ended) return fail('The enemy’s side can be shown once the campaign has ended.')
+    if (this.missions.aiWorking(id)) return fail('The AI is working on this campaign. Wait for it to finish.')
+    const facts = this.missions.otherSideFacts(id, this.story.all(id), now)!
+    const draft = draftFrom(buildOtherSide(facts), this.pages.draft(id), campaign.ended.at, now)
+    this.pages.keepDraft(id, draft)
+    const wanted = accountsWanted(draft)
+    if (wanted.length === 0) return { ok: true, message: 'The page is ready.' }
+    const written = await this.accounts(id, wanted, now)
+    return { ok: true, message: written.ok ? `The page is ready. ${written.message}` : `The page is ready, but not every mission has its account: ${written.message} You can have them written later, or write them yourself.` }
+  }
+
+  // Has the AI write one mission's account, or write it again.
+  async writeAccount(id: string, cycle: unknown, now = new Date()): Promise<Said> {
+    const mine = this.mine(id)
+    if ('refused' in mine) return fail(mine.refused)
+    if (!mine.draft.page.missions.some((m) => m.cycle === cycle)) return fail('That mission is not on the page.')
+    return this.accounts(id, [cycle as number], now)
+  }
+
+  // The AI is given each mission as players would have it, so what is left out never finds its way into an account.
+  private accounts(id: string, cycles: readonly number[], now: Date): Promise<Said> {
+    const mine = this.mine(id)
+    if ('refused' in mine) return Promise.resolve(fail(mine.refused))
+    const missions = releasable(mine.draft).missions.filter((m) => cycles.includes(m.cycle))
+    if (missions.length === 0) return Promise.resolve(fail('That mission is left out of the page.'))
+    return this.ai.writeOtherSide(id, missions, (cycle, account) => void this.change(id, (draft) => withAccount(draft, cycle, account), ''), now)
+  }
+
+  editOtherSide(id: string, changes: unknown): Said {
+    return this.change(id, (draft) => withWords(draft, changes), 'Those words could not be kept: one of them is too long, or is no longer on the page.')
+  }
+
+  leaveOut(id: string, key: unknown, out: boolean): Said {
+    return this.change(id, (draft) => withLeft(draft, key, out), 'That part is not on the page.')
+  }
+
+  // Shows the players the page as it stands, frozen: nothing changed later reaches them until it is released again. `seen` is
+  // when the page the game master read was prepared, so that one prepared again behind them is not released unread.
+  releaseOtherSide(id: string, seen: unknown, now = new Date()): Said {
+    const mine = this.mine(id)
+    if ('refused' in mine) return fail(mine.refused)
+    if (this.missions.aiWorking(id)) return fail('The AI is still working on this campaign. Wait for it to finish, then read the page and release it.')
+    if (seen !== mine.draft.preparedAt) return fail('The page has been prepared again since you read it. Read it again, then release it.')
+    const page = releasable(mine.draft)
+    if (page.missions.length === 0 && Object.keys(page.whole).length === 0) return fail('Everything on the page is left out, so there is nothing to release.')
+    const again = this.otherSide(id)?.released !== undefined
+    this.campaigns.atomic(id, () => {
+      this.pages.release(id, { at: now.toISOString(), end: mine.draft.end, covers: ['app'] }, page)
+      this.campaigns.withDb(id, (db) => db.prepare("INSERT INTO setting (key, value) VALUES (?, '1') ON CONFLICT (key) DO NOTHING").run(ENEMY_SIDE_READ_KEY))
+      this.world.note(id, `The game master released the enemy’s side to the players${again ? ' again, as it now stands' : ''}: it can be read in Player mode.`, { actor: 'human' }, now)
+    })
+    return { ok: true, message: 'Your players can now read the enemy’s side in Player mode.' }
+  }
+
+  takeBackOtherSide(id: string, now = new Date()): Said {
+    if (!this.options.isGm(id)) return fail('The enemy’s side is taken back in Dev mode.')
+    if (!this.otherSide(id)?.released) return fail('The enemy’s side is not released.')
+    this.campaigns.atomic(id, () => {
+      this.pages.takeBack(id)
+      this.world.note(id, 'The game master took back the enemy’s side: players can no longer read it.', { actor: 'human' }, now)
+    })
+    return { ok: true, message: 'The enemy’s side is locked again. What your players have already read, they have read.' }
+  }
 }
 
 export function registerEndingIpc(service: EndingService): void {
@@ -117,5 +253,12 @@ export function registerEndingIpc(service: EndingService): void {
   ipcMain.handle('ending:outcome', (_event, id: unknown) => (isCampaignId(id) ? service.outcome(id) : undefined))
   ipcMain.handle('ending:write', (_event, id: unknown, again: unknown) => (isCampaignId(id) ? service.write(id, again) : bad))
   ipcMain.handle('ending:keep', (_event, id: unknown, view: unknown, change: unknown) => (isCampaignId(id) ? service.keep(id, view, change) : bad))
+  ipcMain.handle('ending:otherSide', (_event, id: unknown) => (isCampaignId(id) ? service.otherSide(id) : undefined))
+  ipcMain.handle('ending:prepare', (_event, id: unknown) => (isCampaignId(id) ? service.prepareOtherSide(id) : bad))
+  ipcMain.handle('ending:account', (_event, id: unknown, cycle: unknown) => (isCampaignId(id) ? service.writeAccount(id, cycle) : bad))
+  ipcMain.handle('ending:words', (_event, id: unknown, changes: unknown) => (isCampaignId(id) ? service.editOtherSide(id, changes) : bad))
+  ipcMain.handle('ending:leaveOut', (_event, id: unknown, key: unknown, out: unknown) => (isCampaignId(id) ? service.leaveOut(id, key, out === true) : bad))
+  ipcMain.handle('ending:release', (_event, id: unknown, seen: unknown) => (isCampaignId(id) ? service.releaseOtherSide(id, seen) : bad))
+  ipcMain.handle('ending:takeBack', (_event, id: unknown) => (isCampaignId(id) ? service.takeBackOtherSide(id) : bad))
   ipcMain.handle('ending:verdict', (_event, id: unknown, text: unknown) => (isCampaignId(id) ? service.setVerdict(id, text) : bad))
 }

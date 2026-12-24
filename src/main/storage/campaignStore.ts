@@ -7,6 +7,7 @@ import { DatabaseSync } from 'node:sqlite'
 import { isAggressorId } from '../../shared/aggressors'
 import { isCampaignId, makeCampaignId, type CampaignSnapshot, type CampaignSummary, type NewCampaign, type UnreadableSave } from '../../shared/campaign'
 import { ENDED_KEY, readEnded } from '../../shared/ending'
+import { lockOtherSide } from './otherSideStore'
 import { getProfile, isProfileId } from '../../shared/profiles'
 import { Connections, inTransaction, migrateTo } from './connections'
 import { keepCopy, snapshotFiles } from './snapshots'
@@ -289,7 +290,14 @@ const MIGRATIONS: string[] = [
         (SELECT MIN(json_extract(m.data, '$.time')) FROM mission m),
         (SELECT c.game_time FROM campaign c))
       FROM event e WHERE e.tbl = 'knowledge' AND e.record_id = world_record.id AND e.kind = 'create' ORDER BY e.id LIMIT 1), ''))
-   WHERE tbl = 'knowledge' AND json_extract(data, '$.learned') IS NULL`
+   WHERE tbl = 'knowledge' AND json_extract(data, '$.learned') IS NULL`,
+  // 25: The Other Side of an ended campaign (shared/otherSide.ts): the draft the game master works on and the frozen copy
+  // released to the players, one row each, as JSON.
+  `CREATE TABLE other_side (
+     state TEXT PRIMARY KEY CHECK (state IN ('draft', 'released')),
+     data TEXT NOT NULL,
+     page TEXT NOT NULL DEFAULT ''
+   )`
 ]
 
 function writeAssets(db: DatabaseSync, assets: CampaignAssets, stamp: string): void {
@@ -541,6 +549,8 @@ export class CampaignStore {
     const checked = this.inspectFile(path)
     if ('problem' in checked) throw new Error(checked.problem)
     copyFileSync(path, this.file(checked.campaign.id), constants.COPYFILE_EXCL)
+    // The enemy's side, released or not where the file comes from, is locked here until it is released here.
+    this.withDb(checked.campaign.id, lockOtherSide)
     return this.get(checked.campaign.id)!
   }
 
@@ -566,7 +576,8 @@ export class CampaignStore {
 
   // Puts a campaign back as it was in one of its snapshots. The campaign as it stands now is kept as a snapshot first,
   // so this can be undone, and nothing here is changed until the copy that takes its place is whole. Its passwords stay
-  // those it has now: going back is no way round one set since. Works for a campaign whose own file is damaged.
+  // those it has now: going back is no way round one set since. The enemy's side always comes back locked, even from a
+  // snapshot taken while it was released. Works for a campaign whose own file is damaged.
   restoreSnapshot(id: string, name: string, now = new Date()): CampaignSummary {
     const file = this.file(id)
     const folder = this.snapshotsOf(id)
@@ -583,6 +594,7 @@ export class CampaignStore {
       const db = new DatabaseSync(part)
       try {
         migrate(db)
+        lockOtherSide(db)
         if (passwords) {
           db.exec("DELETE FROM setting WHERE key LIKE 'access:%'")
           const keep = db.prepare('INSERT INTO setting (key, value) VALUES (?, ?)')

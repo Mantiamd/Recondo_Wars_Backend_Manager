@@ -9,6 +9,9 @@
 export const ENDED_KEY = 'campaign.ended'
 // The signs the game master has already chosen to play on past (JSON, a list of EndSign marks).
 export const PLAYED_ON_KEY = 'campaign.playedOn'
+// Set while the campaign stands at an end where the enemy's side has been released (otherSide.ts), even if it was taken back
+// since: the players may have read it, so reopening asks whether the enemy moves first.
+export const ENEMY_SIDE_READ_KEY = 'campaign.enemySideRead'
 
 // Why it ended: the objective was finished, the end date passed, the plan's sessions were played, or none of these and
 // the game master chose to.
@@ -93,10 +96,19 @@ export interface EndingView {
   // Ended only: what reopening must be given, or it would be over again at once. `after`: the end date is past, the
   // campaign's own date being this. `played`: the plan's sessions are all played, being this many.
   reopen?: { after?: string; played?: number }
+  // Ended only: the enemy's side is released, so the players can read it now (otherSide.ts).
+  released?: true
+  // Ended only: it has been released at this end, now or before it was taken back, so the players may have read it.
+  enemySideRead?: true
 }
 
-// What the game master gives with Reopen: a new end date ("" for none) and the plan's new length (null for none).
+// What the game master gives with Reopen: a new end date ("" for none) and the plan's new length (null for none); and, when
+// the players may have read the enemy's side, whether the enemy moves first (true) or it goes on as it is.
 export interface ReopenChoice {
   endDate?: string
   sessions?: number | null
+  enemyFirst?: boolean
 }
+
+// Said to the game master before reopening a campaign whose enemy's side was released (the user's words).
+export const ENEMY_SIDE_READ_TEXT = 'Your players may have read where the enemy is. Reopening hides it again, but they will not have forgotten.'

@@ -10,7 +10,7 @@ The mod lives in `..\RW_2`. This project **reads** it (source files, examples) t
 
 The detail and the reasons are in `.claude/rules/` (below); these hold whatever file you are in.
 
-- **Three views, kept apart.** The game master sees the truth; the players' side and the enemy commander each see only what their side knows. Nothing in Campaign or Team Room, on a board, in an order, in the journal or in Discord may show the enemy's side: no enemy entity, belief, placement, result row, guidance, concept or director's note. The enemy commander is never given the players' side or the game master's words. Tests check each; keep them true.
+- **Three views, kept apart.** The game master sees the truth; the players' side and the enemy commander each see only what their side knows. Nothing in Campaign or Team Room, on a board, in an order, in the journal or in Discord may show the enemy's side: no enemy entity, belief, placement, result row, guidance, concept or director's note. The enemy commander is never given the players' side or the game master's words. Tests check each; keep them true. The one exception is The Other Side (`src/shared/otherSide.ts`): the page of an ended campaign that the game master has released, in the app's Player mode only.
 - **Players get a task, lead or report as its 1 km square**, never its exact grid (`src/shared/squares.ts`).
 - **Every change to the world goes through the change service** (`applyChange` / `applyCorrection`, `WorldStore`). Events are only added; a correction is a new event.
 - **The AI proposes, the app applies.** The model never writes to a campaign, a file or the game, and supplies what, where and whose, never classnames or settings.

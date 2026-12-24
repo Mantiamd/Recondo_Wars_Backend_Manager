@@ -4,7 +4,7 @@ import { blurGrids, itemGrid, squaredReport } from '../shared/squares'
 import { targetKind } from '../shared/recipes'
 import { judgedWithoutTaskOf, playsWithNothingPlaced, recipeOutcome, withJudged, type JudgeFacts, type RecipeOutcome } from '../shared/judges'
 import { normalizeGrid } from '../shared/rw2/contract'
-import { ENDED_KEY, ENDED_TEXT, endSigns, PLAYED_ON_KEY, readPlayedOn, type CampaignEnded, type EndingView, type EndSign, type ReopenChoice } from '../shared/ending'
+import { ENDED_KEY, ENDED_TEXT, endSigns, ENEMY_SIDE_READ_KEY, PLAYED_ON_KEY, readPlayedOn, type CampaignEnded, type EndingView, type EndSign, type ReopenChoice } from '../shared/ending'
 import { cleanVerdict, enemyOutcome, playersOutcome, suggestedVerdict, VERDICT_KEY, type OutcomeView } from '../shared/outcome'
 import { baseChangesFromResults, baseNews, baseZones, homeBasesIn, type HomeBase } from '../shared/homeBases'
 import { operationsOf } from '../shared/tocMap'
@@ -12,7 +12,9 @@ import { playersDetectedIn, type RuleHistory, ruleContext } from '../shared/rule
 import { landingsFrom, teamHabits, type Landing, type TeamHabits } from '../shared/habits'
 import { enemyPositions, feintLines, judgeLandings, landingRows } from '../shared/landings'
 import { entitySites, recentMissions, type PastMission } from '../shared/variety'
-import { castOf, type CastEntry } from '../shared/cast'
+import { castOf, FATE_TEXT, type CastEntry } from '../shared/cast'
+import { ENEMY_FIRST_KEY, otherSideOpen, type OtherSideFacts } from '../shared/otherSide'
+import { lockOtherSide, readRelease } from './storage/otherSideStore'
 import { CHARACTER_FACES, faceForCharacter, leadCharacter, leadPerson, readCharacterFaces, withCharacterFaces, type LeadPerson } from '../shared/leadMan'
 import { orderPhotos, photoViews } from '../shared/photos'
 import { portraitOf } from './portraits'
@@ -408,7 +410,15 @@ export class MissionService {
     if (campaign.ended) {
       const played = signs.find((s) => s.why === 'sessions') ? this.progressOf(db, campaign, this.planOf(db, campaign)!).sessionsGoneOut : undefined
       const reopen = { ...(signs.some((s) => s.why === 'date') ? { after: campaign.gameTime.slice(0, 10) } : {}), ...(played !== undefined ? { played } : {}) }
-      return { ending: { ended: campaign.ended, signs: [], ...(Object.keys(reopen).length > 0 ? { reopen } : {}) } }
+      return {
+        ending: {
+          ended: campaign.ended,
+          signs: [],
+          ...(Object.keys(reopen).length > 0 ? { reopen } : {}),
+          ...(otherSideOpen(campaign.ended, readRelease(db)) ? { released: true as const } : {}),
+          ...(this.setting(db, ENEMY_SIDE_READ_KEY) !== undefined ? { enemySideRead: true as const } : {})
+        }
+      }
     }
     const out = this.teamsOut(db, campaign)
     if (out.length > 0) return { ending: { signs: [], blocked: `${out.join(' and ')} ${out.length === 1 ? 'has' : 'have'} a mission that is not over. Close or abandon it first.` } }
@@ -452,12 +462,16 @@ export class MissionService {
 
   // Reopens an ended campaign, as often as the game master likes. The world, the clock and the teams go on from where they
   // stood. Where the end date is past or the plan's sessions are played it would be over again at once, so it asks for a
-  // new end date or length (or none). An objective already finished is played on past.
+  // new end date or length (or none). An objective already finished is played on past. The enemy's side is locked again if it
+  // was released; as the players may have read it, the game master then says whether the enemy moves first
+  // (AiService.advanceWorld does it, at the next world turn of each theater).
   reopenCampaign(campaignId: string, choice: unknown, now = new Date()): MissionResult {
     const campaign = this.campaigns.get(campaignId)
     if (!campaign) return fail('That campaign was not found.')
     if (!campaign.ended) return fail('The campaign has not ended.')
     const given = (typeof choice === 'object' && choice !== null ? choice : {}) as ReopenChoice
+    const read = this.ending(campaignId)?.enemySideRead === true
+    if (read && typeof given.enemyFirst !== 'boolean') return fail('Your players may have read the enemy’s side. Choose whether the campaign goes on as it is or the enemy moves first.')
     return this.whole(campaignId, () => {
       const opened = this.step(
         campaignId,
@@ -477,12 +491,14 @@ export class MissionService {
             if (isEmptyPlan(next)) db.prepare('DELETE FROM setting WHERE key = ?').run(PLAN_KEY)
             else this.put(db, PLAN_KEY, JSON.stringify(next))
           }
-          db.prepare('DELETE FROM setting WHERE key IN (?, ?)').run(ENDED_KEY, VERDICT_KEY)
+          db.prepare('DELETE FROM setting WHERE key IN (?, ?, ?)').run(ENDED_KEY, VERDICT_KEY, ENEMY_SIDE_READ_KEY)
+          lockOtherSide(db)
+          if (read && given.enemyFirst) this.put(db, ENEMY_FIRST_KEY, '[]')
           this.put(db, PLAYED_ON_KEY, JSON.stringify([...new Set([...readPlayedOn(this.setting(db, PLAYED_ON_KEY)), ...this.signsOf(db, campaign).map((s) => s.mark)])]))
         },
         true
       )
-      if (opened.ok) this.world.note(campaignId, `The game master reopened the campaign, which had ended on ${formatGameTime(campaign.gameTime)}.`, { actor: 'human' }, now)
+      if (opened.ok) this.world.note(campaignId, `The game master reopened the campaign, which had ended on ${formatGameTime(campaign.gameTime)}.${read ? ` The enemy’s side, which players may have read, is locked again; ${given.enemyFirst ? 'the enemy moves first' : 'it goes on as it is'}.` : ''}`, { actor: 'human' }, now)
       return opened
     })
   }
@@ -1627,6 +1643,40 @@ export class MissionService {
         const report = this.operationReport(db, last)
         return report ? { days, report } : { days }
       })
+    })
+  }
+
+  // What The Other Side is built from (shared/otherSide.ts, which alone says what of it gets on the page). Undefined while
+  // the campaign runs. `story` is the story store's.
+  otherSideFacts(campaignId: string, story: OtherSideFacts['story'], now = new Date()): OtherSideFacts | undefined {
+    const campaign = this.campaigns.get(campaignId)
+    const state = this.world.state(campaignId, now)
+    const outcome = this.outcome(campaignId, now)
+    if (!campaign?.ended || !state || !outcome) return undefined
+    const operations = this.finishedOperations(campaignId)
+    const events = this.world.events(campaignId, now)
+    return this.campaigns.withDb(campaignId, (db) => {
+      const days = operations.flatMap((o) => o.days)
+      const results = new Map(days.flatMap((d) => {
+        const doc = this.exportOf(db, d.cycle)
+        return doc ? [[d.cycle, doc] as const] : []
+      }))
+      const cast = [...castOf(days, undefined, (cycle) => results.get(cycle)).values()]
+      return {
+        endedOn: campaign.gameTime,
+        operations,
+        results,
+        state,
+        events,
+        mapSizes: new Map(campaign.maps.flatMap((m) => {
+          const size = this.maps.get(m)?.worldSize
+          return size ? [[m.toLowerCase(), size] as const] : []
+        })),
+        mapCount: campaign.maps.length,
+        outcome: { enemy: outcome.gm.enemy, verdict: outcome.gm.verdict },
+        story,
+        cast: cast.map((c) => ({ name: c.name, role: c.role, now: FATE_TEXT[c.fate], ...(c.entity !== undefined ? { entity: c.entity } : {}) }))
+      }
     })
   }
 

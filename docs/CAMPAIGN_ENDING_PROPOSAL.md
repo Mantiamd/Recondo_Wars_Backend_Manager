@@ -1,6 +1,6 @@
 # Proposal: a proper campaign ending
 
-Steps 1 to 3 of section 14 are built; the rest is not. From the user's decisions of 23 December 2026 (sections 2 and 15). It says how a campaign ends: who decides
+Steps 1 to 4 of section 14 are built; step 5 (the site) is not. From the user's decisions of 23 December 2026 (sections 2 and 15). It says how a campaign ends: who decides
 it, what the app works out, what the players read, how they are shown the enemy's side, and what stays on the site.
 
 **Marks**, as in the other proposals:
@@ -269,7 +269,20 @@ Each step is useful by itself, and nothing of the enemy's side can reach a playe
    written again or by hand. A campaign ended again with nothing played since keeps the chapter it has, and with no
    mission played there is none to write. As a journal entry the unit's own is also in the journal on the site. After a
    reopening no job is given an old chapter: it would be told that the story is over.
-4. **The Other Side in the app:** prepare, read, release, take back.
+4. **The Other Side in the app:** prepare, read, release, take back. **[built 23 December 2026]** As described in sections 7,
+   8 and 10, with these differences:
+   - **A release says what it covers, and for now that is the app alone.** One release is to cover the app and the site
+     (section 15), but a page released before step 5 was released on the words "Player mode in this app", so step 5
+     must ask again and never publish an older release by itself.
+   - **A release belongs to the end it was made at.** After a reopening and a second end the page has to be prepared and
+     released again; accounts, changed words and what was left out are kept wherever they still fit.
+   - **An imported campaign file is locked too**, not only a restored snapshot.
+   - **Reopening asks what the enemy does even when the page was taken back first**: it may have been read all the same.
+   - **"Let the enemy move first" when no game time has passed** is a turn of moves only. The enemy commander has no part
+     in it, writes nothing and is never told why its forces are elsewhere. When time has passed, the moves are part of the
+     ordinary turn. The app itself refuses to move a village, a base, a route or a tunnel. If the AI cannot be reached the
+     campaign is open all the same, and the turn is due before the next mission is planned.
+   - What is left out of the page is also left out of what the AI is given for a mission's account.
 5. **The site:** the Finished mark, the ending page, The Other Side and the headlines.
 
 Steps 1 to 3 give a campaign a proper end. Co Chien is on its fourth and last planned session, so they are the ones it

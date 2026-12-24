@@ -1,3 +1,4 @@
+import type { EndingView } from '../shared/ending'
 import type { CampaignProfile } from '../shared/profiles'
 
 // The screens of a campaign, in three groups (decision B19):
@@ -17,6 +18,8 @@ export interface ScreenDef {
   devOnly?: boolean
   // Listed only once the campaign has ended.
   onceEnded?: boolean
+  // Listed in Player mode only while the enemy's side is released (otherSide.ts).
+  onceReleased?: boolean
   // A sub-section shown indented under another screen.
   parent?: string
   // Briefing officer sub-sections (decision D17): the label comes from the campaign profile, e.g. "NILO Leads".
@@ -28,6 +31,7 @@ export const SCREENS: ScreenDef[] = [
   { id: 'setup', group: 'Campaign', label: 'Campaign Setup', purpose: 'Done once: the AI connection, your team, the campaign world and your Arma mission folder.' },
   { id: 'after', group: 'Campaign', label: 'After Action', purpose: 'After a mission: paste the results, debrief and close the cycle.' },
   { id: 'ending', group: 'Campaign', label: 'Ending', purpose: 'How the campaign came out, once the game master has ended it.', onceEnded: true },
+  { id: 'otherside', group: 'Campaign', label: 'The Other Side', purpose: 'What the enemy really had and thought, mission by mission, once the game master has released it.', onceEnded: true, onceReleased: true },
 
   { id: 'tocmap', group: 'Team Room', label: 'Operations Map', purpose: 'The map on the TOC wall: every grid you have been given, your own notes and grease pencil.' },
   { id: 'blufor', group: 'Team Room', label: 'S-3 Shop', purpose: 'Get the next mission, read the order and send the mission to the game.' },
@@ -61,5 +65,9 @@ export function screenLabel(screen: ScreenDef, profile: CampaignProfile): string
   const { title, itemPlural } = profile.briefer
   return screen.briefer === 'reports' ? `${title} Reports` : `${title} ${itemPlural[0]!.toUpperCase()}${itemPlural.slice(1)}`
 }
+
+// Whether the sidebar lists a screen.
+export const isListed = (screen: ScreenDef, mode: Mode, ending: EndingView | undefined): boolean =>
+  (!screen.onceEnded || ending?.ended !== undefined) && (!screen.onceReleased || mode === 'dev' || ending?.released === true)
 
 export const GROUPS = [...new Set(SCREENS.map((s) => s.group))]

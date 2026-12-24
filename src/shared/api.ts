@@ -20,6 +20,7 @@ import type { PlanDraft } from './aiPlan'
 import type { CampaignPlan, PlanProgress } from './campaignPlan'
 import type { EndingView, ReopenChoice } from './ending'
 import type { OutcomeView } from './outcome'
+import type { OtherSideView } from './otherSide'
 import type { ObjectiveSetting } from './objective'
 import type { HandStep } from './chain'
 import type { MapImportResult, MapLayers, MapProbe, MapResult, MapSummary, NewMapPlace, RouteMode, RouteResult } from './mapLibrary'
@@ -247,6 +248,19 @@ export interface RwbmApi {
   // whatever this end still lacks, or the one named in `again` once more), or kept as written by hand. Dev mode.
   writeEnding: (id: string, again?: ChapterView) => Promise<{ ok: boolean; message: string }>
   keepChapter: (id: string, view: ChapterView, change: { title: string; text: string }) => Promise<StoryEditResult>
+  // The Other Side of an ended campaign (otherSide.ts): the players' own is there only once it is released; in Dev mode, the
+  // draft too. Undefined while the campaign is running.
+  otherSide: (id: string) => Promise<OtherSideView | undefined>
+  // Dev mode. Builds the page from the record and has the AI write the accounts it lacks (billed); nobody else sees it.
+  prepareOtherSide: (id: string) => Promise<{ ok: boolean; message: string }>
+  // One mission's account, written (again) by the AI (billed).
+  writeOtherSideAccount: (id: string, cycle: number) => Promise<{ ok: boolean; message: string }>
+  // Words on the page changed by hand, by key (wordsOf); and a mission or part left out, or put back.
+  editOtherSide: (id: string, changes: Record<string, string>) => Promise<{ ok: boolean; message: string }>
+  leaveOutOfOtherSide: (id: string, key: string, out: boolean) => Promise<{ ok: boolean; message: string }>
+  // Shows the players the page as it stands, frozen, or takes it back. `preparedAt`: of the page the game master has read.
+  releaseOtherSide: (id: string, preparedAt: string) => Promise<{ ok: boolean; message: string }>
+  takeBackOtherSide: (id: string) => Promise<{ ok: boolean; message: string }>
   // The campaign plan (Game Master only): read it, or set it (an empty plan takes it away).
   campaignPlan: (id: string) => Promise<PlanView | undefined>
   setCampaignPlan: (id: string, plan: CampaignPlan) => Promise<PlanResult>

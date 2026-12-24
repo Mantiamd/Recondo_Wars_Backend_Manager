@@ -7,6 +7,7 @@ import { draftPlanRequest } from '../src/shared/aiPlan'
 import { writeEndingRecordRequest, writeEndingRequest } from '../src/shared/aiEnding'
 import { evaluateResultsRequest, SCHEMA_LIMITS, schemaComplexity, type AiRequest } from '../src/shared/aiJobs'
 import { setupCampaignRequest } from '../src/shared/aiSetup'
+import { writeOtherSideRequest } from '../src/shared/otherSide'
 import { writeBackstoryRequest } from '../src/shared/aiStory'
 import { advanceWorldRequest, findOpportunitiesRequest, opforTurnRequest } from '../src/shared/aiWorld'
 import { startingCampaignAssets } from '../src/shared/assets/campaign'
@@ -31,6 +32,7 @@ describe('every AI request stays inside the API’s limits on structured outputs
     return [
       writeEndingRequest({ campaign, profile, guidance, operations: [], state, outcome: players, journal: { entries: [] }, items: [] }),
       writeEndingRecordRequest({ campaign, record: { missions: [], endings: [], enemyTurns: [] }, outcome: { players, enemy: { goals: [], places: [], counts: { standing: 0, destroyed: 0, withdrawn: 0 } }, verdict: '' } }),
+      writeOtherSideRequest({ cycle: 1, title: 'x', map: 'rtbf_tien_giang', days: 1 }, undefined),
       draftMissionRequest({ campaign, mission, assets, state, profileId }),
       evaluateResultsRequest({ campaign, mission, results: [], state }),
       advanceWorldRequest(world, { assessment: '', intents: [] }),

@@ -2337,3 +2337,58 @@ input.short {
   overflow: auto;
   white-space: pre-wrap;
 }
+
+/* The Other Side (screens/OtherSide.tsx): the two sides of a mission on its map, and the parts of the page. */
+.other-side-part + .other-side-part,
+.sides-map + .other-side-part {
+  margin-top: 1.25rem;
+}
+.other-side-part.left-out {
+  border-left: 3px solid var(--line);
+  padding-left: 0.75rem;
+}
+.sides-map {
+  margin: 1.25rem 0 0;
+  max-width: 46rem;
+}
+.sides-map > svg {
+  display: block;
+  width: 100%;
+  border: 1px solid var(--line);
+}
+.sides-map figcaption {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem 1.25rem;
+  margin-top: 0.5rem;
+}
+.sides-map figcaption svg {
+  vertical-align: -3px;
+}
+.side-mark {
+  stroke: #1d1d1b;
+  fill: #ffffff;
+}
+.side-mark.enemy {
+  fill: #c8362b;
+}
+.side-mark.untouched {
+  stroke: #a3271f;
+}
+.side-mark.believed {
+  fill: #f0c93a;
+}
+.side-mark.landing {
+  fill: #2f6fb0;
+}
+.side-mark.spotted {
+  fill: none;
+  stroke: #7a1fa2;
+}
+.side-mark-label {
+  fill: #1d1d1b;
+  stroke: #ffffff;
+  paint-order: stroke;
+  font-family: var(--font-body);
+  font-weight: 700;
+}

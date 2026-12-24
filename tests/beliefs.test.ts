@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { fillIn } from '../src/renderer/afterActionDraft'
-import { CampaignStore, schemaVersion } from '../src/main/storage/campaignStore'
+import { CampaignStore } from '../src/main/storage/campaignStore'
 import { WorldStore } from '../src/main/storage/worldStore'
 import { writeOpordRequest } from '../src/shared/aiBrief'
 import { evaluateResultsRequest } from '../src/shared/aiJobs'
@@ -115,7 +115,7 @@ describe('beliefs from before their day was kept', () => {
     add(3, 'After the second')
     const dates = () => world.state(id)!.knowledge.map((k) => k.values.learned)
     const undate = async () => {
-      store.withDb(id, (db) => db.exec(`UPDATE world_record SET data = json_remove(data, '$.learned'); PRAGMA user_version = ${schemaVersion() - 1}`))
+      store.withDb(id, (db) => db.exec(`UPDATE world_record SET data = json_remove(data, '$.learned'); DROP TABLE other_side; PRAGMA user_version = 23`))
       await Promise.resolve()
     }
     await undate()

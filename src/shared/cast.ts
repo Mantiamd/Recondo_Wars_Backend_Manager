@@ -85,7 +85,7 @@ export function voiceOf(face: Face): string {
 // What a person who is not done with may come back as.
 const RETURNS_AS: Partial<Record<Fate, CastAs[]>> = { held: ['prisoner'], missing: ['prisoner', 'pilot'], atLarge: ['hvt'], source: ['informant'] }
 const UNTOLD: Record<CastAs, Fate> = { prisoner: 'held', pilot: 'missing', hvt: 'atLarge', informant: 'source' }
-const FATE_TEXT: Record<Fate, string> = {
+export const FATE_TEXT: Record<Fate, string> = {
   held: 'still held prisoner',
   missing: 'missing: not brought out',
   atLarge: 'at large',
