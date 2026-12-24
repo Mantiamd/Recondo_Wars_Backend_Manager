@@ -1253,6 +1253,7 @@ export class AiService {
         nearWater: (pos, within) => this.mapTools.nearWater(mission.map, pos, within),
         nearHomes: (pos, radius, within) => this.mapTools.nearHomes(mission.map, pos, radius, within),
         edgeWater: (from, accept, avoid) => this.mapTools.edgeWater(mission.map, from, accept, avoid),
+        isWater: this.mapTools.isWater(mission.map),
         photographSites: true,
         villages: this.mapTools.villages(mission.map),
         now: mission.time ?? this.clock(campaignId, campaign),

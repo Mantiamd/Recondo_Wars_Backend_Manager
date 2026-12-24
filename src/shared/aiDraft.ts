@@ -72,12 +72,38 @@ const CIVILIANS = 'civilianActivity'
 // of the players' bases (`accept`), the end by another exit than the start where one is not much further; steeredRoute
 // then lays the leg to it along the water (RW_2's own "edge" steers straight, across land if need be). A start or end
 // the planner gave as a grid is kept. When an open end's water joins no edge (a canal that goes nowhere), the route is
-// left out (`fatal`), since its boats would appear or vanish where they are seen.
+// left out (`fatal`), since its boats would appear or vanish where they are seen. So is one whose water does not run
+// unbroken from its start through its waypoints to its end (`path`, waterLength), since RW_2 would steer its boats
+// across the land between (the user, 23 December 2026); a grid at the edge the planner gave that is off that water is
+// first replaced by the app's own. One with no waypoints goes by its grid, not straight from edge to edge.
 export type EdgeWaterLookup = (from: Point, accept?: (p: Point) => boolean, avoid?: Point) => { pos: Point } | undefined
 // How near the map edge a Boat Route's start or end grid must be to be kept as the planner gave it.
 const EDGE_GRID = 100
 
-export function edgeEnds(drafted: DraftedAnswers, grid: string, edge: EdgeWaterLookup, accept?: (p: Point) => boolean, worldSize?: number): { answers: DraftedAnswers } | { fatal: string } {
+// How far apart two legs of a boat's way may meet and still be one stretch of water (metres).
+const WATER_GAP = 60
+
+// How long a boat's way through these stops is, or undefined when it is not one unbroken stretch of water: `path` joins
+// the water nearest both its ends together, which can be another waterway hundreds of metres from a point on a closed
+// canal, and RW_2 steers its boats straight over the land between. The map draws a wide river as several lines, so a
+// longer gap is no break where all of it is water (`isWater`).
+function waterLength(stops: Point[], path: (from: Point, to: Point) => Point[] | undefined, isWater?: (p: Point) => boolean): number | undefined {
+  const gap = (a: Point, b: Point) => Math.hypot(a[0] - b[0], a[1] - b[1])
+  const broken = (a: Point, b: Point) => gap(a, b) > WATER_GAP && !(isWater && [a, ...alongPath([a, b], 10)].every(isWater))
+  let length = 0
+  let at = stops[0]!
+  for (let i = 1; i < stops.length; i++) {
+    if (gap(stops[i - 1]!, stops[i]!) < 1) continue
+    const leg = path(stops[i - 1]!, stops[i]!)
+    if (!leg || leg.length < 2 || broken(at, leg[0]!)) return undefined
+    length += gap(at, leg[0]!)
+    for (let k = 1; k < leg.length; k++) length += gap(leg[k - 1]!, leg[k]!)
+    at = leg.at(-1)!
+  }
+  return broken(at, stops.at(-1)!) ? undefined : length
+}
+
+export function edgeEnds(drafted: DraftedAnswers, grid: string, edge: EdgeWaterLookup, accept?: (p: Point) => boolean, worldSize?: number, path?: (from: Point, to: Point) => Point[] | undefined, isWater?: (p: Point) => boolean): { answers: DraftedAnswers } | { fatal: string } {
   const way = (drafted.waypoints ?? []).flatMap((w) => (gridToPoint(w) ? [gridToPoint(w)!] : []))
   const at = gridToPoint(grid)
   // Open: empty, "edge", or a grid away from the map edge (the planner often repeats its first or last waypoint there,
@@ -88,19 +114,30 @@ export function edgeEnds(drafted: DraftedAnswers, grid: string, edge: EdgeWaterL
     const p = gridToPoint(text)
     return p !== undefined && worldSize !== undefined && Math.min(p[0], p[1], worldSize - p[0], worldSize - p[1]) > EDGE_GRID
   }
-  const answers: DraftedAnswers = { ...drafted }
-  let startAt: Point | undefined
-  for (const end of [
-    { key: 'startGrid' as const, from: way[0] ?? at, word: 'start' },
-    { key: 'endGrid' as const, from: way.at(-1) ?? at, word: 'end' }
-  ]) {
-    if (!open(drafted[end.key]) || !end.from) continue
-    const found = edge(end.from, accept, end.key === 'endGrid' ? startAt : undefined)
-    if (!found) return { fatal: `the water at its ${end.word} joins no map edge clear of the players' bases, so its boats would ${end.word === 'start' ? 'appear' : 'vanish'} where they can be seen` }
-    if (end.key === 'startGrid') startAt = found.pos
-    answers[end.key] = gridOf(found.pos)
+  const stops = way.length > 0 ? way : at ? [at] : []
+  const set = (isOpen: typeof open): { answers: DraftedAnswers } | { fatal: string } => {
+    const answers: DraftedAnswers = { ...drafted, ...(way.length === 0 && at ? { waypoints: [normalizeGrid(grid)!], haltAt: [] } : {}) }
+    let startAt: Point | undefined
+    for (const end of [
+      { key: 'startGrid' as const, from: stops[0], word: 'start' },
+      { key: 'endGrid' as const, from: stops.at(-1), word: 'end' }
+    ]) {
+      if (!isOpen(drafted[end.key]) || !end.from) continue
+      const found = edge(end.from, accept, end.key === 'endGrid' ? startAt : undefined)
+      if (!found) return { fatal: `the water at its ${end.word} joins no map edge clear of the players' bases, so its boats would ${end.word === 'start' ? 'appear' : 'vanish'} where they can be seen` }
+      if (end.key === 'startGrid') startAt = found.pos
+      answers[end.key] = gridOf(found.pos)
+    }
+    const line = [gridToPoint(answers.startGrid ?? ''), ...stops, gridToPoint(answers.endGrid ?? '')]
+    if (path && line.every((p) => p !== undefined) && waterLength(line as Point[], path, isWater) === undefined)
+      return { fatal: 'its water does not run unbroken from the map edge through its waypoints and out again, so its boats would be steered across land' }
+    return { answers }
   }
-  return { answers }
+  const out = set(open)
+  const given = !open(drafted.startGrid) || !open(drafted.endGrid)
+  if (!('fatal' in out) || !given) return out
+  const own = set(() => true)
+  return 'fatal' in own ? out : own
 }
 
 // Civilian boats (Waterway Ambience) pass through the map the same way (the user, 23 December 2026: they started and
@@ -116,7 +153,8 @@ export function edgeLane(
   grid: string,
   edge: EdgeWaterLookup,
   path: (from: Point, to: Point) => Point[] | undefined,
-  blocked: (p: Point) => boolean = () => false
+  blocked: (p: Point) => boolean = () => false,
+  isWater?: (p: Point) => boolean
 ): { grid: string; end: string; waypoints: string[]; haltAt: number[]; widen: number } | { kept: string } | undefined {
   const at = gridToPoint(grid)
   const way = (drafted.waypoints ?? []).map((w) => normalizeGrid(w))
@@ -128,28 +166,13 @@ export function edgeLane(
   const own = normalizeGrid(grid)!
   const shift = way[0] === own ? 0 : 1
   const planned = [...(shift ? [own] : []), ...(way as string[])].map((g) => gridToPoint(g)!)
-  // How long the way through is, or undefined when the water is not one unbroken way: path joins the water nearest
-  // both its ends together, which can be another waterway hundreds of metres from a point on a closed canal.
-  const through = (stops: Point[]): number | undefined => {
-    const gap = (a: Point, b: Point) => Math.hypot(a[0] - b[0], a[1] - b[1])
-    let length = 0
-    let at = stops[0]!
-    for (let i = 1; i < stops.length; i++) {
-      if (gap(stops[i - 1]!, stops[i]!) < 1) continue
-      const leg = path(stops[i - 1]!, stops[i]!)
-      if (!leg || leg.length < 2 || gap(at, leg[0]!) > LANE_GAP) return undefined
-      for (let k = 1; k < leg.length; k++) length += gap(leg[k - 1]!, leg[k]!)
-      at = leg.at(-1)!
-    }
-    return gap(at, stops.at(-1)!) > LANE_GAP ? undefined : length
-  }
   // The exit nearest one end can lie past the other, and the boats would turn round to it: both ways of choosing the
   // two are tried. In by one exit and out by another comes first, then the shorter way through.
   const nearIn = edge(at, clear)
   const nearOut = edge(last, clear)
   if (!nearIn || !nearOut) return { kept: "its water joins no map edge clear of the players' bases" }
   const pairs = [[nearIn, edge(last, clear, nearIn.pos)], [edge(at, clear, nearOut.pos), nearOut]].flatMap(([a, b]) => {
-    const length = a && b ? through([a.pos, ...planned, b.pos]) : undefined
+    const length = a && b ? waterLength([a.pos, ...planned, b.pos], path, isWater) : undefined
     return length === undefined ? [] : [{ from: a!, to: b!, length }]
   })
   if (pairs.length === 0) return { kept: 'its water does not run unbroken to the map edge' }
@@ -164,9 +187,6 @@ export function edgeLane(
   if ([line[0]!, ...alongPath(line, 25)].some(blocked)) return { kept: "the way to the map edge runs through a players' base, where RW_2 lets no boat pass" }
   return { grid: start, end, waypoints: laid.waypoints, haltAt: laid.haltAt, widen: Math.ceil(Math.hypot(from.pos[0] - at[0], from.pos[1] - at[1])) }
 }
-
-// How far apart two legs of a civilian lane may meet and still be one stretch of water (metres).
-const LANE_GAP = 60
 
 // The site a Photograph stands on when the planner named none that fits: without one RW_2 puts up its own default
 // target, a lone bulldozer (the user, 13 December 2026). The one this entity was last given, when it fits; otherwise
@@ -1094,6 +1114,8 @@ export interface DraftOptions {
   // Where a boat reaches the map's border by water from a point (MapTools.edgeWater): a Boat Route comes in from the
   // edge and goes out by it (edgeEnds), and so do civilian boats (edgeLane).
   edgeWater?: EdgeWaterLookup
+  // Whether a point is on the water (MapTools.isWater), so a boat's way over a wide river is not taken for a break.
+  isWater?: (p: Point) => boolean
   // A Photograph the planner named no fitting site for stands on one the app picks (photographSite).
   photographSites?: boolean
   // The map's villages (the Map Index's): on a mission's first day the app places Civilian Activity in each with
@@ -1393,13 +1415,13 @@ export function draftToMission(reply: DraftReply, current: Mission, assets: Camp
       if (here && mission.instructions.some((i) => i.type === CIVILIANS && gridToPoint(i.grid) && Math.hypot(gridToPoint(i.grid)![0] - here[0], gridToPoint(i.grid)![1] - here[1]) < villageRule.apartMetres)) continue
     }
     // A Boat Route in from the map edge and out by it, along the water.
-    const ends = options.edgeWater && type === BOAT_ROUTE ? edgeEnds(drafted, grid, options.edgeWater, (p) => !insideBase(gridOf(p), bases), options.worldSize) : undefined
+    const ends = options.edgeWater && type === BOAT_ROUTE ? edgeEnds(drafted, grid, options.edgeWater, (p) => !insideBase(gridOf(p), bases), options.worldSize, options.waterPath, options.isWater) : undefined
     if (ends && 'fatal' in ends) {
       leaveOut(type, name, `${ends.fatal}`)
       continue
     }
     // Civilian boats likewise, their lane's grid moved to the edge and its trigger widened to match.
-    const lane = options.edgeWater && options.waterPath && type === CIVILIAN_BOATS ? edgeLane(drafted, grid, options.edgeWater, options.waterPath, (p) => insideBase(gridOf(p), bases) !== undefined) : undefined
+    const lane = options.edgeWater && options.waterPath && type === CIVILIAN_BOATS ? edgeLane(drafted, grid, options.edgeWater, options.waterPath, (p) => insideBase(gridOf(p), bases) !== undefined, options.isWater) : undefined
     const through = lane && 'grid' in lane ? lane : undefined
     if (lane && 'kept' in lane) dropped.push(`${name}: its boats start and end where they were planned, since ${lane.kept}.`)
     if (through) {

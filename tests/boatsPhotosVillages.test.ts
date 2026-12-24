@@ -12,7 +12,7 @@ import { startingCampaignAssets } from '../src/shared/assets/campaign'
 import { COMPOSITIONS, compositionsFor } from '../src/shared/compositions'
 import catalog from '../src/shared/missionCatalog.json'
 import { cleanMission, emptyMission, nextDay, operatingArea, type ResultRow } from '../src/shared/mission'
-import { distanceTo, type Point } from '../src/shared/mapSearch'
+import { distanceTo, edgeWater, type Point } from '../src/shared/mapSearch'
 import { emptyWorld } from '../src/shared/world'
 
 // The user's three findings on a SEAL campaign on Co Chien (13 December 2026): a boat patrol that appeared and vanished
@@ -74,6 +74,31 @@ describe('a Boat Route comes in from the map edge and goes out by it', () => {
     // It comes by again every 30 minutes (the user, 13 December 2026), so the team can log its routine.
     expect(boats.overrides).toMatchObject({ repeat: true, repeatInterval: 1800 })
     expect(JSON.parse(boats.extra.waypointGrids!).length).toBeGreaterThan(2)
+  })
+})
+
+describe('a Boat Route never crosses land', () => {
+  const edge = (from: Point) => ({ pos: [5, from[1]] as Point })
+  // Water in two parts: north of 3500 and south of it. A path between them starts on the northern one.
+  const split = (from: Point, to: Point): Point[] => (from[1] > 3500 === to[1] > 3500 ? [from, to] : [[from[0], 3725], [to[0], 3725]])
+  it('is left out when its waypoints lie on waterways that do not join, and says why', () => {
+    const plan = (waypoints: string[], isWater?: (p: Point) => boolean) =>
+      draftToMission(reply([{ system: 'boatRoute', name: 'Sampan patrol', grid: '01420335', waypoints, startGrid: '', endGrid: '' }]), current, vcOnly, state, 'seal', undefined, { edgeWater: edge, waterPath: split, worldSize: 20480, isWater })
+    const cut = plan(['01300308', '01440372'])
+    expect(cut.mission.instructions.some((i) => i.type === 'boatRoute')).toBe(false)
+    expect(cut.dropped.join()).toMatch(/Sampan patrol: left out, because its water does not run unbroken.*steered across land/)
+    expect(plan(['01300308', '01440308']).mission.instructions.some((i) => i.type === 'boatRoute')).toBe(true)
+    // The same gap over a wide river, which the map draws as several lines, is no break.
+    expect(plan(['01300308', '01440372'], () => true).mission.instructions.some((i) => i.type === 'boatRoute')).toBe(true)
+    expect(plan(['01300308', '01440372'], (p) => p[1] < 3300 || p[1] > 3600).mission.instructions.some((i) => i.type === 'boatRoute')).toBe(false)
+  })
+  it('with no waypoints goes by its grid along the water, not straight from edge to edge', () => {
+    const out = edgeEnds({ waypoints: [], startGrid: '', endGrid: '' }, '01420335', edge)
+    expect(out).toEqual({ answers: expect.objectContaining({ waypoints: ['01420335'], startGrid: '00000335', endGrid: '00000335' }) })
+  })
+  it('replaces an edge grid the planner gave that is off its water before leaving the route out', () => {
+    const out = edgeEnds({ waypoints: ['01300308'], startGrid: '00000372', endGrid: '' }, '01300308', edge, undefined, 20480, split)
+    expect(out).toEqual({ answers: expect.objectContaining({ startGrid: '00000308', endGrid: '00000308' }) })
   })
 })
 
@@ -225,6 +250,14 @@ describe('on the real maps', () => {
       // Kept just inside the map, where RW_2 can put a boat.
       expect(Math.min(out.pos[0], out.pos[1], size - out.pos[0], size - out.pos[1])).toBeGreaterThanOrEqual(10)
     }
+  })
+  it('leaves by an exit the water at the point reaches, not one of another waterway beside it', () => {
+    // A canal whose own exit is 1.6 km off, and a river 300 m from the point with an exit 400 m up it.
+    const lines = [
+      { data: { startNode: 1, endNode: 2, points: [[1000, 1600], [1000, 0]] } },
+      { data: { startNode: 3, endNode: 4, points: [[1300, 1600], [1300, 2000]] } }
+    ] as never[]
+    expect(edgeWater(lines, [1000, 1600], 2000)!.pos).toEqual([1000, 10])
   })
   it('passes over an exit the caller refuses, and leaves by another when it can', () => {
     const from: Point = [1305, 3085]

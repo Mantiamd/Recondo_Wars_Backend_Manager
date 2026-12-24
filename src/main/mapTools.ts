@@ -34,6 +34,7 @@ import {
   type SquareSummary,
   type Terrain
 } from '../shared/mapSearch'
+import { waterFrom } from '../shared/groundChecks'
 import type { MapFeature } from '../shared/rw2/mapIndex'
 import type { MapStore } from './storage/mapStore'
 
@@ -255,6 +256,12 @@ export class MapTools {
     if (!terrain) return undefined
     const rule = ROUTE_MODES.boat
     return edgeWater(terrain.lists['water.lines'] ?? [], from, terrain.worldSize, { allow: (line) => num(line.data.minWidth) >= rule.minWidth, accept, avoid })
+  }
+
+  // A test for water on a map (waterFrom in groundChecks.ts); undefined when the terrain is not in the library.
+  isWater(worldName: string): ((p: Point) => boolean) | undefined {
+    const terrain = this.terrain(worldName)
+    return terrain && waterFrom(terrain.lists['water.lines'] ?? [])
   }
 
   // A chain of stops RW_2 drives between on the roads (a Convoy), checked and moved onto one connected stretch of

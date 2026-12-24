@@ -716,14 +716,17 @@ export function edgeWater(
   // One point for each stretch of border: the one nearest the border.
   const kept: Point[] = []
   for (const p of found.sort((a, b) => gap(a) - gap(b))) if (!kept.some((q) => distance(p, q) < apart)) kept.push(p)
-  const reached: { pos: Point; path: Point[]; distance: number }[] = []
+  const ways: { pos: Point; path: Point[]; distance: number; offset: number }[] = []
   for (const p of kept.sort((a, b) => distance(a, from) - distance(b, from)).slice(0, tries)) {
     const way = findRoute(lines, from, p, { allow })
     if (!way || way.end.offset > near || way.points.length < 2) continue
     const pos: Point = [Math.round(inside(p[0])), Math.round(inside(p[1]))]
-    reached.push({ pos, path: [...way.points.slice(0, -1), pos], distance: Math.round(way.distance + way.start.offset) })
+    ways.push({ pos, path: [...way.points.slice(0, -1), pos], distance: Math.round(way.distance + way.start.offset), offset: way.start.offset })
   }
-  if (reached.length === 0) return undefined
+  if (ways.length === 0) return undefined
+  // An exit the water nearest `from` reaches comes before one that is reached from another waterway further off.
+  const own = Math.min(...ways.map((w) => w.offset)) + near
+  const reached = ways.filter((w) => w.offset <= own).map(({ pos, path, distance }) => ({ pos, path, distance }))
   const nearest = reached.reduce((x, y) => (y.distance < x.distance ? y : x))
   const other = avoid ? reached.filter((r) => distance(r.pos, avoid) >= apart) : []
   const elsewhere = other.length > 0 ? other.reduce((x, y) => (y.distance < x.distance ? y : x)) : undefined
