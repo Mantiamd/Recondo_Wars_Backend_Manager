@@ -1,4 +1,5 @@
 # Runs on every push and pull request: the types, the whole test suite and both builds, on Windows as the app is.
+# The tests are in parts, each on a machine of its own at the same time: on one they take 11 to 16 minutes.
 #
 # RW_2 is not here, so the few tests that read the mod's own files skip themselves; run `npm test` on a PC with the
 # mod beside this project before a release. No test calls the AI, GitHub, Cloudflare or Discord, and nothing here
@@ -17,15 +18,17 @@ concurrency:
   group: checks-${{ github.ref }}
   cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
+env:
+  # The tests and builds need Electron's types, not its program.
+  ELECTRON_SKIP_BINARY_DOWNLOAD: '1'
+
+# The original map sheets (900 MB, Git LFS) are left as pointers: nothing here reads them.
 jobs:
-  checks:
+  build:
+    name: Types and builds
     runs-on: windows-latest
     timeout-minutes: 20
-    env:
-      # The tests and builds need Electron's types, not its program.
-      ELECTRON_SKIP_BINARY_DOWNLOAD: '1'
     steps:
-      # The original map sheets (900 MB, Git LFS) are left as pointers: nothing here reads them.
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
         with:
@@ -33,5 +36,23 @@ jobs:
           cache: npm
       - run: npm ci --no-audit --no-fund
       - run: npm run typecheck
-      - run: npm test
       - run: npm run build
+
+  tests:
+    name: Tests, part ${{ matrix.part }} of 4
+    runs-on: windows-latest
+    timeout-minutes: 20
+    strategy:
+      # One part failing does not stop the others: every failure is seen at once.
+      fail-fast: false
+      matrix:
+        # To change how many there are, change the 4 in the name and in the command too.
+        part: [1, 2, 3, 4]
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 26
+          cache: npm
+      - run: npm ci --no-audit --no-fund
+      - run: npx vitest run --shard=${{ matrix.part }}/4
