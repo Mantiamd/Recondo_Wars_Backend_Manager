@@ -12,9 +12,10 @@ on:
 permissions:
   contents: read
 
+# A newer push stops the older run, except on main: there a run under way is finished, so main always gets an answer.
 concurrency:
   group: checks-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
 jobs:
   checks:
