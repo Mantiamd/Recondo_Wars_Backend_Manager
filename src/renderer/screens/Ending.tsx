@@ -5,6 +5,7 @@ import type { CampaignSummary } from '../../shared/campaign'
 import { mapLabel } from '../../shared/maps'
 import { formatGameTime } from '../../shared/mission'
 import { VERDICT_MAX, type EnemyOutcome, type OutcomeView } from '../../shared/outcome'
+import { getProfile } from '../../shared/profiles'
 import { campaignChanged } from '../campaignChanged'
 import { Busy } from '../Hourglass'
 import type { Mode } from '../navigation'
@@ -35,11 +36,12 @@ export function EndingScreen({ campaign, mode }: { campaign: CampaignSummary; mo
     return () => window.removeEventListener('rwbm-changed', reload)
   }, [campaign.id])
 
+  const title = getProfile(campaign.profileId).summaries.ended
   if (view === undefined) return <section className="panel">Loading…</section>
   if (view === null)
     return (
       <section className="panel">
-        <h1>Ending</h1>
+        <h1>{title}</h1>
         <p className="muted">The campaign is still running. How it came out is shown here once the game master ends it.</p>
       </section>
     )
@@ -47,7 +49,7 @@ export function EndingScreen({ campaign, mode }: { campaign: CampaignSummary; mo
   return (
     <>
       <section className="panel">
-        <h1>{campaign.name}: how it came out</h1>
+        <h1>{campaign.name}: {title}</h1>
         <p>The campaign ended on {formatGameTime(campaign.gameTime)}.</p>
         {gm && <Verdict key={campaign.id} campaignId={campaign.id} verdict={gm.verdict} suggested={gm.suggested} />}
       </section>

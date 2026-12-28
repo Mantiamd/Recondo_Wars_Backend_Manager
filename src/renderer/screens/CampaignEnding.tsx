@@ -16,6 +16,8 @@ import { Busy } from '../Hourglass'
 type Note = { ok: boolean; text: string }
 
 export function CampaignEnding({ campaign, ending, onChanged, onGo }: { campaign: CampaignSummary; ending: EndingView; onChanged?: () => Promise<void>; onGo: (screen: string) => void }) {
+  // What the menu calls the two pages of this campaign once it has ended.
+  const { summaries } = getProfile(campaign.profileId)
   const [asking, setAsking] = useState(false)
   const [busy, setBusy] = useState(false)
   // The inbox could not be read: ending without it is offered.
@@ -48,7 +50,7 @@ export function CampaignEnding({ campaign, ending, onChanged, onGo }: { campaign
     setWriting(true)
     try {
       const written = await window.rwbm.writeEnding(campaign.id)
-      setNote(written.ok ? { ok: true, text: `The campaign has ended. ${written.message}` } : { ok: false, text: `The campaign has ended. ${written.message} You can have the final chapter written, or write it yourself, on the Ending screen.` })
+      setNote(written.ok ? { ok: true, text: `The campaign has ended. ${written.message}` } : { ok: false, text: `The campaign has ended. ${written.message} You can have the final chapter written, or write it yourself, on the ${summaries.ended} screen.` })
     } finally {
       setWriting(false)
     }
@@ -70,8 +72,6 @@ export function CampaignEnding({ campaign, ending, onChanged, onGo }: { campaign
   }
   const said = note && <p className={note.ok ? 'ok' : 'issues error'}>{note.ok ? '✓' : '✗'} {note.text}</p>
 
-  // What the menu calls the enemy's side of this campaign.
-  const enemySide = getProfile(campaign.profileId).summaries.otherSide
   if (ending.ended)
     return (
       <section className="panel">
@@ -84,13 +84,13 @@ export function CampaignEnding({ campaign, ending, onChanged, onGo }: { campaign
         </p>
         <div className="button-row">
           <button className="secondary" onClick={() => onGo('ending')}>
-            {BUTTONS.readEnding}
+            {BUTTONS.readEnding(summaries.ended)}
           </button>
           <button className="secondary" onClick={() => onGo('otherside')}>
-            {enemySide}
+            {summaries.otherSide}
           </button>
         </div>
-        <p className="muted">{ending.released ? `The enemy’s side is released. The ${enemySide} screen says where your players can read it.` : `The enemy’s side is locked. You can prepare it for your players, read it and release it on the ${enemySide} screen.`}</p>
+        <p className="muted">{ending.released ? `The enemy’s side is released. The ${summaries.otherSide} screen says where your players can read it.` : `The enemy’s side is locked. You can prepare it for your players, read it and release it on the ${summaries.otherSide} screen.`}</p>
         <Reopen key={JSON.stringify([ending.reopen ?? {}, ending.enemySideRead ?? false])} reopen={ending.reopen} read={ending.enemySideRead === true} busy={busy || writing} onReopen={(choice) => void reopen(choice)} />
         {writing && (
           <p>

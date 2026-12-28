@@ -69,8 +69,8 @@ export interface GuideInput {
   boards?: { configured: boolean; upToDate: boolean; auto: boolean }
   // The worst line of the Connections card (connections.ts): red adds a step pointing at the Dashboard's card.
   connections?: 'ok' | 'warn' | 'bad'
-  // The campaign has ended: there is nothing left to do in it.
-  ended?: boolean
+  // The campaign has ended: there is nothing left to do in it. summary: what the menu calls the screen of how it came out.
+  ended?: { summary: string }
   // What says the campaign could end now (ending.ts), and whether no new mission is given until it is ended or changed.
   couldEnd?: { why: EndSign['why'][]; over: boolean }
 }
@@ -108,8 +108,8 @@ export const BUTTONS = {
   endCampaign: 'End the Campaign',
   playOn: 'Play On',
   reopen: 'Reopen the Campaign',
-  // On an ended campaign, to the Ending screen.
-  readEnding: 'Read the Ending'
+  // On an ended campaign, to the screen of how it came out, by its name in the menu (the profile's summaries).
+  readEnding: (summary: string) => `Read the ${summary}`
 }
 
 export function guideSteps(input: GuideInput): GuideStep[] {
@@ -120,9 +120,9 @@ export function guideSteps(input: GuideInput): GuideStep[] {
         id: 'ended',
         phase: 'After the mission',
         title: 'The campaign has ended',
-        detail: 'How it came out and the final chapter are on the Ending screen, and everything in it can still be read. The game master can reopen it in Dev mode, at the foot of Campaign Setup.',
+        detail: `How it came out and the final chapter are on the ${input.ended.summary} screen, and everything in it can still be read. The game master can reopen it in Dev mode, at the foot of Campaign Setup.`,
         screen: 'ending',
-        press: BUTTONS.readEnding,
+        press: BUTTONS.readEnding(input.ended.summary),
         optional: true,
         state: 'done'
       }

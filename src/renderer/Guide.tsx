@@ -83,7 +83,7 @@ export function useGuide(campaign: CampaignSummary | undefined, profile: Campaig
         order: getGuidance(campaign.profileId).order.document,
         ...(boards?.configured && boards.shown ? { boards: { configured: true, upToDate: boards.upToDate, auto: boards.auto } } : {}),
         ...(connections?.worst ? { connections: connections.worst } : {}),
-        ...(mission.ending?.ended ? { ended: true } : {}),
+        ...(mission.ending?.ended ? { ended: { summary: profile.summaries.ended } } : {}),
         ...(mission.ending && mission.ending.signs.length > 0 ? { couldEnd: { why: mission.ending.signs.map((s) => s.why), over: mission.tourOver === true } } : {})
       })
       setGuide({ steps, ...(mission.ending ? { ending: mission.ending } : {}), ...(connections?.worst ? { connections: connections.worst } : {}), teams: mission.teams, workingTeam: mission.workingTeam, time: mission.time, waiting: ai.proposals.filter((p) => p.status === 'pending').length, held: ai.held ?? 0, cost: (() => {
@@ -118,7 +118,7 @@ export function NextStepBar({ guide, profile, screenId, onGo }: { guide: Guide |
         <span className="tag">Ended</span>
         <strong>The campaign has ended.</strong>
         <span className="next-detail">It can still be read. The game master can reopen it in Dev mode, at the foot of Campaign Setup.</span>
-        {screenId !== 'ending' && <button onClick={() => onGo('ending')}>{BUTTONS.readEnding}</button>}
+        {screenId !== 'ending' && <button onClick={() => onGo('ending')}>{BUTTONS.readEnding(profile.summaries.ended)}</button>}
       </div>
     )
   const next = guide && nextStep(guide.steps)

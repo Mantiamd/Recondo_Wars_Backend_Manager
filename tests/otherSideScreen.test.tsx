@@ -40,6 +40,8 @@ describe('the sidebar', () => {
   it('lists The Other Side to the game master once it has ended, and to players only while it is released', () => {
     const it = SCREENS.find((s) => s.id === 'otherside')!
     expect([screenLabel(it, getProfile('seal')), screenLabel(it, getProfile('sog'))]).toEqual(['VC Side Summary', 'NVA Side Summary'])
+    const how = SCREENS.find((s) => s.id === 'ending')!
+    expect([screenLabel(how, getProfile('seal')), screenLabel(how, getProfile('sog'))]).toEqual(['SEAL Campaign Summary', 'MACV SOG Campaign Summary'])
     const ended: EndingView = { signs: [], ended: { at: 'x', why: 'choice' } }
     expect(isListed(it, 'dev', { signs: [] })).toBe(false)
     expect(isListed(it, 'dev', ended)).toBe(true)

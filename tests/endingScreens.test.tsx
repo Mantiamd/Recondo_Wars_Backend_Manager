@@ -40,7 +40,7 @@ describe('the game master’s ending panel', () => {
     const { box } = await show(<CampaignEnding campaign={CAMPAIGN} ending={GOING} onGo={() => {}} />, { endCampaign: () => ({ ok: true }), writeEnding: () => ({ ok: false, message: 'The AI is switched off.' }) })
     await press(button(box, 'End the Campaign'))
     await press(button(box, 'Yes, End It'))
-    expect(box.textContent).toContain('The campaign has ended. The AI is switched off. You can have the final chapter written, or write it yourself, on the Ending screen.')
+    expect(box.textContent).toContain('The campaign has ended. The AI is switched off. You can have the final chapter written, or write it yourself, on the SEAL Campaign Summary screen.')
     const refused = await show(<CampaignEnding campaign={CAMPAIGN} ending={GOING} onGo={() => {}} />, { endCampaign: () => ({ ok: false, message: 'Not yet.' }) })
     await press(button(refused.box, 'End the Campaign'))
     await press(button(refused.box, 'Yes, End It'))
@@ -100,7 +100,7 @@ describe('the Dashboard and the bar', () => {
   const profile = getProfile(CAMPAIGN.profileId)
   const input = { aiReady: true, people: 1, worldReady: true, mission: { status: 'draft' as const, cycle: 2, instructions: 0, errors: 0, hasOrder: false, folderReady: false, results: 0 }, openItems: 0, briefer: 'Ops Officer', flow: 'leads' as const, item: 'lead', order: 'Order' }
   const guide = (ending: EndingView): Guide => ({
-    steps: guideSteps({ ...input, ...(ending.ended ? { ended: true } : {}), ...(ending.signs.length > 0 ? { couldEnd: { why: ending.signs.map((s) => s.why), over: false } } : {}) }),
+    steps: guideSteps({ ...input, ...(ending.ended ? { ended: { summary: profile.summaries.ended } } : {}), ...(ending.signs.length > 0 ? { couldEnd: { why: ending.signs.map((s) => s.why), over: false } } : {}) }),
     ending,
     teams: [],
     time: CAMPAIGN.gameTime,
@@ -124,6 +124,7 @@ describe('the Dashboard and the bar', () => {
     const { box } = await show(<NextStepBar guide={guide(ENDED)} profile={profile} screenId="blufor" onGo={() => {}} />, {})
     expect(box.textContent).toContain('The campaign has ended.')
     expect(box.textContent).not.toContain('Next')
+    expect(words(box)).toEqual(['Read the SEAL Campaign Summary'])
   })
 })
 
@@ -133,6 +134,7 @@ describe('the Ending screen', () => {
 
   it('gives the players their half', async () => {
     const { box } = await show(<EndingScreen campaign={CAMPAIGN} mode="player" />, { outcome: () => ({ players }) })
+    expect(box.querySelector('h1')?.textContent).toBe(`${CAMPAIGN.name}: SEAL Campaign Summary`)
     for (const said of ['Objective not met', 'Break the canal tax.', '5 of 7', 'PO3 Dunn', 'PO2 Miller', 'PO3 Ruiz']) expect(box.textContent).toContain(said)
     expect(words(box)).toEqual([])
     // Nothing of the enemy is drawn in Player mode, even if it were given.

@@ -36,8 +36,9 @@ describe('the guide', () => {
   })
 
   it('has no next step once the campaign has ended', () => {
-    const steps = guideSteps({ ...fresh(), ended: true })
-    expect(steps).toMatchObject([{ id: 'ended', state: 'done', screen: 'ending', press: BUTTONS.readEnding }])
+    const steps = guideSteps({ ...fresh(), ended: { summary: 'SEAL Campaign Summary' } })
+    expect(steps).toMatchObject([{ id: 'ended', state: 'done', screen: 'ending', press: 'Read the SEAL Campaign Summary' }])
+    expect(steps[0]!.detail).toContain('on the SEAL Campaign Summary screen')
     expect(nextStep(steps)).toBeUndefined()
   })
 

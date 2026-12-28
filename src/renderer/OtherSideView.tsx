@@ -208,7 +208,7 @@ function WholeSection({ whole, several, label, frame }: { whole: OtherWhole } & 
   return (
     <section className="panel other-side">
       <h1>The whole campaign</h1>
-      {part('verdict', whole.verdict ? <p><strong>{whole.verdict}</strong></p> : <p className="muted">You have written none. It is written on the Ending screen, or here.</p>)}
+      {part('verdict', whole.verdict ? <p><strong>{whole.verdict}</strong></p> : <p className="muted">You have written none. It is written on the campaign summary, or here.</p>)}
       {part('background', whole.background ? paragraphs(whole.background) : <p className="muted">None was written.</p>)}
       {part(
         'outcome',

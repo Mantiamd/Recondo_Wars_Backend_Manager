@@ -177,14 +177,14 @@ You can also end a campaign at any time, in Dev mode, at the foot of **Campaign 
 
 An ended campaign can still be read, journal entries can be edited and a past mistake corrected. Nothing else in it changes, and anything players send to it from the site is not taken in.
 
-**How it came out** is on the **Ending** screen, listed under Campaign once it has ended: whether the objective was met, the missions and tasks, days in the field, enemy killed, prisoners, and the unit's own losses. In Dev mode you also see the enemy's side there: its goals and whether it reached them, and what was still standing on the last day. You can write a one-line verdict; the app suggests one when the campaign had both an objective and an enemy goal with a target. Players see neither the enemy's side nor the verdict.
+**How it came out** is on **SEAL Campaign Summary** (**MACV SOG Campaign Summary** for a SOG campaign), listed under Campaign once it has ended: whether the objective was met, the missions and tasks, days in the field, enemy killed, prisoners, and the unit's own losses. In Dev mode you also see the enemy's side there: its goals and whether it reached them, and what was still standing on the last day. You can write a one-line verdict; the app suggests one when the campaign had both an objective and an enemy goal with a target. Players see neither the enemy's side nor the verdict.
 
 **The final chapter** is written by the AI as soon as you end the campaign, if the AI is switched on. There are two, each billed to your API key:
 
-- The last entry of the **Unit Journal**, in the unit's own voice and from its own side only: what it was sent to do, how it went, who was lost, and what it never found out. Players can read it on the Ending screen, in the journal and on the site.
+- The last entry of the **Unit Journal**, in the unit's own voice and from its own side only: what it was sent to do, how it went, who was lost, and what it never found out. Players can read it on the campaign summary, in the journal and on the site.
 - Your own account of how it really went, in the **Campaign Record**. Players never see it.
 
-On the Ending screen, in Dev mode, you can have either written again, correct it with **Edit**, or write it yourself. If the AI was off or over its spending limit, the campaign has still ended, and you can have them written later.
+On the campaign summary, in Dev mode, you can have either written again, correct it with **Edit**, or write it yourself. If the AI was off or over its spending limit, the campaign has still ended, and you can have them written later.
 
 **To reopen it**, press **Reopen the Campaign** in the same place, as often as you like. Everything goes on from where it stood. If the end date is past or the planned sessions are used up, you're asked for a new date or length, or none. Your verdict is dropped, and how it came out is worked out afresh at the next end. The final chapter stays in the journal, and the next end adds its own.
 
