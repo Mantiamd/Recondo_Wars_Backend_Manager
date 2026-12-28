@@ -109,9 +109,7 @@ export const BUTTONS = {
   playOn: 'Play On',
   reopen: 'Reopen the Campaign',
   // On an ended campaign, to the Ending screen.
-  readEnding: 'Read the Ending',
-  // The same, to The Other Side.
-  otherSide: 'The Other Side'
+  readEnding: 'Read the Ending'
 }
 
 export function guideSteps(input: GuideInput): GuideStep[] {

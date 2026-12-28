@@ -57,10 +57,11 @@ export const SCREENS: ScreenDef[] = [
   { id: 'exchange', group: 'Game Master', label: 'Mission Exchange', purpose: 'Check an rw_import.txt or #rwexport text by hand.', devOnly: true }
 ]
 
-// "NILO Reports" / "Ops Officer Taskings", the intelligence shop by the profile's own name, and so on; other
-// screens keep their fixed label.
+// "NILO Reports" / "Ops Officer Taskings", the intelligence shop and the enemy's side of an ended campaign by the
+// profile's own names, and so on; other screens keep their fixed label.
 export function screenLabel(screen: ScreenDef, profile: CampaignProfile): string {
   if (screen.id === 'intel') return profile.terms.intelShop
+  if (screen.id === 'otherside') return profile.summaries.otherSide
   if (!screen.briefer) return screen.label
   const { title, itemPlural } = profile.briefer
   return screen.briefer === 'reports' ? `${title} Reports` : `${title} ${itemPlural[0]!.toUpperCase()}${itemPlural.slice(1)}`

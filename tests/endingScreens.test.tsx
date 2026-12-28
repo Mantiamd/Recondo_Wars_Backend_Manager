@@ -76,6 +76,9 @@ describe('the game master’s ending panel', () => {
   it('reopens at once, or with the new date and length it needs', async () => {
     const plain = await show(<CampaignEnding campaign={CAMPAIGN} ending={ENDED} onGo={() => {}} />, { reopenCampaign: () => ({ ok: true }) })
     expect(plain.box.textContent).toContain('Its objective was finished.')
+    // The way to the enemy's side goes by its name in the menu.
+    expect(button(plain.box, 'VC Side Summary')).toBeDefined()
+    expect(plain.box.textContent).toContain('release it on the VC Side Summary screen.')
     await press(button(plain.box, 'Reopen the Campaign'))
     expect(plain.calls).toEqual([{ name: 'reopenCampaign', args: [CAMPAIGN.id, {}] }])
     const { box, calls } = await show(<CampaignEnding campaign={CAMPAIGN} ending={{ ...ENDED, reopen: { after: '1968-03-01', played: 4 } }} onGo={() => {}} />, { reopenCampaign: () => ({ ok: true }) })

@@ -29,23 +29,24 @@ export function OtherSideScreen({ campaign, mode }: { campaign: CampaignSummary;
     }
   }, [campaign.id, mode])
 
+  const title = getProfile(campaign.profileId).summaries.otherSide
   if (view === undefined) return <section className="panel">Loading…</section>
   if (view === null)
     return (
       <section className="panel">
-        <h1>The Other Side</h1>
+        <h1>{title}</h1>
         <p className="muted">The campaign is still running. What the enemy had, and what it thought, can be shown once it has ended.</p>
       </section>
     )
-  if (mode === 'dev' && view.gm) return <Workroom campaign={campaign} view={view} onChanged={load} />
+  if (mode === 'dev' && view.gm) return <Workroom campaign={campaign} title={title} view={view} onChanged={load} />
   if (!view.released)
     return (
       <section className="panel">
-        <h1>The Other Side</h1>
+        <h1>{title}</h1>
         <p className="muted">The game master has not released the enemy&apos;s side of this campaign.</p>
       </section>
     )
-  return <OtherSidePageView name={campaign.name} title={getProfile(campaign.profileId).summaries.otherSide} page={view.released.page} several={campaign.maps.length > 1} label={mapLabel} />
+  return <OtherSidePageView name={campaign.name} title={title} page={view.released.page} several={campaign.maps.length > 1} label={mapLabel} />
 }
 
 // What a release does about the players' web site.
@@ -57,7 +58,7 @@ const SITE_WORDS: Record<SitePlace, string> = {
 
 // --- The game master's: preparing, reading, changing, releasing -----------------------------------------------------------
 
-function Workroom({ campaign, view, onChanged }: { campaign: CampaignSummary; view: OtherSideView; onChanged: () => Promise<void> }) {
+function Workroom({ campaign, title, view, onChanged }: { campaign: CampaignSummary; title: string; view: OtherSideView; onChanged: () => Promise<void> }) {
   const [asPlayers, setAsPlayers] = useState(false)
   const [asking, setAsking] = useState(false)
   const [busy, setBusy] = useState<string>()
@@ -84,15 +85,15 @@ function Workroom({ campaign, view, onChanged }: { campaign: CampaignSummary; vi
     </button>
   )
   const prepare = () => act('The page is being prepared. With the AI switched on it writes an account of each mission, which can take a few minutes…', () => window.rwbm.prepareOtherSide(campaign.id))
-  const title = (cycle: number) => draft?.page.missions.find((m) => m.cycle === cycle)?.title ?? `Mission, cycle ${cycle}`
+  const titleOf = (cycle: number) => draft?.page.missions.find((m) => m.cycle === cycle)?.title ?? `Mission, cycle ${cycle}`
   // An order's title can be a whole line; enough of it to know the mission by.
   const short = (words: string) => (words.length > 60 ? `${words.slice(0, 60).trimEnd()}…` : words)
-  const names = (cycles: number[]) => cycles.map((c) => `“${short(title(c))}”`).join(', ')
+  const names = (cycles: number[]) => cycles.map((c) => `“${short(titleOf(c))}”`).join(', ')
 
   return (
     <>
       <section className="panel">
-        <h1>The Other Side</h1>
+        <h1>{title}</h1>
         <p>
           What the enemy really had on each mission, beside what your players believed, and how the campaign looked from the other side.{' '}
           {view.released ? (
@@ -169,7 +170,7 @@ function Workroom({ campaign, view, onChanged }: { campaign: CampaignSummary; vi
         <OtherSidePageView
           key={asPlayers ? 'players' : 'work'}
           name={campaign.name}
-          title={getProfile(campaign.profileId).summaries.otherSide}
+          title={title}
           page={asPlayers ? draft.asReleased : draft.page}
           several={campaign.maps.length > 1}
           label={mapLabel}

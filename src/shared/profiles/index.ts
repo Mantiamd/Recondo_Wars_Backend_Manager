@@ -62,7 +62,8 @@ export interface CampaignProfile {
   missionTypes: string[]
   briefer: BrieferRole
   // What the two pages of a campaign that has ended are called, as their headings, on their tabs on the players' site and in
-  // the Discord posts that link to them (announce.ts): how it ended, and the enemy's side once released.
+  // the Discord posts that link to them (announce.ts): how it ended, and the enemy's side once released. The second is also
+  // its name in the app's menu (navigation.ts).
   summaries: { ended: string; otherSide: string }
 }
 

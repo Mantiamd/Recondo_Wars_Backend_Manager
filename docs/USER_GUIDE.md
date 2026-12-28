@@ -196,7 +196,7 @@ If you use Discord headlines, the channel gets one post when the campaign ends a
 
 #### Showing your players the other side
 
-Once a campaign has ended you can let your players read what the enemy really had and thought. Until you release it, nobody but you can see any of it. It is all on **The Other Side**, listed under Campaign in Dev mode once the campaign has ended.
+Once a campaign has ended you can let your players read what the enemy really had and thought. Until you release it, nobody but you can see any of it. It is all on **VC Side Summary** (**NVA Side Summary** for a SOG campaign), listed under Campaign in Dev mode once the campaign has ended.
 
 1. **Prepare the Enemy's Side** builds the page from the campaign's record: for each mission a map of both sides, what the enemy had there and what became of it, what your players believed, where they were spotted, who noticed their landings, and what the enemy commander made of it. For the whole campaign it adds what was really behind it, the enemy's plan and goals, and what became of its people. If the AI is switched on, it also writes a short account of each mission, billed to your API key.
 2. **Read all of it.** You can change any of the words, leave out a part or a whole mission, and have an account written again or write it yourself. **See It as Your Players Will** shows the page without your buttons.

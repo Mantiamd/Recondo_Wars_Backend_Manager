@@ -5,6 +5,7 @@ import { PLAN_LIMITS } from '../../shared/campaignPlan'
 import { END_REASON_TEXT, ENEMY_SIDE_READ_TEXT, SIGN_TEXT, type EndingView, type ReopenChoice } from '../../shared/ending'
 import { BUTTONS } from '../../shared/guide'
 import { formatGameTime } from '../../shared/mission'
+import { getProfile } from '../../shared/profiles'
 import { campaignChanged } from '../campaignChanged'
 import { Busy } from '../Hourglass'
 
@@ -69,6 +70,8 @@ export function CampaignEnding({ campaign, ending, onChanged, onGo }: { campaign
   }
   const said = note && <p className={note.ok ? 'ok' : 'issues error'}>{note.ok ? '✓' : '✗'} {note.text}</p>
 
+  // What the menu calls the enemy's side of this campaign.
+  const enemySide = getProfile(campaign.profileId).summaries.otherSide
   if (ending.ended)
     return (
       <section className="panel">
@@ -84,10 +87,10 @@ export function CampaignEnding({ campaign, ending, onChanged, onGo }: { campaign
             {BUTTONS.readEnding}
           </button>
           <button className="secondary" onClick={() => onGo('otherside')}>
-            {BUTTONS.otherSide}
+            {enemySide}
           </button>
         </div>
-        <p className="muted">{ending.released ? 'The enemy’s side is released. The Other Side says where your players can read it.' : 'The enemy’s side is locked. You can prepare it for your players, read it and release it on The Other Side.'}</p>
+        <p className="muted">{ending.released ? `The enemy’s side is released. The ${enemySide} screen says where your players can read it.` : `The enemy’s side is locked. You can prepare it for your players, read it and release it on the ${enemySide} screen.`}</p>
         <Reopen key={JSON.stringify([ending.reopen ?? {}, ending.enemySideRead ?? false])} reopen={ending.reopen} read={ending.enemySideRead === true} busy={busy || writing} onReopen={(choice) => void reopen(choice)} />
         {writing && (
           <p>

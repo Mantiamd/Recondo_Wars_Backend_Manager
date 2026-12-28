@@ -1,11 +1,12 @@
 // @vitest-environment happy-dom
 import { afterEach, describe, expect, it } from 'vitest'
-import { isListed, SCREENS } from '../src/renderer/navigation'
+import { isListed, screenLabel, SCREENS } from '../src/renderer/navigation'
 import { CampaignEnding } from '../src/renderer/screens/CampaignEnding'
 import { marksOf } from '../src/renderer/OtherSideView'
 import { OtherSideScreen } from '../src/renderer/screens/OtherSide'
 import { placeLabels } from '../src/renderer/sheetCut'
 import type { EndingView } from '../src/shared/ending'
+import { getProfile } from '../src/shared/profiles'
 import type { OtherMission, OtherSidePage, OtherSideView, SitePlace } from '../src/shared/otherSide'
 import { button, CAMPAIGN, close, press, show, type } from './screenHarness'
 
@@ -38,6 +39,7 @@ const screen = (view: OtherSideView | undefined, mode: 'player' | 'dev', more = 
 describe('the sidebar', () => {
   it('lists The Other Side to the game master once it has ended, and to players only while it is released', () => {
     const it = SCREENS.find((s) => s.id === 'otherside')!
+    expect([screenLabel(it, getProfile('seal')), screenLabel(it, getProfile('sog'))]).toEqual(['VC Side Summary', 'NVA Side Summary'])
     const ended: EndingView = { signs: [], ended: { at: 'x', why: 'choice' } }
     expect(isListed(it, 'dev', { signs: [] })).toBe(false)
     expect(isListed(it, 'dev', ended)).toBe(true)
@@ -82,6 +84,7 @@ describe('the game master’s workroom', () => {
   it('prepares, and releases only once it is said again, with what was read', async () => {
     const first = await screen({ gm: { site: 'none' } }, 'dev', { prepareOtherSide: () => ({ ok: true, message: 'The page is ready.' }) })
     expect(first.box.textContent).toContain('Locked: only you can read it.')
+    expect(first.box.querySelector('h1')?.textContent).toBe('VC Side Summary')
     await press(button(first.box, 'Prepare the Enemy\'s Side'))
     expect(first.calls.map((c) => c.name)).toContain('prepareOtherSide')
     expect(first.box.textContent).toContain('The page is ready.')
