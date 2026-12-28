@@ -1,6 +1,6 @@
 # Proposal: air support, the pilots' part of a mission
 
-Not built. From the user's direction of 22 December 2026: real pilots fly in most sessions, they put the ground team
+Not built; its questions were settled 27 and 28 December 2026 (section 13). From the user's direction of 22 December 2026: real pilots fly in most sessions, they put the ground team
 in and then come when it is in contact, and today nothing in the app is theirs to do. This proposal says what the
 order would give them, what they would be judged on, and what their kills do to the enemy.
 
@@ -46,7 +46,8 @@ order would give them, what they would be judged on, and what their kills do to 
 
 When the mission has people in support, the order gets an air part of its own, written for the pilots:
 
-- **Insertion:** the landing zone, an alternate, and any feint landings, with a time.
+- **Insertion:** that the team leader and the pilots choose the landing zone, its alternate and any feint landings
+  [decided 27 December 2026]; the order gives the time and the area, and names no zone.
 - **Routes in and out** that keep clear of the AA the players know of: intel reports and spot reports about guns,
   never the enemy's true placements.
 - **On call:** where to hold while the team is on the ground, how the team calls them in (radio, call signs as their
@@ -58,11 +59,10 @@ How it is built [proposed]:
 - The form is data, in each profile's `order` in `guidance/<profile>.json`: a new paragraph, "Aviation" for MACV-SOG
   and "Air support" for the SEAL Teams, used only when the request has `inSupport`. The words in `prompts.json` that
   forbid inventing aircraft stay; the paragraph uses the roles given and the places below.
-- **Suggested landing zones come from the map and the players' own picture only.** The app picks two or three from
-  the Map Index's flat sites within the area of operations, each at least 800 m from every grid the players hold a
-  report of enemy at, and hands them to the order writer as squares. Nothing of the enemy's real layout is used, so a
-  suggested zone may still be watched: that is the game. The team and the pilots may choose others.
-- **A holding area:** a square outside the area of operations, on the side away from the reported AA.
+- **No suggested landing zones** [decided 27 December 2026]: the players and the pilots choose them. The order
+  writer is told so and names none.
+- **The holding area** is left to the pilots too [proposed], with the side of the area of operations the reported AA
+  lies on as advice.
 - On a mission of several days, the FRAGO repeats the on-call and extraction lines when they change.
 
 ## 4. The pilots' tasks [proposed]
@@ -72,7 +72,7 @@ Every mission with people in support carries three air tasks:
 | Task | Done when the pilots' debrief says |
 |---|---|
 | Put the team in | the insertion was flown (as planned, or at the alternate) |
-| On call | they were called and came; "Not called" when the team never needed them |
+| On call | they were called and came; "Not called" when the team never needed them, neither done nor failed [decided 28 December 2026] |
 | Take the team out | the extraction was flown (cold or hot) |
 
 - **New debrief questions** for the pilots, in `guidance/debrief.json` beside `supportReport`, short choices and
@@ -88,20 +88,19 @@ Every mission with people in support carries three air tasks:
 
 ## 5. Air recon, now and then [proposed]
 
-- The staff may add one air side task to a lead or tasking: "on the way out, look over square 1408 and report what
-  you see". It suits low-graded intel that needs firming up.
+- Every mission with people in support gets one air side task [decided 27 December 2026]: "on the way out, look over
+  square 1408 and report what you see". The staff choose the square; it suits low-graded intel that needs firming up.
 - It reaches the players as its square, in the order's air part and on the board.
 - **Done when the pilots' `supportSeen` has a row in that square.** Those rows already become spot reports, so the
   staff see them and may raise or lower the lead's grade.
 - **It is a real trade-off:** to see anything the aircraft must go low, and low and close alarms the enemy (the rule
   of 21 December 2026).
-- The staff choose when to give one; about one mission in three, as a tendency.
 
 ## 6. Aircraft damaged and lost [proposed]
 
 - The counts from the new questions go to the game master's evaluation and the digest, and to the enemy as what his
   side saw: a helicopter that went down near his guns is a belief of his, and his gunners' confidence.
-- No pool of aircraft: a lost aircraft is story, not a missing slot in the next session.
+- No pool of aircraft [decided 27 December 2026]: a lost aircraft is story, not a missing slot in the next session.
 
 ## 7. Air kills and the enemy [proposed: rules only]
 
@@ -123,7 +122,10 @@ Every mission with people in support carries three air tasks:
 
 - Air-only sessions (decided against).
 - Aircraft classnames or loadouts in the import: RW_2 is not asked for anything.
-- Artillery and boat crews: the SEAL boat crews are support too. Section 13 asks whether they get the same three tasks.
+- Artillery and boat crews: the SEAL boat crews are support too, but get no tasks for now [decided 27 December 2026]:
+  the air tasks and the air part of the order are for aircrew only. A person in support is aircrew by their position
+  (the person's `role` field: pilot, co-pilot, crew chief, door gunner, observer and the like) [decided 28 December
+  2026]; no tick on the S-3 Shop.
 
 ## 10. What is reused [code]
 
@@ -138,8 +140,7 @@ Every mission with people in support carries three air tasks:
 
 - The order's air part appears only with people in support, and its request holds no enemy entity, belief or
   placement (the existing order test extended).
-- Every suggested landing zone is a flat site, inside the area of operations and at least 800 m from every enemy grid
-  the players hold; none comes from the enemy's placements.
+- The order's request names no landing zone.
 - The three air tasks are judged from the pilots' answers only; "Not called" is neither done nor failed.
 - An air recon task is done by a `supportSeen` row in its square and by nothing else.
 - The air line in the after action report holds counts and words only.
@@ -148,16 +149,20 @@ Every mission with people in support carries three air tasks:
 ## 12. Build order [proposed]
 
 1. **The rules on air kills** (section 7): rules only, no code.
-2. **The air part of the order** (section 3): the form, the suggested zones, the holding area.
+2. **The air part of the order** (section 3): the form and its words.
 3. **The pilots' tasks** (section 4): the debrief questions, the judging, the Air line.
 4. **Air recon** (section 5): the staff's side task and its judge.
 5. **Aircraft damaged and lost** (section 6).
 
 ## 13. Questions for the user
 
-1. **Suggested landing zones:** should the app suggest them (section 3), or should the order leave the zones to the
-   team leader and the pilots?
-2. **On call, never called:** "Not called", neither done nor failed (proposed), or counted as done?
-3. **Air recon:** about one mission in three, at the staff's choice (proposed), or more or less often?
-4. **SEAL boat crews:** the same three tasks for them (insert by boat, on call, extract), or air only for now?
-5. **Aircraft lost:** story only, no pool of aircraft (proposed)?
+Settled 27 December 2026:
+1. **Suggested landing zones:** none. The players and the pilots choose them.
+3. **Air recon:** one every mission with people in support.
+4. **SEAL boat crews:** air only for now.
+5. **Aircraft lost:** story only, no pool of aircraft.
+
+2. **On call, never called:** "Not called", neither done nor failed (28 December 2026).
+6. **Who is aircrew:** by their position, no tick on the S-3 Shop (28 December 2026).
+
+All questions are settled.
