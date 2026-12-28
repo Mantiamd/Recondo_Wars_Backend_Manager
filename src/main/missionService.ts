@@ -1,6 +1,7 @@
 import { find, isPatrolTeam, nameOf, type WorldRecord } from '../shared/world'
 import { claimOfReport, CONFIRMED_BY_PHOTO, photosConfirm, reconLines, reconPhotosFrom, reconView, type PhotoRoll, type ReconView } from '../shared/reconPhotos'
 import { blurGrids, itemGrid, squaredReport } from '../shared/squares'
+import { assessmentOf, sameStrike, STRIKE_QUESTION, strikeReportAt, strikesFrom, strikesOf, withinStrike, type CalledStrike } from '../shared/strikes'
 import { targetKind } from '../shared/recipes'
 import { judgedWithoutTaskOf, playsWithNothingPlaced, recipeOutcome, withJudged, type JudgeFacts, type RecipeOutcome } from '../shared/judges'
 import { normalizeGrid } from '../shared/rw2/contract'
@@ -23,7 +24,7 @@ import { MAX_FILES, orderFileName, orderFileText, orderPostText, photoFileName }
 import { mapLabel } from '../shared/maps'
 import { afterActionReport, documentsTurnedIn, ELDEST_SON, eldestSonFrom, mergeReports, prisonersTaken, ROAD_WATCH, SNATCH, taskingOutcome, type AfterActionReport } from '../shared/afterAction'
 import { getProfile } from '../shared/profiles'
-import { acceptedFor, callOutOf, followOnFor, followOnsOf, forTeam, isLiveItem, isOrdinary, missionBuiltTo, missionTypesBuiltTo, onMap, openCallOut, prepareFollowOn, prepareReport, type MissionItem } from '../shared/briefing'
+import { acceptedFor, callOutOf, followOnFor, followOnsOf, forTeam, isLiveItem, isOrdinary, missionBuiltTo, missionTypesBuiltTo, onMap, openCallOut, prepareFollowOn, prepareMission, prepareReport, type MissionItem } from '../shared/briefing'
 import { choiceLabel, getGuidance, isPatrol, missionTypesFor, RECOVERY } from '../shared/guidance'
 import { isObjective, taskType } from '../shared/rules'
 import { isPlayerTask } from '../shared/tasks'
@@ -713,7 +714,7 @@ export class MissionService {
   // chain's stage now, given for this target. Find: one yield (documents of the profile's recipes turned in on any of
   // its days, else a prisoner, else the mission judged complete). Fix: a report of the team's confirmed by a recon photo
   // within FIX_METRES of the objective's place. Finish: the mission judged complete.
-  private chainStepOf(campaign: CampaignSummary, mission: Mission, accepted: readonly MissionItem[], complete: boolean, prisoners: number): ChainStep | undefined {
+  private chainStepOf(campaign: CampaignSummary, mission: Mission, accepted: readonly MissionItem[], complete: boolean, prisoners: number, onStrikeAlone = false): ChainStep | undefined {
     const chain = this.chain(campaign.id)
     const item = accepted.length === 1 ? accepted[0]! : undefined
     // A lead of the stage now, or the objective's finish (a plan's last step) at any stage.
@@ -737,7 +738,8 @@ export class MissionService {
         const fixed = target !== undefined && this.teamReportsOf(campaign.id, db, mission, true).some((k) => String(k.values.source ?? '').includes(CONFIRMED_BY_PHOTO) && fixesObjective(k.values, target))
         return { ...base, ...(fixed ? { fixed } : moved ? { moved } : {}) }
       }
-      return { ...base, ...(moved ? { moved } : complete ? { finished: true } : {}) }
+      // A target struck but not confirmed destroyed is the team's work done, never the objective's end.
+      return { ...base, ...(moved ? { moved } : complete && !onStrikeAlone ? { finished: true } : {}) }
     })
   }
 
@@ -1582,7 +1584,8 @@ export class MissionService {
   // The debrief's questions for this campaign's profile, and what the form starts from: only the team's own tasks
   // and the after action report's counts, so it is safe in Player mode.
   private debriefForm(db: DatabaseSync, campaign: CampaignSummary, mission: Mission): NonNullable<MissionView['debrief']> {
-    const questions = questionsFor(campaign.profileId, this.typesBuiltTo(campaign.id, mission))
+    // A single mission has no day after to assess a strike on, so its strikes are not asked for.
+    const questions = questionsFor(campaign.profileId, this.typesBuiltTo(campaign.id, mission)).filter((q) => q.id !== STRIKE_QUESTION || campaign.kind !== 'single')
     return {
       questions,
       // The landings given on the nights before are there already, so the last debrief only adds to them.
@@ -1604,6 +1607,103 @@ export class MissionService {
     if (given.length === 0 || !state) return given
     const { doc, earlier } = this.campaigns.withDb(campaign.id, (db) => ({ doc: this.exportOf(db, mission.cycle), earlier: this.earlierLandings(db, mission) }))
     return judgeLandings(given, earlier, dayOf(mission), enemyPositions(state, mission, doc, campaign.maps.length))
+  }
+
+  // --- The air strikes the team calls in (strikes.ts; the user, 27 December 2026) -----------------------------------
+
+  // Every strike the unit has called in, with the map and the cycle of the day it was.
+  private calledStrikes(db: DatabaseSync): (CalledStrike & { map: string; cycle: number })[] {
+    return this.all(db)
+      .filter((m) => m.status !== 'void')
+      .flatMap((m) => (m.strikes ?? []).map((s) => ({ ...s, map: m.map, cycle: m.cycle })))
+  }
+
+  // Where the unit has called strikes in, hit or not: what the staff may offer an assessment of (AiService).
+  strikesCalled(campaignId: string): { map: string; grid: string }[] {
+    return this.campaigns.withDb(campaignId, (db) => this.calledStrikes(db).map(({ map, grid }) => ({ map, grid })))
+  }
+
+  // Why a night's report or a debrief cannot be taken for its strikes: one with no place could never be assessed.
+  private strikeProblem(campaign: CampaignSummary, answers: DebriefAnswers): string | undefined {
+    if (campaign.kind === 'single' || !strikesOf(campaign.profileId)) return undefined
+    const { unread } = strikesFrom(answers)
+    if (unread === 0) return undefined
+    return `${unread === 1 ? 'An air strike the team called in has' : `${unread} air strikes the team called in have`} no 8-digit grid that can be read (for example 0452 1873). Give the grid, or take the row out.`
+  }
+
+  // The day's strikes from the team's answers, each with the report filed for it. One given already on an earlier day of
+  // the mission, or twice, is left out.
+  private reportStrikes(campaignId: string, campaign: CampaignSummary, mission: Mission, answers: DebriefAnswers, now: Date): CalledStrike[] {
+    if (campaign.kind === 'single' || !strikesOf(campaign.profileId)) return []
+    const earlier = this.campaigns.withDb(campaignId, (db) => this.daysOf(db, mission).filter((m) => m.cycle < mission.cycle).flatMap((m) => m.strikes ?? []))
+    const given = strikesFrom(answers).strikes
+    const fresh = given.filter((s, i) => !earlier.some((e) => sameStrike(e, s)) && given.findIndex((o) => sameStrike(o, s)) === i)
+    const briefing = new BriefingStore(this.campaigns)
+    return fresh.map((s) => {
+      const checked = prepareReport(strikeReportAt(campaign.profileId, mission.map, s.grid), campaign, now, this.timeOf(campaign, mission))
+      if ('problem' in checked) return s
+      return { ...s, report: Math.max(...briefing.addReport(campaignId, checked.value).reports.map((r) => r.id)) }
+    })
+  }
+
+  // The strikes a bomb damage assessment is of: those whose reports it rests on, else any called in near its grid, else
+  // its grid by itself (one the staff gave on a report since deleted).
+  private strikesBehind(db: DatabaseSync, map: string, item: MissionItem): { grid: string; cycle: number }[] {
+    const called = this.calledStrikes(db).filter((s) => s.map.toLowerCase() === map.toLowerCase())
+    const behind = called.filter((s) => s.report !== undefined && item.basis?.includes(s.report))
+    const near = behind.length > 0 || !item.grid ? behind : called.filter((s) => withinStrike(s.grid, item.grid!))
+    if (near.length > 0) return near
+    const grid = item.grid ? normalizeGrid(item.grid) : undefined
+    return grid ? [{ grid, cycle: 0 }] : []
+  }
+
+  // How many of those places the team photographed after the strike: a recon photo of the place turned in, or a
+  // photograph task done there. Only film turned in on a day after the strike's counts.
+  private strikesPhotographed(db: DatabaseSync, mission: Mission, item: MissionItem, done: (i: Mission['instructions'][number]) => boolean): JudgeFacts['strikes'] {
+    const places = this.strikesBehind(db, mission.map, item)
+    const photographed = places.filter((s) => {
+      const roll = reconPhotosFrom(this.daysOf(db, mission).filter((d) => d.cycle > s.cycle).map((d) => this.exportOf(db, d.cycle)))
+      if (photosConfirm({ grid: s.grid, claim: 'place' }, roll)) return true
+      return mission.instructions.some((i) => i.type === 'photograph' && (i.followOn !== undefined || firstCycleOf(mission) > s.cycle) && withinStrike(i.grid, s.grid) && done(i))
+    })
+    return { called: places.length, photographed: photographed.length }
+  }
+
+  // The night after a strike: the team in the field is given the assessment as its next day's follow-on, before the
+  // plan's or the staff's. On a call-out mission it waits until the team is home, as every follow-on does.
+  private assessTomorrow(campaignId: string, campaign: CampaignSummary, mission: Mission, strikes: CalledStrike[], now: Date): void {
+    const assessment = mission.callOut === undefined ? assessmentOf(campaign.profileId, mission.map, strikes) : undefined
+    if (!assessment) return
+    const given = this.giveFollowOn(campaignId, assessment, now)
+    if (!given.ok) this.world.note(campaignId, `The team was not sent to assess the air strikes it called in on day ${dayOf(mission)}: ${given.message}`, { actor: 'app' }, now)
+  }
+
+  // The team is home with strikes nobody has photographed since: called in on its last day, or an assessment it could not
+  // finish. The assessment is its next tasking. Given once: if that one is not finished either, the staff decide.
+  private assessNext(campaignId: string, mission: Mission, now: Date): boolean {
+    const campaign = this.campaigns.get(campaignId)
+    if (!campaign || campaign.kind === 'single') return false
+    const briefing = new BriefingStore(this.campaigns)
+    const items = briefing.get(campaignId).missions
+    const type = strikesOf(campaign.profileId)?.assess.missionType
+    // Assessed already: a finished assessment that rests on the strike's report, or one given by hand for a later day of
+    // this mission at the same place.
+    const assessed = (s: CalledStrike, day: number) =>
+      items.some((m) => m.missionType === type && m.status === 'complete' && ((s.report !== undefined && m.basis?.includes(s.report)) || (m.grid !== undefined && m.followOn?.mission === firstCycleOf(mission) && m.followOn.day > day && withinStrike(m.grid, s.grid))))
+    const { strikes, over } = this.campaigns.withDb(campaignId, (db) => ({
+      strikes: this.daysOf(db, mission).flatMap((m) => (m.strikes ?? []).filter((s) => !assessed(s, dayOf(m)))),
+      over: this.endOf(db, campaign).tourOver === true
+    }))
+    const assessment = assessmentOf(campaign.profileId, mission.map, strikes)
+    if (!assessment || over) return false
+    const checked = prepareMission({ ...assessment, ...(mission.team !== undefined ? { team: mission.team } : {}) }, campaign, items, this.leadCycle(campaignId), now)
+    if ('problem' in checked) {
+      this.world.note(campaignId, `The team was not tasked to assess the air strikes it called in on its last mission: ${checked.problem}`, { actor: 'app' }, now)
+      return false
+    }
+    briefing.addMission(campaignId, checked.value)
+    this.world.note(campaignId, `The team is tasked to assess the air strikes it called in on its last mission: ${checked.value.target}.`, { actor: 'app' }, now)
+    return true
   }
 
   // What the team reported in its debrief, into the world: a spot report for everything it saw or destroyed, and
@@ -1769,7 +1869,8 @@ export class MissionService {
 
   // A follow-on played with nothing placed for it: an older one of a type judged without a task (a road watch), or one
   // whose kind has nothing to place and is judged without a task (an area to reconnoitre).
-  private playedWithNothing(profileId: CampaignSummary['profileId'], item: MissionItem): boolean {
+  // Asked by AiService too: such a follow-on's FRAGO goes out with nothing placed for it.
+  playedWithNothing(profileId: CampaignSummary['profileId'], item: MissionItem): boolean {
     const recipe = recipeTarget(profileId, item.missionType, item.targetKind)
     return recipe ? playsWithNothingPlaced(recipe) : JUDGED_WITHOUT_TASKS.includes(item.missionType)
   }
@@ -1800,16 +1901,20 @@ export class MissionService {
     const taskDone = target && isPlayerTask(target) ? done(target) : !target && mine.some(isPlayerTask) && mine.filter(isPlayerTask).every(done)
     const sideTaskDone = (recipe.sideTasks ?? []).length > 0 && mine.some((i) => recipe.sideTasks!.includes(i.type) && done(i))
     const confirmedNear = this.teamReportsOf(campaign.id, db, mission, true).filter((k) => String(k.values.source ?? '').includes(CONFIRMED_BY_PHOTO) && (!item?.grid || inLeadBox(String(k.values.grid), item.grid))).length
-    const outcome = recipeOutcome(recipe, { target, rows, taskDone, sideTaskDone, confirmedNear, ...counts }, item ? itemGrid(item, getGuidance(campaign.profileId)) : '')
+    // A strike the team called in on the target itself, on any day: measured from where it stood, so a strike is only
+    // counted when the team had found it.
+    const targetStruck = target !== undefined && this.daysOf(db, mission).some((day) => ((day.cycle === mission.cycle ? mission : day).strikes ?? []).some((s) => withinStrike(s.grid, target!.grid)))
+    const strikes = item && recipe.judges.includes('strikePhotographed') ? this.strikesPhotographed(db, mission, item, done) : { called: 0, photographed: 0 }
+    const outcome = recipeOutcome(recipe, { target, rows, taskDone, sideTaskDone, confirmedNear, targetStruck, strikes, ...counts }, item ? itemGrid(item, getGuidance(campaign.profileId)) : '')
     // The after action line: a target that is a player task gets its judged outcome where the judge is more than the
     // task itself; any other a line of its own, by the lead's words at the lead's square, never the planner's name.
-    const words = { outcome: outcome.complete ? ('done' as const) : ('notDone' as const), outcomeText: outcome.complete ? 'Done' : 'Not done' }
+    const words = { outcome: outcome.complete ? ('done' as const) : ('notDone' as const), outcomeText: outcome.onStrikeAlone ? 'Found and struck, damage not assessed' : outcome.complete ? 'Done' : 'Not done' }
     const leadWords = item ? blurGrids(item.target) : (targetKind(recipe.kind)?.forPlayers ?? recipe.kind)
     if (target && isPlayerTask(target)) {
       // Always a line, so the task is named by the lead's words: the planner's name for it may say what the team was
       // never told (an air strike site named for what was struck).
       const grid = target.hunted ? '' : gridOf(target.grid)
-      judged.push({ task: recipe.task, name: leadWords, grid, ...words, keepOutcome: recipe.judges.every((j) => j === 'task'), replaces: { name: target.label, grid } })
+      judged.push({ task: recipe.task, name: leadWords, grid, ...words, keepOutcome: !outcome.onStrikeAlone && recipe.judges.every((j) => j === 'task' || j === 'destroyedOrStruck'), replaces: { name: target.label, grid } })
     } else if (recipe.task) {
       judged.push({ task: recipe.task, name: leadWords, grid: item ? itemGrid(item, getGuidance(campaign.profileId)) : '', ...words })
     }
@@ -2105,6 +2210,10 @@ export class MissionService {
 
   private closeNow(campaignId: string, { mission, campaign }: MissionView, debrief: Debrief, now: Date): MissionResult {
     const reason = `Debrief, cycle ${mission.cycle}.`
+    const questions = questionsFor(campaign.profileId, this.typesBuiltTo(campaignId, mission))
+    const answers = cleanAnswers(debrief.answers, questions)
+    const noGrid = this.strikeProblem(campaign, answers)
+    if (noGrid) return fail(noGrid)
     const people = this.leftInField(campaignId, mission, this.whoWent(mission, debrief.people), `Team debrief, cycle ${mission.cycle}`, now)
     for (const person of people) {
       const values: Record<string, unknown> = { status: person.status }
@@ -2120,12 +2229,13 @@ export class MissionService {
     const home = this.broughtHome(campaignId, mission, debrief.broughtHome ?? [], reason, now)
     this.keepWrecks(campaignId, mission, this.timeOf(campaign, mission), now)
     const builtTo = this.builtTo(campaignId, mission)
-    const questions = questionsFor(campaign.profileId, this.typesBuiltTo(campaignId, mission))
-    const answers = cleanAnswers(debrief.answers, questions)
     this.keepDebrief(campaignId, mission, answers, campaign.profileId, this.timeOf(campaign, mission), now)
     this.confirmReports(campaignId, mission, this.campaigns.withDb(campaignId, (db) => this.photosOf(db, mission)), now)
     const answered = answeredQuestions(questions, answers)
     const landings = this.judgedLandings(campaign, mission, answers)
+    // The strikes called in on this last day; the mission is judged with them.
+    const strikes = this.reportStrikes(campaignId, campaign, mission, answers, now)
+    const struck: Mission = strikes.length > 0 ? { ...mission, strikes } : mission
 
     // The tasking the mission was built to is complete only when the game confirmed every task done. Otherwise it is
     // closed as unfinished, so the briefing officer has room to issue a follow-up for what is left.
@@ -2158,7 +2268,7 @@ export class MissionService {
     const judged: JudgedLine[] = []
     const facts = { prisoners, roundsPlanted: report?.riggedRounds ?? 0, remainsHome: Math.max(home, report?.remainsRecovered ?? 0) }
     const ownItem = accepted.length === 1 ? accepted[0] : undefined
-    const ownJudged = patrol ? undefined : this.campaigns.withDb(campaignId, (db) => this.judgeTarget(db, campaign, mission, items, ownItem ?? (accepted.length === 0 ? OWN_TARGET : undefined), report, facts, judged))
+    const ownJudged = patrol ? undefined : this.campaigns.withDb(campaignId, (db) => this.judgeTarget(db, campaign, struck, items, ownItem ?? (accepted.length === 0 ? OWN_TARGET : undefined), report, facts, judged))
     // The mission's own tasking: every task but those drafted for a follow-on given in the field.
     const outcome = patrol ? { complete: true, unfinished: [] } : (ownJudged ?? judge(builtTo, mission.instructions.filter((i) => i.followOn === undefined)))
     for (const item of accepted) {
@@ -2180,7 +2290,7 @@ export class MissionService {
         continue
       }
       played.push(item)
-      const result = this.campaigns.withDb(campaignId, (db) => this.judgeTarget(db, campaign, mission, items, item, report, facts, judged)) ?? judge(item.missionType, tasks)
+      const result = this.campaigns.withDb(campaignId, (db) => this.judgeTarget(db, campaign, struck, items, item, report, facts, judged)) ?? judge(item.missionType, tasks)
       if (!result.complete) followUnfinished.push(...result.unfinished.map((u) => `Follow-on (${item.target}): ${u}`))
       briefing.updateMission(campaignId, item.id, {
         status: result.complete ? 'complete' : 'cancelled',
@@ -2190,14 +2300,14 @@ export class MissionService {
     }
     const unfinished = [...(outcome.complete ? [] : outcome.unfinished), ...followUnfinished]
     // What the mission did for the campaign chain, when it was built to a lead or tasking of the stage it is at.
-    const chainStep = patrol ? undefined : this.chainStepOf(campaign, mission, accepted, outcome.complete, prisoners)
+    const chainStep = patrol ? undefined : this.chainStepOf(campaign, mission, accepted, outcome.complete, prisoners, ownJudged?.onStrikeAlone)
 
     // The mission ends on its own clock; the campaign's clock is the furthest any team has reached.
     const gameTime = laterOf(campaign.gameTime, advanceGameTime(this.timeOf(campaign, mission), debrief.hours))
     // The plan's steps this mission went out to are settled now, finished or not (campaignPlan.ts).
     const planSteps = [...new Set([...accepted, ...played].flatMap((m) => (m.planStep !== undefined ? [m.planStep] : [])))]
     const result = this.step(campaignId, (db, _campaign, current) => {
-      this.store(db, { ...current, status: 'closed', notes: debrief.notes, closedAt: now.toISOString(), ...(chainStep ? { chainStep } : {}), ...(planSteps.length > 0 ? { planSteps } : {}), ...(answered.length > 0 ? { debriefAnswers: answered } : {}), ...(landings.length > 0 ? { landings } : {}), ...(unfinished.length > 0 ? { unfinished } : {}), ...(judged.length > 0 ? { judged } : {}) }, now)
+      this.store(db, { ...current, status: 'closed', notes: debrief.notes, closedAt: now.toISOString(), ...(chainStep ? { chainStep } : {}), ...(planSteps.length > 0 ? { planSteps } : {}), ...(answered.length > 0 ? { debriefAnswers: answered } : {}), ...(landings.length > 0 ? { landings } : {}), ...(strikes.length > 0 ? { strikes } : {}), ...(unfinished.length > 0 ? { unfinished } : {}), ...(judged.length > 0 ? { judged } : {}) }, now)
       db.prepare('UPDATE campaign SET game_time = ?').run(gameTime)
     })
     if (result.ok) {
@@ -2210,7 +2320,8 @@ export class MissionService {
             ? `The ${item} is complete.`
             : `The ${item} was not finished, so the ${briefer.title} will follow up with the next mission.`
       const follow = played.length === 0 ? undefined : followUnfinished.length === 0 ? (played.length === 1 ? 'The follow-on is complete.' : 'The follow-ons are complete.') : `The follow-on was not finished, so the ${briefer.title} will follow up.`
-      const message = [own, follow].filter(Boolean).join(' ') || undefined
+      const assess = this.assessNext(campaignId, mission, now) ? 'The next tasking is to go back and assess the air strikes the team called in.' : undefined
+      const message = [own, follow, assess].filter(Boolean).join(' ') || undefined
       return { ...result, ...(message ? { message } : {}) }
     }
     return result
@@ -2235,13 +2346,18 @@ export class MissionService {
 
   private remainNow(campaignId: string, { mission, campaign }: MissionView, report: RonReport, now: Date): MissionResult {
     const reason = `Day ${dayOf(mission)} of the mission, cycle ${mission.cycle}: remained overnight.`
+    // The night's report asks the debrief's questions answered in places: the landings so far, and the day's strikes.
+    const answers = report.landings && cleanAnswers(report.landings, questionsFor(campaign.profileId).filter((q) => q.kind === 'points'))
+    const noGrid = answers && this.strikeProblem(campaign, answers)
+    if (noGrid) return fail(noGrid)
     for (const person of this.leftInField(campaignId, mission, this.whoWent(mission, report.people), `Team report, day ${dayOf(mission)}, cycle ${mission.cycle}`, now)) {
       const applied = this.world.apply(campaignId, { op: 'update', table: 'person', id: person.id, values: { status: person.status } }, { actor: 'human', reason: person.left ? `${reason} ${LEFT_REASON}` : reason }, now)
       if (!applied.ok) return fail(`The report stopped at a person: ${applied.message}`)
     }
     this.keepWrecks(campaignId, mission, this.timeOf(campaign, mission), now)
     // Kept even when none are left, so rows taken out tonight do not come back from the night before.
-    const landings = report.landings && this.judgedLandings(campaign, mission, cleanAnswers(report.landings, questionsFor(campaign.profileId).filter((q) => q.kind === 'points')))
+    const landings = answers && this.judgedLandings(campaign, mission, answers)
+    const strikes = answers ? this.reportStrikes(campaignId, campaign, mission, answers, now) : []
 
     const morning = advanceGameTime(this.timeOf(campaign, mission), report.hours)
     const gameTime = laterOf(campaign.gameTime, morning)
@@ -2249,12 +2365,13 @@ export class MissionService {
       // The next day takes the next cycle number free: another team's mission may hold the one after this.
       const free = Number((db.prepare('SELECT MAX(cycle) AS n FROM mission').get() as { n: number }).n) + 1
       const next = this.withWreckScenery(campaignId, nextDay(current, this.exportOf(db, current.cycle), free, { hours: report.hours, time: morning }), morning)
-      this.store(db, { ...current, status: 'closed', ron: true, closedAt: now.toISOString(), ...(landings ? { landings } : {}) }, now)
+      this.store(db, { ...current, status: 'closed', ron: true, closedAt: now.toISOString(), ...(landings ? { landings } : {}), ...(strikes.length > 0 ? { strikes } : {}) }, now)
       this.store(db, next, now)
       db.prepare('UPDATE campaign SET game_time = ?').run(gameTime)
     })
     if (result.ok) {
       this.world.note(campaignId, `Day ${dayOf(mission)} of the mission ended (cycle ${mission.cycle}); the team remains overnight. ${report.hours} hours pass; for the team it is now ${formatGameTime(morning)}.`, { actor: 'human' }, now)
+      if (strikes.length > 0) this.assessTomorrow(campaignId, campaign, mission, strikes, now)
       return { ok: true, ...this.view(campaignId)! }
     }
     return result

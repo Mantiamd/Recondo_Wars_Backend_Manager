@@ -18,7 +18,7 @@ function Rows({ question, rows, onChange, form }: { question: DebriefQuestion; r
           <thead>
             <tr>
               {fields.map((f) => (
-                <th key={f.key}>{f.label}</th>
+                <th key={f.key}>{question.columns?.[f.key] ?? f.label}</th>
               ))}
               <th />
             </tr>
@@ -61,7 +61,7 @@ function Rows({ question, rows, onChange, form }: { question: DebriefQuestion; r
           </tbody>
         </table>
       )}
-      <button onClick={() => onChange([...rows, blank()])}>{question.kind === 'sightings' ? 'Add a Sighting' : question.kind === 'destroyed' ? 'Add Something Destroyed' : question.kind === 'points' ? 'Add a Point' : 'Add One'}</button>
+      <button onClick={() => onChange([...rows, blank()])}>{question.addRow ? question.addRow : question.kind === 'sightings' ? 'Add a Sighting' : question.kind === 'destroyed' ? 'Add Something Destroyed' : question.kind === 'points' ? 'Add a Point' : 'Add One'}</button>
     </div>
   )
 }

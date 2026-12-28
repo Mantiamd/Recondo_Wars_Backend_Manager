@@ -165,6 +165,13 @@ While you play, the **S-2 Shop** holds the intel your side has, and the **Operat
 - A feint too far from any enemy does nothing. Feints noticed on three or more of the last ten missions may make the enemy suspicious.
 - The after action report says how many feints were flown, never whether they worked.
 
+**Air strikes the team calls in (MACV-SOG).** When the team finds a target and passes it to air, whether your pilots fly the strike or RETRO Fire Support does, list it on After Action: what it was, the 8-digit grid and the time on target. Give one row for each target, hit or not, and leave out fire called in only to break contact.
+
+- If the team remains overnight, list the day's strikes with the night's report. The next day it gets a FRAGO to go back and photograph each place.
+- If the team goes home, list them in the debrief. Its next tasking is the bomb damage assessment.
+- The assessment comes whether or not anything was destroyed, and nobody tells the team which it was. It is complete when the team turns in a photo of every place that was struck, taken within 300 m of it.
+- A **Target Acquisition** counts as complete once the team has called a strike in within 300 m of the target, even if the strike missed. If that target is the campaign's objective, the objective is finished only when the game confirms the target destroyed.
+
 ### Ending the campaign
 
 A campaign ends only when the Game Master ends it. When its objective is finished, its end date is past, or its planned sessions have all been played, the Dashboard says so in Dev mode and offers:

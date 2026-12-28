@@ -18,6 +18,9 @@ export interface DebriefQuestion {
   missionTypes?: string[]
   // What the app fills in from the game's results: broughtBack, enemyKilled, destroyedTasks.
   prefill?: 'broughtBack' | 'prisoners' | 'enemyKilled' | 'destroyedTasks'
+  // Rows only: this question's own words for its columns, by field, and for the button that adds a row.
+  columns?: Record<string, string>
+  addRow?: string
 }
 
 // A row of a repeatable answer. sightings: size, activity, grid, unit, time, equipment. places: what, grid, note.

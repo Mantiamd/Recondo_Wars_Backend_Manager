@@ -10,6 +10,7 @@ import { closeCycle, remainOvernight, type RunResult } from '../../shared/runThr
 import { nameOf, WORLD } from '../../shared/world'
 import { campaignChanged } from '../Guide'
 import { LANDING_QUESTIONS } from '../../shared/habits'
+import { STRIKE_QUESTION } from '../../shared/strikes'
 import { DebriefForm } from '../DebriefForm'
 import { TeamPatch, usePatches } from '../TeamPatch'
 import { LateDebriefs, TeamDebriefs, useTeamDebriefs } from '../TeamDebriefs'
@@ -347,9 +348,11 @@ export function AfterAction({ campaign, onCampaign, onGo }: Props) {
     await reload()
   }
   // The landing questions a night's report asks too, since the enemy acts tonight on what it saw today. The team is still
-  // out, so where it came out is not asked; any row given for it goes along.
-  const landingForm = mission.debrief && { ...mission.debrief, questions: mission.debrief.questions.filter((q) => ['in', 'feint'].includes(LANDING_QUESTIONS[q.id] ?? '')) }
-  const landings = Object.fromEntries(Object.keys(LANDING_QUESTIONS).flatMap((id) => (answers[id] ? [[id, answers[id]]] : [])))
+  // out, so where it came out is not asked; any row given for it goes along. So do the air strikes it called in, where
+  // the unit has them (strikes.ts): it is sent to assess them the next day.
+  const nightForm = mission.debrief && { ...mission.debrief, questions: mission.debrief.questions.filter((q) => q.id === STRIKE_QUESTION || ['in', 'feint'].includes(LANDING_QUESTIONS[q.id] ?? '')) }
+  const callsStrikes = nightForm?.questions.some((q) => q.id === STRIKE_QUESTION) === true
+  const landings = Object.fromEntries([...Object.keys(LANDING_QUESTIONS), STRIKE_QUESTION].flatMap((id) => (answers[id] ? [[id, answers[id]]] : [])))
   const ron = async () => after(await run((say) => remainOvernight(window.rwbm, campaign.id, { people: reported(), hours: night, landings }, say)))
   const close = async () => {
     // A debrief a player sent a moment ago is looked for first: closed without it, it would come too late to count.
@@ -524,8 +527,8 @@ export function AfterAction({ campaign, onCampaign, onGo }: Props) {
         <section className="panel">
           <h1>3. Debrief</h1>
           <p className="muted">
-            Fill this in when the team comes home; if it remains overnight, leave it for the last day, except where aircraft landed (asked again under How the
-            day ends). Every question is optional. What you saw becomes spot
+            Fill this in when the team comes home; if it remains overnight, leave it for the last day, except where aircraft landed
+            {callsStrikes ? ' and the targets you passed to air' : ''} (asked again under How the day ends). Every question is optional. What you saw becomes spot
             reports on the S-2 Shop, and what you destroyed is remembered: its wreckage is there when anyone passes that way again. The game master reads all of
             it with the results.{mission.results.length > 0 ? ' What the game confirmed of your own tasks is filled in already; change it if it is wrong.' : ''}
           </p>
@@ -549,12 +552,13 @@ export function AfterAction({ campaign, onCampaign, onGo }: Props) {
               <span>Hours from the start of this day to the start of the next (24 is the same time tomorrow)</span>
               <input type="number" min={1} value={night} onChange={(e) => setDraft({ night: Number(e.target.value) })} />
             </label>
-            {landingForm && landingForm.questions.length > 0 && (
+            {nightForm && nightForm.questions.length > 0 && (
               <>
                 <p className="muted">
                   Where aircraft landed so far, real and feint. Tonight the enemy acts on the landings it noticed. What you give here is already filled in when you debrief.
+                  {callsStrikes && ' Give today’s air strikes too, hit or not: the team is sent back tomorrow to assess the damage. Those are not asked for again.'}
                 </p>
-                <DebriefForm form={landingForm} value={answers} onChange={setAnswers} />
+                <DebriefForm form={nightForm} value={answers} onChange={setAnswers} />
               </>
             )}
             <div className="button-row">

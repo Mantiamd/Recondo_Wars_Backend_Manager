@@ -663,6 +663,24 @@
       "text": "An enemy site struck from the air between missions (its reason begins \"Struck from the air\"): the unit knows only what Covey reported, that an air strike went in on that square. Say nothing of what kind of site was struck, what is left of it or the damage done (no huts down, fires, secondary explosions or bodies) beyond Covey's own words, from any source, in a report, a lead or tasking's target or summary, or an order: that is for the bomb damage assessment to find out. You may offer one as a lead or tasking resting on the Covey report, naming the place only as the square Covey gave and the target only as the site of the air strike."
     },
     {
+      "id": "sog-called-strike-toc",
+      "scope": "sog",
+      "role": "bluforToc",
+      "text": "An air strike or Arc Light the team called in itself is reported by Covey in the same words, whether or not it hit anything, and the unit does not know which: say nothing of the damage until the team has been back to look. The team is sent back to assess it as a matter of course, so offer a bomb damage assessment of the same strike again only when the last one was not finished. Its order names each place by its square, says that the target may be destroyed, damaged or untouched, and asks for photos of what is there either way."
+    },
+    {
+      "id": "sog-called-strike-results",
+      "scope": "sog",
+      "role": "gameMaster",
+      "text": "airStrikesTheTeamCalledIn, when present, lists the air strikes and Arc Lights the team says it called in that day, hit or not. Only the results say what a strike destroyed: never mark a site destroyed, or weaken a force, because one was called in on it. One the results show standing goes on standing. The enemy who was there knows it was bombed: record that as an enemy belief with the grid in its words, and expect the enemy to clear up, spread out what is left, move it or guard it better before long. Say nothing to the players' side of whether a strike hit: the team's bomb damage assessment finds that out."
+    },
+    {
+      "id": "sog-called-strike-planner",
+      "scope": "sog",
+      "role": "gameMaster",
+      "text": "A bomb damage assessment of an air strike the team called in (about: a place the team itself called an air strike in on) sends it back to photograph what is there, destroyed or not; the photos it turns in complete it, so it needs no objective of its own. As a follow-on (followOnToday) the place is already on the map as the strike left it: place no objective, photograph, composition or wreckage there, only what the enemy would have sent to it since. In a mission of its own, put each place its summary names back as the strike left it: what was destroyed by its wreck site's entityId, what still stands with its composition and the men it has left. Never make a site that still stands look destroyed, or leave one out because the strike missed. Around it place an enemy that knows it was bombed: men clearing up, a guard, a patrol on the way in."
+    },
+    {
       "id": "players-beliefs-from-their-own-word",
       "scope": "overall",
       "role": "gameMaster",

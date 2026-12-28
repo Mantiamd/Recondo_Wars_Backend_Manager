@@ -127,7 +127,7 @@
           "kind": "strikeTarget",
           "systems": ["destroy"],
           "task": "Locate the target and see it destroyed",
-          "judges": ["task"]
+          "judges": ["destroyedOrStruck"]
         }
       ]
     },
@@ -159,6 +159,12 @@
           "systems": ["photograph"],
           "task": "Photograph the damage",
           "judges": ["task"]
+        },
+        {
+          "kind": "airStrike",
+          "systems": [],
+          "task": "Photograph the site of each air strike, destroyed or not",
+          "judges": ["strikePhotographed"]
         }
       ]
     },
@@ -194,7 +200,15 @@
     "reliability": "B",
     "credibility": 2,
     "subject": "Air strike",
-    "body": "Covey put an air strike in on a suspected enemy position in this square. The damage has not been assessed."
+    "body": "Covey put an air strike in on a suspected enemy position in this square. The damage has not been assessed.",
+    "assess": {
+      "missionType": "bda",
+      "targetKind": "airStrike",
+      "target": "The site of the air strike",
+      "summary": "An air strike went in on {squares} on the team's word. Go in, find the place and photograph what is there, destroyed or not. Report what was hit, what still stands and whether the enemy is still using it, and turn the film in at base.",
+      "targetSeveral": "The sites of the air strikes",
+      "summarySeveral": "Air strikes went in on {squares} on the team's word. Go to each place and photograph what is there, destroyed or not. Report what was hit, what still stands and whether the enemy is still using it, and turn the film in at base."
+    }
   },
   "callOut": {
     "about": "A call-out: an emergency that replaces the team's planned mission (the user's choice of 4 December 2026). The game master judges after each finished mission whether one comes, about oneIn missions in all. The team may answer it or say not tonight, and then another unit answers it off screen and the world shows what came of it.",
@@ -341,6 +355,14 @@
       "section": "Support and weather",
       "question": "Was the forward air controller or radio relay there when you needed it?",
       "kind": "text"
+    },
+    {
+      "id": "airStrikes",
+      "section": "Support and weather",
+      "question": "Targets you found and passed to air since your last report: what was called in, where and when. One row for each, hit or not; the team is then sent back to assess the damage. Leave out fire called in to break contact.",
+      "kind": "points",
+      "columns": { "method": "What (air strike, Arc Light)", "time": "Time on target" },
+      "addRow": "Add a Strike"
     }
   ],
   "chain": {

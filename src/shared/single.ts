@@ -3,7 +3,7 @@ import type { CampaignSummary } from './campaign'
 import { getGuidance, type GuidanceChoice } from './guidance'
 import { MAX_GUIDANCE } from './mission'
 import type { ProfileId } from './profiles'
-import { offerableTargets, type MissionTarget } from './recipes'
+import { offerableTargets, targetKind, type MissionTarget } from './recipes'
 
 // A single mission: one mission and its order on one map, with no campaign behind it. It is kept in a file of the
 // same kind as a campaign (CampaignSummary.kind 'single'), so the mission planner, the order writer, the enemy's
@@ -40,7 +40,8 @@ export function singleTypes(profileId: ProfileId, assets?: Fielded): GuidanceCho
 // The target kinds a single mission of a type may be about.
 export function singleKinds(profileId: ProfileId, missionType: string, assets?: Fielded): MissionTarget[] {
   const type = getGuidance(profileId).missionTypes.find((t) => t.id === missionType)
-  return type ? offerableTargets(type, assets) : []
+  // One about a strike the team called in on an earlier mission has nothing to be about in a mission of its own.
+  return type ? offerableTargets(type, assets).filter((t) => !targetKind(t.kind)?.needs.includes('strike')) : []
 }
 
 // The kind a single mission of a type is about: the one chosen while the enemy can be given it, else the first.

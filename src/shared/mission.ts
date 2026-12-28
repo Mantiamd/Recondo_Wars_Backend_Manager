@@ -2,6 +2,7 @@ import { formatGameTime } from './gameTime'
 import type { ChainStep } from './chain'
 import type { CastPerson } from './cast'
 import type { Landing } from './habits'
+import type { CalledStrike } from './strikes'
 import type { AnsweredQuestion, DebriefAnswers } from './debrief'
 import catalog from './missionCatalog.json'
 import { assetsFor, isExcluded, roleFor } from './assets'
@@ -123,6 +124,9 @@ export interface Mission {
   // noticed it (landings.ts). Set when the mission closes, and on a day ended by a RON with every landing so far.
   // The game master counts the unit's habits from them; they are never given to the enemy commander.
   landings?: Landing[]
+  // The air strikes the team said it called in that day, hit or not, each with the report the app filed for it
+  // (strikes.ts). Set when the mission closes or its day ends with a RON: that day's only.
+  strikes?: CalledStrike[]
   // Set when the cycle closed with the team's tasks not all done: what is left, for the briefing officer's
   // follow-up.
   unfinished?: string[]
@@ -341,7 +345,7 @@ export function nextDay(mission: Mission, doc: ExportDocument | undefined, cycle
   const emplaced = emplacedFrom(doc)
   // Likewise the RON saves: only the ones made that day are in its export, and RW_2 never exports a save again.
   const ronSaves = ronSavesFrom(doc)
-  const { issuedAt: _i, resultsAt: _r, closedAt: _c, ron: _ron, unfinished: _u, judged: _jd, nightWorked: _n, emplaced: _e, ronSaves: _s, sensors: _sn, remains: _rm, spawns: _sp, followOnAsked: _f, landings: _l, ...rest } = mission
+  const { issuedAt: _i, resultsAt: _r, closedAt: _c, ron: _ron, unfinished: _u, judged: _jd, nightWorked: _n, emplaced: _e, ronSaves: _s, sensors: _sn, remains: _rm, spawns: _sp, followOnAsked: _f, landings: _l, strikes: _st, ...rest } = mission
   return withWeather({ ...rest, cycle, status: 'draft', day: dayOf(mission) + 1, firstCycle: firstCycleOf(mission), notes: '', instructions, ...(emplaced ? { emplaced } : {}), ...(ronSaves ? { ronSaves } : {}), ...(night ? { time: night.time, nightHours: night.hours } : {}) }, night?.time)
 }
 
@@ -371,7 +375,8 @@ export interface RonReport {
   people: { id: number; status: string; left?: LeftInField }[]
   hours: number
   // The landings so far, as answers to the debrief's landing questions: the enemy acts on what it saw this very night,
-  // long before the debrief. Every landing of the mission, not only this day's. Not given: none are recorded.
+  // long before the debrief. Every landing of the mission, not only this day's. Not given: none are recorded. With them,
+  // the air strikes called in that day (strikes.ts STRIKE_QUESTION), whose damage the team assesses the next.
   landings?: DebriefAnswers
 }
 

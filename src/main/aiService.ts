@@ -69,7 +69,7 @@ import { ENDED_TEXT } from '../shared/ending'
 import type { CampaignStore } from './storage/campaignStore'
 import type { WorldStore } from './storage/worldStore'
 import { guardFeints } from '../shared/landings'
-import { anyStruck, isStrike, onlyOnAStrike, strikeLimits, strikeReport, wreckNear } from '../shared/strikes'
+import { anyStruck, assessedKind, calledNear, isStrike, onlyOnAStrike, strikeLimits, strikeReport, wreckNear } from '../shared/strikes'
 
 // The AI orchestrator. It builds what the model is given, calls it, keeps the whole exchange, checks every change
 // the model proposes and holds it for the user's decision. An approved change goes through the change service
@@ -218,6 +218,7 @@ export class AiService {
   // not in the library.
   private kindLookups(mapName: string, campaignId?: string): KindLookups {
     const state = campaignId ? this.world.state(campaignId) : undefined
+    const called = campaignId ? this.missions.strikesCalled(campaignId) : undefined
     const known = () => this.mapTools.terrain(mapName) !== undefined
     const at = (grid: string) => gridToPoint(grid)
     const routeTypes = systemFor('instruction', 'footPatrol')?.settings.find((s) => s.key === 'routeTypes')?.default
@@ -236,7 +237,9 @@ export class AiService {
         return start !== undefined && Math.hypot(start[0] - p[0], start[1] - p[1]) <= KIND_REACH
       },
       // A struck site within reach of a bomb damage assessment's grid (strikes.ts).
-      wreck: (grid) => (state ? wreckNear(state, mapName, grid) : undefined)
+      wreck: (grid) => (state ? wreckNear(state, mapName, grid) : undefined),
+      // A strike the team called in there itself, hit or not.
+      strike: (grid) => (called ? calledNear(called, mapName, grid) : undefined)
     }
   }
 
@@ -656,7 +659,7 @@ export class AiService {
       const chainInput = chain
         ? { view: staffChainView(guidance, chain, this.missions.playerObjective(campaignId) ?? '', new Set(newestReports(have.reports).map((r) => r.id))), ways: offerable, keep: [...(guidance.chain?.outside ?? []), ...planTypes] }
         : undefined
-      const request = findOpportunitiesRequest({ ...input, ...(input.remains ? { fallen: input.remains.said, propaganda: propagandaMaps(input.remains.truth) } : {}), ...(staffPlan ? { staffPlan } : {}), guidance, briefer, reports: have.reports, items: have.missions.filter((m) => m.stage !== undefined || forTeam(m, team)), ...(chainInput ? { chain: chainInput } : {}), struck: anyStruck(this.world.state(campaignId, now)!), room, nothingToWorkTo, wantChoice, leadCycle, unfinished, team: team === undefined ? undefined : nameOfTeam(team), otherTeams, recent: this.missions.recentFor(campaignId), ...(campaign.maps.length > 1 ? { maps: campaign.maps, nextMissionMap: mapName } : {}) })
+      const request = findOpportunitiesRequest({ ...input, ...(input.remains ? { fallen: input.remains.said, propaganda: propagandaMaps(input.remains.truth) } : {}), ...(staffPlan ? { staffPlan } : {}), guidance, briefer, reports: have.reports, items: have.missions.filter((m) => m.stage !== undefined || forTeam(m, team)), ...(chainInput ? { chain: chainInput } : {}), struck: this.struck(campaignId, now), room, nothingToWorkTo, wantChoice, leadCycle, unfinished, team: team === undefined ? undefined : nameOfTeam(team), otherTeams, recent: this.missions.recentFor(campaignId), ...(campaign.maps.length > 1 ? { maps: campaign.maps, nextMissionMap: mapName } : {}) })
       const summaryOf = (v: OpportunitiesReply) => `${v.reports.length} reports and ${v.items.length} ${briefer.itemPlural} proposed.`
       let asked = await this.ask(campaign, request, readOpportunities, summaryOf, now)
       if (!asked.ok) return fail(asked.message)
@@ -681,12 +684,14 @@ export class AiService {
         if (!type?.targets) return stageOf(i, undefined)
         const offer = offerableTargets(type, input.assets)
         // Read against every kind of the type, so one the enemy cannot be given now is refused, never taken for another.
-        const kind = kindFrom(type.targets, offer, i.targetKind)
+        const said = kindFrom(type.targets, offer, i.targetKind)
+        const item = toItem(i, mapName, campaign.maps)
+        const lookups = this.kindLookups(item.map ?? mapName, campaignId)
+        const kind = said && assessedKind(said, type.targets, item.grid, lookups)
         if (!kind || !offer.some((k) => k.kind === kind)) return { problem: `A ${type.label} lead can be about only: ${offer.map((k) => targetKind(k.kind)?.label ?? k.kind).join('; ')}.` }
         const staged = stageOf(i, kind)
         if (staged.problem) return { targetKind: kind, problem: staged.problem }
-        const item = toItem(i, mapName, campaign.maps)
-        const problem = kindMapProblem(kind, item.grid, this.kindLookups(item.map ?? mapName, campaignId))
+        const problem = kindMapProblem(kind, item.grid, lookups)
         return { targetKind: kind, ...(staged.stage ? { stage: staged.stage } : {}), ...(problem ? { problem } : {}) }
       }
       const offeredHere = (v: OpportunitiesReply) => v.items.filter((i) => !replacedItem(i, theirs, leadCycle) && !kindFor(i).problem).slice(0, room).filter((i) => toItem(i, mapName, campaign.maps).map === undefined || toItem(i, mapName, campaign.maps).map === mapName).length
@@ -834,7 +839,7 @@ export class AiService {
     const due = this.missions.followOnDue(campaignId)
     if (!guidance.followOn || !due) return this.done(campaignId)
     const fallen = this.missions.fallenFor(campaignId, [due.mission.map], now).said
-    const struck = anyStruck(this.world.state(campaignId, now)!)
+    const struck = this.struck(campaignId, now)
     const offered = missionTypesFor(guidance, this.assetsAt(campaign, this.worldWhen(campaignId, campaign, this.clock(campaignId, campaign), due.mission.map)), fallen.map((f) => f.map)).filter((t) => struck || !onlyOnAStrike(t))
     if (offered.length === 0) {
       this.missions.markFollowOnAsked(campaignId, now)
@@ -878,7 +883,11 @@ export class AiService {
       // The type's target kinds the enemy can be given now (recipes.ts): what a follow-on of it may be about.
       const targetsOf = (missionType: string) => { const t = offered.find((x) => x.id === missionType); return t ? offerableTargets(t, this.campaigns.assets(campaignId)) : [] }
       // The kind as the app reads it (kindFrom), against every kind of the type; problemOf refuses one not offerable now.
-      const withKind = <T extends { missionType: string; targetKind: string }>(r: T): T => ({ ...r, targetKind: kindFrom(guidance.missionTypes.find((x) => x.id === r.missionType)?.targets ?? [], targetsOf(r.missionType), r.targetKind) ?? r.targetKind })
+      const withKind = <T extends { missionType: string; targetKind: string; grid: string }>(r: T): T => {
+        const all = guidance.missionTypes.find((x) => x.id === r.missionType)?.targets ?? []
+        const kind = kindFrom(all, targetsOf(r.missionType), r.targetKind)
+        return { ...r, targetKind: kind ? assessedKind(kind, all, r.grid || undefined, this.kindLookups(mission.map, campaignId)) : r.targetKind }
+      }
       // A plan step given as it stands is the game master's, and a step due must be given: its grid (or none) and the
       // map near it are not checked against its kind, as its grid is not measured from the team.
       const problemOf = (candidate: typeof item, asPlanned = false): string | undefined => {
@@ -911,12 +920,23 @@ export class AiService {
     }
   }
 
-  // The follow-on for the day in hand still waiting for its FRAGO: given, a task placed for it, and none written.
+  // Whether anything has been struck: by the game master between missions, or by a strike the team called in, hit or not.
+  private struck(campaignId: string, now: Date): boolean {
+    return anyStruck(this.world.state(campaignId, now)!) || this.missions.strikesCalled(campaignId).length > 0
+  }
+
+  // Whether a follow-on is ready for the team to hear of: a task placed for it, or one played with nothing placed (the
+  // assessment of a strike the team called in, whose place is on the map already).
+  private readyToGive(campaignId: string, item: MissionItem, mission: Mission): boolean {
+    return placedFor(item.id, mission.instructions) || this.missions.playedWithNothing(this.campaigns.get(campaignId)!.profileId, item)
+  }
+
+  // The follow-on for the day in hand still waiting for its FRAGO: given, ready (readyToGive), and none written.
   private fragoDue(campaignId: string): { mission: Mission; item: MissionItem } | undefined {
     const mission = this.missions.view(campaignId)?.mission
     if (!mission || mission.status !== 'draft' || dayOf(mission) < 2) return undefined
     const item = followOnFor(this.briefing.get(campaignId).missions, mission)
-    if (!item || !placedFor(item.id, mission.instructions) || mission.fragos?.some((f) => f.item === item.id)) return undefined
+    if (!item || !this.readyToGive(campaignId, item, mission) || mission.fragos?.some((f) => f.item === item.id)) return undefined
     return { mission, item }
   }
 
@@ -930,7 +950,7 @@ export class AiService {
     if (!mission) return fail('That campaign was not found.')
     const item = dayOf(mission) > 1 ? followOnFor(this.briefing.get(campaignId).missions, mission) : undefined
     if (!item) return fail('The team has no follow-on for this day.')
-    if (!placedFor(item.id, mission.instructions)) return fail('No task has been placed for the follow-on yet, so there is nothing for the FRAGO to give.')
+    if (!this.readyToGive(campaignId, item, mission)) return fail('No task has been placed for the follow-on yet, so there is nothing for the FRAGO to give.')
     const have = this.briefing.get(campaignId)
     const time = this.clock(campaignId, campaign)
     this.running.add(campaignId)
@@ -1329,7 +1349,7 @@ export class AiService {
       const own = drafted.instructions.filter((i) => !i.background).length
       this.world.note(campaignId, `The AI drafted the mission for cycle ${mission.cycle}: ${own} instructions (about ${formatCost(cost)}).`, { actor: 'llm' }, now)
       const added = own - (dayOf(mission) > 1 ? mission.instructions.filter((i) => !i.background).length : 0)
-      const unplaced = followOnToday && !placedFor(followOnToday.item.id, saved.mission.instructions) ? ['No task was placed for the follow-on; place one by hand, or it is not played.'] : []
+      const unplaced = followOnToday && !this.readyToGive(campaignId, followOnToday.item, saved.mission) ? ['No task was placed for the follow-on; place one by hand, or it is not played.'] : []
       const problems = saved.issues.filter((i) => i.level === 'error').length
       const broken = saved.issues.filter((i) => i.level === 'warning' && i.message.includes('ule')).length
       return this.done(

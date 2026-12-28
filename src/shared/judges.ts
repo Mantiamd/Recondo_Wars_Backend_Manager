@@ -27,6 +27,11 @@ export interface JudgeFacts {
   // The team's own reports in the lead's box (the lead's 1 km square and the eight around it, or anywhere when it has
   // no grid) that a recon photo confirmed (reconPhotos.ts): their source carries CONFIRMED_BY_PHOTO.
   confirmedNear: number
+  // Whether the team called an air strike in on the marked target itself, within STRIKE_REACH of where it stood, on any
+  // of the mission's days (strikes.ts). Never whether it hit.
+  targetStruck: boolean
+  // The strikes a bomb damage assessment is of, and how many of those places the team photographed.
+  strikes: { called: number; photographed: number }
 }
 
 const text = (v: SqfValue | undefined) => (typeof v === 'string' ? v.trim().toLowerCase() : '')
@@ -57,7 +62,9 @@ const MET: Record<Judge, (f: JudgeFacts) => boolean> = {
   sourceMet: (f) => f.rows.some((r) => Array.isArray(r.get('heard')) && (r.get('heard') as SqfValue[]).length > 0),
   prisoners: (f) => f.prisoners > 0,
   roundsPlanted: (f) => f.roundsPlanted > 0,
-  remainsHome: (f) => f.remainsHome > 0
+  remainsHome: (f) => f.remainsHome > 0,
+  destroyedOrStruck: (f) => f.taskDone || f.targetStruck,
+  strikePhotographed: (f) => f.strikes.called > 0 && f.strikes.photographed >= f.strikes.called
 }
 
 // Why a judge was not met, in words the players may read (the lead's response, the after action report).
@@ -72,7 +79,9 @@ const UNMET: Record<Judge, string> = {
   sourceMet: 'the team heard nothing from the source',
   prisoners: 'no prisoner was brought back',
   roundsPlanted: 'no rigged rounds were counted in the enemy’s supplies',
-  remainsHome: 'no remains were brought home'
+  remainsHome: 'no remains were brought home',
+  destroyedOrStruck: 'the target was neither destroyed nor struck from the air',
+  strikePhotographed: 'not every place that was struck was photographed and the photos turned in'
 }
 
 export const isJudged = (judge: string): judge is Judge => judge in MET
@@ -95,6 +104,9 @@ export interface RecipeOutcome {
   // One line a judge not met, for the players: "Kill every man of the party in grid square 0418: not every man …".
   unfinished: string[]
   verdicts: Verdict[]
+  // Complete only because the team called a strike in on its target: whether it was destroyed is not known, so it never
+  // finishes a campaign's objective.
+  onStrikeAlone?: boolean
 }
 
 // A mission built to a target of this recipe: complete when every judge is met, or a side task was done. `where` is the
@@ -102,17 +114,19 @@ export interface RecipeOutcome {
 export function recipeOutcome(recipe: MissionTarget, facts: JudgeFacts, where: string): RecipeOutcome {
   const verdicts = recipe.judges.filter(isJudged).map((j) => verdict(j, facts))
   const complete = facts.sideTaskDone || (verdicts.length > 0 && verdicts.every((v) => v.met))
+  const onStrikeAlone = complete && !facts.sideTaskDone && !facts.taskDone && recipe.judges.includes('destroyedOrStruck')
   const task = recipe.task || 'The task'
   const at = where ? ` in grid square ${where}` : ''
-  return { complete, verdicts, unfinished: complete ? [] : verdicts.filter((v) => !v.met).map((v) => `${task}${at}: ${v.why}.`) }
+  return { complete, verdicts, unfinished: complete ? [] : verdicts.filter((v) => !v.met).map((v) => `${task}${at}: ${v.why}.`), ...(onStrikeAlone ? { onStrikeAlone } : {}) }
 }
 
 // Whether a recipe's mission is judged without a player task of its own (the rule every-mission-has-a-task does not
-// ask for one): every judge but `task` and the HVT's own, which read a player task.
-export const judgedWithoutTask = (recipe: Pick<MissionTarget, 'judges'>): boolean => recipe.judges.length > 0 && recipe.judges.every((j) => !['task', 'hvtAlive', 'hvtEither'].includes(j))
+// ask for one): every judge but `task`, `destroyedOrStruck` and the HVT's own, which read a player task.
+export const judgedWithoutTask = (recipe: Pick<MissionTarget, 'judges'>): boolean => recipe.judges.length > 0 && recipe.judges.every((j) => !['task', 'destroyedOrStruck', 'hvtAlive', 'hvtEither'].includes(j))
 
 // Whether a follow-on of this recipe is played with nothing placed for it: judged without a task, by nothing that
-// reads a marked target (a snatch by the prisoners, an area by a photo-confirmed report, Eldest Son by the rounds).
+// reads a marked target (a snatch by the prisoners, an area by a photo-confirmed report, Eldest Son by the rounds, a strike the team called
+// in by the photos of the place).
 export const playsWithNothingPlaced = (recipe: Pick<MissionTarget, 'judges'>): boolean => judgedWithoutTask(recipe) && !recipe.judges.some((j) => NEEDS_MARK.includes(j as Judge))
 
 export const judgedWithoutTaskOf = (recipe: Pick<MissionTarget, 'judges'> | undefined): boolean => recipe !== undefined && judgedWithoutTask(recipe)

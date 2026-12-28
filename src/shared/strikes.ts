@@ -1,9 +1,11 @@
 import type { CheckedProposal, ProposalChange } from './aiJobs'
 import type { NewIntelReport } from './briefing'
+import type { DebriefAnswers } from './debriefForm'
 import { getGuidance } from './guidance'
 import type { ProfileId } from './profiles'
-import { targetKind } from './recipes'
+import { targetKind, type KindLookups, type MissionTarget } from './recipes'
 import { normalizeGrid } from './rw2/contract'
+import { squareOf } from './squares'
 import { find, GOAL, type WorldRecord, type WorldState } from './world'
 
 // The strike the game master records (docs/MISSION_RECIPES_PROPOSAL.md section 6, build step 6; the user's decisions
@@ -12,6 +14,12 @@ import { find, GOAL, type WorldRecord, type WorldState } from './world'
 // damage assessment on it, and a BDA lead is kept only where a struck site lies (`wreckNear`). Only a campaign whose
 // profile has `strikes` in its guidance (MACV-SOG, whose BDA assesses them) has strikes; elsewhere a site destroyed
 // between missions is applied as before, with no report.
+//
+// The strikes the team calls in itself (the user, 27 December 2026: the players fly them, or RETRO Fire Support does):
+// the team says where in its night's report or its debrief, whether or not anything was hit. The app files the same
+// Covey report for each and has the team assess the damage the day after (MissionService.assessTomorrow, assessNext), whatever came
+// of the strike: finding out is what a bomb damage assessment is for. So nothing the players' side is given, the staff
+// included, may say whether a strike hit.
 
 // How far from a BDA lead's grid a struck site may lie.
 export const STRIKE_REACH = 300
@@ -23,7 +31,62 @@ export interface StrikeGuidance {
   credibility: NewIntelReport['credibility']
   subject: string
   body: string
+  // The bomb damage assessment the app itself gives the team after a strike it called in: its mission type and target
+  // kind, and its words. {squares} is where, by 1 km square.
+  assess: { missionType: string; targetKind: string; target: string; summary: string; targetSeveral: string; summarySeveral: string }
 }
+
+// The debrief question the team gives its own strikes in (guidance/<profile>.json, asked at a night's report too).
+export const STRIKE_QUESTION = 'airStrikes'
+
+// An air strike the team called in, as it gave it: kept on the mission's day (Mission.strikes). `report` is the intel
+// report the app filed for it, which is how a bomb damage assessment resting on that report is known to be of it.
+export interface CalledStrike {
+  grid: string
+  what?: string
+  time?: string
+  report?: number
+}
+
+// The strikes a debrief or a night's report gave. `unread` is how many rows have no grid that can be read: a strike with
+// no place can never be assessed, so the team is asked for it rather than the row dropped.
+export function strikesFrom(answers: DebriefAnswers): { strikes: CalledStrike[]; unread: number } {
+  const rows = answers[STRIKE_QUESTION]?.rows ?? []
+  const strikes = rows.flatMap((r): CalledStrike[] => {
+    const grid = normalizeGrid(String(r.grid ?? ''))
+    return grid ? [{ grid, ...(r.method ? { what: String(r.method) } : {}), ...(r.time ? { time: String(r.time) } : {}) }] : []
+  })
+  return { strikes, unread: rows.length - strikes.length }
+}
+
+// The bomb damage assessment the app gives the team of the strikes it called in, ready for prepareFollowOn or
+// prepareMission: where by 1 km square in its words, the first strike's grid as its own, and resting on their reports.
+// Undefined in a profile that has none.
+export function assessmentOf(profileId: ProfileId, map: string, strikes: readonly CalledStrike[]): Record<string, unknown> | undefined {
+  const words = strikesOf(profileId)?.assess
+  if (!words || strikes.length === 0) return undefined
+  const squares = [...new Set(strikes.map((s) => squareOf(s.grid) ?? ''))].filter(Boolean)
+  const where = squares.length === 1 ? `grid square ${squares[0]}` : `grid squares ${squares.slice(0, -1).join(', ')} and ${squares.at(-1)}`
+  const several = strikes.length > 1
+  return {
+    missionType: words.missionType,
+    targetKind: words.targetKind,
+    target: several ? words.targetSeveral : words.target,
+    summary: (several ? words.summarySeveral : words.summary).replace('{squares}', where),
+    map,
+    grid: strikes[0]!.grid,
+    basis: strikes.flatMap((s) => (s.report !== undefined ? [s.report] : []))
+  }
+}
+
+// The day's own strikes as the game master is given them. Never in the enemy commander's request: what the enemy knows
+// of a strike is what it felt, recorded as its belief.
+export const strikesView = (mission: { strikes?: CalledStrike[] }): { airStrikesTheTeamCalledIn?: Record<string, unknown>[] } =>
+  (mission.strikes ?? []).length === 0 ? {} : { airStrikesTheTeamCalledIn: mission.strikes!.map((s) => ({ what: s.what || 'air strike', grid: s.grid, time: s.time || 'not given' })) }
+
+// Whether two rows are the same strike given twice (the last debrief repeating the night's report): the same place, kind
+// and time. A second strike on the same place at another time is one of its own.
+export const sameStrike = (a: CalledStrike, b: CalledStrike): boolean => a.grid === b.grid && (a.time ?? '') === (b.time ?? '') && (a.what ?? '').toLowerCase() === (b.what ?? '').toLowerCase()
 
 export const strikesOf = (profileId: ProfileId): StrikeGuidance | undefined => getGuidance(profileId).strikes
 
@@ -62,9 +125,13 @@ export function strikeLimits(profileId: ProfileId, checked: CheckedProposal[], s
 // The report the team hears of a strike: where, by its grid (the players are given its square), and never what was
 // struck or what is left.
 export function strikeReport(profileId: ProfileId, entity: WorldRecord): NewIntelReport | undefined {
+  return strikeReportAt(profileId, String(entity.values.map ?? ''), String(entity.values.grid ?? ''))
+}
+
+// The same report for a place: a strike the team called in is reported in the same words, hit or not.
+export function strikeReportAt(profileId: ProfileId, map: string, at: string): NewIntelReport | undefined {
   const strikes = strikesOf(profileId)
-  const grid = normalizeGrid(String(entity.values.grid ?? ''))
-  const map = String(entity.values.map ?? '')
+  const grid = normalizeGrid(at)
   if (!strikes || !grid || !map) return undefined
   return { source: strikes.source, reliability: strikes.reliability, credibility: strikes.credibility, map, grid, subject: strikes.subject, body: strikes.body }
 }
@@ -74,10 +141,31 @@ const pointOf = (grid: string): [number, number] | undefined => {
   return g ? [Number(g.slice(0, 4)) * 10, Number(g.slice(4)) * 10] : undefined
 }
 
-// A mission type whose every target kind needs a struck site (the bomb damage assessment): not offered to the staff
-// while nothing has been struck, so no lead is asked for only to be set aside.
+// Whether two grids lie within STRIKE_REACH of each other.
+export function withinStrike(a: string, b: string): boolean {
+  const [p, q] = [pointOf(a), pointOf(b)]
+  return p !== undefined && q !== undefined && Math.hypot(p[0] - q[0], p[1] - q[1]) <= STRIKE_REACH
+}
+
+// Whether the team called a strike in within STRIKE_REACH of a grid on a map (MissionService.strikesCalled).
+export const calledNear = (called: readonly { map: string; grid: string }[], map: string, grid: string): boolean =>
+  called.some((s) => s.map.toLowerCase() === map.toLowerCase() && withinStrike(s.grid, grid))
+
+// The kind a bomb damage assessment at this grid is really of, whichever of its type's kinds the staff named: of a strike
+// the team called in wherever one was, hit or not, and otherwise of a struck site. The staff and the players know only
+// that a strike went in, so the kind must never show whether it left a wreck.
+export function assessedKind(kind: string, targets: readonly MissionTarget[], grid: string | undefined, lookups: KindLookups): string {
+  const needs = targetKind(kind)?.needs ?? []
+  if (!grid || !needs.some((n) => n === 'wreck' || n === 'strike')) return kind
+  const of = (need: 'wreck' | 'strike') => targets.find((t) => targetKind(t.kind)?.needs.includes(need))?.kind
+  if (lookups.strike?.(grid) === true) return of('strike') ?? kind
+  return needs.includes('strike') && lookups.wreck?.(grid) === true ? (of('wreck') ?? kind) : kind
+}
+
+// A mission type whose every target kind needs a strike (the bomb damage assessment): not offered to the staff while
+// nothing has been struck, so no lead is asked for only to be set aside.
 export const onlyOnAStrike = (type: { targets?: readonly { kind: string }[] }): boolean =>
-  (type.targets ?? []).length > 0 && type.targets!.every((t) => targetKind(t.kind)?.needs.includes('wreck'))
+  (type.targets ?? []).length > 0 && type.targets!.every((t) => targetKind(t.kind)?.needs.some((n) => n === 'wreck' || n === 'strike'))
 
 // Whether anything has been struck anywhere: a wreck site, or an enemy record destroyed.
 export const anyStruck = (state: WorldState): boolean =>

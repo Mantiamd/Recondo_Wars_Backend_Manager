@@ -17,7 +17,8 @@ import { cleanAutonomy, responsibilityOf } from '../src/shared/autonomy'
 import { getGuidance } from '../src/shared/guidance'
 import { kindMapProblem } from '../src/shared/recipes'
 import { ruleTexts } from '../src/shared/rules'
-import { anyStruck, isStrike, onlyOnAStrike, strikeLimits, strikeReport, wreckNear } from '../src/shared/strikes'
+import { singleKinds } from '../src/shared/single'
+import { anyStruck, assessedKind, calledNear, isStrike, onlyOnAStrike, strikeLimits, strikeReport, wreckNear } from '../src/shared/strikes'
 import { emptyWorld, type WorldRecord, type WorldState } from '../src/shared/world'
 
 // Build step 6 of docs/MISSION_RECIPES_PROPOSAL.md, section 6: the strike the game master records, the report the
@@ -92,6 +93,31 @@ describe('a strike from the air', () => {
     const lookups = (near: boolean) => ({ trail: () => undefined, waterway: () => undefined, wreck: () => near })
     expect(kindMapProblem('wreck', '10200800', lookups(true))).toBeUndefined()
     expect(kindMapProblem('wreck', '10200800', lookups(false))).toMatch(/struck from the air within 300 m/)
+  })
+})
+
+describe('a strike the team called in', () => {
+  const targets = getGuidance('sog').missionTypes.find((t) => t.id === 'bda')!.targets!
+  const lookups = (wreck: boolean, strike: boolean) => ({ trail: () => undefined, waterway: () => undefined, wreck: () => wreck, strike: () => strike })
+
+  it('is near a grid within 300 m on its own map', () => {
+    const called = [{ map: MAP, grid: '10000800' }]
+    expect(calledNear(called, MAP, '1020 0800')).toBe(true)
+    expect(calledNear(called, MAP, '10400800')).toBe(false)
+    expect(calledNear(called, 'rtbf_tien_giang', '10000800')).toBe(false)
+  })
+
+  it('is assessed as an air strike whether or not it left a wreck, so its kind never tells', () => {
+    for (const said of ['wreck', 'airStrike']) for (const hit of [true, false]) expect(assessedKind(said, targets, '10000800', lookups(hit, true)), `${said}, ${hit}`).toBe('airStrike')
+    // Where only the game master struck, it is a struck site; where nobody did, it is left to be refused.
+    expect(assessedKind('airStrike', targets, '10000800', lookups(true, false))).toBe('wreck')
+    expect(assessedKind('airStrike', targets, '10000800', lookups(false, false))).toBe('airStrike')
+    expect(kindMapProblem('airStrike', '10000800', lookups(false, false))).toMatch(/air strike called in within 300 m/)
+    expect(assessedKind('phoneLine', targets, '10000800', lookups(true, true))).toBe('phoneLine')
+  })
+
+  it('is never what a single mission is about', () => {
+    expect(singleKinds('sog', 'bda').map((k) => k.kind)).toEqual(['wreck'])
   })
 })
 

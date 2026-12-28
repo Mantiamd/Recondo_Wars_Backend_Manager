@@ -10,7 +10,7 @@ import { CampaignStore } from '../src/main/storage/campaignStore'
 import { MapStore } from '../src/main/storage/mapStore'
 import { WorldStore } from '../src/main/storage/worldStore'
 import { startingCampaignAssets } from '../src/shared/assets/campaign'
-import { judgedWithoutTask, recipeOutcome, verdict, withJudged, isJudged, type JudgeFacts } from '../src/shared/judges'
+import { judgedWithoutTask, playsWithNothingPlaced, recipeOutcome, verdict, withJudged, isJudged, type JudgeFacts } from '../src/shared/judges'
 import { recipeTarget } from '../src/shared/leadTarget'
 import { emptyMission, newInstruction, type MissionInstruction } from '../src/shared/mission'
 import { JUDGES, type MissionTarget } from '../src/shared/recipes'
@@ -32,7 +32,7 @@ const target = (type: string, overrides: Record<string, unknown> = {}): MissionI
   return { ...ins, overrides: { ...ins.overrides, ...overrides } as MissionInstruction['overrides'] }
 }
 
-const facts = (over: Partial<JudgeFacts>): JudgeFacts => ({ rows: [], taskDone: false, sideTaskDone: false, prisoners: 0, roundsPlanted: 0, remainsHome: 0, confirmedNear: 0, ...over })
+const facts = (over: Partial<JudgeFacts>): JudgeFacts => ({ rows: [], taskDone: false, sideTaskDone: false, prisoners: 0, roundsPlanted: 0, remainsHome: 0, confirmedNear: 0, targetStruck: false, strikes: { called: 0, photographed: 0 }, ...over })
 const recipe = (profile: 'seal' | 'sog', type: string, kind: string): MissionTarget => recipeTarget(profile, type, kind)!
 
 describe('the judges', () => {
@@ -101,6 +101,27 @@ describe('the judges', () => {
     expect(recipeOutcome(recipe('seal', 'eldest-son', 'riggedCache'), facts({ roundsPlanted: 3 }), '').complete).toBe(true)
     expect(recipeOutcome(recipe('sog', 'recover-remains', 'fallen'), facts({ remainsHome: 1 }), '').complete).toBe(true)
     expect(recipeOutcome(recipe('seal', 'raid', 'site'), facts({ taskDone: true }), '').complete).toBe(true)
+  })
+
+  it('credits a target found and struck though it still stands, and says it rests on the strike alone', () => {
+    const acquire = recipe('sog', 'target-acquisition', 'strikeTarget')
+    expect(recipeOutcome(acquire, facts({ target: target('destroy') }), '0408').unfinished).toEqual([expect.stringMatching(/in grid square 0408: the target was neither destroyed nor struck/)])
+    const destroyed = recipeOutcome(acquire, facts({ taskDone: true, targetStruck: true }), '')
+    expect(destroyed.complete).toBe(true)
+    expect(destroyed.onStrikeAlone).toBeUndefined()
+    expect(recipeOutcome(acquire, facts({ targetStruck: true }), '')).toMatchObject({ complete: true, onStrikeAlone: true, unfinished: [] })
+    // It still sends the team against a task of its own.
+    expect(judgedWithoutTask(acquire)).toBe(false)
+  })
+
+  it('judges the assessment of a strike by a photo of every place struck, with nothing placed for it', () => {
+    const assess = recipe('sog', 'bda', 'airStrike')
+    expect(recipeOutcome(assess, facts({ strikes: { called: 2, photographed: 1 } }), '').complete).toBe(false)
+    expect(recipeOutcome(assess, facts({ strikes: { called: 2, photographed: 2 } }), '').complete).toBe(true)
+    expect(recipeOutcome(assess, facts({}), '').complete).toBe(false)
+    expect(playsWithNothingPlaced(assess)).toBe(true)
+    // The assessment of a site the game master struck is a photograph the planner places.
+    expect(playsWithNothingPlaced(recipe('sog', 'bda', 'wreck'))).toBe(false)
   })
 
   it('knows which recipes need no player task of their own', () => {

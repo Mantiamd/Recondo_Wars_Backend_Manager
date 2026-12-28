@@ -301,7 +301,7 @@ export function guideSteps(input: GuideInput): GuideStep[] {
       id: 'close',
       phase: 'After the mission',
       title: 'Remain overnight, or return to base',
-      detail: `If the team stays out, press “${BUTTONS.ron}”: the enemy acts on what it learned and the next day of the same mission is made ready. If the team comes home, debrief and close the cycle: you get the after action report and the next mission can be asked for.`,
+      detail: `If the team stays out, press “${BUTTONS.ron}”: the enemy acts on what it learned and the next day of the same mission is made ready. If the team comes home, debrief and close the cycle: you get the after action report and the next mission can be asked for. In MACV-SOG, list the targets you passed to air either way, hit or not: the team is sent back to assess the damage.`,
       screen: 'after',
       press: BUTTONS.close(mission.cycle),
       optional: false,

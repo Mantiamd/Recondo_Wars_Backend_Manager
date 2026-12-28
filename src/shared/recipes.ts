@@ -13,8 +13,9 @@ import { systemFor } from './rw2/registry'
 
 // What must hold on the mission's map before a kind is offered (targetKinds.json's note says why each one). A Home
 // Base and an Intel Turn-In are always assumed (the user, 16 December 2026), so `homeBase` and `turnIn` never hold a
-// kind back; `wreck` is a struck site within STRIKE_REACH (strikes.ts), with the strike the game master records.
-export const NEEDS = ['homeBase', 'turnIn', 'trail', 'waterway', 'wreck'] as const
+// kind back; `wreck` is a struck site within STRIKE_REACH (strikes.ts), with the strike the game master records;
+// `strike` a strike the team itself called in there, hit or not.
+export const NEEDS = ['homeBase', 'turnIn', 'trail', 'waterway', 'wreck', 'strike'] as const
 export type Need = (typeof NEEDS)[number]
 
 // How a mission built to a kind is judged at close; a target with several is complete only when all hold.
@@ -29,7 +30,11 @@ export type Need = (typeof NEEDS)[number]
 //   prisoners       a prisoner brought back (the prisoner snatch, as today)
 //   roundsPlanted   rigged rounds planted (Eldest Son, as today)
 //   remainsHome     remains brought home (the recovery of the fallen, as today)
-export const JUDGES = ['task', 'hvtAlive', 'hvtEither', 'partyKilled', 'boatsDestroyed', 'photoConfirmed', 'undetected', 'sourceMet', 'prisoners', 'roundsPlanted', 'remainsHome'] as const
+//   destroyedOrStruck  the lead's target task done, or an air strike the team called in on the target itself (within
+//                   STRIKE_REACH of where it really stood), hit or not: finding it and passing it to air is the team's work
+//   strikePhotographed  every strike the assessment is of photographed: a recon photo of the place turned in, or a
+//                   photograph task done there
+export const JUDGES = ['task', 'hvtAlive', 'hvtEither', 'partyKilled', 'boatsDestroyed', 'photoConfirmed', 'undetected', 'sourceMet', 'prisoners', 'roundsPlanted', 'remainsHome', 'destroyedOrStruck', 'strikePhotographed'] as const
 export type Judge = (typeof JUDGES)[number]
 
 export interface TargetKind {
@@ -121,6 +126,8 @@ export interface KindLookups {
   waterway: (grid: string) => boolean | undefined
   // A struck site near the grid (strikes.ts wreckNear), for a bomb damage assessment.
   wreck?: (grid: string) => boolean | undefined
+  // A strike the team called in near the grid, hit or not (strikes.ts calledNear), for the same.
+  strike?: (grid: string) => boolean | undefined
 }
 
 // Why a lead of this kind at this grid could never be built, or undefined. The grid itself is checked by the briefing
@@ -132,6 +139,7 @@ export function kindMapProblem(kind: string, grid: string | undefined, lookups: 
   if (k.needs.includes('trail') && lookups.trail(grid) === false) return `${k.label} needs a trail near its grid, and none is within ${KIND_REACH} m.`
   if (k.needs.includes('waterway') && lookups.waterway(grid) === false) return `${k.label} needs water near its grid that boats can reach from the map's edge, and none is within ${KIND_REACH} m.`
   if (k.needs.includes('wreck') && lookups.wreck?.(grid) === false) return `${k.label} needs a site struck from the air within 300 m of its grid, and none was struck there.`
+  if (k.needs.includes('strike') && lookups.strike?.(grid) === false) return `${k.label} needs an air strike called in within 300 m of its grid, and none was called in there.`
   return undefined
 }
 

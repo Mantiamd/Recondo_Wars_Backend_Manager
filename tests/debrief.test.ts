@@ -19,9 +19,9 @@ describe('the debrief’s questions', () => {
     const sog = questionsFor('sog')
     const seal = questionsFor('seal')
     expect(questionsFor().map((q) => q.id)).toEqual(['insertion', 'insertionPoints', 'feintPoints', 'route', 'enemySeen', 'trails', 'installations', 'destroyed', 'broughtBack', 'prisoners', 'enemyCasualties', 'losses', 'detection', 'contact', 'civilians', 'extraction', 'extractionPoints', 'support', 'supportSeen', 'supportReport', 'weather', 'assessment', 'recommendations'])
-    expect(sog.map((q) => q.id)).toEqual(expect.arrayContaining(['lzReport', 'trailWatchers', 'roadWatch', 'wire', 'pursuit', 'enemyUnits', 'air']))
+    expect(sog.map((q) => q.id)).toEqual(expect.arrayContaining(['lzReport', 'trailWatchers', 'roadWatch', 'wire', 'pursuit', 'enemyUnits', 'air', 'airStrikes']))
     expect(seal.map((q) => q.id)).toEqual(expect.arrayContaining(['insertionCraft', 'waterTraffic', 'boats', 'structures', 'detainees', 'boobyTraps', 'village', 'summaryCard']))
-    expect(sog.length).toBe(23 + 7)
+    expect(sog.length).toBe(23 + 8)
     expect(seal.length).toBe(23 + 8)
     // The landing zone report follows the insertion questions, before the route.
     expect(sog.map((q) => q.id).slice(0, 4)).toEqual(['insertion', 'insertionPoints', 'feintPoints', 'lzReport'])

@@ -201,6 +201,11 @@ export function writeFragoRequest(input: BriefInput & { followOn: MissionItem })
   const form = guidance.order.frago ?? guidance.order
   const onMap = (map: unknown) => typeof map === 'string' && (map === '' || map.toLowerCase() === mission.map.toLowerCase())
   const behind = new Set(followOn.basis ?? [])
+  const about = aboutFor(profile.id, followOn.missionType, followOn.targetKind)
+  // One played with nothing placed for it (the site of an air strike, on the map already): its task is the recipe's, at
+  // the square it was given for.
+  const placed = ordersTasks(input, mission.instructions.filter((i) => (i.followOn === followOn.id && isPlayerTask(i)) || i.leadTarget === followOn.id), undefined, [followOn])
+  const tasks = placed.length === 0 && about?.theTeamsTask ? [{ task: about.theTeamsTask, about: about.about, neverPromise: about.neverPromise, name: blurGrids(followOn.target), grid: playersGrid(followOn.grid) }] : placed
   const reports = [...input.reports].sort((a, b) => b.id - a.id).filter((r, i) => i < 10 || behind.has(r.id))
   const view = {
     unit: { name: profile.terms.force, team: profile.terms.team, base: profile.terms.base, briefingOfficer: profile.briefer.fullTitle },
@@ -213,8 +218,8 @@ export function writeFragoRequest(input: BriefInput & { followOn: MissionItem })
     operatingArea: operatingArea(mission) ?? 'not set',
     theOrderItWentOutWith: mission.brief ? { title: mission.brief.title, sections: mission.brief.sections } : 'not written',
     ...(mission.fragos?.some((f) => f.item !== followOn.id) ? { fragosSentBefore: mission.fragos.filter((f) => f.item !== followOn.id).map((f) => ({ title: f.brief.title, sections: f.brief.sections })) } : {}),
-    theFollowOn: { type: choiceLabel(guidance.missionTypes, followOn.missionType), ...(aboutFor(profile.id, followOn.missionType, followOn.targetKind) ?? {}), target: blurGrids(followOn.target), grid: playersGrid(followOn.grid), summary: blurGrids(followOn.summary) },
-    whatTheTeamIsSentToDo: ordersTasks(input, mission.instructions.filter((i) => (i.followOn === followOn.id && isPlayerTask(i)) || i.leadTarget === followOn.id), undefined, [followOn]),
+    theFollowOn: { type: choiceLabel(guidance.missionTypes, followOn.missionType), ...(about ?? {}), target: blurGrids(followOn.target), grid: playersGrid(followOn.grid), summary: blurGrids(followOn.summary) },
+    whatTheTeamIsSentToDo: tasks,
     friendly: {
       ...(mission.team !== undefined && find(state, 'team', mission.team) ? { theTeamInTheField: nameOf('team', find(state, 'team', mission.team)!.values) } : {}),
       people: state.person.filter((p) => mission.party?.includes(p.id)).map((p) => ({ name: p.values.name, rank: p.values.rank, role: p.values.role })),
