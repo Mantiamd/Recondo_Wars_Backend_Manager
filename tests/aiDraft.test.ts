@@ -33,7 +33,7 @@ describe('what the AI may draft', () => {
     }
     // Systems that need Eden objects are left to the user.
     expect(DRAFTABLE.find((s) => s.id === 'staticDefense')).toMatchObject({ answers: ['sites'] })
-    for (const id of ['aiCrew', 'stabo', 'homeBase']) expect(DRAFTABLE.map((s) => s.id)).not.toContain(id)
+    for (const id of ['aiCrew', 'homeBase']) expect(DRAFTABLE.map((s) => s.id)).not.toContain(id)
     expect(DRAFTABLE.find((s) => s.id === 'mobileMortar')).toMatchObject({ takesTarget: true, usesTroops: true })
     expect(DRAFTABLE.find((s) => s.id === 'ambientSound')).toMatchObject({ usesTroops: false })
   })
@@ -234,7 +234,7 @@ describe('turning a draft into a mission', () => {
       reply([
         { system: 'mobileMortar', targetGrid: '1200 0900' },
         { system: 'camp', targetGrid: '1200 0900', entityId: 99, tier: 'elite' },
-        { system: 'stabo', name: 'Prisoners' },
+        { system: 'homeBase', name: 'Prisoners' },
         { system: 'teleporter', name: 'Magic' }
       ]),
       current,
@@ -245,7 +245,7 @@ describe('turning a draft into a mission', () => {
       ['mobileMortar', '12000900', null, ''],
       ['camp', undefined, null, '']
     ])
-    expect(dropped).toEqual(["Prisoners: the AI may not draft 'stabo'.", "Magic: the AI may not draft 'teleporter'."])
+    expect(dropped).toEqual(["Prisoners: the AI may not draft 'homeBase'.", "Magic: the AI may not draft 'teleporter'."])
   })
 
   it('Mobile AA: drafted in both profiles with the module’s own crew and gun, and never counted as an objective', () => {

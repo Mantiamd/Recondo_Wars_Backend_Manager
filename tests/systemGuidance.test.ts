@@ -36,7 +36,7 @@ describe('the author’s guidance on the RW_2 systems', () => {
 
   it('never lets the AI draft a system the user places by hand', () => {
     for (const s of catalog.systems) expect(SYSTEM_GUIDANCE[s.id]?.manualOnly, s.id).not.toBe(true)
-    expect(guidanceFor('stabo', 'sog')).toEqual({})
+    expect(guidanceFor('homeBase', 'sog')).toEqual({})
   })
 
   it('a wiretap may follow trails, as the author wrote ("roads or trails"), not only the mod’s default roads and tracks', () => {
@@ -92,9 +92,9 @@ describe('what each AI job is given', () => {
     const systems = gmSystemsView('sog')
     expect(systems.map((s) => s.system)).toEqual(expect.arrayContaining(['convoy', 'staticDefense', 'tracker']))
     // Never-in-SOG and hand-placed systems are left out.
-    for (const id of ['camp', 'hvt', 'destroyComms', 'stabo', 'homeBase']) expect(systems.map((s) => s.system), id).not.toContain(id)
+    for (const id of ['camp', 'hvt', 'destroyComms', 'homeBase']) expect(systems.map((s) => s.system), id).not.toContain(id)
     expect(systems.find((s) => s.system === 'staticDefense')).toMatchObject({ aiCanPlaceItInAMission: true })
-    expect(systems.find((s) => s.system === 'stabo')).toBeUndefined()
+    expect(systems.find((s) => s.system === 'homeBase')).toBeUndefined()
     const advance = JSON.parse(advanceWorldRequest(world(), { assessment: 'a', intents: [] }).user.replace(/^[^{]*/, ''))
     expect(advance.rw2Systems).toEqual(systems)
     const setup = setupCampaignRequest({ campaign: world().campaign, map: { worldName: 'rtbf_oscar_eight', label: 'Oscar Eight', metresAcross: 20480 }, assets, state: emptyWorld(), places: [], profileId: 'seal' })

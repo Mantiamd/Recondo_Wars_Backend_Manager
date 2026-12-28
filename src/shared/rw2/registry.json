@@ -1357,7 +1357,7 @@
           "key": "pilotClass",
           "eden": "PilotClass",
           "type": "text",
-          "default": "vn_b_men_aircrew_05",
+          "default": "",
           "label": "Pilot classname",
           "help": "Infantry class of the downed pilot. Empty uses the pilot of the crash type."
         },
@@ -1952,7 +1952,7 @@
           "type": "number",
           "default": 1.5,
           "label": "Detection threshold",
-          "help": "The sentries stand up once they know about an enemy this well. The scale is 0 to 4; higher needs a clearer sighting. Also used for the contacts in the export."
+          "help": "The sentries stand up once they know about an enemy this well. The scale is 0 to 4; higher needs a clearer sighting. Whatever the value they notice an enemy in front of them within 8 m or in plain view within 40 m. The 40 m is less for a crouched or prone enemy and half at night. Behind them they only notice one within 3 m. Also used for the contacts in the export."
         },
         {
           "key": "detectAi",
@@ -1968,7 +1968,7 @@
           "type": "bool",
           "default": true,
           "label": "Use dynamic simulation",
-          "help": "Freeze the sentries while no player is near. The distance is the Dynamic Simulation setting in the Eden scenario attributes."
+          "help": "Freeze the camp's bad civis while no player is near. The sentries are never frozen because they would stand up from their sit. The distance is the Dynamic Simulation setting in the Eden scenario attributes."
         },
         {
           "key": "intelChance",
@@ -7003,7 +7003,7 @@
       "label": "Mobile AA Crews",
       "category": "Objectives",
       "module": "RW_Core_MobileAA",
-      "description": "Objective. Spawns an AA gun crew at mission start that walks between firing positions around this module, sets up its gun and fires at the aircraft it detects. The first shot from a position gives it away: after the relocate delay the crew packs the gun and moves on, firing until then. Positions in the open are preferred. Smarter AA runs the gun when that module is placed. Under fire from the ground or when they see a ground enemy close they leave the gun and fight, then resume after the resume time. The last man alive stays on the gun if it is up. The objective is complete when the whole crew is dead. Reports rounds fired, positions, moves, guns lost, the aircraft fired at and shot down, and the crew detections, losses and kills. A crew eliminated in an earlier cycle is not spawned again. Objectives can also be created from rw_import.txt with mobileAA instructions.",
+      "description": "Objective. Spawns an AA gun crew at mission start that walks between firing positions around this module, sets up its gun and fires at the aircraft it detects. The first shot from a position gives it away: after the relocate delay the crew packs the gun and moves on, firing until then. Positions in the open are preferred. Smarter AA runs the gun when that module is placed. The gunner fires only at aircraft. Enemies on the ground do not take the crew off the gun. They only stop to fight when they meet one while walking between positions, then resume after the resume time. If the gun is destroyed they get no other and stay where they are. The last man alive stays on the gun if it is up. The objective is complete when the whole crew is dead. Reports rounds fired, positions, moves, guns lost, the aircraft fired at and shot down, and the crew detections, losses and kills. A crew eliminated in an earlier cycle is not spawned again. Objectives can also be created from rw_import.txt with mobileAA instructions.",
       "importNotes": "Import instruction handler for type \"mobileAA\". Requires \"id\" and an 8-digit \"grid\". Every other Mobile AA setting is optional and falls back to its default.",
       "fields": [
         "grid",
@@ -7127,7 +7127,7 @@
           "type": "number",
           "default": 120,
           "label": "Resume time",
-          "help": "Seconds the crew keeps fighting a ground enemy before it moves again. The wait restarts while an enemy is still close."
+          "help": "Seconds the crew keeps fighting a ground enemy it met while walking between positions before it moves again. The wait restarts while an enemy is still close."
         },
         {
           "key": "engageRadius",
@@ -7135,7 +7135,7 @@
           "type": "number",
           "default": 150,
           "label": "Engage radius",
-          "help": "Meters. An enemy on the ground within this distance that the crew knows about makes them leave the gun and fight. Aircraft do not. Minimum 25."
+          "help": "Meters. While the crew walks between positions an enemy on the ground within this distance that it knows about makes it stop and fight. With the gun up they stay on it. Aircraft never count. Minimum 25."
         },
         {
           "key": "spawnDelay",
@@ -7560,7 +7560,7 @@
           "type": "list",
           "default": [],
           "label": "Passenger classnames",
-          "help": "Infantry classes picked at random to fill every passenger seat. They share one group and get out together. Separate with spaces or new lines."
+          "help": "Infantry classes picked at random to fill every passenger seat. They share one group and get out together. Empty sends the column with its crews only and no assault troops. Separate with spaces or new lines."
         },
         {
           "key": "triggerSide",
@@ -10326,142 +10326,6 @@
           "group": "objectiveSmellSettings",
           "label": "Smell radius",
           "help": "Meters from the site. Minimum 10."
-        }
-      ]
-    },
-    {
-      "id": "stabo",
-      "kind": "instruction",
-      "label": "STABO",
-      "category": "Core",
-      "module": "RW_Core_Stabo",
-      "description": "Sync the helicopters that can drop a STABO rope. The crew or a player on foot talking to a friendly AI pilot drops the rope. Players clip in at the anchor and other players can attach an unconscious unit or a bodybag. Raising the rope hangs them under the helicopter and then pulls them into the cabin. The crew can pull up early or release them while low. A destroyed helicopter drops everyone still on the rope. Helicopters can also be named from rw_import.txt with stabo instructions.",
-      "importNotes": "Import instruction handler for type \"stabo\". Requires \"id\" and an 8-digit \"grid\". vehicles names the Eden helicopters. Every other setting is optional and falls back to its default.",
-      "fields": [
-        "grid",
-        "id",
-        "vehicles"
-      ],
-      "settings": [
-        {
-          "key": "debug",
-          "eden": "Debug",
-          "type": "bool",
-          "default": false,
-          "label": "Debug",
-          "help": "Log the rope to the server RPT and mark the helicopter on the debug map. Admins show the markers with the rwdebug chat command or the ACE menu."
-        },
-        {
-          "key": "anchorClass",
-          "eden": "AnchorClass",
-          "type": "text",
-          "default": "vn_b_vest_anzac_07",
-          "label": "Anchor classname",
-          "help": "Vehicle or item classname placed where the rope meets the ground. An item such as a vest is shown on the ground. Anything else uses the sandbag."
-        },
-        {
-          "key": "ropeLength",
-          "eden": "RopeLength",
-          "type": "number",
-          "default": 10,
-          "label": "Rope length",
-          "help": "Meters of rope paid out. Minimum 5."
-        },
-        {
-          "key": "breakDistance",
-          "eden": "BreakDistance",
-          "type": "number",
-          "default": 15,
-          "label": "Break distance",
-          "help": "Flying this far from the anchor hoists everyone clipped in. Minimum is the rope length."
-        },
-        {
-          "key": "minHeight",
-          "eden": "MinHeight",
-          "type": "number",
-          "default": 3,
-          "label": "Minimum altitude",
-          "help": "Lowest altitude above the ground where the crew can drop the rope."
-        },
-        {
-          "key": "maxHeight",
-          "eden": "MaxHeight",
-          "type": "number",
-          "default": 35,
-          "label": "Maximum altitude",
-          "help": "Highest altitude above the ground where the crew can drop the rope."
-        },
-        {
-          "key": "searchRadius",
-          "eden": "SearchRadius",
-          "type": "number",
-          "default": 50,
-          "label": "Search radius",
-          "help": "Meters. A player can attach an unconscious unit or a bodybag when a dropped rope is inside this range."
-        },
-        {
-          "key": "attachDistance",
-          "eden": "AttachDistance",
-          "type": "number",
-          "default": 6,
-          "label": "Attach distance",
-          "help": "Meters from the anchor a player can clip in. Minimum 1."
-        },
-        {
-          "key": "detachDistance",
-          "eden": "DetachDistance",
-          "type": "number",
-          "default": 8,
-          "label": "Detach distance",
-          "help": "A clipped-in player who walks farther than this from the anchor is unhooked. Never shorter than the attach distance."
-        },
-        {
-          "key": "maxAttachments",
-          "eden": "MaxAttachments",
-          "type": "number",
-          "default": 8,
-          "label": "Max on the rope",
-          "help": "Most people and bodybags on one rope. Minimum 1."
-        },
-        {
-          "key": "groundRadius",
-          "eden": "GroundRadius",
-          "type": "number",
-          "default": 50,
-          "label": "Ground radius",
-          "help": "Horizontal meters. A player on foot can ask a friendly AI pilot inside this distance."
-        },
-        {
-          "key": "groundMinHeight",
-          "eden": "GroundMinHeight",
-          "type": "number",
-          "default": 5,
-          "label": "Minimum height above the player",
-          "help": "The helicopter must be at least this many meters above the player."
-        },
-        {
-          "key": "groundMaxHeight",
-          "eden": "GroundMaxHeight",
-          "type": "number",
-          "default": 50,
-          "label": "Maximum height above the player",
-          "help": "The helicopter must be no higher than this many meters above the player."
-        },
-        {
-          "key": "hoistTime",
-          "eden": "HoistTime",
-          "type": "number",
-          "default": 20,
-          "label": "Hoist time",
-          "help": "Seconds after the rope is raised before everyone is pulled into the cabin. The crew can pull up sooner. Minimum 5."
-        },
-        {
-          "key": "releaseHeight",
-          "eden": "ReleaseHeight",
-          "type": "number",
-          "default": 8,
-          "label": "Release height",
-          "help": "Meters above the ground. The crew can release people still on the rope only at or below this height."
         }
       ]
     },

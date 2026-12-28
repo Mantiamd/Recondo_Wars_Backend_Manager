@@ -235,7 +235,6 @@
     "homeBase": { "manualOnly": true },
     "jip": { "manualOnly": true },
     "spectator": { "manualOnly": true },
-    "stabo": { "manualOnly": true },
     "waterwayAmbience": {
       "standsFor": "Civilian boat traffic.",
       "use": "When the map has waterways.",
