@@ -237,7 +237,7 @@ describe('the players’ page of an ended campaign', () => {
       const tabs = () => [...root.querySelectorAll('nav a')].map((a) => a.textContent)
       const key = rig.key(id)
       // The campaign by itself opens on how it ended; its boards are behind their tabs.
-      await go(`#${key}`, 'Game Warden: how it ended')
+      await go(`#${key}`, 'Game Warden: SEAL Campaign Summary')
       expect(tabs()).toEqual(['SEAL Campaign Summary', 'Alpha Squad', 'Bravo Squad'])
       expect(root.querySelector('nav [aria-current=page]')?.textContent).toBe('SEAL Campaign Summary')
       for (const said of ['End of tour', 'Missions run', 'Who served', 'Miller', 'Ruiz']) expect(says(said), said).toBe(true)
@@ -246,12 +246,12 @@ describe('the players’ page of an ended campaign', () => {
       // Released: the tab is there once a newer site is read, and its file is asked for only when it is opened.
       new OtherSideStore(rig.h.campaigns).release(id, { at: 'x', end: rig.h.campaigns.get(id)!.ended!.at, covers: ['app', 'site'] }, { endedOn: '1968-03-01T06:00', missions: [], whole: { background: 'It was always the tax men.' } })
       expect(await rig.h.service.publish()).toMatchObject({ ok: true })
-      await go(`#${key}/ending`, 'how it ended')
+      await go(`#${key}/ending`, 'Game Warden: SEAL Campaign Summary')
       await act(async () => button(root, 'Check for Newer Boards').click())
       await settled(() => tabs().includes('VC Side Summary'))
       expect(asked.filter((url) => url.includes('other-side'))).toEqual([])
       await go(`#${key}/other-side`, 'It was always the tax men.')
-      expect(says('Game Warden: the other side')).toBe(true)
+      expect(says('Game Warden: VC Side Summary')).toBe(true)
       // The list keeps finished campaigns apart, below those that run.
       rig.h.campaign('Second Op')
       expect(await rig.h.service.publish()).toMatchObject({ ok: true })

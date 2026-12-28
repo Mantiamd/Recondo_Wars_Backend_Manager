@@ -50,8 +50,8 @@ export function OutcomePanel({ outcome: o }: { outcome: PlayersOutcome }) {
 
 const prose = (text: string) => <p style={{ whiteSpace: 'pre-wrap' }}>{text}</p>
 
-// `pages`: the players' pages on the team boards, for their pictures.
-export function EndingPageView({ name, page, pages = [] }: { name: string; page: EndingPage; pages?: BoardPersonPage[] }) {
+// `title` is what the campaign's profile calls the page. `pages`: the players' pages on the team boards, for their pictures.
+export function EndingPageView({ name, title, page, pages = [] }: { name: string; title: string; page: EndingPage; pages?: BoardPersonPage[] }) {
   const pictures = new Map(pages.map((p) => [p.name, p.picture]))
   const several = page.maps.length > 1
   const { journal } = page
@@ -60,7 +60,7 @@ export function EndingPageView({ name, page, pages = [] }: { name: string; page:
   return (
     <>
       <section className="panel">
-        <h1>{name}: how it ended</h1>
+        <h1>{name}: {title}</h1>
         <p>The campaign ended on {page.endedOn}. It stays here to read; nothing more can be sent to it.</p>
       </section>
       <OutcomePanel outcome={page.outcome} />

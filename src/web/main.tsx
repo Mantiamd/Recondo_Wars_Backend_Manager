@@ -227,6 +227,10 @@ function CampaignList({ index }: { index: SiteIndex }) {
   )
 }
 
+// What a finished campaign's two pages are called, on their tabs and as their headings.
+const endingName = (entry: SiteEntry): string => entry.tabs?.ended ?? 'How It Ended'
+const otherSideName = (entry: SiteEntry): string => entry.tabs?.otherSide ?? 'The Other Side'
+
 // The enemy's side of a finished campaign. Its file is read only when the tab is opened, and again with each newer site: a
 // page the game master has taken back is gone from the next one.
 function OtherSideTab({ entry, version }: { entry: SiteEntry; version: number }) {
@@ -240,7 +244,7 @@ function OtherSideTab({ entry, version }: { entry: SiteEntry; version: number })
   }, [entry.key, version])
   if (file === undefined) return <section className="panel">Loading the other side…</section>
   if (file === null) return <section className="panel">The other side of {entry.name} could not be read. Press Check for Newer Boards in a moment.</section>
-  return <OtherSidePageView name={entry.name} page={file.page} several={file.maps.length > 1} label={(map) => file.maps.find((m) => m.worldName.toLowerCase() === map.toLowerCase())?.label ?? map} />
+  return <OtherSidePageView name={entry.name} title={otherSideName(entry)} page={file.page} several={file.maps.length > 1} label={(map) => file.maps.find((m) => m.worldName.toLowerCase() === map.toLowerCase())?.label ?? map} />
 }
 
 function Page() {
@@ -367,12 +371,12 @@ function Page() {
         <nav className="tab-row" aria-label={entry.name}>
           {file.ending && (
             <a href={`#${entry.key}/${ENDING_TAB}`} className={tab === ENDING_TAB ? 'button' : 'button secondary'} aria-current={tab === ENDING_TAB ? 'page' : undefined}>
-              {entry.tabs?.ended ?? 'How It Ended'}
+              {endingName(entry)}
             </a>
           )}
           {file.ending && entry.otherSide && (
             <a href={`#${entry.key}/${OTHER_SIDE_TAB}`} className={tab === OTHER_SIDE_TAB ? 'button' : 'button secondary'} aria-current={tab === OTHER_SIDE_TAB ? 'page' : undefined}>
-              {entry.tabs?.otherSide ?? 'The Other Side'}
+              {otherSideName(entry)}
             </a>
           )}
           {file.boards.map((b) => (
@@ -383,7 +387,7 @@ function Page() {
         </nav>
       )}
       {entry && file?.ending && place.tab === OTHER_SIDE_TAB && !entry.otherSide && <section className="panel">The other side of this campaign is not on the site.</section>}
-      {entry && file?.ending && tab === ENDING_TAB && <EndingPageView name={entry.name} page={file.ending} pages={file.boards[0]?.personnel ?? []} />}
+      {entry && file?.ending && tab === ENDING_TAB && <EndingPageView name={entry.name} title={endingName(entry)} page={file.ending} pages={file.boards[0]?.personnel ?? []} />}
       {entry && tab === OTHER_SIDE_TAB && <OtherSideTab key={entry.key} entry={entry} version={index.version} />}
       {entry && file && board && (
         <>

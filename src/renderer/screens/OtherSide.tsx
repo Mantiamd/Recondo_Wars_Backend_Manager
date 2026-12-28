@@ -2,6 +2,7 @@ import { useEffect, useState, type ReactNode } from 'react'
 import type { CampaignSummary } from '../../shared/campaign'
 import { mapLabel } from '../../shared/maps'
 import { wordsOf, type OtherSideView, type SitePlace, type Words } from '../../shared/otherSide'
+import { getProfile } from '../../shared/profiles'
 import { campaignChanged } from '../campaignChanged'
 import { Busy } from '../Hourglass'
 import type { Mode } from '../navigation'
@@ -44,7 +45,7 @@ export function OtherSideScreen({ campaign, mode }: { campaign: CampaignSummary;
         <p className="muted">The game master has not released the enemy&apos;s side of this campaign.</p>
       </section>
     )
-  return <OtherSidePageView name={campaign.name} page={view.released.page} several={campaign.maps.length > 1} label={mapLabel} />
+  return <OtherSidePageView name={campaign.name} title={getProfile(campaign.profileId).summaries.otherSide} page={view.released.page} several={campaign.maps.length > 1} label={mapLabel} />
 }
 
 // What a release does about the players' web site.
@@ -168,6 +169,7 @@ function Workroom({ campaign, view, onChanged }: { campaign: CampaignSummary; vi
         <OtherSidePageView
           key={asPlayers ? 'players' : 'work'}
           name={campaign.name}
+          title={getProfile(campaign.profileId).summaries.otherSide}
           page={asPlayers ? draft.asReleased : draft.page}
           several={campaign.maps.length > 1}
           label={mapLabel}

@@ -42,14 +42,14 @@ interface Shown {
   left: readonly string[]
 }
 
-// `label` gives a map's name, and `several` says the campaign has more than one. `frame` and `left` are the game master's.
-export function OtherSidePageView({ name, page, several, label, frame, left = [] }: { name: string; page: OtherSidePage; several: boolean; label: Label; frame?: Frame; left?: readonly string[] }) {
+// `title` is what the campaign's profile calls the page. `label` gives a map's name, and `several` says the campaign has more than one. `frame` and `left` are the game master's.
+export function OtherSidePageView({ name, title, page, several, label, frame, left = [] }: { name: string; title: string; page: OtherSidePage; several: boolean; label: Label; frame?: Frame; left?: readonly string[] }) {
   const shown: Shown = { several, label, frame: frame ?? plain, left }
   return (
     <>
       {!frame && (
         <section className="panel">
-          <h1>{name}: the other side</h1>
+          <h1>{name}: {title}</h1>
           <p>The campaign ended on {formatGameTime(page.endedOn)}. This is what the enemy really had, and what it made of you. The game keeps no track of where you walked, so nothing here says what you passed on the way.</p>
         </section>
       )}

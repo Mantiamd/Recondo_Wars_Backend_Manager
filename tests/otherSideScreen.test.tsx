@@ -58,6 +58,7 @@ describe('what players are shown', () => {
 
   it('is the released page, with a map of both sides, and nothing to press', async () => {
     const { box } = await screen({ released: { page: PAGE, at: '2026-12-23T10:00:00.000Z' } }, 'player')
+    expect(box.querySelector('h1')?.textContent).toBe(`${CAMPAIGN.name}: VC Side Summary`)
     expect(words(box)).toEqual([])
     for (const said of ['It never woke.', 'One of these was there and never touched.', 'There, and never touched', 'Met the team; lost 2', '1.2 km from where it was', 'By Canal guard at 09:01, at 0465 0885', 'No enemy was near enough to notice.', 'It was always the tax men.']) expect(box.textContent, said).toContain(said)
     expect(marksOf(MISSION).map((m) => [m.label, m.kind])).toEqual([['B1', 'believed'], ['E1', 'enemy'], ['E2', 'untouched'], ['L1', 'landing'], ['S1', 'spotted']])
