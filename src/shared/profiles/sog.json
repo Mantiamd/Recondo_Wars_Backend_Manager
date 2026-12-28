@@ -29,5 +29,9 @@
     "item": "tasking",
     "itemPlural": "taskings",
     "packet": "mission brief"
+  },
+  "summaries": {
+    "ended": "MACV SOG Campaign Summary",
+    "otherSide": "NVA Side Summary"
   }
 }

@@ -29,5 +29,9 @@
     "item": "lead",
     "itemPlural": "leads",
     "packet": "target folder"
+  },
+  "summaries": {
+    "ended": "SEAL Campaign Summary",
+    "otherSide": "VC Side Summary"
   }
 }

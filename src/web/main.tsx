@@ -367,12 +367,12 @@ function Page() {
         <nav className="tab-row" aria-label={entry.name}>
           {file.ending && (
             <a href={`#${entry.key}/${ENDING_TAB}`} className={tab === ENDING_TAB ? 'button' : 'button secondary'} aria-current={tab === ENDING_TAB ? 'page' : undefined}>
-              How It Ended
+              {entry.tabs?.ended ?? 'How It Ended'}
             </a>
           )}
           {file.ending && entry.otherSide && (
             <a href={`#${entry.key}/${OTHER_SIDE_TAB}`} className={tab === OTHER_SIDE_TAB ? 'button' : 'button secondary'} aria-current={tab === OTHER_SIDE_TAB ? 'page' : undefined}>
-              The Other Side
+              {entry.tabs?.otherSide ?? 'The Other Side'}
             </a>
           )}
           {file.boards.map((b) => (

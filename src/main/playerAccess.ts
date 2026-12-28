@@ -7,6 +7,7 @@ import { teamBoards, type BoardSources, type TeamBoard } from '../shared/board'
 import { endingPage, type EndingPage } from '../shared/endingPage'
 import { otherSideOpen, type OtherSidePage } from '../shared/otherSide'
 import type { Personnel } from '../shared/personnel'
+import type { CampaignProfile } from '../shared/profiles'
 import { cleanElement, isMarkRef, isMarkTime, parseLiveRef } from '../shared/mapMark'
 import { cleanDetail, cleanNewNote, cleanReply, cleanStrokes, cleanString, lineKey, LIMITS, stringKey } from '../shared/tocMap'
 import { answeredQuestions, cleanAnswers, questionsFor, type DebriefQuestion } from '../shared/debrief'
@@ -168,6 +169,8 @@ interface BuiltCampaign {
   ended?: string
   ending?: EndingPage
   otherSide?: OtherSidePage
+  // What its profile calls those two pages.
+  summaries: CampaignProfile['summaries']
 }
 
 // A campaign's own news in site:announced, beside its boards'.
@@ -410,6 +413,7 @@ export class PlayerAccessService {
         // Never published without it: the campaign would vanish from the site.
         throw new Error(`the boards of ${name} could not be made (${reasonOf(error)})`)
       }
+      const { summaries } = sources.profile
       const entry: SiteEntry = {
         key,
         name,
@@ -418,10 +422,10 @@ export class PlayerAccessService {
         maps: sources.campaign.maps.map((m) => mapLabel(m)),
         gameTimeText: formatGameTime(sources.campaign.gameTime),
         teams: boards.map((b) => ({ id: b.team.id, name: b.team.name, ...(b.team.patch ? { patch: b.team.patch } : {}) })),
-        ...(over.ending ? { finished: over.ending.lastDate } : {}),
+        ...(over.ending ? { finished: over.ending.lastDate, tabs: { ended: summaries.ended, ...(over.otherSide ? { otherSide: summaries.otherSide } : {}) } } : {}),
         ...(over.otherSide ? { otherSide: true as const } : {})
       }
-      return [{ id, key, entry, boards, ...over }]
+      return [{ id, key, entry, boards, ...over, summaries }]
     })
   }
 
@@ -1102,7 +1106,7 @@ export class PlayerAccessService {
     this.put(ANNOUNCED, JSON.stringify(announced))
   }
 
-  private newsOf = (b: BuiltCampaign) => campaignMarks({ name: b.entry.name, ...(b.ended !== undefined ? { ended: b.ended } : {}), otherSide: b.otherSide !== undefined })
+  private newsOf = (b: BuiltCampaign) => campaignMarks({ name: b.entry.name, ...(b.ended !== undefined ? { ended: b.ended } : {}), otherSide: b.otherSide !== undefined, summaries: b.summaries })
 
   // Sets or removes the group's channel's webhook. A new one starts from what the boards hold now.
   async setWebhook(url: unknown): Promise<DiscordResult> {

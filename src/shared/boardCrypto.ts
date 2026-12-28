@@ -91,6 +91,8 @@ export interface SiteEntry {
   teams: { id: number; name: string; patch?: string }[]
   // A finished campaign: its last date, in words.
   finished?: string
+  // What its tabs are called (the profile's summaries): how it ended, and its other side while that is on the site.
+  tabs?: { ended: string; otherSide?: string }
   // Its other side is on the site.
   otherSide?: true
 }

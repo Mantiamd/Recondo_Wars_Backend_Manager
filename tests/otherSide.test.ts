@@ -299,7 +299,7 @@ describe('on the players’ web site', () => {
       expect(w.service.status(r.id).upToDate).toBe(false)
       const put = await w.publish()
       expect(put.otherSide).toMatchObject({ key: w.key, page: r.players()!.released!.page, maps: [{ worldName: MAP }] })
-      expect(put.index!.campaigns[0]).toMatchObject({ otherSide: true })
+      expect(put.index!.campaigns[0]).toMatchObject({ otherSide: true, tabs: { ended: 'SEAL Campaign Summary', otherSide: 'VC Side Summary' } })
       expect(put.said).toContain('Open to anyone on the site: the enemy’s side of Test.')
       expect(JSON.stringify(put.otherSide)).toMatch(/TRUTH PATROL/)
       expect(put.rest).not.toMatch(ENEMYS)
@@ -364,6 +364,7 @@ describe('on the players’ web site', () => {
       expect(r.ending.setVerdict(r.id, 'NEVER VERDICT')).toMatchObject({ ok: true })
       const { index, campaign, all } = await w.publish()
       expect(all).not.toMatch(ENEMYS)
+      expect(index!.campaigns[0]!.tabs).toEqual({ ended: 'SEAL Campaign Summary' })
       expect(index!.campaigns[0]!.finished).toMatch(/^\d{1,2} \w{3} 19\d\d$/)
       const page = campaign!.ending!
       expect(page).toMatchObject({
@@ -401,7 +402,7 @@ describe('in Discord', () => {
       await w.publish()
       const url = `https://me.github.io/team-boards/#${w.key}`
       const own = () => w.posts.filter((p) => !p.startsWith('**New in'))
-      expect(own()).toEqual([`**Test has ended**\n[How It Ended](${url}/ending)`])
+      expect(own()).toEqual([`**Test has ended**\n[SEAL Campaign Summary](${url}/ending)`])
       expect(r.ending.keep(r.id, 'blufor', { title: 'End of tour', text: 'The squad went home.' })).toMatchObject({ ok: true })
       await r.ending.prepareOtherSide(r.id)
       const before = w.posts.length
@@ -410,7 +411,7 @@ describe('in Discord', () => {
       r.release()
       await w.publish()
       await w.publish()
-      expect(own()[1]).toBe(`**Test: the other side can be read now**\n[The Other Side](${url}/other-side)`)
+      expect(own()[1]).toBe(`**Test: the other side can be read now**\n[VC Side Summary](${url}/other-side)`)
       // Taken back and released again at the same end: not told twice.
       r.ending.takeBackOtherSide(r.id)
       await w.publish()

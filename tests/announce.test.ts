@@ -5,10 +5,11 @@ import workerSource from '../worker/index.js?raw'
 import type { CfFetch } from '../src/main/cloudflare'
 import { cleanWebhook, postWebhook, type DiscordFetch } from '../src/main/discord'
 import { BriefingStore } from '../src/main/storage/briefingStore'
-import { announcement, boardMarks, headlines, squareOf } from '../src/shared/announce'
+import { announcement, boardMarks, campaignMarks, campaignPost, headlines, squareOf } from '../src/shared/announce'
 import type { TeamBoard } from '../src/shared/board'
 import { prepareReport } from '../src/shared/briefing'
 import { signSubmission } from '../src/shared/boardCrypto'
+import { getProfile } from '../src/shared/profiles'
 import { FakeGitHub } from './fakeGitHub'
 import { MILLER, plainKeyStore, siteHarness, type SiteHarness } from './siteHarness'
 
@@ -386,5 +387,13 @@ describe('announcing on Publish', () => {
     const signed = await signSubmission({ lookup, signKey: 'AAAA' }, { kind: 'spot', campaign: key(id), team: 1, boardVersion: 1, sentAt: 'x', payload: {} })
     await worker.fetch(new Request('https://x.workers.dev/submit', { method: 'POST', body: JSON.stringify(signed) }), { INBOX: kv, INBOX_KEY: 'k' }, undefined, async (url: string) => posts.push(url))
     expect(posts).toEqual([HOOK])
+  })
+})
+
+describe('a campaign that has ended', () => {
+  it('links to its two summaries by the names its unit gives them', () => {
+    const posts = (id: 'seal' | 'sog') => campaignMarks({ name: 'Test', ended: 'x', otherSide: true, summaries: getProfile(id).summaries }).map((mark) => campaignPost(mark, 'https://site/#k').split('\n')[1])
+    expect(posts('seal')).toEqual(['[SEAL Campaign Summary](https://site/#k/ending)', '[VC Side Summary](https://site/#k/other-side)'])
+    expect(posts('sog')).toEqual(['[MACV SOG Campaign Summary](https://site/#k/ending)', '[NVA Side Summary](https://site/#k/other-side)'])
   })
 })

@@ -61,6 +61,9 @@ export interface CampaignProfile {
   maps: string[]
   missionTypes: string[]
   briefer: BrieferRole
+  // What the two pages of a campaign that has ended are called, on their tabs on the players' site and in the Discord posts
+  // that link to them (announce.ts): how it ended, and the enemy's side once released.
+  summaries: { ended: string; otherSide: string }
 }
 
 export const PROFILES: readonly CampaignProfile[] = [sog as CampaignProfile, seal as CampaignProfile]

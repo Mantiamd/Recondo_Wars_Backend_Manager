@@ -1,5 +1,6 @@
 import type { TeamBoard } from './board'
 import { ENDING_TAB, OTHER_SIDE_TAB } from './boardCrypto'
+import type { CampaignProfile } from './profiles'
 import { squareOf } from './squares'
 
 // Headlines for the group's Discord channel (docs/OPEN_BOARDS_PROPOSAL.md section 8). The site is open, so a headline
@@ -73,19 +74,20 @@ export function boardMarks(board: TeamBoard): BoardMark[] {
 // A campaign's own news, told once each and never a board's: that it has ended, and that its other side is on the site. Each
 // is one post with a link, and says nothing of what is behind it. `ended` is when it ended (CampaignEnded.at), which tells
 // this end from an earlier one the campaign was reopened from; releasing the page again at the same end is not told again.
+// `summaries` is what the campaign's profile calls the two pages.
 export interface CampaignMark {
   key: string
   kind: AnnounceKind
   line: string
   link: { words: string; tab: string }
 }
-export function campaignMarks(campaign: { name: string; ended?: string; otherSide: boolean }): CampaignMark[] {
-  const { ended } = campaign
+export function campaignMarks(campaign: { name: string; ended?: string; otherSide: boolean; summaries: CampaignProfile['summaries'] }): CampaignMark[] {
+  const { ended, summaries } = campaign
   if (ended === undefined) return []
   const name = short(campaign.name)
   return [
-    { key: `ended:${ended}`, kind: 'ended', line: `${name} has ended`, link: { words: 'How It Ended', tab: ENDING_TAB } },
-    ...(campaign.otherSide ? [{ key: `otherSide:${ended}`, kind: 'otherSide' as const, line: `${name}: the other side can be read now`, link: { words: 'The Other Side', tab: OTHER_SIDE_TAB } }] : [])
+    { key: `ended:${ended}`, kind: 'ended', line: `${name} has ended`, link: { words: summaries.ended, tab: ENDING_TAB } },
+    ...(campaign.otherSide ? [{ key: `otherSide:${ended}`, kind: 'otherSide' as const, line: `${name}: the other side can be read now`, link: { words: summaries.otherSide, tab: OTHER_SIDE_TAB } }] : [])
   ]
 }
 // `url` is the campaign's own address (site#campaign).

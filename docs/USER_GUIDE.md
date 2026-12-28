@@ -190,9 +190,9 @@ On the Ending screen, in Dev mode, you can have either written again, correct it
 
 #### What your players see on the site
 
-If the campaign is shown on your site, the next Publish moves it to **Finished campaigns**, below the ones still running, with its last date. It then opens on **How It Ended**: how it came out, the final chapter, a map with every mission at its 1 km squares, the unit's journal, and who served. The team boards are still there behind their tabs, to read only. It stays until you turn off **Show on the site**.
+If the campaign is shown on your site, the next Publish moves it to **Finished campaigns**, below the ones still running, with its last date. It then opens on its summary, a tab called **SEAL Campaign Summary** or **MACV SOG Campaign Summary**: how it came out, the final chapter, a map with every mission at its 1 km squares, the unit's journal, and who served. The team boards are still there behind their tabs, to read only. It stays until you turn off **Show on the site**.
 
-If you use Discord headlines, the channel gets one post when the campaign ends and one if you release the enemy's side. Each is a link and says nothing of what is behind it. You can switch off either under **What is posted**.
+If you use Discord headlines, the channel gets one post when the campaign ends and one if you release the enemy's side. Each is a link and says nothing of what is behind it. The link has the same name as the tab it opens; the enemy's side is **VC Side Summary** for a SEAL campaign and **NVA Side Summary** for a SOG one. You can switch off either under **What is posted**.
 
 #### Showing your players the other side
 
