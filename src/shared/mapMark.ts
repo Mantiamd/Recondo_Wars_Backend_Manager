@@ -93,11 +93,12 @@ export const MARK_PAPERS = ['lilac', 'white', 'blue', 'green', 'orange', 'tan'] 
 // --- Map symbols -----------------------------------------------------------------------------------------------------
 // A symbol is a pinned note drawn as a military map symbol, after APP-6: a frame for whose it is (friendly a
 // rectangle, enemy a diamond, neutral a square, unknown a quatrefoil), the kind of unit inside it, and a fill colour
-// that starts as the frame's own and may be changed. The lists are fixed: the Worker keeps a copy (worker/index.js
-// SYMBOL_*), checked by tests/mapMark.test.ts.
+// that starts as the frame's own and may be changed. Some units and every action are drawn with no frame, in the
+// colour's ink (below). The lists are fixed: the Worker keeps a copy (worker/index.js SYMBOL_*), checked by
+// tests/mapMark.test.ts.
 export const MARK_FRAMES = ['friendly', 'enemy', 'neutral', 'unknown'] as const
 export type MarkFrame = (typeof MARK_FRAMES)[number]
-export const MARK_UNITS = ['none', 'infantry', 'armor', 'recon', 'airAssault', 'hq', 'commandPost', 'artillery', 'mortar', 'airDefense', 'antiTank', 'sensor', 'sbf', 'mark', 'query'] as const
+export const MARK_UNITS = ['none', 'infantry', 'armor', 'recon', 'airAssault', 'hq', 'commandPost', 'artillery', 'mortar', 'weapons', 'airDefense', 'manpad', 'antiTank', 'sensor', 'cache', 'sbf', 'withdraw', 'ambush', 'sector', 'lz', 'rv', 'op', 'mark', 'query'] as const
 export type MarkUnit = (typeof MARK_UNITS)[number]
 export const MARK_COLOURS = ['blue', 'red', 'green', 'yellow', 'purple', 'white'] as const
 export type MarkColour = (typeof MARK_COLOURS)[number]
@@ -106,6 +107,8 @@ export interface MarkSymbol {
   frame: MarkFrame
   unit: MarkUnit
   colour: MarkColour
+  // The bearing a mark that turns points on, in whole degrees (TURNING). Left out, it points as it was drawn.
+  facing?: number
 }
 
 export const FRAME_LABELS: Record<MarkFrame, string> = { friendly: 'Friendly', enemy: 'Enemy', neutral: 'Neutral', unknown: 'Unknown' }
@@ -119,17 +122,42 @@ export const UNIT_LABELS: Record<MarkUnit, string> = {
   commandPost: 'Command post',
   artillery: 'Artillery',
   mortar: 'Mortars',
+  weapons: 'Weapons team',
   airDefense: 'Air defense',
+  manpad: 'MANPAD',
   antiTank: 'Anti-tank',
   sensor: 'Radar / sensor',
+  cache: 'Cache',
   sbf: 'Support by fire',
+  withdraw: 'Withdraw',
+  ambush: 'Ambush',
+  sector: 'Sector',
+  lz: 'Landing zone',
+  rv: 'Rendezvous',
+  op: 'Observation post',
   mark: 'X',
   query: 'Question mark'
 }
-// Marks drawn on their own, with no frame (the user, 13 December 2026): the support-by-fire graphic, a bold X and a
-// question mark. Whose it is does not show; the colour is their ink.
-export const FREE_UNITS: readonly MarkUnit[] = ['sbf', 'mark', 'query']
-export const isFreeMark = (s: Pick<MarkSymbol, 'unit'>): boolean => FREE_UNITS.includes(s.unit)
+// Actions and points (the user, 13 and 30 December 2026): what is done or found at a place, not a unit. Whose it is is
+// not asked; the colour is their ink.
+export const ACTION_UNITS = ['sbf', 'withdraw', 'ambush', 'sector', 'lz', 'rv', 'op', 'mark', 'query'] as const satisfies readonly MarkUnit[]
+export type ActionUnit = (typeof ACTION_UNITS)[number]
+export const isAction = (s: Pick<MarkSymbol, 'unit'>): boolean => (ACTION_UNITS as readonly MarkUnit[]).includes(s.unit)
+// Units drawn with no frame (the user, 30 December 2026). Whose they are is still asked, and shows as the ink's colour
+// and in the words ("Enemy mortars").
+export const BARE_UNITS = ['armor', 'hq', 'mortar', 'weapons', 'airDefense', 'manpad', 'cache'] as const satisfies readonly MarkUnit[]
+export type BareUnit = (typeof BARE_UNITS)[number]
+export type FramedUnit = Exclude<MarkUnit, ActionUnit | BareUnit>
+export const hasFrame = (unit: MarkUnit): unit is FramedUnit => !isAction({ unit }) && !(BARE_UNITS as readonly MarkUnit[]).includes(unit)
+// The two groups a symbol is picked from.
+export const UNIT_GROUPS: readonly { label: string; units: readonly MarkUnit[] }[] = [
+  { label: 'Units', units: MARK_UNITS.filter((unit) => !isAction({ unit })) },
+  { label: 'Actions and points', units: ACTION_UNITS }
+]
+// The marks that turn, each with the bearing it points on as drawn.
+export const TURNING: Partial<Record<MarkUnit, number>> = { sbf: 0, withdraw: 90, ambush: 90, sector: 0 }
+export const turns = (s: Pick<MarkSymbol, 'unit'>): boolean => TURNING[s.unit] !== undefined
+export const facingOf = (s: Pick<MarkSymbol, 'unit' | 'facing'>): number => s.facing ?? TURNING[s.unit] ?? 0
 // The frame's own fill, as the standard has it.
 export const FRAME_COLOURS: Record<MarkFrame, MarkColour> = { friendly: 'blue', enemy: 'red', neutral: 'green', unknown: 'yellow' }
 // The fills, light as on a printed overlay so the map shows through the label beside it.
@@ -137,17 +165,23 @@ export const SYMBOL_FILLS: Record<MarkColour, string> = { blue: '#80e0ff', red: 
 // The ink of a free-standing mark, dark enough to read on the map sheet.
 export const SYMBOL_INKS: Record<MarkColour, string> = { blue: '#1b3f9c', red: '#c3201c', green: '#1f6b2e', yellow: '#d4a017', purple: '#6b2fa0', white: '#ffffff' }
 
-// What a symbol says in words: "Enemy infantry", or "Enemy" for a frame with no type.
-export const symbolLabel = (s: MarkSymbol): string => (isFreeMark(s) ? UNIT_LABELS[s.unit] : s.unit === 'none' ? FRAME_LABELS[s.frame] : `${FRAME_LABELS[s.frame]} ${UNIT_LABELS[s.unit].toLowerCase()}`)
+// What a symbol says in words: "Enemy infantry", or "Enemy" for a frame with no type. MANPAD keeps its capitals.
+export function symbolLabel(s: MarkSymbol): string {
+  const unit = UNIT_LABELS[s.unit]
+  if (isAction(s)) return unit
+  return s.unit === 'none' ? FRAME_LABELS[s.frame] : `${FRAME_LABELS[s.frame]} ${unit === unit.toUpperCase() ? unit : unit.toLowerCase()}`
+}
 
-// A symbol as sent or stored, or undefined when it is not one. A colour not on the list falls back to the frame's.
+// A symbol as sent or stored, or undefined when it is not one. A colour not on the list falls back to the frame's; a
+// bearing is kept only for a mark that turns.
 export function cleanSymbol(value: unknown): MarkSymbol | undefined {
   if (typeof value !== 'object' || value === null) return undefined
   const v = value as Record<string, unknown>
   const frame = MARK_FRAMES.find((f) => f === v.frame)
   const unit = MARK_UNITS.find((u) => u === v.unit)
   if (!frame || !unit) return undefined
-  return { frame, unit, colour: MARK_COLOURS.find((c) => c === v.colour) ?? FRAME_COLOURS[frame] }
+  const facing = turns({ unit }) && typeof v.facing === 'number' && Number.isFinite(v.facing) ? ((Math.round(v.facing) % 360) + 360) % 360 : undefined
+  return { frame, unit, colour: MARK_COLOURS.find((c) => c === v.colour) ?? FRAME_COLOURS[frame], ...(facing !== undefined ? { facing } : {}) }
 }
 export const MARK_PENS = ['black', 'red', 'blue', 'green'] as const
 export const MARK_LIMITS = { title: 60, body: 2000, strokePoints: 1500, strokesAtOnce: 200, stringPins: 30, reply: 1000 } as const

@@ -1900,7 +1900,7 @@ input.short {
 }
 
 /* Map symbols (MapSymbol.tsx): standing at their point on the board's map and the in-app Operations Map, with
-   their label beneath, and the picker the board chooses one from. */
+   their label beneath, and the picker both choose one from. */
 .map-symbol {
   display: flex;
   flex-direction: column;
@@ -1940,6 +1940,15 @@ input.short {
   color: #1d1d1b;
   background: rgba(255, 255, 255, 0.8);
   border-radius: 2px;
+}
+.symbol-group {
+  margin-top: 0.4rem;
+  font-weight: 700;
+  font-size: 12px;
+}
+.symbol-facing {
+  margin-top: 8px;
+  max-width: 360px;
 }
 .symbol-choices {
   display: flex;

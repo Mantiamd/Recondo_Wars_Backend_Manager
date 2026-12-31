@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { FRAME_COLOURS, MARK_COLOURS, MARK_ELEMENTS, MARK_FRAMES, MARK_LIMITS, MARK_PAPERS, MARK_PENS, MARK_UNITS, markLength, parseLiveRef, thinLine } from '../src/shared/mapMark'
+import { cleanSymbol, facingOf, FRAME_COLOURS, hasFrame, MARK_COLOURS, MARK_ELEMENTS, MARK_FRAMES, MARK_LIMITS, MARK_PAPERS, MARK_PENS, MARK_UNITS, markLength, parseLiveRef, symbolLabel, thinLine, TURNING, UNIT_GROUPS } from '../src/shared/mapMark'
 import { LIMITS, OWN_PAPERS, PENS } from '../src/shared/tocMap'
 import { marksOf } from '../src/renderer/BoardView'
 
@@ -18,9 +18,33 @@ describe('map marks from the team board', () => {
     const list = (name: string) => JSON.parse(worker.match(new RegExp(`const ${name} = (\\[[^\\]]*\\])`))![1]!.replace(/'/g, '"')) as string[]
     expect(list('SYMBOL_UNITS')).toEqual([...MARK_UNITS])
     expect(list('SYMBOL_COLOURS')).toEqual([...MARK_COLOURS])
+    expect(list('SYMBOL_TURNS')).toEqual(Object.keys(TURNING))
     const frames = worker.match(/const SYMBOL_FRAMES = (\{[^}]*\})/)![1]!.replace(/(\w+):/g, '"$1":').replace(/'/g, '"')
     expect(JSON.parse(frames)).toEqual(FRAME_COLOURS)
     expect(Object.keys(FRAME_COLOURS)).toEqual([...MARK_FRAMES])
+  })
+
+  it('are picked from units and actions, each symbol in one of the two', () => {
+    expect(UNIT_GROUPS.map((g) => g.label)).toEqual(['Units', 'Actions and points'])
+    expect(UNIT_GROUPS.flatMap((g) => g.units)).toEqual([...MARK_UNITS])
+    // The user's own choice of 30 December 2026: these stand with no frame; the other units keep theirs.
+    expect(MARK_UNITS.filter(hasFrame)).toEqual(['none', 'infantry', 'recon', 'airAssault', 'commandPost', 'artillery', 'antiTank', 'sensor'])
+  })
+
+  it('say whose a unit is, framed or not, and never whose an action is', () => {
+    const label = (unit: string) => symbolLabel(cleanSymbol({ frame: 'enemy', unit })!)
+    expect(['infantry', 'mortar', 'weapons', 'manpad', 'cache', 'none'].map(label)).toEqual(['Enemy infantry', 'Enemy mortars', 'Enemy weapons team', 'Enemy MANPAD', 'Enemy cache', 'Enemy'])
+    expect(['withdraw', 'ambush', 'sector', 'lz', 'rv', 'op'].map(label)).toEqual(['Withdraw', 'Ambush', 'Sector', 'Landing zone', 'Rendezvous', 'Observation post'])
+  })
+
+  it('keep the way a mark points only for one that turns, as a bearing from 0 to 359', () => {
+    const facing = (unit: string, value: unknown) => cleanSymbol({ frame: 'enemy', unit, facing: value })!
+    expect([45, 360, -90, 725.4].map((v) => facing('sector', v).facing)).toEqual([45, 0, 270, 5])
+    for (const bad of [undefined, null, '45', NaN, Infinity]) expect(facing('sector', bad)).not.toHaveProperty('facing')
+    expect(facing('mortar', 45)).not.toHaveProperty('facing')
+    // One placed before marks could turn points the way it always did.
+    expect(facingOf(facing('sbf', undefined))).toBe(0)
+    expect(facingOf(facing('withdraw', undefined))).toBe(90)
   })
 
   it('let through the same papers and elements as the page offers, never the app’s yellow or pink', () => {

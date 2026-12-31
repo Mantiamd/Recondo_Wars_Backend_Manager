@@ -21,10 +21,10 @@ import {
   type TocMapView,
   type TocNote
 } from '../../shared/tocMap'
-import { campaignDay, clockOf, ELEMENT_LABELS, FRAME_COLOURS, FRAME_LABELS, madeBy, MARK_COLOURS, MARK_FRAMES, MARK_UNITS, SYMBOL_FILLS, symbolLabel, UNIT_LABELS, type MarkSymbol } from '../../shared/mapMark'
+import { campaignDay, clockOf, ELEMENT_LABELS, FRAME_COLOURS, madeBy, symbolLabel, type MarkSymbol } from '../../shared/mapMark'
 import { mapLabel } from '../../shared/maps'
 import { fromSet, setsIn, tileOffset, type MapSet } from '../../shared/mapSets'
-import { SymbolIcon } from '../MapSymbol'
+import { SymbolIcon, SymbolPicker, symbolPlace } from '../MapSymbol'
 import { Protractor, protractorAt, ProtractorControls, PROTRACTOR_HINT, snapToGrid, gridLines, type MPoint, type ProtractorState } from '../Protractor'
 import { mapSheet, setSheet } from '../mapImages'
 import { SCREENS, screenLabel, type Mode } from '../navigation'
@@ -167,7 +167,7 @@ const NotesLayer = memo(function NotesLayer({ notes, geometry, selected, onOpen 
             <button
               type="button"
               className={['map-symbol', note.old && 'old', note.key === selected && 'selected'].filter(Boolean).join(' ')}
-              style={{ left: -SYMBOL_PX / 2, top: -SYMBOL_PX / 2, width: SYMBOL_PX }}
+              style={symbolPlace(note.symbol!, SYMBOL_PX)}
               title={`${note.title} · grid ${spaced(note.grid)} · placed by ${note.who}`}
               onPointerDown={(e) => e.stopPropagation()}
               onClick={() => onOpen(note.key)}
@@ -397,36 +397,6 @@ function NoteCard({
         </div>
       )}
     </aside>
-  )
-}
-
-// Whose it is, the kind of unit and the fill: the frame sets the fill to its own colour, which may then be changed.
-function SymbolPicker({ symbol, onChange }: { symbol: MarkSymbol; onChange: (symbol: MarkSymbol) => void }) {
-  return (
-    <div className="symbol-picker">
-      <div className="button-row">
-        {MARK_FRAMES.map((f) => (
-          <button key={f} type="button" className={symbol.frame === f ? '' : 'secondary'} onClick={() => onChange({ ...symbol, frame: f, colour: FRAME_COLOURS[f] })}>
-            {FRAME_LABELS[f]}
-          </button>
-        ))}
-      </div>
-      <div className="symbol-choices">
-        {MARK_UNITS.map((u) => (
-          <button key={u} type="button" className={['symbol-choice', symbol.unit === u && 'chosen'].filter(Boolean).join(' ')} title={UNIT_LABELS[u]} onClick={() => onChange({ ...symbol, unit: u })}>
-            <SymbolIcon symbol={{ ...symbol, unit: u }} size={30} />
-            <span>{UNIT_LABELS[u]}</span>
-          </button>
-        ))}
-      </div>
-      <div className="button-row">
-        {MARK_COLOURS.map((c) => (
-          <button key={c} type="button" aria-label={`${c} fill`} onClick={() => onChange({ ...symbol, colour: c })} style={{ background: SYMBOL_FILLS[c], color: '#1d1d1b', outline: symbol.colour === c ? '2px solid #1d1d1b' : 'none' }}>
-            {c}
-          </button>
-        ))}
-      </div>
-    </div>
   )
 }
 

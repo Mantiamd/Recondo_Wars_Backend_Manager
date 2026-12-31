@@ -4,21 +4,15 @@ import {
   cleanElement,
   ELEMENT_LABELS,
   FRAME_COLOURS,
-  FRAME_LABELS,
   madeBy,
   MARK_ELEMENTS,
   parseLiveRef,
-  MARK_COLOURS,
-  MARK_FRAMES,
   MARK_LIMITS,
   MARK_PAPERS,
   MARK_PENS,
-  MARK_UNITS,
   markLength,
-  SYMBOL_FILLS,
   symbolLabel,
   thinLine,
-  UNIT_LABELS,
   type ErasedKind,
   type LiveMark,
   type MapMark,
@@ -32,7 +26,7 @@ import { useKept } from './kept'
 import { dayOfEntry, groupColour, GROUPS, lineMarkKey, MapLog, MarkDetail, markEntries, readSeen, replyCounts, seenKeyOf, stringMarkKey, writeSeen, type MarkGroup, type Seen } from './BoardMapLog'
 import { fromSet, setsIn, tileOffset } from '../shared/mapSets'
 import { mapSheet, setSheet } from './mapImages'
-import { SymbolIcon } from './MapSymbol'
+import { SymbolIcon, SymbolPicker, symbolPlace } from './MapSymbol'
 import { Protractor, protractorAt, ProtractorControls, PROTRACTOR_HINT, snapToGrid, gridLines, type MPoint, type ProtractorState } from './Protractor'
 import { RosterTable } from './PersonnelView'
 
@@ -59,7 +53,7 @@ type Tool = 'look' | 'pin' | 'symbol' | 'pencil' | 'string'
 const TOOLS: { id: Tool; label: string; hint: string }[] = [
   { id: 'look', label: 'Look', hint: '' },
   { id: 'pin', label: 'Pin a note', hint: 'Tap the map where the note goes, write it, then Keep note. Pin as many as you like.' },
-  { id: 'symbol', label: 'Place a symbol', hint: 'Choose whose it is, the kind of unit and its colour, then tap the map where it goes. Place as many as you like.' },
+  { id: 'symbol', label: 'Place a symbol', hint: 'Choose a unit or an action and its colour, and for some the way it points, then tap the map where it goes. Place as many as you like.' },
   { id: 'pencil', label: 'Grease pencil', hint: 'Pick a pencil and draw; change pencils whenever you like. Each line keeps its colour.' },
   { id: 'string', label: 'Pin and string', hint: 'Tap from pin to pin to run a string; it measures as you go. New string starts another.' }
 ]
@@ -211,7 +205,7 @@ function SymbolMarker({ at, zoom, size, symbol, label, className, title, onClick
   const own = label !== symbolLabel(symbol)
   return (
     <div style={wrap}>
-      <button type="button" className={['map-symbol', className].filter(Boolean).join(' ')} style={{ position: 'absolute', left: -size / 2, top: -size / 2, width: size }} title={title} onClick={onClick}>
+      <button type="button" className={['map-symbol', className].filter(Boolean).join(' ')} style={{ position: 'absolute', ...symbolPlace(symbol, size) }} title={title} onClick={onClick}>
         <SymbolIcon symbol={symbol} size={size} />
         {pin && <span className="map-symbol-pin" style={{ background: groupColour(pin) }} />}
         {own && <span className="map-symbol-label">{label}</span>}
@@ -864,29 +858,8 @@ function BoardMap({ board, onMark, liveOn, me }: { board: TeamBoard; onMark?: Se
       )}
       {/* The symbol to place, chosen above the map before tapping it on. */}
       {onMark && tool === 'symbol' && (
-        <div className="symbol-picker">
-          <div className="button-row">
-            {MARK_FRAMES.map((f) => (
-              <button key={f} className={symbol.frame === f ? '' : 'secondary'} onClick={() => setSymbol({ ...symbol, frame: f, colour: FRAME_COLOURS[f] })}>
-                {FRAME_LABELS[f]}
-              </button>
-            ))}
-          </div>
-          <div className="symbol-choices">
-            {MARK_UNITS.map((u) => (
-              <button key={u} className={['symbol-choice', symbol.unit === u && 'chosen'].filter(Boolean).join(' ')} title={UNIT_LABELS[u]} onClick={() => setSymbol({ ...symbol, unit: u })}>
-                <SymbolIcon symbol={{ ...symbol, unit: u }} size={34} />
-                <span>{UNIT_LABELS[u]}</span>
-              </button>
-            ))}
-          </div>
-          <div className="button-row">
-            {MARK_COLOURS.map((c) => (
-              <button key={c} aria-label={`${c} fill`} onClick={() => setSymbol({ ...symbol, colour: c })} style={{ background: SYMBOL_FILLS[c], color: '#1d1d1b', outline: symbol.colour === c ? '2px solid #1d1d1b' : 'none' }}>
-                {c}
-              </button>
-            ))}
-          </div>
+        <div>
+          <SymbolPicker symbol={symbol} onChange={setSymbol} />
           <label className="field">
             Label (optional, such as 2 PLT or OP North)
             <input value={symbolText} maxLength={MARK_LIMITS.title} placeholder={symbolLabel(symbol)} onChange={(e) => setSymbolText(e.target.value)} />

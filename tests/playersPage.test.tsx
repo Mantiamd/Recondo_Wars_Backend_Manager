@@ -14,7 +14,7 @@ let key: string
 let root: HTMLElement
 // Holds the next message sent back until it is let go.
 let hold: Promise<void> | undefined
-const sent: { team: number; kind: string; payload: { op?: string; title?: string; answers?: unknown } }[] = []
+const sent: { team: number; kind: string; payload: { op?: string; title?: string; answers?: unknown; symbol?: unknown } }[] = []
 
 const settle = async (until: () => boolean) => {
   for (let i = 0; i < 200 && !until(); i++) await act(async () => new Promise((done) => setTimeout(done, 10)))
@@ -117,5 +117,27 @@ describe('the players’ page', () => {
     const marks = sent.filter((s) => s.kind === 'map')
     expect(marks.map((s) => s.team)).toEqual([1, 1])
     expect(marks).toHaveLength(2)
+  })
+
+  it('places an action turned the way the player set it, and asks whose only of a unit', async () => {
+    await press(button(root, 'Place a symbol'))
+    const whose = () => button(root, 'Friendly').parentElement!.style.visibility
+    const slider = () => root.querySelector<HTMLInputElement>('input[type=range]')
+    await press(button(root, 'Friendly'))
+    await press(button(root, 'Mortars'))
+    expect(whose()).toBe('')
+    expect(slider()).toBeNull()
+    await press(button(root, /Withdraw$/))
+    expect(whose()).toBe('hidden')
+    expect(slider()!.value).toBe('90')
+    await type(slider()!, '225')
+    expect(root.textContent).toContain('Points toward 225°')
+    await place('')
+    await press(button(root, 'Submit Work'))
+    await settle(() => waiting() === undefined)
+    expect(sent.at(-1)!.payload).toMatchObject({ op: 'pin', title: 'Withdraw', symbol: { frame: 'friendly', unit: 'withdraw', colour: 'blue', facing: 225 } })
+    // Another mark starts the way it was drawn.
+    await press(button(root, 'Ambush'))
+    expect(slider()!.value).toBe('90')
   })
 })

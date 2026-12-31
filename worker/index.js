@@ -52,9 +52,12 @@ const SETTLED_KEEP_MS = 60 * 60 * 1000
 const PENS = ['black', 'red', 'blue', 'green']
 const PAPERS = ['lilac', 'white', 'blue', 'green', 'orange', 'tan']
 const ELEMENTS = ['ground', 'air', 'boat']
-// Map symbols (src/shared/mapMark.ts MARK_FRAMES, MARK_UNITS, MARK_COLOURS, FRAME_COLOURS; tests/mapMark.test.ts checks).
+// Map symbols (src/shared/mapMark.ts MARK_FRAMES, MARK_UNITS, MARK_COLOURS, FRAME_COLOURS, TURNING; tests/mapMark.test.ts
+// checks).
 const SYMBOL_FRAMES = { friendly: 'blue', enemy: 'red', neutral: 'green', unknown: 'yellow' }
-const SYMBOL_UNITS = ['none', 'infantry', 'armor', 'recon', 'airAssault', 'hq', 'commandPost', 'artillery', 'mortar', 'airDefense', 'antiTank', 'sensor', 'sbf', 'mark', 'query']
+const SYMBOL_UNITS = ['none', 'infantry', 'armor', 'recon', 'airAssault', 'hq', 'commandPost', 'artillery', 'mortar', 'weapons', 'airDefense', 'manpad', 'antiTank', 'sensor', 'cache', 'sbf', 'withdraw', 'ambush', 'sector', 'lz', 'rv', 'op', 'mark', 'query']
+// The ones that turn: they may carry the bearing they point on.
+const SYMBOL_TURNS = ['sbf', 'withdraw', 'ambush', 'sector']
 const SYMBOL_COLOURS = ['blue', 'red', 'green', 'yellow', 'purple', 'white']
 
 // What KV holds under a name, or `none` when there is nothing there or it cannot be understood. KV itself failing (the
@@ -188,7 +191,12 @@ function liveMark(payload) {
     const s = payload.symbol
     const symbol =
       s && typeof s === 'object' && Object.hasOwn(SYMBOL_FRAMES, s.frame) && SYMBOL_UNITS.includes(s.unit)
-        ? { frame: s.frame, unit: s.unit, colour: SYMBOL_COLOURS.includes(s.colour) ? s.colour : SYMBOL_FRAMES[s.frame] }
+        ? {
+            frame: s.frame,
+            unit: s.unit,
+            colour: SYMBOL_COLOURS.includes(s.colour) ? s.colour : SYMBOL_FRAMES[s.frame],
+            ...(SYMBOL_TURNS.includes(s.unit) && Number.isInteger(s.facing) && s.facing >= 0 && s.facing < 360 ? { facing: s.facing } : {})
+          }
         : undefined
     return { op: 'pin', map, pos: payload.pos, paper: PAPERS.includes(payload.paper) ? payload.paper : PAPERS[0], title: title.trim(), body: body.trim(), ...(symbol ? { symbol } : {}), ...stampOf(payload) }
   }

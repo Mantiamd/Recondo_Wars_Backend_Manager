@@ -144,7 +144,7 @@ The app then checks the ID and writes `rw_import.txt` straight into that folder.
    - Without one: press **Save rw_import.txt As…**, save it, and put it into the mission folder under the name `rw_import.txt` (or send it to whoever hosts).
 7. Load the mission in Arma and play.
 
-While you play, the **S-2 Shop** holds the intel your side has, and the **Operations Map** shows every grid you have been given. Pin notes and draw on it as you plan.
+While you play, the **S-2 Shop** holds the intel your side has, and the **Operations Map** shows every grid you have been given. Pin notes and draw on it as you plan. **Place a Symbol** puts a map marker on it: a unit (such as mortars, a MANPAD or a cache) or an action or point (such as withdraw, ambush, a sector, an LZ or an RV). The colour shows whose it is, and support by fire, withdraw, ambush and sector can be turned to point the right way.
 
 ---
 

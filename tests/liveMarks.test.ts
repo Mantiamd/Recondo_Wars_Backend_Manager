@@ -28,6 +28,24 @@ describe('live marks', () => {
   }
   const board = () => rig.boards(id).find((b) => b.team.id === 1)!
 
+  it('keep the way a symbol points, from the page to the inbox, the campaign and the next board', async () => {
+    const { keys } = await rig.ready([MILLER])
+    const pin = (title: string, symbol: unknown) => rig.send(keys[MILLER]!, 'map', { op: 'pin', map: MAP, pos: [4000, 4000], paper: 'lilac', title, body: '', symbol })
+    await pin('Withdraw', { frame: 'friendly', unit: 'withdraw', colour: 'blue', facing: 225 })
+    await pin('Sector', { frame: 'friendly', unit: 'sector', colour: 'blue', facing: 'north' })
+    await pin('Enemy cache', { frame: 'enemy', unit: 'cache', colour: 'red', facing: 90 })
+    const symbols = [
+      { frame: 'friendly', unit: 'withdraw', colour: 'blue', facing: 225 },
+      { frame: 'friendly', unit: 'sector', colour: 'blue' },
+      { frame: 'enemy', unit: 'cache', colour: 'red' }
+    ]
+    expect((await live(rig.key(id))).map((m) => (m.mark.op === 'pin' ? m.mark.symbol : undefined))).toEqual(symbols)
+    await rig.h.service.collect()
+    expect(new TocMapStore(rig.h.campaigns).pins(id).map((p) => p.symbol)).toEqual(symbols)
+    await rig.h.service.publish()
+    expect(board().map.notes.filter((n) => n.symbol).map((n) => n.symbol)).toEqual(symbols)
+  })
+
   it('go up at once, are drawn on the board, settle when a Publish carries them, and leave at once when refused', async () => {
     const { keys } = await rig.ready([MILLER])
     const key = rig.key(id)
