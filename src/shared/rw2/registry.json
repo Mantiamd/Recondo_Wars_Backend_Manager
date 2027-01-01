@@ -5586,8 +5586,8 @@
       "label": "Home Base",
       "category": "Core",
       "module": "RW_Core_HomeBase",
-      "description": "A base centred on this module. A handcuffed HVT or prisoner inside the turn-in radius is extracted. A radio call inside the exclusion radius still drains the battery and does not send a patrol or hunters, and nobody leaves footprints there for trackers. RW systems pick no spawn spots of their own inside the exclusion radius: no civilians, traps, animals or reinforcements appear there. An objective, camp, patrol area or similar instruction placed inside it is moved just outside with a warning. Routes go round it and RW units found inside are sent back out except Mounted QRF and Reinforcements and prisoners. With Disable rations on (the default) players inside the exclusion radius do not get hungry or thirsty. Sync an object so players can turn intel in there with ACE. Bases can also be created from rw_import.txt with homeBase instructions, which name that object with referenceObject.",
-      "importNotes": "Import instruction handler for type \"homeBase\". Requires \"id\" and an 8-digit \"grid\". Every other setting is optional and falls back to its default. referenceObject names the Eden object used as the intel turn-in. disableRations (default true) pauses ACE hunger and thirst inside the exclusion cylinder.",
+      "description": "A base centred on this module. A handcuffed HVT or prisoner inside the turn-in radius is extracted. Players inside the exclusion radius get an ACE self-action that turns in all the intel they carry. A radio call inside the exclusion radius still drains the battery and does not send a patrol or hunters, and nobody leaves footprints there for trackers. RW systems pick no spawn spots of their own inside the exclusion radius: no civilians, traps, animals or reinforcements appear there. An objective, camp, patrol area or similar instruction placed inside it is moved just outside with a warning. Routes go round it and RW units found inside are sent back out except Mounted QRF and Reinforcements and prisoners. With Disable rations on (the default) players inside the exclusion radius do not get hungry or thirsty. Sync an object such as a table to let players turn intel in there too. Bases can also be created from rw_import.txt with homeBase instructions, which name that object with referenceObject.",
+      "importNotes": "Import instruction handler for type \"homeBase\". Requires \"id\" and an 8-digit \"grid\". Every other setting is optional and falls back to its default. referenceObject names an Eden object that also takes intel; players can always turn intel in with the self-action inside the exclusion radius. disableRations (default true) pauses ACE hunger and thirst inside the exclusion cylinder.",
       "fields": [
         "grid",
         "id"
@@ -5615,7 +5615,7 @@
           "type": "number",
           "default": 500,
           "label": "Exclusion radius",
-          "help": "Meters around the module where RW systems pick no spawn spots and a radio call sends no patrol or hunters and nobody leaves footprints. Minimum 0."
+          "help": "Meters around the module where RW systems pick no spawn spots and a radio call sends no patrol or hunters and nobody leaves footprints. Players can turn in intel anywhere inside it. Minimum 0."
         },
         {
           "key": "height",
@@ -12251,7 +12251,7 @@
           "key": "camouflageCoef",
           "eden": "CamouflageCoef",
           "type": "number",
-          "default": 0.2,
+          "default": 0.3,
           "label": "Camouflage",
           "help": "Lower is harder for AI to see. 1 is the game default."
         },
@@ -12259,7 +12259,7 @@
           "key": "audibleCoef",
           "eden": "AudibleCoef",
           "type": "number",
-          "default": 0.2,
+          "default": 0.3,
           "label": "Audibility",
           "help": "Lower is harder for AI to hear. 1 is the game default."
         },
