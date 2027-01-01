@@ -133,7 +133,7 @@ The app then checks the ID and writes `rw_import.txt` straight into that folder.
 ## 7. Your first mission
 
 1. Open **Team Room → S-3 Shop**.
-2. Choose the **team going out** and **who goes**.
+2. Choose the **team going out** and **who goes**. Players from another team are under **Straphangers from another team**. Tick anyone who flies or runs a boat for the team under **In support** instead.
 3. Press **Report to the Ops Officer for the Next Mission** (or **NILO** for SEAL Teams). Behind the scenes, time moves on and intel reports come in. This takes a few minutes. What comes next depends on the unit:
    - **MACV-SOG** is given a tasking. The mission is planned to it and the order is written.
    - **SEAL Teams** are offered leads. Choose one with **Select Lead**, then press **Plan the Selected Lead**. The mission is planned and the order is written.
@@ -388,6 +388,9 @@ Yes. Export the terrain's **Map Index** from RW_2 in Arma and import it on the m
 
 ### Can players see the enemy?
 Not in Player mode, and never on their team boards. Only Dev mode shows the enemy's side. Set a Dev mode password if players use the same PC.
+
+### Our group has one team on the roster. Can it play under another name in a campaign?
+Yes. Under Task Organization, add the team you play as (such as RT Ohio), add a team of kind **support** if some of you fly, and set your own team to **standing down**. Leave everyone in your own team, because the roster is shared by all your campaigns. Before each mission, choose the team you play as, tick who goes with it under **Straphangers from another team**, and tick your pilots under **In support**. The order names them as that team and its support.
 
 ### Can we run more than one team?
 Yes. Add the teams under Task Organization. Each team has its own mission, and the S-3 Shop asks which team is going out. With Player Access, each team gets its own tab on the site.

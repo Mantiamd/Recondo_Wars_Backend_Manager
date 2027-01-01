@@ -11,9 +11,12 @@ import { Message } from './playParts'
 
 // Who goes out: one team, and a tick for each person who goes. A team's own people are listed first and ticked
 // when the team is chosen; anyone else active can go with them as a straphanger, from another team or from the
-// roster (docs/ROSTER_PROPOSAL.md section 4; brought into the campaign first). The people of a support team (pilots,
-// boat crews) are ticked apart, as in support: they do not go on the ground. Used before the mission on the S-3
-// Shop and after it on After Action, for someone who did not make the session.
+// roster (docs/ROSTER_PROPOSAL.md section 4; brought into the campaign first). Those in support (pilots, boat crews)
+// are ticked apart: they do not go on the ground. A support team's people are listed there first, then anyone else who
+// is not in the team going out, since a group's players may fly one session and walk the next (the user, 30 December
+// 2026: JSAR plays as RT Ohio, and its pilots as Covey). Someone goes one way or the other, never both: a tick in one
+// list takes them out of the other. Used before the mission on the S-3 Shop and after it on After Action, for someone
+// who did not make the session.
 export function PartyPicker({
   campaign,
   mission,
@@ -62,10 +65,12 @@ export function PartyPicker({
   const tick = (id: number, on: boolean) => {
     setTouched(true)
     setParty(on ? [...party, id] : party.filter((p) => p !== id))
+    if (on) setSupport(support.filter((p) => p !== id))
   }
   const tickSupport = (id: number, on: boolean) => {
     setTouched(true)
     setSupport(on ? [...support, id] : support.filter((p) => p !== id))
+    if (on) setParty(party.filter((p) => p !== id))
   }
   const row = (p: (typeof fit)[number], inSupport = false) => (
     <label key={p.id}>
@@ -121,6 +126,8 @@ export function PartyPicker({
             setTouched(true)
             setTeam(id)
             setParty(membersOf(id))
+            // The new team's own people go with it, so none of them stays in support.
+            setSupport(support.filter((p) => !membersOf(id).includes(p)))
           }}
         >
           {team === undefined && <option value="">Choose…</option>}
@@ -140,10 +147,10 @@ export function PartyPicker({
               {others.map((p) => row(p))}
             </details>
           )}
-          {flyers.length > 0 && (
+          {flyers.length + others.length > 0 && (
             <details open={support.length > 0}>
               <summary>In support: pilots and boat crews{support.length > 0 ? ` (${support.length})` : ''}</summary>
-              {flyers.map((p) => row(p, true))}
+              {[...flyers, ...others].map((p) => row(p, true))}
             </details>
           )}
           {outside.length > 0 && !locked && (

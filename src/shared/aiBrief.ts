@@ -17,7 +17,7 @@ import { ideasView } from './ideas'
 import prompts from './prompts.json'
 import { systemFor } from './rw2/registry'
 import { blurGrids, itemGrid, playersGrid, reportIsOwn } from './squares'
-import { find, nameOf, type WorldState } from './world'
+import { find, isSupportTeam, nameOf, type WorldRecord, type WorldState } from './world'
 import { playerTask, isPlayerTask, PLAYER_TASKS } from './tasks'
 export { PLAYER_TASKS }
 
@@ -128,6 +128,18 @@ function reportPlace(r: IntelReport, guidance: BriefingGuidance): { grid: string
   return { grid: playersGrid(r.grid), subject: blurGrids(r.subject), body: blurGrids(r.body) }
 }
 
+// The team someone is named with in the order: their own, unless it stands down. Then its people are lent out (a
+// group's players playing as another team in this campaign), so they are named with the team they go with, and in
+// support with the campaign's support team, when there is one and no more.
+function teamInTheOrder(state: WorldState, mission: Mission, person: WorldRecord, support: boolean): string {
+  const own = find(state, 'team', person.values.team)
+  if (!own) return ''
+  if (own.values.status !== 'standing down') return nameOf('team', own.values)
+  const flying = state.team.filter((t) => t.values.status === 'active' && isSupportTeam(t))
+  const lentTo = support ? (flying.length === 1 ? flying[0] : undefined) : find(state, 'team', mission.team)
+  return nameOf('team', (lentTo ?? own).values)
+}
+
 export function writeOpordRequest(input: BriefInput): AiRequest {
   const { mission, state, profile, guidance } = input
   const onMap = (map: unknown) => typeof map === 'string' && (map === '' || map.toLowerCase() === mission.map.toLowerCase())
@@ -174,11 +186,11 @@ export function writeOpordRequest(input: BriefInput): AiRequest {
         : {
             people: state.person
               .filter((p) => (mission.party ? mission.party.includes(p.id) : p.values.status === 'active'))
-              .map((p) => ({ name: p.values.name, rank: p.values.rank, role: p.values.role, team: find(state, 'team', p.values.team) ? nameOf('team', find(state, 'team', p.values.team)!.values) : '' }))
+              .map((p) => ({ name: p.values.name, rank: p.values.rank, role: p.values.role, team: teamInTheOrder(state, mission, p, false) }))
           }),
       // Pilots and boat crews in support: not on the ground with the team, named apart from it.
       ...(mission.support?.length
-        ? { inSupport: state.person.filter((p) => mission.support!.includes(p.id)).map((p) => ({ name: p.values.name, rank: p.values.rank, role: p.values.role, team: find(state, 'team', p.values.team) ? nameOf('team', find(state, 'team', p.values.team)!.values) : '' })) }
+        ? { inSupport: state.person.filter((p) => mission.support!.includes(p.id)).map((p) => ({ name: p.values.name, rank: p.values.rank, role: p.values.role, team: teamInTheOrder(state, mission, p, true) })) }
         : {}),
       basesAndAssets: state.entity.filter((e) => e.values.side === 'blufor' && onMap(e.values.map)).map((e) => ({ name: e.values.name, kind: e.values.kind, grid: e.values.grid, status: e.values.status, description: e.values.description }))
     },

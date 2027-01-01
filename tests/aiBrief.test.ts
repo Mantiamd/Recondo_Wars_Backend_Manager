@@ -234,6 +234,15 @@ describe('the team going out', () => {
     expect(friendly.people.map((p) => p.name)).toEqual(['SSG Cole'])
     expect(friendly.inSupport).toEqual([{ name: 'CPT Ward', role: 'Pilot, Kingbee 2', team: 'Kingbee Flight' }])
     expect(request.system).toContain('friendly.inSupport')
+    // A team standing down lends its people out: they are named with the team they go with, or with the pilots.
+    s.team.push({ id: 4, values: { name: 'JSAR', status: 'standing down' }, createdAt: '', updatedAt: '' })
+    s.person.push({ id: 11, values: { name: 'Hondo', status: 'active', team: 4 }, createdAt: '', updatedAt: '' })
+    s.person.push({ id: 12, values: { name: 'Dexter', status: 'active', team: 4 }, createdAt: '', updatedAt: '' })
+    const lent = writeOpordRequest({ ...input(), state: s, mission: { ...mission(), team: 2, party: [11], support: [12] } }).user
+    const names = (JSON.parse(lent.slice(lent.indexOf('{'))) as { friendly: { people: { name: string; team: string }[]; inSupport: { name: string; team: string }[] } }).friendly
+    expect(names.people).toMatchObject([{ name: 'Hondo', team: 'RT Viper' }])
+    expect(names.inSupport).toMatchObject([{ name: 'Dexter', team: 'Kingbee Flight' }])
+    expect(lent).not.toContain('JSAR')
     // With no one in support the request has no such list.
     expect(writeOpordRequest({ ...input(), state: s, mission: { ...mission(), team: 2, party: [9] } }).user).not.toContain('inSupport')
   })
