@@ -14,6 +14,7 @@ import { systemFor, type RegistrySetting, type RegistrySystem, type SettingValue
 import type { ProfileId } from './profiles'
 import { ruleIssues, type RuleHistory } from './rules'
 import { fieldProblems } from './answers'
+import { sitesStanding, STATIC_DEFENSE } from './staticDefense'
 import type { ExportDocument } from './rw2/exportDocument'
 import { parseSqf, writeSqf, type SqfValue } from './sqf/codec'
 import { find, nameOf, type WorldState } from './world'
@@ -324,7 +325,8 @@ const takesRon = (): boolean => systemFor('section', RON_SECTION) !== undefined
 
 // The next day of a mission whose team remains in the field: the same mission under the next cycle, every
 // instruction sent again under its own ID with what was done kept done, in the next day's weather, at the date and
-// time the mission's own clock has reached. A group the day's results show wiped out is not sent again. The order and the tasking stand.
+// time the mission's own clock has reached. A group the day's results show wiped out is not sent again, nor an
+// anti-aircraft gun they show destroyed. The order and the tasking stand.
 export function nextDay(mission: Mission, doc: ExportDocument | undefined, cycle = mission.cycle + 1, night?: { hours: number; time: string }): Mission {
   const instructions = mission.instructions.flatMap((ins) => {
     const result = doc?.results.get(ins.id)
@@ -337,6 +339,10 @@ export function nextDay(mission: Mission, doc: ExportDocument | undefined, cycle
       const value = result.get(key)
       if (!setting || value === undefined) continue
       if (setting.type === 'bool' ? typeof value === 'boolean' : typeof value === 'string' && (!setting.allowed || setting.allowed.includes(value))) overrides[key] = value as SettingValue
+    }
+    if (ins.type === STATIC_DEFENSE && ins.extra.sites) {
+      const sites = sitesStanding(ins.extra.sites, result.get('guns'))
+      return sites === undefined ? [] : [{ ...ins, overrides, extra: { ...ins.extra, sites } }]
     }
     return [{ ...ins, overrides }]
   })

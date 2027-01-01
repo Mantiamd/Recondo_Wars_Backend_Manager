@@ -222,6 +222,7 @@ describe('turning a draft into a mission', () => {
     expect(request.user).toContain('"carriedOver"')
     expect(request.user).not.toContain('"draftSoFar"')
     expect(request.system).toContain('Return only what is to be ADDED for the new day')
+    expect(request.system).toContain('the replacements are part of what is to be added')
     const { mission } = draftToMission({ ...reply([{ system: 'tracker', name: 'Trackers', grid: '11200910' }]), title: 'Something else' }, dayTwo, assets, state)
     expect(mission.title).toBe('Trail watch')
     expect(mission.instructions.map((i) => i.id)).toEqual(['destroy_2_1', 'tracker_3_1'])

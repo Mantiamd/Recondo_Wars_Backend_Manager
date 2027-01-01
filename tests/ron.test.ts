@@ -4,6 +4,8 @@ import { buildImport, checkMission, emptyMission, nextDay, ronSaveCount, ronSave
 import { systemFor } from '../src/shared/rw2/registry'
 import { FIXED_RESULT_IDS } from '../src/shared/rw2/contract'
 import { writeImport } from '../src/shared/rw2/importDocument'
+import { sitesStanding } from '../src/shared/staticDefense'
+import { parseSqf } from '../src/shared/sqf/codec'
 
 // The RON System (RW_2 0.9.14): where each player stood when their group leader set a RON is carried from the
 // day's export into the next day's import, untouched, for the leader's "Move Team to RON?".
@@ -44,5 +46,41 @@ describe('RON saves', () => {
     expect(writeImport(doc)).toContain('"ron"')
     expect(buildImport('RW_TEST', { ...DAY_ONE, status: 'draft' }).settings.has(RON_SECTION)).toBe(false)
     expect(checkMission({ ...next, status: 'draft' }, { campaign: { id: 'RW_TEST', maps: ['rtbf_oscar_eight'] } as never, assets: [], worldSizes: {} } as never).filter((i) => i.message.includes('RON'))).toEqual([])
+  })
+})
+
+// Broken Axle, 31 December 2026: after a RON the next day brought back the four guns the pilots had destroyed.
+describe('the guns of a Static Defense on the next day', () => {
+  const SITES = '[["09400460",0,"vn_o_nva_static_zpu4"],["09360452",0,"vn_o_nva_static_zpu4"],["10221004",0,"vn_o_nva_static_zpu4"]]'
+  const gun = (grid: string, state: string) => `[["grid","${grid}"],["class","vn_o_nva_static_zpu4"],["state","${state}"]]`
+  const exportOf = (guns: string[]) =>
+    readExport(`[["header",[["type","export"],["campaignId","RW_TEST"],["map","rtbf_oscar_eight"],["cycle",3],["formatVersion",1]]],["results",[["staticDefense_3_1",[["type","staticDefense"],["spawned",true],["kia",3],["guns",[${guns.join(',')}]]]]]]]`).doc!
+  const day: Mission = {
+    ...DAY_ONE,
+    instructions: [{ type: 'staticDefense', id: 'staticDefense_3_1', label: 'Guns', entity: null, faction: 'nva', tier: '', grid: '', overrides: { spawnMode: 'timer' }, extra: { sites: SITES } }]
+  }
+  const gridsAfter = (guns: string[]) => nextDay(day, exportOf(guns)).instructions.map((i) => (parseSqf(i.extra.sites!) as string[][]).map((r) => r[0]))
+
+  it('are sent again without the ones destroyed', () => {
+    expect(gridsAfter([gun('09400460', 'destroyed'), gun('09360452', 'manned'), gun('10221004', 'destroyed')])).toEqual([['09360452']])
+    // The day before keeps its own.
+    expect(day.instructions[0]!.extra.sites).toBe(SITES)
+  })
+
+  it('keep a gun whose crew alone is dead, and one that never spawned', () => {
+    expect(gridsAfter([gun('09400460', 'silenced'), gun('09360452', 'pending'), gun('10221004', 'skipped')])).toEqual([['09400460', '09360452', '10221004']])
+  })
+
+  it('leave the Static Defense out once every gun is gone, and keep it whole without a result', () => {
+    expect(gridsAfter([gun('09400460', 'destroyed'), gun('09360452', 'destroyed'), gun('10221004', 'destroyed')])).toEqual([])
+    expect(nextDay(day, undefined).instructions[0]!.extra.sites).toBe(SITES)
+  })
+
+  it('lose one gun for each one lost, and a list that cannot be read is left as it is', () => {
+    const two = '[["09400460",0],["09400460",90]]'
+    const lost = [[['grid', '09400460'], ['state', 'destroyed']]]
+    expect(parseSqf(sitesStanding(two, lost)!)).toEqual([['09400460', 90]])
+    expect(sitesStanding('not a list', lost)).toBe('not a list')
+    expect(sitesStanding(two, undefined)).toBe(two)
   })
 })

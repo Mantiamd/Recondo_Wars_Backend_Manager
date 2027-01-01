@@ -3,7 +3,7 @@ import { campaignClassnames, type CampaignAssets } from './assets/campaign'
 import catalog from './missionCatalog.json'
 import type { ProfileId } from './profiles'
 import { normalizeGrid } from './rw2/contract'
-import { writeSqf } from './sqf/codec'
+import { parseSqf, writeSqf, type SqfValue } from './sqf/codec'
 
 // Static Defense: the enemy's anti-aircraft guns. Unlike every other system it has no grid of its own; one
 // instruction carries a `sites` list, one [grid, direction, classname] per gun. The planner gives only the grids.
@@ -82,4 +82,34 @@ export function gunSites(grids: string[], guns: AaGuns, profileId: ProfileId | u
   }
   const rows = kept.map((grid, i) => (named[i] ? [grid, GUNS.direction, named[i]!] : [grid, GUNS.direction]))
   return { sites: writeSqf(rows), kept }
+}
+
+// The `sites` field for the day after: every gun but the ones the day's result (`guns`, one [grid, class, state] row
+// a gun) shows destroyed. RW_2 spawns each gun it is sent and leaves the lost ones to the app. A gun only silenced
+// (its crew dead) still stands and is sent again. Undefined when none is left; a field that cannot be read is kept.
+export function sitesStanding(sites: string, guns: unknown): string | undefined {
+  const lost: string[] = []
+  for (const gun of Array.isArray(guns) ? (guns as unknown[]) : []) {
+    if (!Array.isArray(gun)) continue
+    const value = (key: string) => (gun as unknown[]).flatMap((f) => (Array.isArray(f) && f[0] === key ? [f[1] as unknown] : []))[0]
+    const grid = value('grid')
+    if (value('state') === 'destroyed' && typeof grid === 'string') lost.push(normalizeGrid(grid) ?? grid)
+  }
+  if (lost.length === 0) return sites
+  let rows: SqfValue
+  try {
+    rows = parseSqf(sites)
+  } catch {
+    return sites
+  }
+  if (!Array.isArray(rows)) return sites
+  // One gun taken out for each one lost, so of two guns on one grid only the lost one goes.
+  const standing = rows.filter((row) => {
+    const grid = Array.isArray(row) ? row[0] : row
+    const at = typeof grid === 'string' ? lost.indexOf(normalizeGrid(grid) ?? grid) : -1
+    if (at === -1) return true
+    lost.splice(at, 1)
+    return false
+  })
+  return standing.length > 0 ? writeSqf(standing) : undefined
 }
