@@ -1,4 +1,5 @@
-import { find, isPatrolTeam, nameOf, type WorldRecord } from '../shared/world'
+import { find, isPatrolTeam, isSupportTeam, nameOf, type WorldRecord, type WorldState } from '../shared/world'
+import { rosterTeamOf } from '../shared/roster'
 import { claimOfReport, CONFIRMED_BY_PHOTO, photosConfirm, reconLines, reconPhotosFrom, reconView, type PhotoRoll, type ReconView } from '../shared/reconPhotos'
 import { blurGrids, itemGrid, squaredReport } from '../shared/squares'
 import { assessmentOf, sameStrike, STRIKE_QUESTION, strikeReportAt, strikesFrom, strikesOf, withinStrike, type CalledStrike } from '../shared/strikes'
@@ -33,7 +34,7 @@ import { inLeadBox, itemBuiltTo, markHolds, markTargets, missingTargets, missing
 import { createHash } from 'node:crypto'
 import type { DatabaseSync } from 'node:sqlite'
 import type { MissionResult, MissionView, ObjectiveResult, ObjectiveView, PlanResult, PlanView, SingleDiscordResult, SingleDiscordView } from '../shared/api'
-import { chainProgress, goneFromLead, handClosed, handResultsAt, HAND_KEY, isOutsideChain, readHandSteps, type ClosedStep, type HandResult, type HandStep, type Stage, detectedNear, movedBefore, runningObjective, chainNow, documentClasses, fixesObjective, offerableWays, passedLeads, waysText, yieldOf, yieldReport, type ChainNow, type ChainStep, type ObjectiveMoves } from '../shared/chain'
+import { chainProgress, goneFromLead, teamOnAnswer, handClosed, handResultsAt, HAND_KEY, isOutsideChain, readHandSteps, type ClosedStep, type HandResult, type HandStep, type Stage, detectedNear, movedBefore, runningObjective, chainNow, documentClasses, fixesObjective, offerableWays, passedLeads, waysText, yieldOf, yieldReport, type ChainNow, type ChainStep, type ObjectiveMoves } from '../shared/chain'
 import { cleanObjectiveSetting, finishesFor, finishId, finishLabel, fitsFinish, objectiveCandidates, objectiveProblem, objectiveTarget, OBJECTIVE_KEY, playerObjective, readObjectiveSetting, resolveObjective, type CampaignObjective, type ObjectiveSetting } from '../shared/objective'
 import type { PlanDraft } from '../shared/aiPlan'
 import { cleanPlan, EMPTY_PLAN, isEmptyPlan, PLAN_LIMITS, planProgress, planRules, readPlan, ronStepDue, type CampaignPlan, type PlanContext, type PlanProgress, type PlanStep } from '../shared/campaignPlan'
@@ -116,6 +117,10 @@ const PLAN_DRAFT_KEY = 'campaign.planDraft'
 const ELDEST_SON_KEY = 'eldestSon:state'
 const ELDEST_SON_SECTION = 'eldestSon'
 const WORKING_TEAM = 'workingTeam'
+const CALLSIGN_LIMIT = 40
+// A mission in hand nothing has been planned for yet, and one the team is out on (or ready for another day of).
+const isUnplanned = (m: Mission): boolean => m.status === 'draft' && dayOf(m) === 1 && m.instructions.length === 0 && m.brief === undefined
+const inTheField = (m: Mission): boolean => m.status === 'issued' || m.status === 'results' || (m.status === 'draft' && dayOf(m) > 1)
 // A single mission's Discord webhook (its order is posted there as a file). Kept in the mission's own file like the
 // campaigns' team webhooks; the window sees only its last digits.
 const SINGLE_DISCORD = 'single.discord'
@@ -270,7 +275,10 @@ export class MissionService {
   private keepBases(campaignId: string, map: string, bases: HomeBase[], cycle: number, now: Date): string {
     const state = this.world.state(campaignId, now)
     if (!state) return ''
-    const changes = baseChangesFromResults(state, () => this.world.events(campaignId, now), map, bases, state.team.filter(isPatrolTeam).length > 1)
+    // Several callsigns that play from one mission folder have one mission file between them.
+    const teams = state.team.filter(isPatrolTeam)
+    const folders = this.campaigns.withDb(campaignId, (db) => new Set(teams.map((t) => this.folderOf(db, map, t.id))))
+    const changes = baseChangesFromResults(state, () => this.world.events(campaignId, now), map, bases, teams.length > 1 && (folders.size > 1 || folders.has(undefined)))
     return baseNews(changes.filter((change) => this.world.apply(campaignId, change, { actor: 'app', reason: `The Home Bases the results for cycle ${cycle} report.` }, now).ok))
   }
 
@@ -1535,6 +1543,7 @@ export class MissionService {
           const where = !theirs ? 'at base' : theirs.status === 'draft' ? (dayOf(theirs) > 1 ? `in the field, day ${dayOf(theirs)} ready` : 'at base, mission being readied') : `out, day ${dayOf(theirs)}`
           return { id: t.id, name: nameOf('team', t.values), where }
         }),
+      ...(state ? { callsigns: this.callsignsOf(state, this.all(db)) } : {}),
       activeItems: briefing.missions.filter((m) => isLiveItem(m, firstCycleOf(mission)) && (workingTeam === undefined || m.team === undefined || m.team === workingTeam) && onMap(m, mission.map)).length,
       ...this.choiceOf(db, campaign, mission, briefing.missions, workingTeam),
       ...this.callOutView(mission, briefing.missions, workingTeam),
@@ -2027,6 +2036,7 @@ export class MissionService {
       issued = { ...mission, status: 'issued', issuedAt: now.toISOString() }
       this.store(db, issued, now)
       if (issued.team !== undefined) this.adoptItems(db, issued.team)
+      this.acceptOnIssue(db, campaign, issued, now)
       // A follow-on for this day that nothing was placed for goes no further: the team is not left with a task the game
       // knows nothing of (save one judged without a task, such as a road watch).
       if (dayOf(issued) > 1) {
@@ -2048,6 +2058,20 @@ export class MissionService {
       return { ok: true, ...this.view(campaignId)! }
     }
     return result
+  }
+
+  // Sending the mission out is accepting its tasking (the user, 1 January 2027): a mission is judged on the taskings its
+  // team accepted, and one nobody had pressed Accept on earned nothing. Those it was planned to are accepted, when the
+  // team has accepted none itself: the live ones on its map. A lead is selected before the planning, a call-out answered,
+  // a patrol has nothing behind it, and a later day goes out on what day 1 accepted. One of the campaign chain is made
+  // for no team and becomes the team's that takes it, as when it is accepted by hand.
+  private acceptOnIssue(db: DatabaseSync, campaign: CampaignSummary, mission: Mission, now: Date): void {
+    if (getProfile(campaign.profileId).briefer.flow !== 'tasking' || campaign.kind === 'single' || dayOf(mission) > 1 || mission.callOut !== undefined || isPatrol(mission)) return
+    const items = new BriefingStore(this.campaigns).get(campaign.id).missions
+    if (acceptedFor(items, mission).length > 0) return
+    for (const item of items.filter((m) => m.status === 'open' && isLiveItem(m, firstCycleOf(mission)) && forTeam(m, mission.team) && onMap(m, mission.map))) {
+      db.prepare("UPDATE mission_item SET status = 'accepted', response = 'Accepted when the order was issued.', team = ?, updated_at = ? WHERE id = ?").run(teamOnAnswer(item, 'accepted', mission.team), now.toISOString(), item.id)
+    }
   }
 
   // Saves another copy of the mission in play's rw_import.txt, word for word as it was issued, to a file the user
@@ -2073,6 +2097,21 @@ export class MissionService {
     }
   }
 
+  // The mission in play as it was issued, for packing it (packing.ts): its day, its folder with what is wrong with that,
+  // and the import text word for word. `text` is undefined while nothing is in play.
+  issuedFile(campaignId: string): { cycle: number; issuedAt?: string; folder?: string; problem?: string; text?: string } | undefined {
+    const campaign = this.campaigns.get(campaignId)
+    if (!campaign) return undefined
+    return this.campaigns.withDb(campaignId, (db) => {
+      const mission = this.load(db, campaign)
+      const folder = this.folderOf(db, mission.map, mission.team)
+      const problem = folder === undefined ? undefined : (this.io.folderProblem(folder) ?? this.campaignIdProblem(folder, campaign.id))
+      const inPlay = mission.status === 'issued' || mission.status === 'results'
+      const row = inPlay ? (db.prepare("SELECT text FROM exchange_log WHERE cycle = ? AND direction = 'import' ORDER BY id DESC LIMIT 1").get(mission.cycle) as { text: string } | undefined) : undefined
+      return { cycle: mission.cycle, ...(mission.issuedAt ? { issuedAt: mission.issuedAt } : {}), ...(folder !== undefined ? { folder } : {}), ...(problem ? { problem } : {}), ...(row ? { text: row.text } : {}) }
+    })
+  }
+
   // Sets who goes out: one team, and the people who go (and, apart from them, who flies or runs support). Allowed at any step until the mission is closed, so the
   // people can be corrected after the session for someone who did not make it.
   setParty(campaignId: string, team: unknown, people: unknown, now = new Date(), inSupport: unknown = []): MissionResult {
@@ -2092,13 +2131,101 @@ export class MissionService {
     const everyone = [...party, ...support]
     const unknown = everyone.filter((id) => !state.person.some((p) => p.id === id))
     if (unknown.length > 0) return fail('One of those people is not in the task organization.')
-    const unfit = state.person.filter((p) => everyone.includes(p.id) && !['active', 'wounded'].includes(String(p.values.status)))
-    if (unfit.length > 0) return fail(`${nameOf('person', unfit[0]!.values)} is ${String(unfit[0]!.values.status)} and cannot go.`)
     return this.step(campaignId, (db, _campaign, mission) => {
       if (mission.status === 'closed' || mission.status === 'void') return 'There is no mission to send anyone on.'
+      // Someone lost on an earlier day of the mission went on it, and stays in its record when the others change.
+      const went = inTheField(mission) ? [...(mission.party ?? []), ...(mission.support ?? [])] : []
+      const unfit = state.person.find((p) => everyone.includes(p.id) && !went.includes(p.id) && !['active', 'wounded'].includes(String(p.values.status)))
+      if (unfit) return `${nameOf('person', unfit.values)} is ${String(unfit.values.status)} and cannot go.`
       const { support: _old, ...rest } = mission
       this.store(db, { ...rest, team: team as number, party, ...(support.length > 0 ? { support } : {}) }, now)
     })
+  }
+
+  // Report In (Home; docs/EASE_OF_USE_PROPOSAL.md section 4): the callsign going out and who goes with it, before the
+  // mission is planned. A callsign is a team of this campaign, so its orders, board and record are kept as any team's.
+  // One used before is carried on with. A new one is made here through the change service and never through the roster,
+  // so it is no roster group, and whoever goes stays in the group they are in. The mission in hand, still empty, goes to
+  // the callsign named, and so do the leads the others left open (handOver). All of it is kept, or none.
+  reportIn(campaignId: string, callsign: unknown, people: unknown, inSupport: unknown = [], now = new Date()): MissionResult {
+    const name = typeof callsign === 'string' ? callsign.replace(/\s+/g, ' ').trim() : ''
+    if (name === '') return fail('Name the callsign going out.')
+    if (name.length > CALLSIGN_LIMIT) return fail(`A callsign has at most ${CALLSIGN_LIMIT} characters.`)
+    const before = this.view(campaignId)
+    if (!before) return fail('That campaign was not found.')
+    if (before.campaign.ended) return fail(ENDED_TEXT)
+    if (this.aiWorking(campaignId)) return fail('The AI is working on this team’s mission. Wait for it to finish.')
+    return this.whole(campaignId, () => this.reportInNow(campaignId, name, people, inSupport, now))
+  }
+
+  private reportInNow(campaignId: string, name: string, people: unknown, inSupport: unknown, now: Date): MissionResult {
+    const state = this.world.state(campaignId, now)!
+    const called = state.team.filter((t) => nameOf('team', t.values).toLowerCase() === name.toLowerCase())
+    const known = called.find(isPatrolTeam) ?? called.find((t) => !isSupportTeam(t))
+    if (!known && called.length > 0) return fail(`${name} is a support team. Give the team going out a callsign of its own.`)
+    const { mission, workingTeam } = this.view(campaignId)!
+    const same = known !== undefined && known.id === workingTeam
+    if (!same && !isUnplanned(mission)) return fail('The order is written for the callsign going out, so it stays until the mission is over.')
+    const made = known
+      ? known.values.status === 'active'
+        ? undefined
+        : this.world.apply(campaignId, { op: 'update', table: 'team', id: known.id, values: { status: 'active' } }, { actor: 'human', reason: 'Named as the callsign going out.' }, now)
+      : this.world.apply(campaignId, { op: 'create', table: 'team', values: { name, status: 'active', kind: 'patrol' } }, { actor: 'human', reason: 'A callsign named on Report In.' }, now)
+    if (made && !made.ok) return fail(made.message)
+    const team = known?.id ?? (made as { event: { recordId: number | null } }).event.recordId!
+    if (!same) {
+      // The mission in hand is empty still, so it goes to the callsign named; one that has a mission of its own goes on with that.
+      const moved = this.step(campaignId, (db, _campaign, current) => {
+        const own = this.all(db).filter((m) => m.status !== 'closed' && m.status !== 'void' && m.team === team).at(-1)
+        if (own && inTheField(own)) return `${name} is in the field. Choose it beside “Working as” at the top of the window to go on with its mission.`
+        if (!own) this.store(db, { ...current, team }, now)
+      })
+      if (!moved.ok) return moved
+      const switched = this.setWorkingTeam(campaignId, team, now)
+      if (!switched.ok) return switched
+    }
+    const inHand = this.view(campaignId)!.mission
+    const handed = isUnplanned(inHand) ? this.handOver(campaignId, inHand, team, workingTeam, now) : 0
+    if (handed) this.world.note(campaignId, `${name} reports in and takes over ${handed === 1 ? 'a lead' : `${handed} leads`} another callsign left open.`, { actor: 'app' }, now)
+    return this.setParty(campaignId, team, people, now, inSupport)
+  }
+
+  // What the other callsigns left behind goes to the one reporting in (the user, 1 January 2027: a new name never loses
+  // what was earned), save what belongs to one with a mission of its own under way: the leads and taskings still open or
+  // accepted, a call-out waiting when it has none, and on a map it has no mission folder for, theirs (the last callsign's
+  // first), since it is the same mission file. A follow-on belongs to the mission it was given on and stays. Returns how
+  // many leads went over.
+  private handOver(campaignId: string, mission: Mission, team: number, last: number | undefined, now: Date): number {
+    const items = new BriefingStore(this.campaigns).get(campaignId).missions
+    return this.campaigns.withDb(campaignId, (db) => {
+      const busy = new Set(this.all(db).filter((m) => m.status !== 'closed' && m.status !== 'void' && !isUnplanned(m)).map((m) => m.team))
+      const others = (this.world.state(campaignId, now)?.team ?? []).map((t) => t.id).filter((id) => id !== team && !busy.has(id))
+      const open = items.filter((m) => m.team !== undefined && others.includes(m.team) && (m.status === 'open' || m.status === 'accepted') && !m.followOn)
+      // The call-out already answered goes with the mission built to it.
+      const callOut = open.find((m) => m.callOut && m.id === mission.callOut) ?? (openCallOut(items, team) || mission.callOut !== undefined ? undefined : open.find((m) => m.callOut && m.status === 'open'))
+      const theirs = [...open.filter(isOrdinary), ...(callOut ? [callOut] : [])]
+      for (const item of theirs) db.prepare('UPDATE mission_item SET team = ?, updated_at = ? WHERE id = ?').run(team, now.toISOString(), item.id)
+      for (const map of this.campaigns.get(campaignId)!.maps) {
+        if (this.folderOf(db, map, team) !== undefined) continue
+        const from = [...others].sort((a, b) => Number(b === last) - Number(a === last)).map((id) => this.setting(db, folderKey(map, id))).find((f) => f !== undefined)
+        if (from !== undefined) this.put(db, folderKey(map, team), from)
+      }
+      return theirs.length
+    })
+  }
+
+  // The callsigns there are to send out again (MissionView.callsigns).
+  private callsignsOf(state: WorldState, missions: readonly Mission[]): NonNullable<MissionView['callsigns']> {
+    const wentOut = (id: number) => missions.filter((m) => m.team === id && (m.status === 'closed' || inTheField(m)))
+    return state.team
+      .filter(isPatrolTeam)
+      .map((t) => ({ t, went: wentOut(t.id) }))
+      .filter(({ t, went }) => went.length > 0 || rosterTeamOf(t) === undefined)
+      .sort((a, b) => (b.went.at(-1)?.cycle ?? 0) - (a.went.at(-1)?.cycle ?? 0))
+      .map(({ t, went }) => {
+        const last = [...went].reverse().find((m) => m.party?.length)
+        return { id: t.id, name: nameOf('team', t.values), party: last?.party ?? [], support: last?.support ?? [], out: went.some(inTheField) }
+      })
   }
 
   // Keeps the mission brief with the mission in hand, whatever step it is at. Clearing it is passing undefined.

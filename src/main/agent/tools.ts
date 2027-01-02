@@ -62,7 +62,7 @@ export function agentTools(api: RwbmApi): AgentTool[] {
   const runSay = async (run: (say: (line: string) => void) => Promise<RunResult>) => {
     const lines: string[] = []
     const r = await run((line) => lines.push(line))
-    const stops = [r.choose ? 'The team must choose a lead in the S-3 Shop before the mission is planned.' : '', r.callOut ? 'A call-out waits for the team to answer in the S-3 Shop.' : ''].filter(Boolean)
+    const stops = [r.choose ? 'The team must choose a lead on Home before the mission is planned.' : '', r.callOut ? 'A call-out waits for the team to answer on Home.' : ''].filter(Boolean)
     const out = { ok: r.ok, message: r.message, cost: `$${r.cost.toFixed(2)}`, ...(stops.length > 0 ? { waitingOnTheTeam: stops } : {}), progress: lines }
     return r.ok ? text(out) : { error: text(out) }
   }
@@ -285,7 +285,7 @@ export function agentTools(api: RwbmApi): AgentTool[] {
     },
     {
       name: 'prepare_mission',
-      description: 'Gets the working team’s next mission ready, as the S-3 Shop’s Get Mission does: the world moved on, reports and leads or a tasking, the mission planned and the order written (billed). It stops where the team must act (choosing a lead, answering a call-out, saying who goes) and never sends anything to the game.',
+      description: 'Gets the working team’s next mission ready, as Get Mission on Home does: the world moved on, reports and leads or a tasking, the mission planned and the order written (billed). It stops where the team must act (choosing a lead, answering a call-out, saying who goes) and never sends anything to the game.',
       inputSchema: schema(),
       run: async (a) => {
         const id = str(a.campaignId)

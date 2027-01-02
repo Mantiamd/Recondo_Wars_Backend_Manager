@@ -2,14 +2,16 @@
 import { act } from 'react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import worker from '../worker/index.js'
-import { Dashboard, NextStepBar, type Guide } from '../src/renderer/Guide'
+import { NextStepBar, type Guide } from '../src/renderer/Guide'
 import { CampaignEnding } from '../src/renderer/screens/CampaignEnding'
 import { EndingScreen } from '../src/renderer/screens/Ending'
+import { Home } from '../src/renderer/screens/Home'
 import { MissionRoom } from '../src/renderer/screens/MissionRoom'
 import { getProfile } from '../src/shared/profiles'
 import type { EndingView } from '../src/shared/ending'
 import { OtherSideStore } from '../src/main/storage/otherSideStore'
 import { guideSteps } from '../src/shared/guide'
+import { emptyMission } from '../src/shared/mission'
 import { button, CAMPAIGN, close, press, show, type, worldOf } from './screenHarness'
 import { inboxRig, MILLER } from './siteHarness'
 
@@ -96,9 +98,9 @@ describe('the game master’s ending panel', () => {
   })
 })
 
-describe('the Dashboard and the bar', () => {
+describe('Home and the bar', () => {
   const profile = getProfile(CAMPAIGN.profileId)
-  const input = { aiReady: true, people: 1, worldReady: true, mission: { status: 'draft' as const, cycle: 2, instructions: 0, errors: 0, hasOrder: false, folderReady: false, results: 0 }, openItems: 0, briefer: 'Ops Officer', flow: 'leads' as const, item: 'lead', order: 'Order' }
+  const input = { aiReady: true, people: 1, worldReady: true, mission: { status: 'draft' as const, cycle: 2, instructions: 0, errors: 0, hasOrder: false, folderReady: false, results: 0 }, briefer: 'Ops Officer', flow: 'leads' as const, item: 'lead', order: 'Order' }
   const guide = (ending: EndingView): Guide => ({
     steps: guideSteps({ ...input, ...(ending.ended ? { ended: { summary: profile.summaries.ended } } : {}), ...(ending.signs.length > 0 ? { couldEnd: { why: ending.signs.map((s) => s.why), over: false } } : {}) }),
     ending,
@@ -108,16 +110,27 @@ describe('the Dashboard and the bar', () => {
     held: 0,
     cost: { cycle: 0, limit: null, total: 0, perCycle: 0, calls: 0 }
   })
-  const dashboard = async (ending: EndingView, mode: 'dev' | 'player') => (await show(<Dashboard campaign={CAMPAIGN} profile={profile} guide={guide(ending)} mode={mode} onGo={() => {}} />, {})).box
+  const home = async (ending: EndingView, mode: 'dev' | 'player') =>
+    (
+      await show(<Home campaign={CAMPAIGN} profile={profile} guide={guide(ending)} mode={mode} onCampaign={() => {}} onGo={() => {}} />, {
+        mission: () => ({ campaign: CAMPAIGN, mission: emptyMission(2, CAMPAIGN.maps[0]!), time: CAMPAIGN.gameTime, teams: [], activeItems: 0, issues: [], results: [], pastes: 0, ending }),
+        aiView: () => ({ ready: true, runs: [], proposals: [], cycleLimit: null }),
+        world: () => worldOf({ person: [{ name: 'Miller', status: 'active' }] }),
+        siteSetup: () => undefined
+      })
+    ).box
 
   it('show the panel to the game master only, and only once there is something to decide', async () => {
-    expect(words(await dashboard(GOING, 'dev'))).not.toContain('End the Campaign')
-    expect(words(await dashboard(DONE, 'dev'))).toContain('End the Campaign')
-    const player = await dashboard(DONE, 'player')
+    expect(words(await home(GOING, 'dev'))).not.toContain('End the Campaign')
+    expect(words(await home(DONE, 'dev'))).toContain('End the Campaign')
+    const player = await home(DONE, 'player')
     expect(words(player)).not.toContain('End the Campaign')
-    expect(player.textContent).toContain('End the campaign, or play on')
-    expect(words(await dashboard(ENDED, 'dev'))).toContain('Reopen the Campaign')
-    expect(words(await dashboard(ENDED, 'player'))).not.toContain('Reopen the Campaign')
+    expect(words(await home(ENDED, 'dev'))).toContain('Reopen the Campaign')
+    const over = await home(ENDED, 'player')
+    expect(words(over)).not.toContain('Reopen the Campaign')
+    // Nothing is left to do but read how it came out.
+    expect(over.querySelector('h1')!.textContent).toBe('The Campaign Has Ended')
+    expect(over.querySelector('.home-go')!.textContent).toBe('Read the SEAL Campaign Summary')
   })
 
   it('say that it has ended in place of a next step', async () => {

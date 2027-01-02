@@ -8,7 +8,6 @@ const fresh = (): GuideInput => ({
   people: 0,
   worldReady: false,
   mission: { status: 'draft', cycle: 1, instructions: 0, errors: 0, hasOrder: false, folderReady: false, results: 0 },
-  openItems: 0,
   briefer: 'Ops Officer',
   flow: 'tasking',
   item: 'tasking',
@@ -44,8 +43,9 @@ describe('the guide', () => {
 
   it('is the player’s own steps: setup, the mission, after the mission', () => {
     const steps = guideSteps(fresh())
-    expect(steps.map((s) => s.id)).toEqual(['ai', 'roster', 'world', 'folder', 'mission', 'issue', 'accept', 'results', 'close'])
-    expect(steps.map((s) => s.screen)).toEqual(['setup', 'setup', 'setup', 'setup', 'blufor', 'blufor', 'blufor-briefer', 'after', 'after'])
+    expect(steps.map((s) => s.id)).toEqual(['ai', 'roster', 'world', 'folder', 'mission', 'issue', 'results', 'close'])
+    // Once the campaign is set up, every step is done on Home.
+    expect(steps.map((s) => s.screen)).toEqual(['setup', 'setup', 'setup', 'setup', 'dashboard', 'dashboard', 'dashboard', 'dashboard'])
     expect(next(fresh())).toBe('ai')
     expect(steps.filter((s) => s.state === 'next')).toHaveLength(1)
   })
@@ -67,7 +67,7 @@ describe('the guide', () => {
     input.people = 4
     expect(next(input)).toBe('world')
     input.worldReady = true
-    // The mission folder is offered on the Dashboard but never held up as the next step.
+    // The mission folder is offered with the setup steps but never held up as the next one.
     expect(next(input)).toBe('mission')
     input.mission.folderReady = true
     expect(next(input)).toBe('mission')
@@ -76,11 +76,8 @@ describe('the guide', () => {
     expect(next(input)).toBe('mission')
     input.mission.hasOrder = true
     expect(next(input)).toBe('issue')
-    // The file is written and the tasking is waiting: accept it before playing.
-    input.openItems = 1
+    // Issuing the order accepts the tasking too, so the next thing is to play it.
     input.mission.status = 'issued'
-    expect(next(input)).toBe('accept')
-    input.openItems = 0
     expect(next(input)).toBe('results')
     input.mission.status = 'results'
     input.mission.results = 9
@@ -90,22 +87,20 @@ describe('the guide', () => {
   it('names the exact button for each step, in the profile’s words', () => {
     const steps = guideSteps({ ...fresh(), briefer: 'NILO', flow: 'leads', item: 'lead', order: "Patrol Leader's Order" })
     const press = Object.fromEntries(steps.map((s) => [s.id, s.press]))
-    expect(press.mission).toBe('Report to the NILO for the Next Mission')
-    expect(press.issue).toBe(BUTTONS.saveAs)
-    // Leads are selected before the mission is planned, so there is no accepting after.
-    expect(press.accept).toBeUndefined()
-    expect(guideSteps(fresh()).find((s) => s.id === 'accept')!.press).toBe('Accept')
+    expect(press.mission).toBe('Report to the NILO')
+    expect(press.issue).toBe('Issue the Order')
     expect(press.close).toBe('Close Cycle 1')
-    expect(steps.find((s) => s.id === 'mission')!.detail).toContain('select the one to run')
+    expect(steps.find((s) => s.id === 'mission')!.detail).toContain('you pick the one to run')
   })
 
   it('has a SEAL team select its lead before the mission is planned', () => {
     const seal = { ...fresh(), aiReady: true, people: 3, worldReady: true, briefer: 'NILO', flow: 'leads' as const, item: 'lead', order: "Patrol Leader's Order" }
     const mission = (input: GuideInput) => guideSteps(input).find((s) => s.id === 'mission')!
-    expect(mission({ ...seal, choice: { live: 0, selected: false, wanted: 2 } }).press).toBe('Report to the NILO for the Next Mission')
+    expect(mission({ ...seal, choice: { live: 0, selected: false, wanted: 2 } }).press).toBe('Report to the NILO')
     // Too few leads in: reporting in asks for more before the team chooses.
-    expect(mission({ ...seal, choice: { live: 1, selected: false, wanted: 1 } }).press).toBe('Report to the NILO for the Next Mission')
-    expect(mission({ ...seal, choice: { live: 3, selected: false, wanted: 0 } }).press).toBe(BUTTONS.accept('leads'))
+    expect(mission({ ...seal, choice: { live: 1, selected: false, wanted: 1 } }).press).toBe('Report to the NILO')
+    // On Home the lead is picked and planned with the one button.
+    expect(mission({ ...seal, choice: { live: 3, selected: false, wanted: 0 } }).press).toBe(BUTTONS.plan)
     expect(mission({ ...seal, choice: { live: 2, selected: true, wanted: 0 } }).press).toBe(BUTTONS.plan)
     expect(next({ ...seal, choice: { live: 3, selected: false, wanted: 0 } })).toBe('mission')
   })
@@ -127,11 +122,11 @@ describe('the guide', () => {
     input.mission = { ...input.mission, instructions: 4, hasOrder: true }
     expect(state(input).folder).toBe('skipped')
     expect(next(input)).toBe('issue')
-    // Without a folder there is no Write button, so the step names the one that is there.
-    expect(nextStep(guideSteps(input))!.press).toBe(BUTTONS.saveAs)
+    // The button is the same either way; only where the file goes differs, and the step says so.
+    const issue = () => nextStep(guideSteps(input))!
+    expect(issue()).toMatchObject({ press: BUTTONS.issueOrder, detail: expect.stringContaining('saves rw_import.txt wherever you say') })
     input.mission.folderReady = true
-    expect(nextStep(guideSteps(input))!.press).toBe(BUTTONS.issue)
-    expect(nextStep(guideSteps(input))!.detail).toContain(BUTTONS.saveAs)
+    expect(issue()).toMatchObject({ press: BUTTONS.issueOrder, detail: expect.stringContaining('into your Arma mission folder') })
   })
 
   it('never makes the mission folder the next step, at any point', () => {
@@ -183,7 +178,7 @@ describe('button labels', () => {
 describe('a patrol with no lead behind it (the user, 2026-12-04)', () => {
   it('points at planning the patrol, not at choosing a lead', () => {
     const ready: GuideInput = { ...fresh(), aiReady: true, people: 2, worldReady: true, flow: 'leads', briefer: 'NILO', item: 'lead', choice: { live: 3, selected: false, wanted: 0 } }
-    expect(guideSteps(ready).find((s) => s.id === 'mission')!.press).toBe(BUTTONS.accept('leads'))
+    expect(guideSteps(ready).find((s) => s.id === 'mission')!.press).toBe(BUTTONS.plan)
     expect(guideSteps({ ...ready, patrol: true }).find((s) => s.id === 'mission')!.press).toBe(BUTTONS.planPatrol)
   })
 })

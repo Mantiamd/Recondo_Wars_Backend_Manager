@@ -3,7 +3,7 @@ import { useEffect, useState } from 'react'
 import { getAggressor } from '../shared/aggressors'
 import type { CampaignSummary } from '../shared/campaign'
 import { getProfile } from '../shared/profiles'
-import { campaignChanged, Dashboard, NextStepBar, useGuide } from './Guide'
+import { campaignChanged, NextStepBar, useGuide } from './Guide'
 import { logoFor, MAIN_LOGO } from './logos'
 import { GROUPS, SCREENS, screenLabel, type Mode, isListed } from './navigation'
 import { BriefingMissions, BriefingReports } from './screens/Briefing'
@@ -18,6 +18,7 @@ import { EnemyAssets } from './screens/EnemyAssets'
 import { AiHistory, Approvals } from './screens/AiScreens'
 import { Operations } from './screens/Operations'
 import { AfterAction } from './screens/AfterAction'
+import { Home } from './screens/Home'
 import { CampaignSetup } from './screens/CampaignSetup'
 import { EndingScreen } from './screens/Ending'
 import { OtherSideScreen } from './screens/OtherSide'
@@ -260,7 +261,7 @@ function Workbench({ attempt }: { attempt: number }) {
           Switch Campaign
         </button>
         {guide && guide.teams.length > 1 && (
-          <label className={guide.workingTeam === undefined ? 'warning-text' : undefined}>
+          <label className={guide.workingTeam === undefined && screen.id !== 'dashboard' ? 'warning-text' : undefined}>
             <TeamPatch src={guide.workingTeam !== undefined ? patches[guide.workingTeam] : undefined} />
             Working as{' '}
             <select
@@ -277,7 +278,7 @@ function Workbench({ attempt }: { attempt: number }) {
                 campaignChanged()
               }}
             >
-              {guide.workingTeam === undefined && <option value="">Choose a team…</option>}
+              {guide.workingTeam === undefined && <option value="">{screen.id === 'dashboard' ? 'No one yet' : 'Choose a team…'}</option>}
               {guide.teams.map((t) => (
                 <option key={t.id} value={t.id}>
                   {t.name} ({t.where})
@@ -320,7 +321,7 @@ function Workbench({ attempt }: { attempt: number }) {
       </nav>
 
       <main className="workspace" key={`${guide?.workingTeam ?? 0}:${attempt}`}>
-        <NextStepBar guide={guide} profile={profile} screenId={screen.id} onGo={go} />
+        {screen.id !== 'dashboard' && <NextStepBar guide={guide} profile={profile} screenId={screen.id} onGo={go} />}
         <ErrorBoundary key={screen.id} what="This screen" safe={SCREEN_SAFE}>
           {locked ? (
             <div className="panel">
@@ -343,7 +344,7 @@ function Workbench({ attempt }: { attempt: number }) {
           ) : screen.id === 'record' ? (
             <CampaignRecordScreen campaign={campaign} />
           ) : screen.id === 'dashboard' ? (
-            <Dashboard campaign={campaign} profile={profile} guide={guide} mode={mode} onGo={go} />
+            <Home campaign={campaign} profile={profile} guide={guide} mode={mode} onCampaign={updateCampaign} onGo={go} />
           ) : screen.id === 'setup' ? (
             <CampaignSetup campaign={campaign} profile={profile} mode={mode} onGo={go} />
           ) : screen.id === 'ending' ? (

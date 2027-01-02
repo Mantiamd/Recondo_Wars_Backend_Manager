@@ -243,6 +243,15 @@ describe('a call-out', () => {
     expect(jobs()).toEqual([])
   })
 
+  it('gives a grid in its words as the square, never exactly', async () => {
+    const { api } = fake({ callOut: true, choice: { live: 0, selected: false, wanted: 2 } })
+    const mission = api.mission
+    const exact = { ...api, mission: async (id: string) => { const view = (await mission(id))!; return { ...view, callOut: { ...view.callOut!, target: 'Crew at 0531 0632', summary: 'Down at 05310632.' } } } } as typeof api
+    const result = await prepareMission(exact, 'RW_TEST', WORDS, () => {})
+    expect(result.message.replace(/\s/g, '')).not.toContain('05310632')
+    expect(result.message).toContain('0506')
+  })
+
   it('once answered, is planned and ordered without asking for leads', async () => {
     const { api, jobs } = fake({ answered: 7, choice: { live: 0, selected: true, wanted: 0 } })
     expect(await prepareMission(api, 'RW_TEST', WORDS, () => {})).toMatchObject({ ok: true, message: 'The Operation Order is ready.' })
@@ -306,7 +315,7 @@ describe('remaining overnight', () => {
     const { api, calls } = fake({ cycle: 1, status: 'results', results: 9, instructions: 9, brief: true })
     const lines: string[] = []
     const result = await remainOvernight(api, 'RW_TEST', RON, (line) => lines.push(line))
-    expect(result).toMatchObject({ ok: true, message: 'The team remains overnight. Day 2 is ready. Send it to the game from the S-3 Shop.', cost: 0.4 })
+    expect(result).toMatchObject({ ok: true, message: 'The team remains overnight. Day 2 is ready. Issue its order on Home.', cost: 0.4 })
     expect(calls).toEqual(['ron', 'settle', 'evaluateResults', 'settle', 'advanceWorld', 'settle', 'draftMission', 'settle'])
     expect(lines).toEqual(['Settling in for the night…', 'The day is being accounted for… this can take a minute', 'The night passes… this can take a few minutes', 'First light… this can take a few minutes'])
     expect([...lines, result.message].join(' ')).not.toMatch(/enemy|aggressor|opfor|tracker|patrol/i)
@@ -316,13 +325,13 @@ describe('remaining overnight', () => {
     const none = fake({ cycle: 1, status: 'results', results: 9, instructions: 9, brief: true, followOn: 'none' })
     const quiet = await remainOvernight(none.api, 'RW_TEST', RON, () => {})
     expect(none.calls).toEqual(['ron', 'settle', 'evaluateResults', 'settle', 'advanceWorld', 'settle', 'followOn', 'settle', 'draftMission', 'settle'])
-    expect(quiet.message).toBe('The team remains overnight. Day 2 is ready. Send it to the game from the S-3 Shop.')
+    expect(quiet.message).toBe('The team remains overnight. Day 2 is ready. Issue its order on Home.')
 
     const given = fake({ cycle: 1, status: 'results', results: 9, instructions: 9, brief: true, followOn: 'given' })
     const lines: string[] = []
     const result = await remainOvernight(given.api, 'RW_TEST', RON, (line) => lines.push(line))
     expect(given.calls).toEqual(['ron', 'settle', 'evaluateResults', 'settle', 'advanceWorld', 'settle', 'followOn', 'settle', 'draftMission', 'settle', 'writeFrago', 'settle'])
-    expect(result.message).toBe('The team remains overnight. Day 2 is ready. The TOC has sent the team a FRAGO: read it in the S-3 Shop. Send it to the game from the S-3 Shop.')
+    expect(result.message).toBe('The team remains overnight. Day 2 is ready. The TOC has sent the team a FRAGO: it is with the order. Issue its order on Home.')
     // Nothing of the enemy, and nothing of the follow-on's task, in what the player reads.
     expect([...lines, result.message].join(' ')).not.toMatch(/enemy|aggressor|opfor|tracker|patrol|wiretap/i)
   })

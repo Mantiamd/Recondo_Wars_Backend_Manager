@@ -12,8 +12,8 @@ Only the Game Master installs the app. Players need Arma 3 with RW_2 and its mod
 4. [Try a Single Mission first](#4-try-a-single-mission-first)
 5. [Create a campaign](#5-create-a-campaign)
 6. [Set up the campaign](#6-set-up-the-campaign)
-7. [Your first mission](#7-your-first-mission)
-8. [After the mission](#8-after-the-mission)
+7. [A mission, start to finish](#7-a-mission-start-to-finish)
+8. [More about the debrief and the end](#8-more-about-the-debrief-and-the-end)
 9. [Player mode, Dev mode and passwords](#9-player-mode-dev-mode-and-passwords)
 10. [The roster](#10-the-roster)
 11. [Player Access: team boards on the web (optional)](#11-player-access-team-boards-on-the-web-optional)
@@ -100,9 +100,9 @@ The enemy's placements are hidden behind the **Enemy Placements** button, which 
    - **Enemy assets**: the units, vehicles and RW_2 systems this enemy uses. You can change them later under Game Master → Enemy Assets.
    - **Area of operations**: the map or maps the campaign is fought on. Each map you add becomes part of a theater.
    - **Review**: check and create.
-3. The campaign opens on its **Dashboard**.
+3. The campaign opens on **Home**.
 
-The Dashboard lists every step of the campaign in order: what is done, what is next, and the button that does it. The **Next** bar at the top of every screen shows the same next step. When you're not sure what to do, look there.
+**Home** is where you run the campaign. First it lists what is left to set up and takes you there. After that, every mission is done on Home from start to finish. When you're not sure what to do, go to Home and press the large button at the bottom right: it is always the next thing to do. On every other screen, the **Next** bar at the top says what that is.
 
 ---
 
@@ -130,42 +130,76 @@ The app then checks the ID and writes `rw_import.txt` straight into that folder.
 
 ---
 
-## 7. Your first mission
+## 7. A mission, start to finish
 
-1. Open **Team Room → S-3 Shop**.
-2. Choose the **team going out** and **who goes**. Players from another team are under **Straphangers from another team**. Tick anyone who flies or runs a boat for the team under **In support** instead.
-3. Press **Report to the Ops Officer for the Next Mission** (or **NILO** for SEAL Teams). Behind the scenes, time moves on and intel reports come in. This takes a few minutes. What comes next depends on the unit:
-   - **MACV-SOG** is given a tasking. The mission is planned to it and the order is written.
-   - **SEAL Teams** are offered leads. Choose one with **Select Lead**, then press **Plan the Selected Lead**. The mission is planned and the order is written.
-4. **Read the order.** It is written for your team from what your side knows.
-5. **MACV-SOG:** open **Ops Officer Taskings** and press **Accept** on the tasking before you play.
-6. **Send it to the game:**
-   - With a mission folder chosen: press **Write rw_import.txt**.
-   - Without one: press **Save rw_import.txt As…**, save it, and put it into the mission folder under the name `rw_import.txt` (or send it to whoever hosts).
-7. Load the mission in Arma and play.
+Everything here is on **Home**. Four steps run along the top: **Report In**, **Issue the Order**, **Launch** and **Debrief**. Home always opens on the step your mission is on. You can press any step to look back at what was done or ahead at what will happen; nothing changes when you look.
 
-While you play, the **S-2 Shop** holds the intel your side has, and the **Operations Map** shows every grid you have been given. Pin notes and draw on it as you plan. **Place a Symbol** puts a map marker on it: a unit (such as mortars, a MANPAD or a cache) or an action or point (such as withdraw, ambush, a sector, an LZ or an RV). The colour shows whose it is, and support by fire, withdraw, ambush and sector can be turned to point the right way.
+### Step 1. Report In
+
+1. Type the **callsign** going out tonight, or press one you have used before. A callsign is not one of your roster's groups: anyone from any group can go with it, and nobody's group changes.
+2. Tick **who is going**: **On the ground**, or **In support** for anyone who flies or runs a boat for the team. Someone on the roster who is not in the campaign yet is brought in when you tick them.
+3. Press **Report to the Ops Officer** (or **NILO** for SEAL Teams). Time moves on and intel reports come in. This takes a few minutes.
+   - **MACV-SOG** is given a tasking, and the order is written.
+   - **SEAL Teams** are offered leads. Pick one and press **Plan the Selected Lead**. The mission is planned and the order is written.
+
+**Go on Patrol Instead** plans a patrol with no tasking or lead behind it. If a **call-out** comes in, answer it or say **Not Tonight** first.
+
+A new callsign takes over the leads the last one left open, unless that callsign is still in the field. Once the order is written the callsign stays, but you can correct who went until the mission is closed: press **1. Report In** at the top.
+
+### Step 2. Issue the Order
+
+Read the order, then press **Issue the Order**. That one press:
+
+- writes `rw_import.txt` into your mission folder (with no folder chosen, it asks where to save the file)
+- accepts the tasking, for MACV-SOG
+- updates the players' site, if you have one
+- posts a link to the order to Discord, if **Post the order to Discord** is ticked
+
+The next page shows how each part went. If the site or Discord did not work, the mission goes out all the same: press **Try Again** beside that part.
+
+### Step 3. Launch
+
+Choose once how the mission gets to where it is played. The app remembers.
+
+- **Pack it, and I upload it**: press **Pack the Mission**. The app packs your mission folder into one PBO file and puts it on your Desktop, or in the folder you choose with **Change Folder…**. Stop your server, upload the file over the old one, then start the server and play.
+- **No packing**: you host on this PC, straight from the mission folder.
+
+If the mission is already where it should be, press **It Is Already on the Server**.
+
+When the session is over, bring in the results in one of these ways:
+
+- An admin types **`#rwexport`** in Arma's chat and copies all of the text from the window that opens. Paste it on Home and press **Save the Results**.
+- Press **Read the Server Log…** and choose the RPT log of the machine that hosted the mission.
+- If you host on this PC, press **Get the Results**. The app reads them from Arma's own log.
+
+### Step 4. Debrief
+
+1. Say **who went** and whether **anyone was hurt or lost**.
+2. List where aircraft landed, real and feint, and, for MACV-SOG, the targets you passed to air.
+3. Say what happens now:
+   - **Stay out**: set the hours until the next day starts and press **Remain Overnight**. The enemy acts overnight on what it learned, and the next day of the same mission is made ready. Home goes back to step 2 to issue it.
+   - **Come home**: add a **full debrief** if you like (some answers are already filled in from the results), then press **Close Cycle N**. You get the **after action report**, and the unit journal is written. Press **Next Mission** when you're ready for another.
+
+### When something goes wrong
+
+**Something Wrong?** beside the large button lists what can be put right at that step: take the mission back to a draft, post the order again, bring the results in again, or abandon the session after a crash. The small lights at the top right show what the app is connected to. Press a red one to go where it is fixed.
+
+### While you play
+
+The **S-2 Shop** holds the intel your side has, and the **Operations Map** shows every grid you have been given. Pin notes and draw on it as you plan. **Place a Symbol** puts a map marker on it: a unit (such as mortars, a MANPAD or a cache) or an action or point (such as withdraw, ambush, a sector, an LZ or an RV). The colour shows whose it is, and support by fire, withdraw, ambush and sector can be turned to point the right way.
 
 ---
 
-## 8. After the mission
+## 8. More about the debrief and the end
 
-1. When the session is over, an admin types **`#rwexport`** in Arma's chat. A window opens with the results.
-2. Copy all of that text.
-3. In the app, open **Campaign → After Action**, paste it into the box and press **Save Results**.
-4. Then choose one:
-   - **The team remains overnight (RON)**: set the hours until the next day starts and press **Remain Overnight**. The enemy acts overnight on what it learned, and the next day of the same mission is made ready. Go back to the S-3 Shop and send the next day to the game as before. First list where aircraft landed so far, real and feint: the enemy acts on those tonight.
-   - **The team returns to base**: fill in the team's **debrief** (some answers are already filled in from the results), then press **Close Cycle N**. You get the **after action report**, and the unit journal is written.
-5. When you're ready, go back to the S-3 Shop for the next mission.
-
-**Feint landings.** Pilots can touch down or hover at false landing zones, with nobody getting off, to draw the enemy away from the real one. Nothing has to be set up: fly them, then list each one under **Feint landings** in the debrief (the aircraft, the grid, the time).
+**Feint landings.** Pilots can touch down or hover at false landing zones, with nobody getting off, to draw the enemy away from the real one. Nothing has to be set up: fly them, then list each one under **Feint landings** on the debrief (the aircraft, the grid, the time).
 
 - A landing is noticed when an enemy position is within 800 m by day, or 500 m at night (18:00 to 06:00, or when no time is given). Real landings are measured the same way.
 - The enemy believes what it saw, an aircraft coming down, and is never told which landing was real. It reacts from the next night or the next mission on, not while you are still playing.
 - A feint too far from any enemy does nothing. Feints noticed on three or more of the last ten missions may make the enemy suspicious.
 - The after action report says how many feints were flown, never whether they worked.
 
-**Air strikes the team calls in (MACV-SOG).** When the team finds a target and passes it to air, whether your pilots fly the strike or RETRO Fire Support does, list it on After Action: what it was, the 8-digit grid and the time on target. Give one row for each target, hit or not, and leave out fire called in only to break contact.
+**Air strikes the team calls in (MACV-SOG).** When the team finds a target and passes it to air, whether your pilots fly the strike or RETRO Fire Support does, list it on the debrief: what it was, the 8-digit grid and the time on target. Give one row for each target, hit or not, and leave out fire called in only to break contact.
 
 - If the team remains overnight, list the day's strikes with the night's report. The next day it gets a FRAGO to go back and photograph each place.
 - If the team goes home, list them in the debrief. Its next tasking is the bomb damage assessment.
@@ -174,7 +208,7 @@ While you play, the **S-2 Shop** holds the intel your side has, and the **Operat
 
 ### Ending the campaign
 
-A campaign ends only when the Game Master ends it. When its objective is finished, its end date is past, or its planned sessions have all been played, the Dashboard says so in Dev mode and offers:
+A campaign ends only when the Game Master ends it. When its objective is finished, its end date is past, or its planned sessions have all been played, Home says so in Dev mode and offers:
 
 - **End the Campaign**: takes in what players have sent from the site, keeps a snapshot, and stops the campaign as it stands.
 - **Play On**: carries on and hides the suggestion until something else says the campaign could end. Past an end date or the last planned session, no new missions are given until you change the date or the length.
@@ -301,7 +335,7 @@ Codes go to the members of your [roster](#10-the-roster). Issue each player a co
 
 Open the site on your own phone. You should see your campaign and each team's board. With the inbox set up (Standard), press **Sign in to Write** and enter a code to see the forms for sending things.
 
-From now on the app **publishes on its own** a few minutes after anything players would see changes, while it is open. You can also press **Publish Boards** on the Dashboard. GitHub Pages can take up to **10 minutes** to show a change.
+From now on the app **publishes on its own** a few minutes after anything players would see changes, while it is open. Issuing an order publishes at once. You can also press **Publish Boards** on Home, under **Campaign Status**. GitHub Pages can take up to **10 minutes** to show a change.
 
 ### Standard
 
@@ -326,7 +360,7 @@ Reports apply to the campaign straight away. To approve each one first, set **Pl
 
 One channel serves the whole group. In it, open the cog → **Integrations → Webhooks → New Webhook**, name it (for example *RW Backend*), and **Copy Webhook URL**. Paste it under **Discord** in the app, press **Save**, then **Test**.
 
-After each Publish, the channel is told in a line of words what is new, with a link to it. It also gets a receipt when a player's report arrives. To announce an order yourself, press **Post to Discord** beside it in the S-3 Shop: it posts a link that opens the order on the site.
+After each Publish, the channel is told in a line of words what is new, with a link to it. It also gets a receipt when a player's report arrives. To announce an order, leave **Post the order to Discord** ticked when you issue it: it posts a link that opens the order on the site.
 
 **Step 7. Slash commands**
 
@@ -345,7 +379,7 @@ Players can now type `/board`, `/status`, `/spotrep` and `/me` (their own servic
 
 ### The Connections card
 
-The Dashboard and Player Access show a **Connections** card with one green, amber or red line for each part you use. A red line also puts ⚠ beside Player Access in the sidebar and adds a step to the guide. Press **Fix on Player Access** to see what's wrong.
+Home (under **Campaign Status**) and Player Access show a **Connections** card with one green, amber or red line for each part you use. A red line also puts ⚠ beside Player Access in the sidebar and adds a step to the guide. Press **Fix on Player Access** to see what's wrong.
 
 ---
 
@@ -363,7 +397,7 @@ What does **not** travel with the file: your AI key, the map library and the ros
 ## 13. FAQ
 
 ### What does the AI cost?
-It depends on the model and how much happens each cycle. The **Dashboard** shows the totals, and **AI Decision History** breaks the cost down by cycle and by job. Set a **Limit per cycle, in dollars** there and press **Save Limit**; the app stops making calls once it is reached. A Single Mission is the cheapest way to see what one mission costs on your account.
+It depends on the model and how much happens each cycle. **Campaign Status** on Home shows the totals, and **AI Decision History** breaks the cost down by cycle and by job. Set a **Limit per cycle, in dollars** there and press **Save Limit**; the app stops making calls once it is reached. A Single Mission is the cheapest way to see what one mission costs on your account.
 
 ### Can I use the app without AI?
 Yes. Untick **Use AI in campaigns** in Settings (main menu). Every part of the app still works by hand: build missions in the Mission Builder, check files in Mission Exchange, and debrief by hand.
@@ -393,7 +427,7 @@ Not in Player mode, and never on their team boards. Only Dev mode shows the enem
 Yes. Under Task Organization, add the team you play as (such as RT Ohio), add a team of kind **support** if some of you fly, and set your own team to **standing down**. Leave everyone in your own team, because the roster is shared by all your campaigns. Before each mission, choose the team you play as, tick who goes with it under **Straphangers from another team**, and tick your pilots under **In support**. The order names them as that team and its support.
 
 ### Can we run more than one team?
-Yes. Add the teams under Task Organization. Each team has its own mission, and the S-3 Shop asks which team is going out. With Player Access, each team gets its own tab on the site.
+Yes. Add the teams under Task Organization. Each team has its own mission, and a callsign named on Home is a team of its own. With Player Access, each team gets its own tab on the site.
 
 ### A player lost their code.
 Issue a new one on Player Access. The old code stops working at once. Codes can't be looked up, because the app never keeps them.

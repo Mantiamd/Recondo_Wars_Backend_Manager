@@ -37,7 +37,7 @@ export interface ConnectionLine {
 
 export interface ConnectionsView {
   lines: ConnectionLine[]
-  // The worst line: what the Dashboard's badge and the guide go by.
+  // The worst line: what the badge in the menu, the light on Home and the guide go by.
   worst?: Health
   checkedAt?: string
 }

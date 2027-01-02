@@ -1,0 +1,414 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Campaign home page mockup</title>
+<meta name="claude:search" content="Clickable mockup of a single home page for a desktop campaign manager. You walk one mission round its four steps (report in, issue the order, launch, debrief) with one main button that never moves. Dark olive drab, 1960s field headquarters look. Also: prototype, wizard, step by step dashboard.">
+<style>
+/* Colours and type are the app's own Field TOC theme (src/renderer/styles.css). */
+:root{--bg:#23271c;--panel:#33392a;--raised:#3d4433;--text:#e3dcc2;--muted:#b3af97;--line:#4f5741;--accent:#7d8b4a;--on:#15180f;--brown:#6b5a3a;--error:#ee9b89;--warning:#dba846;--ok:#a5b970;--input:#2a2f21;
+--head:'Stencil','Stencil Std','Segoe UI',system-ui,sans-serif;--data:'Courier New',Courier,monospace}
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%}
+body{margin:0;display:flex;flex-direction:column;background:var(--bg);color:var(--text);color-scheme:dark;font:15px/1.45 'Segoe UI',system-ui,sans-serif}
+h1,h2,h3,p{margin:0}
+button,input,select,textarea{font:inherit;color:inherit}
+button{min-height:36px;padding:6px 14px;border:1px solid var(--accent);border-radius:2px;background:var(--accent);color:var(--on);font-weight:600;cursor:pointer}
+button:hover:not(:disabled){filter:brightness(1.1)}
+button:disabled{opacity:.45;cursor:default}
+button.plain{background:none;color:var(--text);border-color:var(--line);font-weight:400}
+button.link{min-height:0;padding:0;border:0;background:none;color:var(--muted);font-weight:400;text-decoration:underline}
+input,select,textarea{background:var(--input);border:1px solid var(--line);border-radius:2px;padding:6px 8px}
+input[type=checkbox],input[type=radio]{width:17px;height:17px;margin:0;accent-color:var(--accent);flex:none}
+textarea{width:100%;resize:vertical}
+:focus-visible{outline:2px solid var(--warning);outline-offset:1px}
+.muted{color:var(--muted)}.ok{color:var(--ok)}.bad{color:var(--error)}.warn{color:var(--warning)}
+
+/* The strip above the app: settings of the mockup, not of the app. */
+#bench{display:flex;flex-wrap:wrap;gap:6px 16px;align-items:center;padding:6px 16px;background:#e8dcb5;color:#2b2f1f;color-scheme:light;font-size:14px}
+#bench label{display:flex;gap:6px;align-items:center}
+#bench select{background:#f3ebcf;border-color:#b3a578;padding:4px 6px}
+#bench button{min-height:32px;background:#4b5320;border-color:#4b5320;color:#efe5c4}
+
+#app{flex:1;min-height:0;display:grid;grid-template:'top top' auto 'side main' minmax(0,1fr)/224px minmax(0,1fr)}
+.top{grid-area:top;display:flex;flex-wrap:wrap;gap:6px 16px;align-items:center;padding:8px 16px;background:var(--panel);border-bottom:3px solid var(--brown)}
+.top b{font-family:var(--head);text-transform:uppercase;letter-spacing:.1em}
+.top img{width:28px;height:28px;vertical-align:middle;margin-right:6px}
+.checks{margin-left:auto;display:flex;flex-wrap:wrap;gap:4px 12px;font-size:14px}
+.checks button{min-height:0;padding:0 8px;background:none;border-color:var(--error);color:var(--error)}
+#menu{display:none}
+
+.side{grid-area:side;overflow:auto;padding:10px;background:var(--panel);border-right:1px solid var(--line)}
+.side .nav{display:block;width:100%;min-height:32px;padding:5px 8px;border:0;background:none;color:inherit;text-align:left;font-weight:400}
+.side .nav:hover{background:var(--raised)}
+.side .nav.on{background:var(--accent);color:var(--on);font-weight:600}
+.side summary{margin-top:10px;padding:6px 8px;border-bottom:1px solid var(--line);color:var(--muted);cursor:pointer}
+.find{display:block;margin:10px 0 4px;color:var(--muted);font-size:14px}
+.find input{width:100%;margin-top:3px;color:var(--text)}
+.hits .nav small{display:block;font-size:13px;color:var(--muted)}
+
+.main{grid-area:main;display:grid;grid-template-rows:auto minmax(0,1fr) auto}
+.strip{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));margin:0;padding:0;list-style:none;border-bottom:1px solid var(--line)}
+.strip button{display:block;width:100%;height:100%;padding:10px 14px;border:0;border-right:1px solid var(--line);border-radius:0;background:none;color:var(--muted);text-align:left;font-weight:400;opacity:1}
+.strip b{display:block;font-family:var(--head);text-transform:uppercase;letter-spacing:.06em}
+.strip .done{color:var(--text)}.strip .done b::after{content:' ✓';color:var(--ok)}
+.strip .now{background:var(--accent);color:var(--on)}
+.strip .seen{box-shadow:inset 0 0 0 2px var(--warning)}
+
+.body{overflow:auto;padding:18px 20px}
+.body>*{max-width:1060px}
+.body h1{font-family:var(--head);font-size:24px;line-height:1.1;text-transform:uppercase;letter-spacing:.06em;margin-bottom:6px}
+.body h2{font-size:16px;margin-bottom:6px}
+.lead{margin-bottom:14px;max-width:68ch}
+.grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px}
+.card{padding:12px 14px;background:var(--panel);border:1px solid var(--line);border-radius:2px}
+.card p+p,.card .muted{margin-top:4px}
+.ticks{display:grid;gap:5px 16px;grid-template-columns:repeat(2,minmax(0,1fr));margin-top:6px}
+.ticks label,.pick{display:flex;gap:8px;align-items:center}
+.pick{align-items:flex-start;padding:10px;border:1px solid var(--line);background:var(--input);cursor:pointer;margin-top:8px}
+.pick:has(:checked){border-color:var(--ok);background:var(--raised)}
+.pick input{margin-top:3px}
+.list{margin:0 0 14px;padding:0;list-style:none}.list.did{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:0 14px}
+.ways{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}.ways button{margin-top:8px}.ways+.card,.did+.card+.card{margin-top:14px}
+.list li{display:flex;flex-wrap:wrap;gap:4px 10px;align-items:center;padding:5px 0}
+.paper{background:#e8dcb5;color:#2b2f1f;padding:20px 24px;border-radius:2px;font-family:var(--data);font-size:15px;color-scheme:light}
+.paper h2{font-size:17px;margin-bottom:10px}.paper h3{font-size:15px;margin:12px 0 2px}
+.who{width:100%;border-collapse:collapse;margin-top:6px}.who th{padding:2px 6px;text-align:left;font-weight:400;color:var(--muted);font-size:14px}.who td{padding:2px 6px;border-top:1px solid var(--line)}.who label{display:flex;justify-content:flex-start;padding:4px 10px 4px 0}
+.call{display:flex;flex-wrap:wrap;gap:8px 10px;align-items:center;margin-bottom:14px}.call input{font-size:18px;width:240px}
+.row{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+details.card summary{cursor:pointer}
+details.card textarea{margin-top:8px}
+
+/* The bar: the main button is always here, in the same corner. */
+.bar{display:flex;gap:10px 16px;align-items:center;padding:12px 20px;background:var(--panel);border-top:3px solid var(--brown)}
+.bar .say{flex:1}
+.bar .go{min-height:46px;padding:8px 22px;font-size:17px}
+.bar label{display:flex;gap:8px;align-items:center;margin-top:3px}
+.wrong{position:relative}
+.wrong div{position:absolute;right:0;bottom:calc(100% + 30px);width:320px;padding:8px;background:var(--raised);border:1px solid var(--line);z-index:2}
+.wrong div button{display:block;width:100%;text-align:left;background:none;border:0;color:var(--text);font-weight:400;min-height:40px}
+.wrong div button:hover{background:var(--panel)}
+
+@media(max-width:860px){
+#app{grid-template:'top' auto 'side' auto 'main' minmax(0,1fr)/minmax(0,1fr)}
+#menu{display:block}.side{display:none;max-height:50vh;border:0;border-bottom:1px solid var(--line)}.side.open{display:block}
+.strip button{padding:8px;font-size:13px}.strip span{display:none}
+.checks{margin-left:0}
+}
+@media(max-width:600px){
+html{scrollbar-gutter:stable}body{height:auto;min-height:100%}
+.grid,.ticks,.ways,.list.did{grid-template-columns:minmax(0,1fr)}
+.strip b{letter-spacing:0;text-transform:none;overflow-wrap:anywhere}
+.bar{flex-wrap:wrap;position:sticky;bottom:0;padding:10px 14px}.bar .say{flex:1 1 100%}.bar .go{flex:1}
+.body{padding:14px}.paper{padding:14px}
+.wrong div{right:auto;left:0}
+}
+</style>
+</head>
+<body>
+<header id="bench">
+<strong>Mockup with sample text.</strong><span>Move on with the green button at the bottom right.</span>
+<label for="b-unit">Campaign <select id="b-unit"><option value="sog">MACV-SOG</option><option value="seal">SEAL Teams</option></select></label>
+<label for="b-fail"><input type="checkbox" id="b-fail"> Discord fails</label>
+<button id="b-reset" type="button">Start Over</button>
+</header>
+<div id="app"></div>
+
+<script>
+{
+const EMBLEM = 'data:image/webp;base64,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';
+// The roster: everyone in the group, with the roster group each belongs to. A callsign takes whoever is ticked.
+const PEOPLE = [['Harlan', 'First Platoon'], ['Pruitt', 'First Platoon'], ['Okafor', 'First Platoon'], ['Bishop', 'First Platoon'], ['Lindqvist', 'Second Platoon'], ['Reyes', 'Second Platoon'], ['Novak', 'Second Platoon'], ['Tran', 'Second Platoon'], ['Maddox', 'Flight Section'], ['Teague', 'Flight Section']];
+// calls: the callsigns this campaign has used, each with who went on the ground and in support the last time.
+const UNITS = {
+  sog: {
+    label: 'MACV-SOG', calls: { 'RT Delaware': [['Harlan', 'Pruitt', 'Okafor', 'Lindqvist', 'Reyes'], ['Maddox', 'Teague']], 'RT Montana': [['Bishop', 'Novak', 'Tran'], ['Teague']] }, file: 'LongShadow.rtbf_oscar_eight.pbo', officer: 'Ops Officer', item: 'tasking', order: 'Operation Order',
+    title: 'Operation Order: Long Shadow',
+    airTitle: 'Landings and air strikes', air: 'Targets you passed to air, and where aircraft landed',
+    paras: [
+      ['1. Situation', 'Covey reports wheel ruts turning off the road into the trees in grid square 0418. Trucks are thought to lie up there by day. Weather: broken cloud, showers after dark.'],
+      ['2. Mission', '{call} finds and photographs the truck park in grid square 0418, and passes it to air.'],
+      ['3. Execution', 'Insert at first light by helicopter. Move on foot to the objective. Avoid contact until the film is taken. If nothing is found by dusk, remain overnight and search again.'],
+      ['4. Service and support', 'Five days of rations. Film goes to the turn-in point at the FOB.'],
+      ['5. Command and signal', 'Covey is overhead at first light, noon and last light.']
+    ],
+    task: 'Photograph the truck park', square: '0418', back: 'One roll of film, turned in'
+  },
+  seal: {
+    label: 'SEAL Teams', calls: { 'Whiskey Two': [['Harlan', 'Pruitt', 'Okafor', 'Lindqvist', 'Reyes'], ['Maddox', 'Teague']], 'Whiskey Three': [['Bishop', 'Novak', 'Tran'], ['Teague']] }, file: 'LowTide.rtbf_co_chien.pbo', officer: 'NILO', item: 'lead', order: 'Patrol Leader’s Order',
+    title: 'Patrol Leader’s Order: Low Tide',
+    airTitle: 'Where you went in', air: 'Where the boats or aircraft put you ashore',
+    leads: [
+      ['Ambush: supply party', 'Grid square 0722', 'A fisherman says rice and boxes go up this canal after dark, most nights. Reported yesterday, fairly reliable.'],
+      ['Weapons cache', 'Grid square 0519', 'A defector describes a buried cache behind a treeline. Reported six days ago, not confirmed.']
+    ],
+    paras: [
+      ['1. Situation', 'Boats are reported carrying supplies up the canal in grid square 0722 after dark. Weather: clear, no moon until 0200.'],
+      ['2. Mission', '{call} ambushes the supply party in grid square 0722 and searches it for documents.'],
+      ['3. Execution', 'Insert by boat on the rising tide. Patrol to the canal bank and set the ambush before midnight. Extract by boat before first light.'],
+      ['4. Service and support', 'One day of rations. Documents go to the NILO on return.'],
+      ['5. Command and signal', 'Boats wait at the river mouth. Call for extraction on the squad radio.']
+    ],
+    task: 'Ambush the supply party', square: '0722', back: 'Two sets of documents, turned in'
+  }
+};
+// Where the menu leads, in the app's own names, which differ by campaign.
+const OWN = { sog: { items: 'Ops Officer Taskings', s2: 'S-2 Shop', reports: 'Ops Officer Reports' }, seal: { items: 'NILO Leads', s2: 'Intelligence (NILO)', reports: 'NILO Reports' } };
+const named = (n) => OWN[s.unit][n] ?? n;
+const ROOMS = {
+  'Team Room': ['Operations Map', 'S-3 Shop', 'items', 's2', 'reports', 'Unit Journal', 'Personnel', 'Task Organization'],
+  'Game Master': ['Approvals', 'Mission Builder', 'Aggressor', 'Enemy Assets', 'Composition Library', 'Theaters & Areas', 'Campaign Plan', 'Campaign Record', 'Duty Log', 'AI Decision History', 'Rules of Play', 'Player Access', 'Mission Exchange']
+};
+const WHERE = [
+  ['Read the order again', 'Home', 'look2'],
+  ['Post the order to Discord again', 'Home, under Something Wrong?', 'wrong'],
+  ['Change who is going', 'Home', 'look1'],
+  ['Add or remove a player', 'Task Organization'],
+  ['Write or draw on the map', 'Operations Map'],
+  ['Read the intel reports', 'reports'],
+  ['Choose the mission folder', 'Campaign Setup'],
+  ['Change where the PBO goes', 'Home, step 3', 'look3'],
+  ['Save the server’s sign-in', 'Campaign Setup'],
+  ['Change the AI key or model', 'Campaign Setup'],
+  ['End the campaign', 'Campaign Setup'],
+  ['Set up the players’ site or Discord', 'Player Access'],
+  ['Move an enemy site by hand', 'Mission Builder'],
+  ['Decide what the AI is asking', 'Approvals'],
+  ['Change the spending limit', 'AI Decision History'],
+  ['Undo a change to the world', 'Duty Log']
+];
+
+const $ = (id) => document.getElementById(id);
+const esc = (t) => String(t).replace(/[&<>"']/g, (c) => '&#' + c.charCodeAt(0) + ';');
+const crew = (unit, call) => { const c = UNITS[unit].calls[call]; return { call, ground: c ? [...c[0]] : [], support: c ? [...c[1]] : [] }; };
+const fresh = (keep = {}) => ({ unit: 'sog', send: 'pack', place: 'Desktop', fail: false, screen: 'Home', stage: 1, phase: 'ask', cycle: 3, day: 1, lead: -1, patrol: false, discord: true, did: [], look: 0, wrong: false, menu: false, hit: 'no', hurt: {}, next: '', air: '', notes: '', paste: '', find: '', note: '', ...crew(keep.unit ?? 'sog', Object.keys(UNITS[keep.unit ?? 'sog'].calls)[0]), ...keep });
+let s = fresh();
+let busy = null;
+
+const u = () => UNITS[s.unit];
+const steps = () => [
+  ['Report In', 'Get the next mission'],
+  ['Issue the Order', 'To the team and the game'],
+  ['Launch', 'Put it on the server and play'],
+  ['Debrief', 'Bring the results back']
+];
+const going = () => [...s.ground, ...s.support];
+const call = () => s.call.trim() || 'The team';
+const fits = (x) => esc(x.replace('{call}', call()));
+const keeps = () => ({ unit: s.unit, send: s.send, place: s.place, fail: s.fail, call: s.call, ground: s.ground, support: s.support });
+// What Issue the Order did, part by part.
+const issued = () => [
+  { ok: 1, t: 'rw_import.txt is in the mission folder' },
+  ...(s.day === 1 && !s.patrol ? [{ ok: 1, t: 'The ' + u().item + ' is accepted' }] : []),
+  { ok: 1, t: 'The players’ site is updated; they see it within about ten minutes' },
+  s.discord ? (s.fail ? { ok: 0, t: 'Discord did not answer, so the order was not posted. Nothing else is held up.', retry: 1 } : { ok: 1, t: 'A link to the order is posted to Discord' }) : { ok: 2, t: 'Not posted to Discord: the box was not ticked' }
+];
+const put = () => s.place === 'Desktop' ? 'on your Desktop' : 'in ' + s.place;
+const SENT = { pack: () => u().file + ' is ' + put(), upload: () => u().file + ' is packed and on the server', none: () => 'The mission folder is ready to play from' };
+
+// Work that takes the app a while: each line shows in turn, then the page moves on by itself.
+function run(lines, then) {
+  busy = { lines, at: 0 };
+  draw();
+  const tick = () => {
+    if (!busy) return;
+    busy.at++;
+    if (busy.at < busy.lines.length) { draw(); return setTimeout(tick, 750); }
+    busy = null; then(); draw();
+  };
+  setTimeout(tick, 750);
+}
+
+const acts = {
+  home: () => { s.screen = 'Home'; s.look = 0; },
+  menu: () => { s.menu = !s.menu; },
+  wrong: () => { s.screen = 'Home'; s.look = 0; s.sure = false; s.wrong = !s.wrong; if (!wrongItems().length) { s.wrong = false; s.note = 'The order has not gone out yet, so there is nothing to post again.'; } },
+  back: () => { s.look = 0; },
+  look: (n) => { s.look = Number(n) === s.stage ? 0 : Number(n); },
+  look1: () => { s.screen = 'Home'; s.look = s.stage === 1 ? 0 : 1; },
+  look2: () => { s.screen = 'Home'; if (s.stage > 2) s.look = 2; else s.note = s.stage === 1 ? 'There is no order yet. Report in first.' : ''; },
+  look3: () => { s.screen = 'Home'; s.look = s.stage === 3 ? 0 : 3; },
+  call: (name) => { Object.assign(s, crew(s.unit, name)); },
+  place: () => { s.place = s.place === 'Desktop' ? 'Documents\\Missions' : 'Desktop'; s.note = 'In the app, this asks for a folder and remembers it. Here it changes to an example.'; },
+  jump: (n) => { s.look = 0; s.stage = Number(n); s.lead = 0; s.phase = { 2: 'read', 3: 'load', 4: 'answer' }[n]; s.next = ''; s.did = s.stage > 2 ? issued() : []; if (s.stage === 4) s.did.push({ ok: 1, t: SENT[s.send]() }); },
+  patrol: () => { s.patrol = true; acts.report(); },
+  report: () => {
+    if (s.unit === 'seal' && !s.patrol) return run(['Time moves on…', 'The NILO gathers the reports…'], () => { s.phase = 'leads'; });
+    acts.plan();
+  },
+  plan: () => run(['Time moves on and the reports come in…', 'The mission is planned…', 'The ' + u().order + ' is written…'], () => { s.stage = 2; s.phase = 'read'; }),
+  issue: () => {
+    const lines = ['Writing rw_import.txt…', ...(s.day === 1 && !s.patrol ? ['Accepting the ' + u().item + '…'] : []), 'Updating the players’ site…', ...(s.discord ? ['Posting to Discord…'] : [])];
+    run(lines, () => {
+      s.did = issued();
+      s.stage = 3; s.phase = 'load';
+    });
+  },
+  retry: (then) => run(['Posting to Discord…'], () => {
+    s.did = s.did.filter((d) => d.ok === 1 && !d.t.includes('Discord'));
+    s.did.push(s.fail ? { ok: 0, t: 'Discord still does not answer. Check the channel on Player Access.', retry: 1 } : { ok: 1, t: 'A link to the order is posted to Discord' });
+    if (typeof then === 'function') then();
+  }),
+  load: () => {
+    const done = () => { s.did.push({ ok: 1, t: SENT[s.send](), show: s.send === 'pack' }); s.phase = 'play'; };
+    if (s.send === 'none') return done();
+    run(['Packing the mission folder…', ...(s.send === 'upload' ? ['Uploading it to the server…', 'Checking that the server lists it…'] : ['Putting it ' + put() + '…'])], done);
+  },
+  results: () => run([s.send === 'upload' ? 'Reading the server’s log…' : s.send === 'none' ? 'Reading this PC’s Arma log…' : 'Reading the results…', 'Checking they are from this mission…'], () => { s.stage = 4; s.phase = 'answer'; s.next = ''; }),
+  end: () => {
+    if (s.next === 'stay') return run(['The night passes. The enemy acts on what it learned…', 'Day ' + (s.day + 1) + ' is made ready…'], () => {
+      s.day++; s.cycle++; s.stage = 2; s.phase = 'read'; s.did = []; s.air = ''; s.paste = ''; s.discord = false;
+    });
+    run(['The debrief is read…', 'The after action report is written…'], () => { s.phase = 'report'; });
+  },
+  again: () => { s = fresh({ ...keeps(), cycle: s.cycle + 1 }); },
+  draft: () => { s.stage = 2; s.phase = 'read'; s.did = []; s.wrong = false; s.note = 'Back to a draft. Nothing is in play until you issue it again.'; },
+  repost: () => { s.wrong = false; acts.retry(() => { if (s.stage === 4) s.note = s.fail ? 'Discord did not answer, so the order was not posted.' : 'A link to the order is posted to Discord again.'; }); },
+  redo: () => { s.stage = 3; s.phase = 'play'; s.wrong = false; s.note = 'The results you bring in now replace the ones before.'; },
+  sure: () => { s.wrong = true; s.sure = true; },
+  abandon: () => { s = fresh({ ...keeps(), cycle: s.cycle }); s.note = 'Session abandoned. Nothing in the campaign changed and the clock did not move.'; },
+  show: () => { s.note = 'In the app, this opens the folder in Windows with the PBO selected.'; },
+  go: (name) => { s.screen = name; s.menu = false; s.look = 0; s.find = ''; },
+  hit: (n) => { const [, place, act] = WHERE[n]; s.find = ''; s.menu = false; if (act) acts[act](); else s.screen = named(place); }
+};
+
+const whoTable = (list) => `<table class="who"><thead><tr><th>Name</th><th>On the ground</th><th>In support</th></tr></thead><tbody>${list.map(([p, g]) => `<tr><td>${esc(p)} <span class="muted">${esc(g)}</span></td>${['ground', 'support'].map((k) => `<td><label><input type="checkbox" id="${k}-${p}" data-way="${k}" data-p="${p}" aria-label="${p}, ${k === 'ground' ? 'on the ground' : 'in support'}" ${s[k].includes(p) ? 'checked' : ''}></label></td>`).join('')}</tr>`).join('')}</tbody></table>`;
+const whoPage = () => `${s.stage > 1 ? `<div class="call"><b>Callsign</b><span>${esc(call())}</span><span class="muted">The order is written for this callsign, so it stays until the mission is over.</span></div>` : `<div class="call"><label for="call"><b>Callsign</b></label><input id="call" autocomplete="off" maxlength="40" value="${esc(s.call)}" placeholder="Name the team">${Object.keys(u().calls).filter((c) => c !== s.call).map((c) => `<button class="plain" data-act="call" data-v="${esc(c)}">${esc(c)}</button>`).join('')}<span class="muted">${!s.call.trim() ? 'Every mission goes out under a callsign.' : u().calls[s.call] ? 'Used before: starts with who went last time.' : 'A new callsign for this campaign.'}</span></div>`}
+<section class="card"><h2>Who is going: ${s.ground.length} on the ground, ${s.support.length} in support</h2><p class="muted">Tick anyone, from any group. You can correct it at the debrief.</p><div class="grid">${whoTable(PEOPLE.slice(0, 5))}${whoTable(PEOPLE.slice(5))}</div></section>`;
+const went = () => `${esc(call())}: ${s.ground.map(esc).join(', ') || 'no one named'}${s.support.length ? '. In support: ' + s.support.map(esc).join(', ') : ''}`;
+const wentCard = () => `<section class="card"><h2>Who went?</h2><p>${went()}.</p><details id="stood" style="margin-top:6px"><summary>Someone missed it or stood in: change who went</summary>${whoTable(PEOPLE)}</details></section>`;
+// A step that is not reached yet: what will happen there.
+const AHEAD = {
+  2: ['You read the order.', 'One button writes rw_import.txt into the mission folder, accepts the {item} and updates the players’ site.', 'A tick box decides whether the order is posted to Discord.'],
+  3: ['The app packs the mission into a PBO and puts it where you chose, such as your Desktop, or uploads it.', 'You play.', 'You bring in the results.'],
+  4: ['You say who went and whether anyone was hurt.', 'You say whether the team stays out or comes home.', 'The app writes the after action report, or makes the next day ready.']
+};
+const ahead = (n) => `<h1>${steps()[n - 1][0]}</h1><p class="lead">Not yet: you are on step ${s.stage}. This is what happens here.</p><section class="card"><ul>${AHEAD[n].map((l) => `<li>${l.replace('{item}', u().item)}</li>`).join('')}</ul></section><p style="margin-top:14px"><button class="plain" id="jump" data-act="jump" data-v="${n}">Jump Here (mockup only)</button></p>`;
+
+const orderPaper = () => `<article class="paper"><h2>${s.patrol ? esc(u().order) + ': Patrol' : esc(u().title)}</h2>
+${(s.patrol ? [['2. Mission', '{call} goes on patrol, looks over the area it is given and reports what it sees.'], ...u().paras.slice(2)] : u().paras).map(([h, t]) => `<h3>${esc(h)}</h3><p>${fits(t)}</p>`).join('')}</article>`;
+
+const didList = () => `<ul class="list did">${s.did.map((d) => `<li><span class="${d.ok === 1 ? 'ok' : d.ok ? 'muted' : 'bad'}">${d.ok === 1 ? '✓' : d.ok ? '–' : '✗'} ${esc(d.t)}</span>${d.retry ? '<button class="plain" id="retry" data-act="retry">Try Again</button>' : ''}${d.show ? '<button class="plain" id="show" data-act="show">Show It in the Folder</button>' : ''}</li>`).join('')}</ul>`;
+
+// What the middle of the page shows at each step.
+function body() {
+  if (busy) return `<h1>Stand by</h1><ul class="list" aria-live="polite">${busy.lines.slice(0, busy.at + 1).map((l, i) => `<li class="${i < busy.at ? 'ok' : ''}">${i < busy.at ? '✓' : '▸'} ${esc(l)}</li>`).join('')}</ul><p class="muted">You can leave this page; the work carries on.</p>`;
+  const at = s.look || s.stage;
+  if (s.look > s.stage) return ahead(s.look);
+  if (s.look === 1) return `<h1>Report In</h1><p class="lead">You can change who is going until the mission is closed.</p>` + whoPage();
+  if (s.look === 2) return orderPaper();
+  if (s.look === 3) return `<h1>Launch</h1>` + didList();
+  if (at === 1 && s.phase === 'leads') return `<h1>Pick a lead</h1><p class="lead">The NILO has two leads. Weigh who reported each, how sure they were and how long ago.</p><div class="grid">${u().leads.map(([t, g, d], i) => `<label class="pick"><input type="radio" name="lead" id="lead${i}" value="${i}" ${s.lead === i ? 'checked' : ''}><span><b>${esc(t)}</b><br><span class="muted">${esc(g)}</span><br>${esc(d)}</span></label>`).join('')}</div>`;
+  if (at === 1) return `<h1>Report In</h1><p class="lead">Name the callsign going out and who is going with it.</p>` + whoPage();
+  if (at === 2) return (s.day > 1 ? `<h1>Day ${s.day}</h1><p class="lead">The team is still in the field and the order stands. Day ${s.day} is ready to go to the game. Nothing in the order is new, so the Discord box starts unticked.</p>` : '') + orderPaper();
+  const way = (id, title, line) => `<label class="pick"><input type="radio" name="send" id="send-${id}" value="${id}" ${s.send === id ? 'checked' : ''}><span><b>${title}</b><br>${line}</span></label>`;
+  if (at === 3 && s.phase === 'load') return `<h1>Launch</h1>${didList()}<section class="card"><h2>How does the mission get to your server?</h2><p class="muted">The app remembers your choice.</p><div class="ways">${way('pack', 'Pack it, and I upload it', 'Puts the PBO <b>' + esc(put()) + '</b>. No sign-in needed.' + (s.send === 'pack' ? '<br><button class="plain" id="place" data-act="place">Change Folder…</button>' : ''))}${way('upload', 'Pack it and upload it for me', 'Needs your server’s sign-in, saved once on this PC.')}${way('none', 'No packing', 'I host on this PC, straight from the mission folder.')}</div></section>`;
+  if (at === 3) return `<h1>In the field</h1>${didList()}<section class="card"><h2>Next: play it</h2><p>${s.send === 'pack' ? 'Stop the server, upload the PBO over the old one, then start the server and play.' : s.send === 'upload' ? 'Start the server and play.' : 'Host the mission in Arma and play.'} Come back here when the session is over.</p></section>` + (s.send === 'pack' ? `<section class="card"><h2><label for="paste">Results</label></h2><p class="muted">Paste the #rwexport text, or choose the server’s log file. In this mockup you can leave it empty.</p><textarea id="paste" data-keep="paste" rows="3">${esc(s.paste)}</textarea></section>` : '');
+  if (s.phase === 'report') {
+    const hurt = Object.entries(s.hurt).filter(([p, v]) => s.hit === 'yes' && v !== 'fine' && going().includes(p));
+    return `<article class="paper"><h2>After action report${s.day > 1 ? ', ' + s.day + ' days' : ''}</h2><p>${went()}</p>
+<h3>Task</h3><p>${s.patrol ? 'Patrol: the debrief is the report.' : esc(u().task) + ', grid square ' + u().square + ': done'}</p><h3>Brought back</h3><p>${esc(u().back)}</p>
+<h3>Casualties</h3><p>${hurt.length ? hurt.map(([p, v]) => esc(p) + ': ' + v).join('; ') : 'None'}</p></article>`;
+  }
+  return `<h1>Debrief</h1><p class="lead"><span class="ok">✓ Results received.</span> ${s.patrol ? '' : 'The game confirmed: ' + esc(u().task.toLowerCase()) + '.'}</p><div class="grid">
+${wentCard()}
+<section class="card"><h2>Anyone hurt or lost?</h2><div class="row"><label class="row"><input type="radio" name="hit" id="hit-no" value="no" ${s.hit === 'no' ? 'checked' : ''}> Everyone is fine</label><label class="row"><input type="radio" name="hit" id="hit-yes" value="yes" ${s.hit === 'yes' ? 'checked' : ''}> Someone was hit</label></div>
+${s.hit === 'yes' ? `<div class="ticks">${going().map((p, i) => `<label for="h${i}">${esc(p)} <select id="h${i}" data-hurt="${esc(p)}">${['fine', 'wounded', 'KIA', 'MIA'].map((v) => `<option ${s.hurt[p] === v ? 'selected' : ''}>${v}</option>`).join('')}</select></label>`).join('')}</div>` : ''}</section>
+<section class="card"><h2><label for="air">${u().airTitle}</label></h2><textarea id="air" data-keep="air" rows="2" placeholder="${u().air}">${esc(s.air)}</textarea><p class="muted">The enemy acts on what it noticed. Leave it empty if there were none.</p></section>
+<section class="card"><h2>What happens now?</h2><div class="grid"><label class="pick"><input type="radio" name="next" id="next-stay" value="stay" ${s.next === 'stay' ? 'checked' : ''}><span><b>Stay out</b><br>Another day in the field</span></label><label class="pick"><input type="radio" name="next" id="next-home" value="home" ${s.next === 'home' ? 'checked' : ''}><span><b>Come home</b><br>The mission is over</span></label></div></section>
+</div><details class="card" style="margin-top:14px" ${s.notes ? 'open' : ''}><summary>Add a full debrief (optional)</summary><textarea id="notes" data-keep="notes" rows="4" aria-label="Debrief in your own words" placeholder="What you saw and did, in your own words">${esc(s.notes)}</textarea></details>`;
+}
+
+// The bar: one main button and, in plain words, what it does.
+function bar() {
+  const go = (act, label, say, more = {}) => ({ act, label, say, ...more });
+  if (busy) return go('', 'Working…', 'This takes a few minutes in the app.', { off: 1 });
+  if (s.look) return go('back', 'Back to Step ' + s.stage, s.look > s.stage ? 'You are looking ahead. Nothing has changed.' : 'You are looking back. The mission is still on step ' + s.stage + '.');
+  if (s.stage === 1 && s.phase === 'leads') return go('plan', 'Plan the Selected Lead', s.lead < 0 ? 'Select a lead first.' : 'Plans the mission and writes the order.', { off: s.lead < 0 });
+  if (s.stage === 1) return go('report', 'Report to the ' + u().officer, !s.call.trim() ? 'Give the team a callsign first.' : !s.ground.length ? 'Tick who is going on the ground first.' : 'The reports come in, the mission is planned and the order is written.', { off: !s.call.trim() || !s.ground.length, second: ['patrol', 'Go on Patrol Instead'] });
+  if (s.stage === 2) return go('issue', 'Issue the Order', `Writes the mission file${s.day === 1 && !s.patrol ? ', accepts the ' + u().item : ''} and updates the players’ site.`, { tick: 1 });
+  if (s.phase === 'load') return s.send === 'pack' ? go('load', 'Pack the Mission', 'Packs the mission folder into ' + u().file + '.') : s.send === 'upload' ? go('load', 'Load the Server', 'Packs the mission and uploads it over the old one. Stop the server first.') : go('load', 'Ready to Play', 'The mission folder already has everything.');
+  if (s.phase === 'play') return s.send === 'pack' ? go('results', 'Save the Results', 'Takes in what you pasted.', { second: ['results', 'Read the Server Log…'] }) : go('results', 'Get the Results', s.send === 'upload' ? 'Reads them from the server’s log. No #rwexport needed.' : 'Reads them from this PC’s Arma log. No #rwexport needed.');
+  if (s.phase === 'report') return go('again', 'Next Mission', 'Starts again at step 1.');
+  return s.next === 'stay' ? go('end', 'Remain Overnight', 'The enemy acts tonight, and day ' + (s.day + 1) + ' is made ready.') : go('end', 'Close Cycle ' + s.cycle, s.next ? 'Writes the after action report and ends the mission.' : 'Say first whether the team stays out or comes home.', { off: !s.next });
+}
+
+const wrongItems = () => [
+  ...(s.stage === 3 ? [['draft', 'Change the mission (back to a draft)'], ['repost', 'Post the order to Discord again']] : []),
+  ...(s.stage === 4 && s.phase === 'answer' ? [['redo', 'Wrong results: bring them in again'], ['repost', 'Post the order to Discord again']] : []),
+  ...(s.stage > 2 && s.phase !== 'report' ? [['sure', 'Abandon this session (crash, or never played)']] : [])
+];
+
+function side() {
+  const q = s.find.trim().toLowerCase();
+  const hits = q ? WHERE.map((w, i) => [w, i]).filter(([w]) => q.split(/\s+/).every((t) => (w[0] + ' ' + named(w[1])).toLowerCase().includes(t))) : [];
+  const nav = (name) => `<button class="nav ${s.screen === name ? 'on' : ''}" data-act="go" data-v="${esc(name)}">${esc(name)}</button>`;
+  return `${nav('Home')}<label class="find" for="find">Where do I…?<input id="find" autocomplete="off" value="${esc(s.find)}" placeholder="post, folder, player…"></label>
+<div class="hits">${q ? hits.map(([w, i]) => `<button class="nav" data-act="hit" data-v="${i}">${esc(w[0])}<small>${esc(named(w[1]))}</small></button>`).join('') || '<p class="muted">Nothing by that name.</p>' : ''}</div>
+${nav('Campaign Setup')}${Object.entries(ROOMS).map(([g, list]) => `<details ${list.map(named).includes(s.screen) ? 'open' : ''}><summary>${g}</summary>${list.map(named).map(nav).join('')}</details>`).join('')}`;
+}
+
+function draw() {
+  const focus = document.activeElement?.id, open = [...document.querySelectorAll('.side details')].map((d) => d.open), stood = $('stood')?.open, top = document.querySelector('.body')?.scrollTop ?? 0;
+  const caret = document.activeElement?.selectionStart;
+  const b = bar(), home = s.screen === 'Home', bad = s.fail;
+  $('app').innerHTML = `<header class="top"><button class="plain" id="menu" data-act="menu">Menu</button><b>RW Backend Manager</b><span>${EMBLEM ? `<img src="${EMBLEM}" alt="">` : ''}Long Shadow</span><span class="muted">${u().label} · ${esc(call())} · Cycle ${s.cycle}${s.day > 1 ? ', day ' + s.day : ''}</span>
+<span class="checks"><span class="ok">✓ AI</span><span class="ok">✓ Mission folder</span>${s.send === 'upload' ? '<span class="ok">✓ Server</span>' : ''}<span class="ok">✓ Site</span>${bad ? '<button data-act="go" data-v="Player Access">✗ Discord: fix</button>' : '<span class="ok">✓ Discord</span>'}</span></header>
+<nav class="side ${s.menu ? 'open' : ''}" aria-label="Screens">${side()}</nav>
+<main class="main">${home ? `<ol class="strip">${steps().map(([t, d], i) => { const n = i + 1, done = n < s.stage; return `<li><button id="step${n}" class="${done ? 'done' : n === s.stage ? 'now' : ''} ${s.look === n ? 'seen' : ''}" data-act="look" data-v="${n}" ${busy ? 'disabled' : ''} ${n === s.stage ? 'aria-current="step"' : ''}><b>${n}. ${esc(t)}</b><span>${d}</span></button></li>`; }).join('')}</ol>` : '<div></div>'}
+<div class="body" tabindex="-1">${home ? (s.note ? `<p class="lead warn" role="status">${esc(s.note)}</p>` : '') + body() : `<h1>${esc(s.screen)}</h1><p class="lead">This screen stays as it is in the app today. You would only come here when you want to, never to get through a mission.</p>`}</div>
+<footer class="bar">${home ? `<div class="say"><span class="muted">${b.say}</span>${b.tick ? `<label for="discord"><input type="checkbox" id="discord" ${s.discord ? 'checked' : ''}> Post the order to Discord</label>` : ''}</div>
+${!busy && !s.look && wrongItems().length ? `<div class="wrong"><button class="link" id="wrong" data-act="wrong" aria-expanded="${s.wrong}">Something Wrong?</button>${s.wrong && s.sure ? `<div><p style="padding:6px 14px">Abandon this session? Nothing in the campaign changes and the clock does not move.</p><button data-act="abandon">Abandon It</button><button data-act="wrong">Keep It</button></div>` : s.wrong ? `<div>${wrongItems().map(([a, t]) => `<button data-act="${a}">${t}</button>`).join('')}</div>` : ''}</div>` : ''}
+${b.second ? `<button class="plain" id="second" data-act="${b.second[0]}">${b.second[1]}</button>` : ''}<button class="go" id="go" data-act="${b.act}" ${b.off ? 'disabled' : ''}>${esc(b.label)}</button>`
+: `<div class="say"><span class="muted">Next: step ${s.stage}, ${esc(steps()[s.stage - 1][0])}</span></div><button class="go" id="go" data-act="home">Go to Home</button>`}</footer></main>`;
+  document.querySelectorAll('.side details').forEach((d, i) => { if (open[i]) d.open = true; });
+  if (stood && $('stood')) $('stood').open = true;
+  document.querySelector('.body').scrollTop = draw.key === key() ? top : 0;
+  draw.key = key();
+  const el = focus && $(focus);
+  if (el && $('app').contains(el)) { el.focus(); if (focus === 'find' || focus === 'call') el.setSelectionRange(caret, caret); }
+  $('b-unit').value = s.unit; $('b-fail').checked = s.fail;
+}
+const key = () => [s.screen, s.stage, s.phase, s.look, s.day, !!busy].join();
+
+$('app').addEventListener('click', (e) => {
+  const b = e.target.closest('[data-act]');
+  if (!b || b.disabled || !b.dataset.act) return;
+  s.note = '';
+  if (b.dataset.act !== 'wrong') s.wrong = false;
+  acts[b.dataset.act](b.dataset.v);
+  draw();
+});
+$('app').addEventListener('input', (e) => {
+  const t = e.target;
+  if (t.dataset.keep) s[t.dataset.keep] = t.value;
+  else if (t.id === 'find') { s.find = t.value; draw(); }
+  else if (t.id === 'call') { if (u().calls[t.value]) Object.assign(s, crew(s.unit, t.value)); else s.call = t.value; draw(); }
+});
+$('app').addEventListener('change', (e) => {
+  const t = e.target;
+  if (t.dataset.way) {
+    // On the ground or in support, never both.
+    for (const k of ['ground', 'support']) s[k] = s[k].filter((p) => p !== t.dataset.p);
+    if (t.checked) s[t.dataset.way] = [...s[t.dataset.way], t.dataset.p];
+  }
+  else if (t.dataset.hurt) s.hurt[t.dataset.hurt] = t.value;
+  else if (t.id === 'discord') s.discord = t.checked;
+  else if (t.name === 'lead') s.lead = Number(t.value);
+  else if (t.name === 'hit' || t.name === 'next' || t.name === 'send') s[t.name] = t.value;
+  else return;
+  draw();
+});
+$('b-unit').onchange = (e) => { busy = null; s = fresh({ unit: e.target.value, send: s.send, fail: s.fail }); draw(); };
+$('b-fail').onchange = (e) => { s.fail = e.target.checked; draw(); };
+$('b-reset').onclick = () => { busy = null; s = fresh({ unit: s.unit, send: s.send, fail: s.fail }); draw(); };
+
+const hot = window.claude?.hot;
+hot?.snapshot?.(() => s);
+const start = (d) => { if (d && d.unit) s = fresh(d); draw(); };
+hot?.ready ? hot.ready(start) : start(hot?.data);
+}
+</script>
+</body>
+</html>

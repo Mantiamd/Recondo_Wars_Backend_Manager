@@ -5,7 +5,7 @@ import { campaignChanged } from './Guide'
 import type { Mode } from './navigation'
 
 // The Connections card (docs/PLAYER_ACCESS_SETUP_PROPOSAL.md section 4): a line per part of Player Access in use,
-// green, amber or red, with one Fix where something needs the Game Master. On the Dashboard (with Fix leading to
+// green, amber or red, with one Fix where something needs the Game Master. On Home, under Campaign Status (with Fix leading to
 // Player Access) and at the top of Player Access. Shows nothing of the campaign's content, so it is there in both
 // modes; Fix and Publish work in Dev mode only.
 

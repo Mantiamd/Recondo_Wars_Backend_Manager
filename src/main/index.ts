@@ -10,6 +10,7 @@ import { registerIpc, registerSnapshotIpc } from './ipc'
 import { seedBundledMaps } from './bundledMaps'
 import { registerMapIpc } from './mapLibrary'
 import { registerMissionIpc } from './missions'
+import { PackService, registerPackingIpc } from './packing'
 import { setPortraitFolder } from './portraits'
 import { PlayerAccessService, registerPlayerAccessIpc } from './playerAccess'
 import { OpenBoardsService, registerOpenBoardsIpc } from './openBoards'
@@ -87,6 +88,7 @@ async function start(): Promise<void> {
   const maps = new MapStore(join(dataDir, 'maps'))
   registerMapIpc(maps)
   const missions = registerMissionIpc(campaigns, maps, join(dataDir, 'snapshots'))
+  registerPackingIpc(new PackService((id) => missions.issuedFile(id), join(dataDir, 'launch.json'), () => app.getPath('desktop')))
   const sealed = {
     isAvailable: () => safeStorage.isEncryptionAvailable(),
     encrypt: (plain: string) => safeStorage.encryptString(plain),

@@ -130,11 +130,13 @@ function reportPlace(r: IntelReport, guidance: BriefingGuidance): { grid: string
 
 // The team someone is named with in the order: their own, unless it stands down. Then its people are lent out (a
 // group's players playing as another team in this campaign), so they are named with the team they go with, and in
-// support with the campaign's support team, when there is one and no more.
+// support with the campaign's support team, when there is one and no more. A team that no one belongs to is a callsign
+// named on Report In, for whoever goes: the same then holds for everyone, whatever roster group they are in.
 function teamInTheOrder(state: WorldState, mission: Mission, person: WorldRecord, support: boolean): string {
   const own = find(state, 'team', person.values.team)
-  if (!own) return ''
-  if (own.values.status !== 'standing down') return nameOf('team', own.values)
+  const callsign = mission.team !== undefined && !state.person.some((p) => p.values.team === mission.team)
+  if (!own) return callsign && !support ? nameOf('team', find(state, 'team', mission.team)?.values ?? {}) : ''
+  if (own.values.status !== 'standing down' && (!callsign || isSupportTeam(own))) return nameOf('team', own.values)
   const flying = state.team.filter((t) => t.values.status === 'active' && isSupportTeam(t))
   const lentTo = support ? (flying.length === 1 ? flying[0] : undefined) : find(state, 'team', mission.team)
   return nameOf('team', (lentTo ?? own).values)

@@ -54,7 +54,7 @@ describe('the agent’s MCP server', () => {
 
 // The team's calls, and the ones outside the campaign. No tool may reach any of them.
 const NEVER: (keyof RwbmApi)[] = [
-  'issueMission', 'saveImportCopy', 'chooseMissionFolder', 'pasteExport', 'exportFromRpt', 'closeMission', 'setMissionParty', 'ronMission', 'voidMission', 'reopenMission',
+  'issueMission', 'saveImportCopy', 'chooseMissionFolder', 'pasteExport', 'exportFromRpt', 'closeMission', 'setMissionParty', 'reportIn', 'setLaunchWay', 'chooseLaunchFolder', 'packMission', 'showPacked', 'ronMission', 'voidMission', 'reopenMission',
   'takeCallOut', 'notTonight', 'respondToMission', 'setMissionBrief', 'takeHomeBases',
   'deleteCampaign', 'exportCampaign', 'importCampaign', 'campaignSnapshots', 'restoreSnapshot', 'openCampaign', 'enterCampaign', 'leaveCampaign', 'setCampaignPassword',
   'setAiKey', 'removeAiKey', 'updateAiSettings', 'aiApproveAll'

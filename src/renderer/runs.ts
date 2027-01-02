@@ -8,8 +8,9 @@ export type Note = { ok: boolean; text: string }
 // started them, so going to another screen and back never loses the progress or the result, and the rest of the window
 // knows one is running: the team is not switched under it (each step of a chain works on the working team's mission).
 interface Runs {
-  // The line the chain is on, while one runs.
+  // The line the chain is on, while one runs, and every line so far (Home lists them).
   busy?: string
+  lines?: string[]
   // How each screen's last chain ended, until the screen is left.
   notes: Record<string, Note | undefined>
   // How many chains have ended, so a screen opened while one ran loads itself again.
@@ -56,7 +57,7 @@ export async function runChain(campaignId: string, screen: string, work: Work): 
   change(campaignId, { busy: 'Starting…' })
   let note: Note | undefined
   try {
-    const result = await work((busy) => change(campaignId, { busy }))
+    const result = await work((busy) => change(campaignId, { busy, lines: [...(runsOf(campaignId).lines ?? []), busy] }))
     note = withCost(result)
     return result
   } catch (e) {
@@ -64,7 +65,7 @@ export async function runChain(campaignId: string, screen: string, work: Work): 
     return undefined
   } finally {
     const { ended, notes } = runsOf(campaignId)
-    change(campaignId, { busy: undefined, ended: ended + 1, notes: { ...notes, [screen]: note } })
+    change(campaignId, { busy: undefined, lines: undefined, ended: ended + 1, notes: { ...notes, [screen]: note } })
     campaignChanged()
   }
 }
@@ -78,8 +79,8 @@ export const useRuns = (campaignId: string | undefined): Runs => {
 // result when it is opened again. Looked at a moment later, since a screen drawn afresh is closed and opened at once.
 const open = new Map<string, number>()
 
-export function useRun(campaignId: string, screen: string): { busy: string | undefined; note: Note | undefined; setNote: (note: Note | undefined) => void; run: (work: Work) => Promise<RunResult | undefined> } {
-  const { busy, notes } = useRuns(campaignId)
+export function useRun(campaignId: string, screen: string): { busy: string | undefined; lines: string[]; note: Note | undefined; setNote: (note: Note | undefined) => void; run: (work: Work) => Promise<RunResult | undefined> } {
+  const { busy, lines = [], notes } = useRuns(campaignId)
   useEffect(() => {
     const key = `${campaignId}:${screen}`
     open.set(key, (open.get(key) ?? 0) + 1)
@@ -90,5 +91,5 @@ export function useRun(campaignId: string, screen: string): { busy: string | und
       }, 0)
     }
   }, [campaignId, screen])
-  return { busy, note: notes[screen], setNote: (note) => setNoteOf(campaignId, screen, note), run: (work) => runChain(campaignId, screen, work) }
+  return { busy, lines, note: notes[screen], setNote: (note) => setNoteOf(campaignId, screen, note), run: (work) => runChain(campaignId, screen, work) }
 }

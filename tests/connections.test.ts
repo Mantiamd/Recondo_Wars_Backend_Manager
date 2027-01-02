@@ -84,8 +84,8 @@ describe('the Connections card', () => {
     expect(scheduleResult({ lastRun: '11/24/2026 6:00:00 PM', result: 1 })).toMatchObject({ ok: false, message: expect.stringContaining('code 0x1') })
   })
 
-  it('adds a step to the guide only when something is red, and it points at the Dashboard', () => {
-    const base: GuideInput = { aiReady: true, people: 1, worldReady: true, mission: { status: 'draft', cycle: 1, instructions: 0, errors: 0, hasOrder: false, folderReady: true, results: 0 }, openItems: 0, briefer: 'NILO', flow: 'leads', item: 'lead', order: 'Order' }
+  it('adds a step to the guide only when something is red, and it points at Home', () => {
+    const base: GuideInput = { aiReady: true, people: 1, worldReady: true, mission: { status: 'draft', cycle: 1, instructions: 0, errors: 0, hasOrder: false, folderReady: true, results: 0 }, briefer: 'NILO', flow: 'leads', item: 'lead', order: 'Order' }
     expect(guideSteps({ ...base, connections: 'warn' }).find((s) => s.id === 'connections')).toBeUndefined()
     const step = guideSteps({ ...base, connections: 'bad' }).find((s) => s.id === 'connections')
     // Offered, never done, and never made the step that holds the player up.

@@ -331,7 +331,7 @@ function WhoDecides({ campaign, view, take }: { campaign: CampaignSummary; view:
       </summary>
       <p className="muted">
         When you play from the Team Room, the game master&apos;s work is applied behind the scenes without stopping. Set a kind of change to wait, and it is
-        held here instead: the campaign goes on without it until you approve or reject it in Dev mode, and the Dashboard says how many are waiting without
+        held here instead: the campaign goes on without it until you approve or reject it in Dev mode, and Home says how many are waiting without
         saying what they are. A held change that the world has since moved past may no longer apply; the app says so when you approve it. A job you start
         by hand on this screen always waits for you, whatever is set here.
       </p>

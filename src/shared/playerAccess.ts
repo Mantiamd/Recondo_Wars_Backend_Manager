@@ -97,7 +97,7 @@ export interface GitHubStatus {
 
 export type GitHubTokenResult = { ok: true; github: GitHubStatus } | { ok: false; message: string }
 
-// The site as the Dashboard and the guide see it. Nothing of a campaign's content: whether publishing is set up,
+// The site as Home and the guide see it. Nothing of a campaign's content: whether publishing is set up,
 // whether what players would see has changed since the last Publish, and how that went; asked for a campaign, also
 // whether it is shown.
 export interface BoardsStatus {

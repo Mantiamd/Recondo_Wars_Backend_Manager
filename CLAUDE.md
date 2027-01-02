@@ -14,7 +14,7 @@ The detail and the reasons are in `.claude/rules/` (below); these hold whatever 
 - **Players get a task, lead or report as its 1 km square**, never its exact grid (`src/shared/squares.ts`).
 - **Every change to the world goes through the change service** (`applyChange` / `applyCorrection`, `WorldStore`). Events are only added; a correction is a new event.
 - **The AI proposes, the app applies.** The model never writes to a campaign, a file or the game, and supplies what, where and whose, never classnames or settings.
-- **`rw_import.txt` and files the user saves from a dialog are the only files written outside the app's data folder**, and never inside `RW_2`.
+- **Three kinds of file are written outside the app's data folder, and no others**: `rw_import.txt`, files the user saves from a dialog, and the mission's PBO in the folder the user chose for it (the Desktop until changed; Pack the Mission, the user, 1 January 2027). Never inside `RW_2`.
 - **Secrets stay in the main process**: the AI key, tokens, webhooks, passwords. Player codes are never kept. Steam UIDs, Discord accounts and private notes never reach a campaign's AI view, a board or a log.
 - **Campaign files are the users' own.** Add a step to `MIGRATIONS` (`campaignStore.ts`) for every schema change and never edit one that has shipped.
 - **Rules, ideas, guidance, prompts, forms and questions are data** (JSON under `src/shared/`), not code. When the user states a campaign rule in plain words, add it to `rules.json`.
@@ -27,7 +27,7 @@ Each file in `.claude/rules/` loads by itself when a file it covers is opened wi
 
 | File | Read it before touching |
 |---|---|
-| `world-and-missions.md` | the world, missions, results and the exchange files, days and RON, several teams, who goes |
+| `world-and-missions.md` | the world, missions, results and the exchange files, packing the PBO, days and RON, several teams, callsigns and who goes |
 | `ai-jobs.md` | any AI job, prompt, schema, rule or idea; the story; the spending limit; who decides what |
 | `drafting.md` | the mission planner, where things are placed, compositions, map searches |
 | `leads-and-recipes.md` | leads, taskings, mission types, recipes and judges, patrols, call-outs, strikes, snatch, road watch, Eldest Son |
@@ -35,7 +35,7 @@ Each file in `.claude/rules/` loads by itself when a file it covers is opened wi
 | `field-records.md` | home bases, sensors, remains and the fallen, recon photos |
 | `aftermath-and-debrief.md` | wreckage, the debrief, landings and feints, habits, the after action report |
 | `cast.md` | character faces, the cast, file photos |
-| `screens.md` | any screen; the guide; `runThrough.ts`; passwords; single missions; the Operations Map; grid squares |
+| `screens.md` | any screen; Home; the guide; `runThrough.ts`; passwords; single missions; the Operations Map; grid squares |
 | `boards.md` | the players' web page, publishing, the inbox Worker, Discord, Connections |
 | `roster.md` | the roster, player pages, The Wall |
 | `registry-and-assets.md` | RW_2's registry, faction assets |

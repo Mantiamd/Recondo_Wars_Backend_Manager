@@ -14,7 +14,7 @@ import { crc32 } from 'node:zlib'
 import { Client } from 'basic-ftp'
 import SftpClient from 'ssh2-sftp-client'
 import { rptSlice } from '../../shared/e2e/harness'
-import { filesOf, packPbo } from './pbo'
+import { filesOf, packPbo } from '../pbo'
 
 // ---- Configuration
 

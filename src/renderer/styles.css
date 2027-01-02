@@ -106,10 +106,20 @@ body {
   grid-area: top;
   border-bottom: 3px solid var(--brown);
 }
+.topbar select {
+  /* A long team name never pushes the rest of the bar out of the window. */
+  max-width: 190px;
+}
 .topbar strong {
   font-family: var(--font-heading);
   text-transform: uppercase;
   letter-spacing: 0.12em;
+}
+/* In a small window the app's own name goes first: the title of the window says it too. */
+@media (max-width: 1240px) {
+  .topbar > strong {
+    display: none;
+  }
 }
 .statusbar {
   grid-area: foot;
@@ -1017,7 +1027,303 @@ textarea.mono {
   color: var(--muted);
 }
 
-/* The guide: the next-step bar on every screen and the list of steps on the Dashboard. */
+/* Home: the four steps along the top, the current one in the middle, and the bar with the main button always in the same
+   corner. Only the middle scrolls. */
+.workspace:has(> .home) {
+  padding: 0;
+  overflow: hidden;
+}
+.home {
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr) auto;
+  height: 100%;
+}
+.home-strip {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  border-bottom: 1px solid var(--line);
+}
+.home-strip button {
+  display: block;
+  width: 100%;
+  height: 100%;
+  padding: 8px 14px;
+  border: 0;
+  border-right: 1px solid var(--line);
+  border-radius: 0;
+  background: none;
+  color: var(--muted);
+  font-weight: 400;
+  text-align: left;
+}
+.home-strip button:disabled {
+  opacity: 1;
+}
+.home-strip strong {
+  display: block;
+  font-family: var(--font-heading);
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+}
+.home-strip .done {
+  color: var(--text);
+}
+.home-strip .now {
+  background: var(--accent);
+  color: var(--accent-text);
+}
+.home-strip .seen {
+  box-shadow: inset 0 0 0 2px var(--warning);
+}
+.home-body {
+  overflow-y: auto;
+  padding: 12px 18px;
+}
+.home-body > * {
+  max-width: 1160px;
+}
+.home-body > section + section,
+.home-body > .home-grid + *,
+.home-body > section + details,
+.home-body > details {
+  margin-top: 12px;
+}
+.home-head {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 16px;
+  align-items: baseline;
+  justify-content: space-between;
+}
+.home-head h1 {
+  margin: 0 0 4px;
+  font-family: var(--font-heading);
+  font-size: 20px;
+  line-height: 1.2;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+}
+.home-lights {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 12px;
+  font-size: 13px;
+}
+.home-lights button {
+  padding: 0 8px;
+  border-color: var(--error);
+  background: none;
+  color: var(--error);
+  font-weight: 400;
+}
+.home-lead {
+  margin: 0 0 10px;
+}
+.home-note {
+  margin: 4px 0 8px;
+}
+.home-lines {
+  margin: 8px 0;
+  padding: 0;
+  list-style: none;
+}
+.home-lines li {
+  padding: 4px 0;
+}
+.home-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+  align-items: start;
+}
+.home-card {
+  padding: 10px 14px;
+  border: 1px solid var(--line);
+  border-radius: 2px;
+  background: var(--panel);
+}
+.home-card h2 {
+  margin: 0 0 4px;
+  font-size: 15px;
+}
+.home-card p {
+  margin: 4px 0;
+}
+.home-card summary,
+.home-status summary {
+  cursor: pointer;
+}
+.home-card textarea {
+  width: 100%;
+}
+/* The smallest window the app can have still shows a whole step. */
+@media (max-height: 740px) {
+  .home-body {
+    padding-top: 6px;
+    padding-bottom: 6px;
+  }
+  .home-body > section + section,
+  .home-body > .home-grid + *,
+  .home-body > section + details,
+  .home-body > details {
+    margin-top: 7px;
+  }
+  .home-body .home-grid {
+    gap: 7px 12px;
+  }
+}
+/* The landings take the whole width once any are listed. */
+.home-wide {
+  grid-column: 1 / -1;
+}
+.home-call {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 10px;
+  align-items: center;
+  margin: 0 0 10px;
+}
+.home-callsign {
+  font-size: 17px;
+}
+input.home-callsign {
+  width: 230px;
+}
+.home-who {
+  width: 100%;
+  border-collapse: collapse;
+}
+.home-who th {
+  padding: 2px 6px;
+  color: var(--muted);
+  font-size: 13px;
+  font-weight: 400;
+  text-align: left;
+}
+.home-who td {
+  padding: 0 6px;
+  border-top: 1px solid var(--line);
+}
+/* The whole cell ticks the box, not only the box itself. */
+.home-who label {
+  display: block;
+  padding: 5px 8px 5px 0;
+  cursor: pointer;
+}
+.home-pick {
+  display: flex;
+  gap: 8px;
+  align-items: flex-start;
+  padding: 8px 10px;
+  border: 1px solid var(--line);
+  background: var(--input);
+  cursor: pointer;
+}
+.home-pick:has(> input:checked) {
+  border-color: var(--ok);
+  background: var(--panel-raised);
+}
+.home-pick > input {
+  flex: none;
+  margin-top: 4px;
+}
+.home-pick > .brief-card {
+  flex: 1;
+  margin: 0;
+  padding: 0 0 0 4px;
+  border: 0;
+  background: none;
+}
+.home-hours {
+  display: block;
+  margin-top: 8px;
+}
+.home-did {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 2px 16px;
+  margin: 4px 0 10px;
+  padding: 0;
+  list-style: none;
+}
+.home-did li {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 10px;
+  align-items: center;
+  min-height: 30px;
+}
+.home-did .secondary {
+  padding: 2px 10px;
+}
+.home-order-tools {
+  justify-content: flex-end;
+}
+.home-status {
+  color: var(--muted);
+}
+.home-status > * + * {
+  margin-top: 10px;
+  color: var(--text);
+}
+.home-bar {
+  display: flex;
+  gap: 10px 16px;
+  align-items: center;
+  box-sizing: border-box;
+  /* As high with one line as with two, so the button never moves. */
+  min-height: 74px;
+  padding: 8px 18px;
+  border-top: 3px solid var(--brown);
+  background: var(--panel);
+}
+.home-say {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 4px;
+}
+.home-go {
+  min-height: 44px;
+  padding: 8px 22px;
+  font-size: 16px;
+}
+.home-wrong {
+  position: relative;
+}
+.home-wrong > div {
+  position: absolute;
+  right: 0;
+  bottom: calc(100% + 24px);
+  z-index: 2;
+  width: 330px;
+  padding: 8px;
+  border: 1px solid var(--line);
+  background: var(--panel-raised);
+}
+.home-wrong > div > button {
+  display: block;
+  width: 100%;
+  border: 0;
+  background: none;
+  color: var(--text);
+  font-weight: 400;
+  text-align: left;
+}
+.home-wrong > div > button:hover {
+  background: var(--panel);
+}
+.home-wrong > div > input {
+  width: 100%;
+}
+.home-wrong p {
+  margin: 4px 12px 8px;
+}
+
+/* The guide: the next-step bar on every screen but Home, and the setup steps on Home. */
 .next-step {
   display: flex;
   flex-wrap: wrap;
@@ -1781,6 +2087,17 @@ button.toc-ruler-tag,
   flex-direction: column;
   gap: 4px;
   margin: 10px 0 0 12px;
+}
+/* A question that is one line until something is listed under it. */
+.debrief-line {
+  display: flex;
+  gap: 12px;
+  align-items: center;
+  justify-content: space-between;
+  padding: 2px 0;
+}
+.debrief-line button {
+  padding: 2px 10px;
 }
 .debrief-ask {
   color: var(--text);

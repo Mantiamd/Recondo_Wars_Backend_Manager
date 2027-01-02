@@ -10,7 +10,7 @@ import { campaignChanged } from '../campaignChanged'
 import { Busy } from '../Hourglass'
 
 // Ending a campaign, playing on and reopening it (docs/CAMPAIGN_ENDING_PROPOSAL.md sections 4 and 8): the game master's,
-// in Dev mode. On Campaign Setup always, and on the Dashboard once something says the campaign could end. It says nothing
+// in Dev mode. On Campaign Setup always, and on Home once something says the campaign could end. It says nothing
 // of the enemy: both screens are the players' too.
 
 type Note = { ok: boolean; text: string }

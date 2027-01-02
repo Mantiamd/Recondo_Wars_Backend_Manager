@@ -31,7 +31,7 @@ import type { RwbmApi } from '../../shared/api'
 import { startingCampaignAssets } from '../../shared/assets/campaign'
 import type { AggressorId } from '../../shared/aggressors'
 import { getGuidance } from '../../shared/guidance'
-import { gradeRank, intelBehind, isLiveItem, isStale, onMap } from '../../shared/briefing'
+import { acceptedFor, gradeRank, intelBehind, isLiveItem, isStale, onMap } from '../../shared/briefing'
 import { getProfile, type ProfileId } from '../../shared/profiles'
 import { emplacedCount, firstCycleOf, ronSaveCount, startingGameTime, type Mission } from '../../shared/mission'
 import { buildWorld, closeCycle, generateSingle, prepareMission, remainOvernight, type RunResult, type Words } from '../../shared/runThrough'
@@ -55,7 +55,7 @@ import { draftToMission } from '../../shared/aiDraft'
 import { writeSqf, type SqfValue } from '../../shared/sqf/codec'
 import { mapSet } from '../../shared/mapSets'
 import { mapToolsFor } from '../mapTools'
-import { filesOf, packPbo } from './pbo'
+import { filesOf, packPbo } from '../pbo'
 import { checkServer, CONFIG_FILE, connectFiles, loadServerConfig, playOnServer, type Sealer, type ServerConfig } from './server'
 
 // ---- Options
@@ -1636,6 +1636,13 @@ async function main(): Promise<number> {
         : Infinity
       if (Number.isFinite(metres)) check(metres <= 3000 ? 'pass' : 'warn', `The plan's nearest placement is ${Math.round(metres)} m from the lead selected (#${selected.id}, ${selected.grid}).`)
       return `Selected lead #${selected.id} ${selected.missionType} before planning.`
+    }
+    // Taskings are accepted as the order is issued (MissionService.acceptOnIssue), so there is nothing left to press.
+    const taken = flow === 'tasking' ? acceptedFor(briefing.briefing.missions, mission) : []
+    if (taken.length > 0) {
+      const names = taken.map((i) => `#${i.id} ${i.missionType}`).join(', ')
+      check('pass', `The tasking was accepted when the order was issued: ${names}.`)
+      return `Accepted tasking ${names} when the order was issued.`
     }
     // Judged at the lead cycle the app gives the screens, as the player sees them.
     const cycle = briefing.briefing.leadCycle

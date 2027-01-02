@@ -1,5 +1,6 @@
-// Packs a mission folder into a .pbo, for the dedicated server (server.ts): the Host Havoc panel lists only .pbo
-// missions. Files are stored uncompressed, as Addon Builder does for missions; nothing is binarized.
+// Packs a mission folder into a .pbo, a mission as one file for a dedicated server: for Pack the Mission (packing.ts) and
+// the end-to-end test on a server (e2e/server.ts), whose Host Havoc panel lists only .pbo missions. Files are stored
+// uncompressed, as Addon Builder does for missions; nothing is binarized.
 //
 // Layout: a "Vers" header entry with its properties, one entry per file (name with backslashes, then five 32-bit
 // little-endian numbers: method, original size, reserved, timestamp, data size), an empty closing entry, the files'

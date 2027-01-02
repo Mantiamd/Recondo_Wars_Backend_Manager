@@ -21,6 +21,8 @@ export interface DebriefQuestion {
   // Rows only: this question's own words for its columns, by field, and for the button that adds a row.
   columns?: Record<string, string>
   addRow?: string
+  // Rows only: its name where it is one line until something is listed (Home's debrief).
+  short?: string
 }
 
 // A row of a repeatable answer. sightings: size, activity, grid, unit, time, equipment. places: what, grid, note.

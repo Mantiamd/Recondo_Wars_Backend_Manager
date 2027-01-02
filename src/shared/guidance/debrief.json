@@ -13,13 +13,15 @@
       "id": "insertionPoints",
       "section": "Insertion",
       "question": "Where and when did you go in? One row for each point: how, the grid, the time.",
-      "kind": "points"
+      "kind": "points",
+      "short": "Where you went in"
     },
     {
       "id": "feintPoints",
       "section": "Insertion",
       "question": "Feint landings: where and when did an aircraft touch down or hover to deceive the enemy, with nobody put in? One row for each: the aircraft, the grid, the time.",
-      "kind": "points"
+      "kind": "points",
+      "short": "Feint landings"
     },
     {
       "id": "route",

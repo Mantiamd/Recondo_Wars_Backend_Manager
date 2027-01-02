@@ -27,7 +27,7 @@ export interface ScreenDef {
 }
 
 export const SCREENS: ScreenDef[] = [
-  { id: 'dashboard', group: 'Campaign', label: 'Dashboard', purpose: 'Every step of the campaign in order: what is done, what is next, and a button to get there.' },
+  { id: 'dashboard', group: 'Campaign', label: 'Home', purpose: 'A mission from start to finish in four steps: report in, issue the order, launch and debrief.' },
   { id: 'setup', group: 'Campaign', label: 'Campaign Setup', purpose: 'Done once: the AI connection, your team, the campaign world and your Arma mission folder.' },
   { id: 'after', group: 'Campaign', label: 'After Action', purpose: 'After a mission: paste the results, debrief and close the cycle.' },
   { id: 'ending', group: 'Campaign', label: 'Ending', purpose: 'How the campaign came out, once the game master has ended it.', onceEnded: true },

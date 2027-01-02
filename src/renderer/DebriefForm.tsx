@@ -7,6 +7,8 @@ import { isRowKind, ROW_FIELDS, type DebriefAnswer, type DebriefAnswers, type De
 
 type Form = NonNullable<MissionView['debrief']>
 
+const addLabel = (q: DebriefQuestion): string => q.addRow ?? (q.kind === 'sightings' ? 'Add a Sighting' : q.kind === 'destroyed' ? 'Add Something Destroyed' : q.kind === 'points' ? 'Add a Point' : 'Add One')
+
 function Rows({ question, rows, onChange, form }: { question: DebriefQuestion; rows: DebriefRow[]; onChange: (rows: DebriefRow[]) => void; form: Form }) {
   const fields = ROW_FIELDS[question.kind as keyof typeof ROW_FIELDS]
   const set = (i: number, key: string, value: string | number) => onChange(rows.map((r, j) => (j === i ? { ...r, [key]: value } : r)))
@@ -61,7 +63,7 @@ function Rows({ question, rows, onChange, form }: { question: DebriefQuestion; r
           </tbody>
         </table>
       )}
-      <button onClick={() => onChange([...rows, blank()])}>{question.addRow ? question.addRow : question.kind === 'sightings' ? 'Add a Sighting' : question.kind === 'destroyed' ? 'Add Something Destroyed' : question.kind === 'points' ? 'Add a Point' : 'Add One'}</button>
+      <button onClick={() => onChange([...rows, blank()])}>{addLabel(question)}</button>
     </div>
   )
 }
@@ -105,6 +107,29 @@ function Question({ question, answer, onChange, form }: { question: DebriefQuest
         <textarea rows={2} value={answer.text ?? ''} onChange={(e) => onChange({ ...answer, text: e.target.value })} placeholder={question.placeholder} />
       )}
     </div>
+  )
+}
+
+// A few questions that take places, always in sight: a line each with its button, and the whole question with its rows
+// once something is listed.
+export function DebriefLines({ form, value, onChange }: { form: Form; value: DebriefAnswers; onChange: (value: DebriefAnswers) => void }) {
+  return (
+    <>
+      {form.questions.map((q) => {
+        const answer = value[q.id] ?? {}
+        const set = (next: DebriefAnswer) => onChange({ ...value, [q.id]: next })
+        return answer.rows?.length ? (
+          <Question key={q.id} question={q} answer={answer} onChange={set} form={form} />
+        ) : (
+          <div key={q.id} className="debrief-line">
+            <span title={q.question}>{q.short ?? q.question}: none</span>
+            <button className="secondary" onClick={() => set({ ...answer, rows: [{}] })}>
+              {addLabel(q)}
+            </button>
+          </div>
+        )
+      })}
+    </>
   )
 }
 

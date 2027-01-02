@@ -3,6 +3,7 @@ import type { AiResult, RwbmApi } from './api'
 import type { CampaignSummary } from './campaign'
 import type { Debrief, RonReport } from './mission'
 import { isPatrol } from './guidance'
+import { blurGrids } from './squares'
 
 // Running straight through (decision B19). The user plays in the missions, so the game master's work is done
 // behind the scenes: each of these runs a chain of AI jobs one after another, applies what they propose without
@@ -83,7 +84,7 @@ export async function prepareMission(api: Api, id: string, words: Words, say: (l
 
     // A call-out replaces the planned mission: the team answers it, or leaves it to another unit, before anything else.
     if (view.callOut && !view.callOut.answered && view.mission.instructions.length === 0) {
-      return { ...(await done(true, `Call-out: ${view.callOut.target}. ${view.callOut.summary}`)), callOut: true }
+      return { ...(await done(true, `Call-out: ${blurGrids(view.callOut.target)}. ${blurGrids(view.callOut.summary)}`)), callOut: true }
     }
 
     // Reports and a tasking are asked for when this team has none of its own. Another team's do not count. Where the
@@ -266,7 +267,7 @@ export async function remainOvernight(api: Api, id: string, report: RonReport, s
   const campaign = night.campaign
   const day = night.mission.day ?? 2
   const head = `The team remains overnight. Day ${day} is ready`
-  const send = 'Send it to the game from the S-3 Shop.'
+  const send = 'Issue its order on Home.'
   if (!ai.ready) return { ok: true, message: `${head}, as the mission stood: the AI is not connected, so nothing changed overnight. ${send}`, cost: 0, campaign }
 
   try {
@@ -292,7 +293,7 @@ export async function remainOvernight(api: Api, id: string, report: RonReport, s
     const mission = await api.mission(id)
     const problems = mission?.issues.filter((i) => i.level === 'error').length ?? 0
     if (problems > 0) return { ok: false, message: `Day ${day} was made ready, but ${problems === 1 ? 'one thing in it has' : `${problems} things in it have`} to be fixed before it can be sent to the game. ${NEEDS_GM}`, cost: await spentSince(api, id, before), campaign }
-    const fragoText = frago ? ' The TOC has sent the team a FRAGO: read it in the S-3 Shop.' : ''
+    const fragoText = frago ? ' The TOC has sent the team a FRAGO: it is with the order.' : ''
     return { ok: true, message: `${head}.${fragoText} ${send}`, cost: await spentSince(api, id, before), campaign }
   } catch (e) {
     if (!(e instanceof Stopped)) throw e

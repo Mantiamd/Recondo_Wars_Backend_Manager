@@ -305,6 +305,12 @@ export function installBrowserPreview(): void {
         missions.delete(id)
       }),
     setWorkingTeam: async (id) => missionStep(id, () => {}),
+    reportIn: async () => ({ ok: false, message: 'Not available in a browser preview: start the app with npm run dev.' }),
+    launch: async () => undefined,
+    setLaunchWay: async () => ({ ok: false, message: 'Not available in a browser preview: start the app with npm run dev.' }),
+    chooseLaunchFolder: async () => ({ ok: false, message: 'Not available in a browser preview: start the app with npm run dev.' }),
+    packMission: async () => ({ ok: false, message: 'Not available in a browser preview: start the app with npm run dev.' }),
+    showPacked: async () => ({ ok: false, message: 'Not available in a browser preview: start the app with npm run dev.' }),
     setCampaignEnd: async (id) => missionStep(id, () => {}),
     endCampaign: async () => ({ ok: false, message: 'Not available in a browser preview: start the app with npm run dev.' }),
     playOn: async () => ({ ok: false, message: 'Not available in a browser preview: start the app with npm run dev.' }),

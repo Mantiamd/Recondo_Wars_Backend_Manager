@@ -2,8 +2,9 @@ import { SIGN_TEXT, type EndSign } from './ending'
 import type { MissionStatus } from './mission'
 
 // The guide: where a campaign is in its loop and what to do next. It is worked out from the campaign's own state
-// every time it is asked for, so it cannot drift from what has actually been done. The Dashboard shows the whole
-// list; the bar at the top of every screen shows the next step.
+// every time it is asked for, so it cannot drift from what has actually been done. The bar at the top of every screen
+// but Home shows the next step. Once the campaign is set up every step of the loop is done on Home (home.ts), which
+// knows by itself which of its four it is on; the steps here are for the other screens.
 //
 // The steps are the player's own (decision B19): the game master's work runs behind them and is never a step.
 // Nothing here says what the enemy has, so the guide is shown in Player mode too.
@@ -50,8 +51,6 @@ export interface GuideInput {
     folderReady: boolean
     results: number
   }
-  // Taskings or leads issued and not yet answered by the team.
-  openItems: number
   // Leads only: what the team has to choose from for its next mission (MissionView.choice).
   choice?: { live: number; selected: boolean; wanted: number }
   // The team chose to go on patrol with no lead or tasking behind it, and it is not planned yet.
@@ -67,7 +66,7 @@ export interface GuideInput {
   // Player Access: the team boards on the web, once publishing is set up (repository and token) and the campaign is
   // shown on the site. auto: the app publishes on its own; upToDate: nothing players would see has changed since the last Publish.
   boards?: { configured: boolean; upToDate: boolean; auto: boolean }
-  // The worst line of the Connections card (connections.ts): red adds a step pointing at the Dashboard's card.
+  // The worst line of the Connections card (connections.ts): red adds a step pointing at the card on Home.
   connections?: 'ok' | 'warn' | 'bad'
   // The campaign has ended: there is nothing left to do in it. summary: what the menu calls the screen of how it came out.
   ended?: { summary: string }
@@ -83,17 +82,24 @@ export const BUTTONS = {
   bringIn: 'Bring In from the Roster',
   world: 'Build the Campaign World',
   folder: 'Choose Folder…',
-  mission: (briefer: string) => `Report to the ${briefer} for the Next Mission`,
-  // Leads (SEAL Teams): once the team has selected a lead in the S-3 Shop.
+  mission: (briefer: string) => `Report to the ${briefer}`,
+  // Leads (SEAL Teams): once the team has selected a lead.
   plan: 'Plan the Selected Lead',
-  // A patrol with no lead or tasking behind it: chosen in the S-3 Shop instead of a lead or tasking, and put back.
+  // A patrol with no lead or tasking behind it: chosen instead of a lead or tasking, and put back.
   patrol: 'Go on Patrol Instead',
   planPatrol: 'Plan the Patrol',
-  // A call-out (the user, 2026-12-04): an emergency that replaces the planned mission, answered or left in the S-3 Shop.
+  // A call-out (the user, 2026-12-04): an emergency that replaces the planned mission, answered or left.
   answerCallOut: 'Answer the Call-Out',
   notTonight: 'Not Tonight',
   planCallOut: 'Plan the Call-Out',
   noPatrol: (flow: 'tasking' | 'leads') => (flow === 'leads' ? 'Back to the Leads' : 'Back to a Tasking'),
+  // Home: one press for the file, the tasking, the site and Discord (issueOrder.ts).
+  issueOrder: 'Issue the Order',
+  pack: 'Pack the Mission',
+  saveResults: 'Save the Results',
+  getResults: 'Get the Results',
+  nextMission: 'Next Mission',
+  wrong: 'Something Wrong?',
   issue: 'Write rw_import.txt',
   saveAs: 'Save rw_import.txt As…',
   saveCopy: 'Save a Copy of rw_import.txt…',
@@ -132,7 +138,6 @@ export function guideSteps(input: GuideInput): GuideStep[] {
   const drafted = mission.instructions > 0
   // Without the AI a mission built by hand needs no order to count as ready.
   const missionReady = drafted && mission.errors === 0 && (mission.hasOrder || !input.aiReady)
-  // Leads: the team selects its lead in the S-3 Shop before the mission is planned, so there is no accepting after.
   const callOut = drafted ? undefined : input.callOut
   const patrol = !drafted && !callOut && input.patrol === true
   const choosing = !patrol && !callOut && !drafted && input.choice !== undefined && input.choice.live > 0 && input.choice.wanted === 0 && !input.choice.selected
@@ -202,38 +207,37 @@ export function guideSteps(input: GuideInput): GuideStep[] {
     {
       id: 'mission',
       phase: 'The mission',
-      title: 'Get the next mission',
+      title: 'Report in for the next mission',
       detail:
         drafted && mission.errors > 0
           ? 'A mission was planned, but something in it has to be fixed before it can be sent to the game. That needs Dev mode: Game Master → Mission Builder, which shows the enemy’s placements.'
           : callOut === 'waiting'
             ? `A call-out has come in: an emergency that takes the place of the mission you were going to get. Answer it, or say “${BUTTONS.notTonight}” and another unit goes.`
-          : callOut === 'answered'
-            ? `The team is answering the call-out. Have it planned (who goes can be said now or on After Action); you get the ${input.order} to read. It takes a few minutes.`
-          : patrol
-            ? `The team is going on patrol, with no ${input.item} behind it. Have the patrol planned; you get the ${input.order} to read. It takes a few minutes.`
-          : choosing
-            ? `The ${input.briefer}’s leads are in. Weigh the intel behind each (who reported it, how sure, how long ago) and select the one to run. Then press “${BUTTONS.plan}” to have it planned; you get the ${input.order} to read.`
-            : planSelected
-              ? `The lead is selected. Have it planned; you get the ${input.order} to read. It takes a few minutes.`
-              : input.flow === 'leads'
-                ? `Choose the team going out (who goes can be said now or on After Action), then report to the ${input.briefer}. Behind the scenes time moves on and the reports come in; the ${input.briefer} offers leads, and you select the one to run. It takes a few minutes.`
-                : `Choose the team going out (who goes can be said now or on After Action), then report to the ${input.briefer}. Behind the scenes time moves on, the reports come in and the mission is planned; you get the ${input.order} to read. It takes a few minutes.`,
-      screen: 'blufor',
-      press: callOut === 'waiting' ? BUTTONS.answerCallOut : callOut === 'answered' ? BUTTONS.planCallOut : patrol ? BUTTONS.planPatrol : choosing ? BUTTONS.accept('leads') : planSelected ? BUTTONS.plan : BUTTONS.mission(input.briefer),
+            : callOut === 'answered'
+              ? `The team is answering the call-out. Have it planned; you get the ${input.order} to read. It takes a few minutes.`
+              : patrol
+                ? `The team is going on patrol, with no ${input.item} behind it. Have the patrol planned; you get the ${input.order} to read. It takes a few minutes.`
+                : choosing
+                  ? `The ${input.briefer}’s leads are in. Weigh the intel behind each (who reported it, how sure, how long ago), pick the one to run and have it planned; you get the ${input.order} to read.`
+                  : planSelected
+                    ? `The lead is selected. Have it planned; you get the ${input.order} to read. It takes a few minutes.`
+                    : input.flow === 'leads'
+                      ? `Name the callsign going out and who goes with it, then report to the ${input.briefer}. Behind the scenes time moves on and the reports come in; the ${input.briefer} offers leads, and you pick the one to run. It takes a few minutes.`
+                      : `Name the callsign going out and who goes with it, then report to the ${input.briefer}. Behind the scenes time moves on, the reports come in and the mission is planned; you get the ${input.order} to read. It takes a few minutes.`,
+      screen: 'dashboard',
+      press: callOut === 'waiting' ? BUTTONS.answerCallOut : callOut === 'answered' ? BUTTONS.planCallOut : patrol ? BUTTONS.planPatrol : choosing || planSelected ? BUTTONS.plan : BUTTONS.mission(input.briefer),
       optional: false,
       done: inPlay || missionReady
     },
     {
       id: 'issue',
       phase: 'The mission',
-      title: 'Send it to the game',
-      detail: mission.folderReady
-        ? `Write the mission into your Arma mission folder, or press “${BUTTONS.saveAs}” to save it anywhere else, for example to send to whoever hosts the mission.`
-        : 'Save rw_import.txt anywhere you like, then put it into the Arma mission folder under that name, or send it to whoever hosts the mission.',
-      screen: 'blufor',
-      // Without a mission folder there is no "Write" button: the file is saved wherever the player chooses.
-      press: mission.folderReady ? BUTTONS.issue : BUTTONS.saveAs,
+      title: 'Issue the order',
+      detail: `Read the ${input.order}, then issue it. ${
+        mission.folderReady ? 'It writes rw_import.txt into your Arma mission folder' : 'It saves rw_import.txt wherever you say, to put into the Arma mission folder or send to whoever hosts the mission'
+      }, updates the players’ site and, if you tick the box, posts a link to Discord.`,
+      screen: 'dashboard',
+      press: BUTTONS.issueOrder,
       optional: false,
       done: inPlay
     },
@@ -244,8 +248,8 @@ export function guideSteps(input: GuideInput): GuideStep[] {
             phase: 'The mission' as const,
             title: 'Publish the team boards',
             detail: input.boards.auto
-              ? 'The app publishes the team boards on its own while it is open, a few minutes after anything players should see has changed. Players see it within about ten minutes. You can also publish at once from the Dashboard.'
-              : 'Your players read their team’s board on the web. Publish after anything they should see has changed, such as a new order or after action report; they see it within about ten minutes.',
+              ? 'The app publishes the team boards on its own while it is open, a few minutes after anything players should see has changed. Players see it within about ten minutes. You can also publish at once under Campaign Status on Home.'
+              : 'Your players read their team’s board on the web. Publish after anything they should see has changed, such as a new order or after action report; they see it within about ten minutes. Issuing an order on Home publishes too.',
             screen: 'dashboard',
             press: BUTTONS.publish,
             optional: true,
@@ -261,7 +265,7 @@ export function guideSteps(input: GuideInput): GuideStep[] {
             id: 'connections',
             phase: 'The mission' as const,
             title: 'Something on the team boards stopped working',
-            detail: `The Team boards card on the Dashboard shows what, in red, and what to do. Press ${BUTTONS.fix} there in Dev mode. The campaign carries on meanwhile.`,
+            detail: `The Team boards card under Campaign Status on Home shows what, in red, and what to do. Press ${BUTTONS.fix} there in Dev mode. The campaign carries on meanwhile.`,
             screen: 'dashboard',
             press: BUTTONS.fix,
             optional: true,
@@ -271,29 +275,13 @@ export function guideSteps(input: GuideInput): GuideStep[] {
           }
         ]
       : []),
-    // Leads are selected in the S-3 Shop before the mission is planned (the mission step), so only a tasking is
-    // accepted here.
-    ...(input.flow === 'leads'
-      ? []
-      : [
-          {
-            id: 'accept',
-            phase: 'The mission' as const,
-            title: `Accept the ${input.item} from the ${input.briefer}, then play`,
-            detail: `Before you play, read the ${input.item} the ${input.briefer} has issued and accept it. Then load the mission in Arma and play it.`,
-            screen: 'blufor-briefer',
-            press: BUTTONS.accept(input.flow),
-            optional: false,
-            done: inPlay && input.openItems === 0
-          }
-        ]),
     {
       id: 'results',
       phase: 'After the mission',
-      title: 'Paste the results',
-      detail: 'When the session is over, an admin types #rwexport in Arma’s chat. Copy all the text from the window that opens and paste it in. Or, with RW_2 0.9.20 or later, press “Read the Server Log…” and choose the host’s RPT file: the app reads the newest results from it.',
-      screen: 'after',
-      press: BUTTONS.results,
+      title: 'Launch, play and bring in the results',
+      detail: 'Have the app pack the mission for your server, or host it from the mission folder, and play it. When the session is over, an admin types #rwexport in Arma’s chat: paste all the text from the window that opens. Or choose the host’s RPT log, and the app reads the newest results from it.',
+      screen: 'dashboard',
+      press: BUTTONS.saveResults,
       optional: false,
       done: mission.results > 0
     },
@@ -302,7 +290,7 @@ export function guideSteps(input: GuideInput): GuideStep[] {
       phase: 'After the mission',
       title: 'Remain overnight, or return to base',
       detail: `If the team stays out, press “${BUTTONS.ron}”: the enemy acts on what it learned and the next day of the same mission is made ready. If the team comes home, debrief and close the cycle: you get the after action report and the next mission can be asked for. In MACV-SOG, list the targets you passed to air either way, hit or not: the team is sent back to assess the damage.`,
-      screen: 'after',
+      screen: 'dashboard',
       press: BUTTONS.close(mission.cycle),
       optional: false,
       // Closing opens a new draft, so this step is never left standing as done.

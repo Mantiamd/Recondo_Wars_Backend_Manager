@@ -85,6 +85,9 @@ export interface MissionView {
   // it is. Each team has its own mission in hand.
   workingTeam?: number
   teams: { id: number; name: string; where: string }[]
+  // The callsigns this campaign has to send out again (Report In on Home), the latest first: every active team that has
+  // gone out, or that is no roster group, with who went the last time. out: in the field now, so not free to name.
+  callsigns?: { id: number; name: string; party: number[]; support: number[]; out: boolean }[]
   // Leads or taskings active for the working team.
   activeItems: number
   // How many targets the draft is built to and does not hold (leadTarget.ts): the lead's target was never placed, so
@@ -136,6 +139,24 @@ export interface MissionView {
   // The campaign objective in the players' words (objective.ts: playerObjective), while the campaign works toward one.
   objective?: string
 }
+
+// How a mission gets from its folder to where it is played (src/main/packing.ts), kept once for the app.
+//  pack  the app packs the mission folder into a PBO and puts it in `folder`, for the user to upload
+//  none  nothing is packed: the user hosts on this PC, straight from the mission folder
+export type LaunchWay = 'pack' | 'none'
+export interface LaunchView {
+  way: LaunchWay
+  // Where the PBO goes: the Desktop until the user chooses another folder.
+  folder: string
+  onDesktop: boolean
+  // The name of the PBO the mission in hand packs into, and why it cannot be packed, if it cannot.
+  file?: string
+  problem?: string
+  // Set once the day now in play has been packed: where the PBO was put, while it is still there.
+  packed?: { path: string; at: string }
+}
+// `replace` is set when a file of that name is there that the app did not make: ask, then pack with `replace`.
+export type LaunchResult = { ok: true; message?: string; launch: LaunchView } | { ok: false; message: string; replace?: boolean; canceled?: boolean }
 
 // `canceled` is set when the user closed a file or folder picker without choosing: nothing happened, nothing to say.
 // The campaign plan (campaignPlan.ts) and where it stands, for the Game Master's Campaign Plan screen only. Never part
@@ -226,10 +247,22 @@ export interface RwbmApi {
   setMissionBrief: (id: string, brief: MissionBrief | null) => Promise<MissionResult>
   pasteExport: (id: string, text: string) => Promise<MissionResult>
   // The same from the host's RPT log, picked in an open dialog (RW_2 0.9.20 or later writes the export there).
-  exportFromRpt: (id: string) => Promise<MissionResult>
+  // With `newest`, from the newest log of this PC's own Arma instead, for a mission hosted here: nothing is picked.
+  exportFromRpt: (id: string, newest?: boolean) => Promise<MissionResult>
   closeMission: (id: string, debrief: Debrief) => Promise<MissionResult>
   // Who goes out on the mission in hand: one team, and the people of it who go. Can be corrected until it closes.
   setMissionParty: (id: string, team: number, people: number[], support?: number[]) => Promise<MissionResult>
+  // Report In (Home): the callsign going out and who goes with it, before the mission is planned. An earlier callsign
+  // is carried on with; a new one becomes a team of this campaign alone, never a roster group. Leads the other
+  // callsigns left open come with it, save those of one still in the field.
+  reportIn: (id: string, callsign: string, people: number[], support?: number[]) => Promise<MissionResult>
+  // How the mission gets to where it is played: packed into a PBO in a folder of the user's, or not packed.
+  launch: (id: string) => Promise<LaunchView | undefined>
+  setLaunchWay: (id: string, way: LaunchWay) => Promise<LaunchResult>
+  chooseLaunchFolder: (id: string) => Promise<LaunchResult>
+  packMission: (id: string, replace?: boolean) => Promise<LaunchResult>
+  // Opens Windows' own window on the PBO last packed for the mission in play.
+  showPacked: (id: string) => Promise<LaunchResult>
   // Chooses the team the user is working as. Every mission screen and AI job then works on that team's mission.
   setWorkingTeam: (id: string, team: number) => Promise<MissionResult>
   // The campaign's end date ("YYYY-MM-DD"), or "" for none. Dev mode.

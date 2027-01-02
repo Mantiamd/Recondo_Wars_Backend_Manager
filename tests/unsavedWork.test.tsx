@@ -45,14 +45,14 @@ describe('leaving a screen', () => {
     const box = await openShop()
     expect(title(box)).toMatch(/Enemy Situation/)
     await press(button(box, /^Submit Spot Report/))
-    await press(button(box, 'Dashboard'))
+    await press(button(box, 'Home'))
     // Nothing was typed, so nothing was asked.
     expect(asked).not.toHaveBeenCalled()
 
     await press(button(box, 'Intelligence (NILO)'))
     await press(button(box, /^Submit Spot Report/))
     await type(box.querySelector('.record-form textarea')!, 'S: 6 men with crates.')
-    await press(button(box, 'Dashboard'))
+    await press(button(box, 'Home'))
     expect(asked).toHaveBeenCalledTimes(1)
     expect(asked.mock.calls[0]![0]).toContain('Spot report')
     expect(box.querySelector<HTMLTextAreaElement>('.record-form textarea')!.value).toBe('S: 6 men with crates.')
@@ -62,7 +62,7 @@ describe('leaving a screen', () => {
     expect(title(box)).toMatch(/Enemy Situation/)
 
     answer = true
-    await press(button(box, 'Dashboard'))
+    await press(button(box, 'Home'))
     expect(title(box) ?? '').not.toMatch(/Enemy Situation/)
     // It is gone, so it is asked about no more.
     asked.mockClear()

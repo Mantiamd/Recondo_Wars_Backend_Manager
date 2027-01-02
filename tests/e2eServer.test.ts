@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { parseRpt, resultsFromRpt, rptSlice, simulateGame } from '../src/shared/e2e/harness'
-import { filesOf, packPbo, readPbo } from '../src/main/e2e/pbo'
+import { filesOf, packPbo, readPbo } from '../src/main/pbo'
 import { bePacket, LocalFiles, loadServerConfig, playOnServer, rconCommand, readBePacket, type ServerConfig } from '../src/main/e2e/server'
 
 const importText =

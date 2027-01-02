@@ -362,7 +362,8 @@
       "question": "Targets you found and passed to air since your last report: what was called in, where and when. One row for each, hit or not; the team is then sent back to assess the damage. Leave out fire called in to break contact.",
       "kind": "points",
       "columns": { "method": "What (air strike, Arc Light)", "time": "Time on target" },
-      "addRow": "Add a Strike"
+      "addRow": "Add a Strike",
+      "short": "Targets you passed to air"
     }
   ],
   "chain": {

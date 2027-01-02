@@ -43,7 +43,7 @@ The same days can be played on the user's rented dedicated server (Host Havoc) i
 (`src/main/e2e/server.ts`). For each day the driver:
 
 1. has RW_2's runner prepare the mission copy without starting Arma (`test-run.ps1 -Mode import -PrepareOnly`);
-2. packs it into a `.pbo` (`src/main/e2e/pbo.ts`: stored, not binarized, as Addon Builder does for missions; the
+2. packs it into a `.pbo` (`src/main/pbo.ts`: stored, not binarized, as Addon Builder does for missions; the
    Host Havoc panel lists only `.pbo` missions) and uploads it by SFTP to the server's `mpmissions` as
    `RWT_<tag>.<world>.pbo`, a fresh name each day, deleting the older `RWT_*` missions;
 3. loads it over BattlEye RCon (`#mission RWT_<tag>.<world>`), or with `"restart": "manual"` waits for someone to load
