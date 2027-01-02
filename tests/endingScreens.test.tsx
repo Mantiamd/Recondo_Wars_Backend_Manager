@@ -214,7 +214,7 @@ describe('the Ending screen', () => {
 describe('the S-3 Shop of an ended campaign', () => {
   it('has no next mission to ask for', async () => {
     const mission = { mission: { cycle: 2, status: 'draft', map: CAMPAIGN.maps[0], title: '', instructions: [], sections: {}, guidance: '', notes: '' }, issues: [], results: [], teams: [], time: CAMPAIGN.gameTime, campaign: CAMPAIGN, tourOver: true, ending: ENDED }
-    const { box } = await show(<MissionRoom campaign={CAMPAIGN} profile={getProfile(CAMPAIGN.profileId)} onCampaign={() => {}} onGo={() => {}} />, { mission: () => mission, aiView: () => ({ ready: true, runs: [], proposals: [] }), world: () => worldOf({}) })
+    const { box } = await show(<MissionRoom campaign={CAMPAIGN} profile={getProfile(CAMPAIGN.profileId)} onGo={() => {}} />, { mission: () => mission, teamPatches: () => ({}), playerDebriefs: () => undefined, aiView: () => ({ ready: true, runs: [], proposals: [] }), world: () => worldOf({}) })
     expect(box.textContent).toContain('there is no next mission')
     expect(words(box).filter((w) => /Report to|Patrol|Write rw_import|Save rw_import/.test(w ?? ''))).toEqual([])
   })

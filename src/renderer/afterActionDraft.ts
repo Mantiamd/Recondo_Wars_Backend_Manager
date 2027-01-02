@@ -3,7 +3,7 @@ import type { MissionView } from '../shared/api'
 import type { DebriefAnswer, DebriefAnswers, DebriefRow } from '../shared/debriefForm'
 import { DEFAULT_HOURS, RON_HOURS } from '../shared/mission'
 
-// What the team has filled in on After Action and not sent yet, kept on this PC for the mission day it is about, so
+// What the team has filled in on Home's Debrief and not sent yet, kept on this PC for the mission day it is about, so
 // going to another screen, switching teams or closing the app never loses a debrief. It goes when the day is ended.
 export interface AfterActionDraft {
   // Who came back in what state: shared by the overnight report and the debrief.

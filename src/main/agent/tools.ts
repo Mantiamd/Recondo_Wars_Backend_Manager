@@ -125,7 +125,7 @@ export function agentTools(api: RwbmApi): AgentTool[] {
     },
     {
       name: 'save_mission_draft',
-      description: `Saves the game master’s parts of the working team’s mission draft (the Mission Builder): ${GM_MISSION_FIELDS.join(', ')}. Only while it is a draft; the rest (team, who goes, map, patrol or call-out, the order) stays as it is. Nothing is sent to the game; the team sends it from the S-3 Shop.`,
+      description: `Saves the game master’s parts of the working team’s mission draft (the Mission Builder): ${GM_MISSION_FIELDS.join(', ')}. Only while it is a draft; the rest (team, who goes, map, patrol or call-out, the order) stays as it is. Nothing is sent to the game; the team issues it on Home.`,
       inputSchema: schema({ mission: { type: 'object', description: 'The mission, as get_mission returns it under mission; only the game master’s parts are taken.' } }, ['mission']),
       run: async (a) => {
         const id = str(a.campaignId)

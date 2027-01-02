@@ -6,7 +6,7 @@ import { DebriefForm } from '../renderer/DebriefForm'
 import { sendToInbox } from './send'
 
 // Each player's own debrief on the players' page (docs/PLAYER_ACCESS_PROPOSAL.md section 7): the same questions and
-// form as After Action, less the game master's own. The answers go to the inbox; on After Action, what the players
+// form as Home's Debrief, less the game master's own. The answers go to the inbox; on Home's Debrief, what the players
 // agree on is taken as the team's and where they differ the person filling in the debrief chooses. Sending again
 // replaces this player's earlier answers. A draft is kept on this device until it is sent.
 //
@@ -46,7 +46,7 @@ export function DebriefSend({ board, keys }: { board: TeamBoard; keys: SignInKey
     setMessage(undefined)
     try {
       await sendToInbox(board, keys, 'debrief', { mission: debrief.mission, answers })
-      setMessage({ ok: true, text: 'Sent. Whoever fills in the debrief sees it on After Action. Change anything and send again to replace your answers.' })
+      setMessage({ ok: true, text: 'Sent. Whoever fills in the debrief sees it in the app. Change anything and send again to replace your answers.' })
     } catch (error) {
       setMessage({ ok: false, text: `Not sent: ${error instanceof Error ? error.message : String(error)}. Try again in a moment.` })
     } finally {
@@ -58,7 +58,7 @@ export function DebriefSend({ board, keys }: { board: TeamBoard; keys: SignInKey
     <section className="panel">
       <h2>Your debrief: {debrief.title}</h2>
       <p className="muted">
-        Every question is optional. Answer what you saw yourself; the team&apos;s answers are put together on After Action, and where you and the others
+        Every question is optional. Answer what you saw yourself; the team&apos;s answers are put together in the app, and where you and the others
         differ, the one filling it in chooses.
       </p>
       <DebriefForm form={{ questions: debrief.questions, prefill: {}, things: debrief.things, hows: debrief.hows }} value={answers} onChange={change} />

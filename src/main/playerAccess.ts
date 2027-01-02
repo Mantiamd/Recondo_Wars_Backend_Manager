@@ -117,7 +117,7 @@ export const COLLECT_MINUTES = 5
 const SEEN_KEPT = 2000
 // An hour of checks: long enough for a file another program held to be let go of.
 const MOST_TRIES = 12
-// How long After Action waits for the inbox before going on without it.
+// How long Home's Debrief waits for the inbox before going on without it.
 const DEBRIEF_WAIT = 10_000
 // GitHub Pages keeps each file for this long (max-age=600), so players may see the site before the last for up to
 // this many minutes after a Publish.
@@ -650,7 +650,7 @@ export class PlayerAccessService {
 
   // Takes in what players sent: each message signed by a code that is still issued, for a campaign still shown, is
   // taken into that campaign: a spot report becomes a proposal, applied on its own or held for the Game Master
-  // (Player reports, autonomy.ts); a map mark goes on the Operations Map; a debrief waits on After Action. Unsigned,
+  // (Player reports, autonomy.ts); a map mark goes on the Operations Map; a debrief waits on Home's Debrief. Unsigned,
   // wrongly signed, revoked, repeated or malformed messages, and any for a campaign not shown, are dropped.
   // Everything read is then deleted from the inbox, save a message the app failed on: that stays for the next check.
   // One collection at a time: asked again meanwhile (Check Inbox during the automatic one), it answers with the one
@@ -739,7 +739,7 @@ export class PlayerAccessService {
       kinds.report > 0 || (kinds.mark === 0 && kinds.erased === 0 && kinds.debrief === 0 && counts.held === 0) ? `${plural(kinds.report, 'report')} taken in` : '',
       kinds.mark > 0 ? `${plural(kinds.mark, 'mark')} put on the Operations Map` : '',
       kinds.erased > 0 ? `${kinds.erased} erased from the Operations Map` : '',
-      kinds.debrief > 0 ? `${plural(kinds.debrief, 'debrief')} for After Action` : '',
+      kinds.debrief > 0 ? `${plural(kinds.debrief, 'debrief')} for the mission’s debrief` : '',
       counts.held > 0 ? `${counts.held} waiting under Approvals` : '',
       counts.dropped > 0 ? `${counts.dropped} dropped (unsigned, repeated, for a campaign not shown, or not readable)` : '',
       finished > 0 ? `${finished} for a finished campaign, not taken in` : ''
@@ -1011,7 +1011,7 @@ export class PlayerAccessService {
 
   // A player's debrief answers (proposal section 7), for the mission the board they sent it from has open for debrief,
   // cleaned to the questions that board shows. A player who sends again replaces their earlier answers. They wait on
-  // After Action, where whoever fills in the debrief takes what the players agree on and chooses where they differ. One
+  // Home's Debrief, where whoever fills in the debrief takes what the players agree on and chooses where they differ. One
   // sent before the mission was closed but taken in after is kept too, marked late: the player was told it was sent.
   private takeDebrief(id: string, payload: unknown, sender: Sender, team: number, sentAt: string, now: Date): string | undefined {
     if (typeof payload !== 'object' || payload === null) return 'unreadable'
@@ -1044,7 +1044,7 @@ export class PlayerAccessService {
     return questionsFor(sources.campaign.profileId, missionTypesBuiltTo(mission, sources.items)).filter((q) => !q.gameMasterOnly)
   }
 
-  // The same after a look in the inbox, for After Action when it opens, on Check for More and before a mission is
+  // The same after a look in the inbox, for Home's Debrief when it opens, on Check for More and before a mission is
   // closed. An inbox that does not answer in time holds nothing up.
   async freshDebriefs(campaignId: unknown, mission: unknown): Promise<PlayerDebriefsView | undefined> {
     if (this.store && this.site.setup().inbox) {
@@ -1055,7 +1055,7 @@ export class PlayerAccessService {
     return this.playerDebriefs(campaignId, mission)
   }
 
-  // The answers players sent for a mission (its first cycle), and what they agree on. Shown on After Action in
+  // The answers players sent for a mission (its first cycle), and what they agree on. Shown on Home's Debrief in
   // either mode: it is the team's own account.
   playerDebriefs(campaignId: unknown, mission: unknown): PlayerDebriefsView | undefined {
     if (!isCampaignId(campaignId) || !Number.isInteger(mission)) return undefined
@@ -1128,7 +1128,7 @@ export class PlayerAccessService {
   }
 
   // Posts a link to a team's order on the site to the group's channel (the user, 11 December 2026: a link, never the
-  // order itself as a file). Only from a click: the Game Master's on Campaign Setup, or the team's in the S-3 Shop, in
+  // order itself as a file). Only from a click: the Game Master's on Campaign Setup, or the team's on Home, in
   // either mode, since the link opens only what the site already shows everyone. When the site is behind, it is
   // published first, so the link opens the order as it stands.
   async postOrder(campaignId: unknown, team: unknown, now = new Date()): Promise<DiscordResult> {

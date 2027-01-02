@@ -179,7 +179,7 @@ export function writeOpordRequest(input: BriefInput): AiRequest {
     ...(mission.forecast ? { weatherForecast: mission.forecast.map((f, i) => ({ day: i + 1, weather: WEATHER_LABELS[f.weather] ?? f.weather, forecasterAdds: f.note })) } : {}),
     friendly: {
       // The team going out and its people, when they have been chosen; otherwise every active team and person. A team
-      // may be planned for before anyone says who goes (the user, 11 December 2026: who went is set on After Action):
+      // may be planned for before anyone says who goes (the user, 11 December 2026: who went is set on Home's Debrief):
       // then the order is addressed to the team and names no one as going.
       ...(mission.team !== undefined && find(state, 'team', mission.team) ? { theTeamGoingOut: nameOf('team', find(state, 'team', mission.team)!.values) } : {}),
       teams: state.team.filter((t) => (mission.team !== undefined ? t.id === mission.team : t.values.status === 'active')).map((t) => ({ name: t.values.name, notes: t.values.notes })),

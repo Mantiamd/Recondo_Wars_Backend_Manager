@@ -1,5 +1,5 @@
 // Checks an e2e run makes on the host's RPT beyond the runner's own RWT lines (docs/RW2_REPLAY_RECORDER_IDEA.md):
-// RW_2 0.9.20's export copies (RW EXPORT, read as After Action reads them), its spawn and despawn lines (RW Spawn /
+// RW_2 0.9.20's export copies (RW EXPORT, read as Home's Debrief reads them), its spawn and despawn lines (RW Spawn /
 // RW Despawn), and, on a recorded run, how much the Drewski recorder wrote (BAR1 lines). Pure, so tests can run it.
 
 import { readExport } from '../rw2/exportDocument'
@@ -62,7 +62,7 @@ export function rptChecks(input: RptCheckInput): RptCheckResult {
     spawns.push(line)
   }
 
-  // The export as After Action would read it from this log.
+  // The export as Home's Debrief would read it from this log.
   const pick = pickRptExport(exports, input.campaignId, input.cycle)
   if (!pick.ok) checks.push({ level: 'warn', what: `RW_2's export copies in the RPT: ${pick.message}` })
   else {

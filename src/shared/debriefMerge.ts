@@ -2,7 +2,7 @@ import type { DebriefAnswer, DebriefAnswers, DebriefQuestion, DebriefRow } from 
 
 // Debrief answers from several players (docs/PLAYER_ACCESS_PROPOSAL.md section 7). When only one player answered a
 // question, or every player who answered it gave the same answer, it is taken as the team's. When they differ, the
-// question is left to the person filling in the debrief on After Action, who sees the answers side by side. Counts
+// question is left to the person filling in the debrief on Home's Debrief, who sees the answers side by side. Counts
 // and rows that disagree are never added together: two players reporting the same sighting would count it twice.
 // Free text is the exception: each player's words are kept, with their name.
 

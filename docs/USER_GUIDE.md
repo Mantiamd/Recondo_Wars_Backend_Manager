@@ -102,7 +102,9 @@ The enemy's placements are hidden behind the **Enemy Placements** button, which 
    - **Review**: check and create.
 3. The campaign opens on **Home**.
 
-**Home** is where you run the campaign. First it lists what is left to set up and takes you there. After that, every mission is done on Home from start to finish. When you're not sure what to do, go to Home and press the large button at the bottom right: it is always the next thing to do. On every other screen, the **Next** bar at the top says what that is.
+**Home** is where you run the campaign. First it lists what is left to set up and takes you there. After that, every mission is done on Home from start to finish. When you're not sure what to do, go to Home and press the large button at the bottom right: it is always the next thing to do. On every other screen, the **Next** bar at the top says what that is, and **Go to Home** takes you there.
+
+**Finding anything else.** Type what you want to do into **Where do I…?** in the menu on the left, in your own words: *add a player*, *mission folder*, *spending limit*. Press an answer and the app opens the right place and outlines it. **See the Whole List** shows every task it knows. The other screens are under **Team Room** and **Game Master** in the same menu; press a name to open it.
 
 ---
 
@@ -166,6 +168,8 @@ Choose once how the mission gets to where it is played. The app remembers.
 
 If the mission is already where it should be, press **It Is Already on the Server**.
 
+If someone else needs the file, **Something Wrong?** has **Save a Copy of rw_import.txt…**.
+
 When the session is over, bring in the results in one of these ways:
 
 - An admin types **`#rwexport`** in Arma's chat and copies all of the text from the window that opens. Paste it on Home and press **Save the Results**.
@@ -186,7 +190,7 @@ When the session is over, bring in the results in one of these ways:
 
 ### While you play
 
-The **S-2 Shop** holds the intel your side has, and the **Operations Map** shows every grid you have been given. Pin notes and draw on it as you plan. **Place a Symbol** puts a map marker on it: a unit (such as mortars, a MANPAD or a cache) or an action or point (such as withdraw, ambush, a sector, an LZ or an RV). The colour shows whose it is, and support by fire, withdraw, ambush and sector can be turned to point the right way.
+These are under **Team Room**. The **S-3 Shop** has the order to read again, and the last after action report. The **S-2 Shop** holds the intel your side has, and the **Operations Map** shows every grid you have been given. Pin notes and draw on it as you plan. **Place a Symbol** puts a map marker on it: a unit (such as mortars, a MANPAD or a cache) or an action or point (such as withdraw, ambush, a sector, an LZ or an RV). The colour shows whose it is, and support by fire, withdraw, ambush and sector can be turned to point the right way.
 
 ---
 

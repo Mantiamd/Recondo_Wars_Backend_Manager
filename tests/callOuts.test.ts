@@ -80,7 +80,7 @@ describe('a hunted mortar is the team’s task only in a mortar hunt', () => {
 })
 
 describe('a call-out on the briefing screens', () => {
-  it('needs no room, never counts against it, and is answered only in the S-3 Shop', () => {
+  it('needs no room, never counts against it, and is answered only by the team', () => {
     const room = getGuidance('seal').rules.maxActive
     const full = Array.from({ length: room }, (_, i) => item({ id: i + 1, status: i === 0 ? 'accepted' : 'open' }))
     // A SEAL platoon's room is full of leads...
@@ -181,7 +181,7 @@ describe('answering a call-out, or not tonight', () => {
     return briefing.addMission(id, checked.value).missions.find((m) => m.callOut && m.status === 'open')!.id
   }
 
-  it('waits in the S-3 Shop; answering it replaces the planned mission and puts a selected lead back on offer', () => {
+  it('waits for the team; answering it replaces the planned mission and puts a selected lead back on offer', () => {
     const briefing = new BriefingStore(campaigns)
     briefing.addMission(id, { kind: 'leads', cycle: 0, missionType: 'raid', target: 'Canal cache', summary: 'Destroy it.', status: 'accepted', createdAt: stamp, updatedAt: stamp })
     const planned = service.view(id)!.mission

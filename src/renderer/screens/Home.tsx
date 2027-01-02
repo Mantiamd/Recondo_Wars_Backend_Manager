@@ -210,13 +210,17 @@ function LookAt({ here, look, step, over, onBack }: { here: Here; look: HomeStep
   )
 }
 
-export function Home({ campaign, profile, guide, mode, onCampaign, onGo }: { campaign: CampaignSummary; profile: CampaignProfile; guide: Guide | undefined; mode: Mode; onCampaign: (campaign: CampaignSummary) => void; onGo: (screen: string) => void }) {
+export function Home({ campaign, profile, guide, mode, ask, onCampaign, onGo }: { campaign: CampaignSummary; profile: CampaignProfile; guide: Guide | undefined; mode: Mode; ask?: { step: HomeStep }; onCampaign: (campaign: CampaignSummary) => void; onGo: (screen: string) => void }) {
   const { mission, ai, reload } = usePlay(campaign)
   const [world, setWorld] = useWorld(campaign)
   const chain = useRun(campaign.id, 'home')
   const kept = useHomeKept(campaign.id, mission?.mission)
   const site = useSite(campaign.id, guide)
-  const [look, setLook] = useState<HomeStep>()
+  const [asked, setLook] = useState<HomeStep | undefined>(ask?.step)
+  // Where do I…? may ask for a step while Home is open already.
+  useEffect(() => {
+    if (ask) setLook(ask.step)
+  }, [ask])
   // The callsign or the crew is being changed after the leads came in.
   const [renaming, setRenaming] = useState(false)
   // The results are being brought in again.
@@ -234,6 +238,8 @@ export function Home({ campaign, profile, guide, mode, onCampaign, onGo }: { cam
   const shown = phase === 'debrief' && redo ? 'play' : phase === 'leads' && renaming ? 'who' : phase
   const step = STEP_OF[shown]
   const running = chain.busy !== undefined
+  // The step it is on is not looked at: it is the page itself.
+  const look = asked === step ? undefined : asked
 
   const go = (next: HomeStep | undefined) => {
     chain.setNote(undefined)

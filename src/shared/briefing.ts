@@ -500,10 +500,10 @@ export function prepareMission(
 
 // open → accepted / declined / cancelled; accepted → complete / cancelled; declined → open (reissued) / cancelled.
 // A selected lead can be put back on offer (open) while the team changes its mind before the mission is planned; the
-// S-3 Shop offers that only then. A stale lead can only be withdrawn.
+// Home offers that only then. A stale lead can only be withdrawn.
 export function allowedResponses(item: MissionItem, cycle: number): MissionStatus[] {
   if (isStale(item, cycle)) return ['cancelled']
-  // A call-out is answered or left in the S-3 Shop (MissionService.takeCallOut / notTonight), and judged at the close;
+  // A call-out is answered or left on Home (MissionService.takeCallOut / notTonight), and judged at the close;
   // a follow-on is an order, judged at the close too. Either may be withdrawn.
   if (item.callOut || item.followOn) return item.status === 'open' || item.status === 'accepted' ? ['cancelled'] : []
   switch (item.status) {

@@ -15,7 +15,7 @@ import { isGoal, type WorldState } from './world'
 // the campaign's start; the AI judges, so the rate is a tendency and not exact. What it answers goes onto the team's
 // screens, the board and Discord as the TOC would know it: for a mortar the suspected area, never the tube's grid.
 // The game master's view: it sees the whole world of the maps the call-out could be on. The enemy commander is never
-// asked; the team decides in the S-3 Shop whether to answer it or leave it to another unit.
+// asked; the team decides on Home whether to answer it or leave it to another unit.
 
 export interface CallOutInput {
   campaign: { name: string; cycle: number; gameTime: string; blufor: string; enemy: string }

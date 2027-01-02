@@ -1,8 +1,9 @@
 import type { EndingView } from '../shared/ending'
 import type { CampaignProfile } from '../shared/profiles'
 
-// The screens of a campaign, in three groups (decision B19):
-// - Campaign: the loop, in order. The user plays in the missions, so these show nothing of the enemy.
+// The screens of a campaign, in three groups (decision B19), drawn by Sidebar.tsx:
+// - Campaign: Home, where every mission is run, and what is done once. These stand alone in the menu. The user plays in
+//   the missions, so they show nothing of the enemy.
 // - Team Room: what a soldier of the unit would have access to.
 // - Game Master: the true world, the enemy and the AI's work. Marked devOnly, so locked in Player mode.
 // What belongs to the app rather than one campaign (Settings, Map Library, Module Registry) is on the main menu.
@@ -29,12 +30,11 @@ export interface ScreenDef {
 export const SCREENS: ScreenDef[] = [
   { id: 'dashboard', group: 'Campaign', label: 'Home', purpose: 'A mission from start to finish in four steps: report in, issue the order, launch and debrief.' },
   { id: 'setup', group: 'Campaign', label: 'Campaign Setup', purpose: 'Done once: the AI connection, your team, the campaign world and your Arma mission folder.' },
-  { id: 'after', group: 'Campaign', label: 'After Action', purpose: 'After a mission: paste the results, debrief and close the cycle.' },
   { id: 'ending', group: 'Campaign', label: 'Ending', purpose: 'How the campaign came out, once the game master has ended it.', onceEnded: true },
   { id: 'otherside', group: 'Campaign', label: 'The Other Side', purpose: 'What the enemy really had and thought, mission by mission, once the game master has released it.', onceEnded: true, onceReleased: true },
 
   { id: 'tocmap', group: 'Team Room', label: 'Operations Map', purpose: 'The map on the TOC wall: every grid you have been given, your own notes and grease pencil.' },
-  { id: 'blufor', group: 'Team Room', label: 'S-3 Shop', purpose: 'Get the next mission, read the order and send the mission to the game.' },
+  { id: 'blufor', group: 'Team Room', label: 'S-3 Shop', purpose: 'The order of the mission in hand, the campaign objective and the last after action report, to read.' },
   { id: 'blufor-briefer', group: 'Team Room', parent: 'blufor', briefer: 'missions', label: 'Briefer Missions', purpose: 'Leads or taskings from the briefing officer.' },
   { id: 'intel', group: 'Team Room', label: 'S-2 Shop', purpose: 'The enemy situation as your side holds it; submit spot reports.' },
   { id: 'intel-briefer', group: 'Team Room', parent: 'intel', briefer: 'reports', label: 'Briefer Reports', purpose: 'Graded intel reports from the briefing officer.' },

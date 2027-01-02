@@ -12,7 +12,7 @@ import { callsignOf } from './HomeReportIn'
 import { useRepost } from './HomeLaunch'
 
 // Step 4 of Home (docs/EASE_OF_USE_PROPOSAL.md section 7): who went, who was hurt, and whether the team stays out or
-// comes home. Everything else is optional and folded. It closes the day through the same code as After Action.
+// comes home. Everything else is optional and folded.
 
 export function Debrief({ here, onRedo }: { here: Here; onRedo: () => void }) {
   const { campaign, mission, world, setWorld, reload, onCampaign } = here

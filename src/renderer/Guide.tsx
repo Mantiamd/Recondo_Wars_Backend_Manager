@@ -110,14 +110,14 @@ const Press = ({ step }: { step: GuideStep }) => (
   </span>
 )
 
-// The bar under the top of every screen but Home: the next step and a way to get to it.
+// The bar under the top of every screen but Home, one line: the next step and a way to get to it.
 export function NextStepBar({ guide, profile, screenId, onGo }: { guide: Guide | undefined; profile: CampaignProfile; screenId: string; onGo: (screen: string) => void }) {
   if (guide?.ending?.ended)
     return (
       <div className="next-step">
         <span className="tag">Ended</span>
         <strong>The campaign has ended.</strong>
-        <span className="next-detail">It can still be read. The game master can reopen it in Dev mode, at the foot of Campaign Setup.</span>
+        <span className="spacer" />
         {screenId !== 'ending' && <button onClick={() => onGo('ending')}>{BUTTONS.readEnding(profile.summaries.ended)}</button>}
       </div>
     )
@@ -128,18 +128,13 @@ export function NextStepBar({ guide, profile, screenId, onGo }: { guide: Guide |
     <div className="next-step">
       <span className="tag">Next</span>
       <strong>{next.title}</strong>
-      <span className="next-detail">{next.detail}</span>
+      <span className="spacer" />
       {here ? (
         <span>
           On this screen: <Press step={next} />
         </span>
       ) : (
-        <>
-          <button onClick={() => onGo(next.screen)}>Go to {screenName(next, profile)}</button>
-          <span>
-            then <Press step={next} />
-          </span>
-        </>
+        <button onClick={() => onGo(next.screen)}>Go to {screenName(next, profile)}</button>
       )}
     </div>
   )

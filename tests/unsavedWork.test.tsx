@@ -1,10 +1,11 @@
 // @vitest-environment happy-dom
 import { act } from 'react'
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
-import { AfterAction } from '../src/renderer/screens/AfterAction'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { useGuide } from '../src/renderer/Guide'
+import { Home } from '../src/renderer/screens/Home'
 import { mayLeave } from '../src/renderer/unsaved'
 import { App } from '../src/renderer/App'
-import { aiHarness } from './aiHarness'
+import { homeCampaign, type HomeApi } from './homeHarness'
 import { button, CAMPAIGN, close, press, show, type, worldOf } from './screenHarness'
 
 // Work typed and not saved: every way off a screen asks first, and a debrief half filled in is still there on return.
@@ -71,83 +72,88 @@ describe('leaving a screen', () => {
   })
 })
 
-describe('After Action', () => {
-  let h: Awaited<ReturnType<typeof aiHarness>>
-  beforeAll(async () => void (h = await aiHarness()))
-  afterAll(() => h.dispose())
+describe('the debrief on Home', () => {
+  let c: ReturnType<typeof homeCampaign>
+  afterEach(async () => {
+    await close()
+    c.dispose()
+  })
+  const settle = async () => {
+    for (let i = 0; i < 12; i++) await act(async () => void (await new Promise((done) => setTimeout(done, 0))))
+  }
+  const click = async (element: HTMLElement) => {
+    await press(element)
+    await settle()
+  }
+  // A mission in play, or with its results in.
+  const inField = async (results: boolean) => {
+    c = homeCampaign()
+    const miller = c.people().find((p) => p.values.name === 'Miller')!.id
+    expect(c.missions.reportIn(c.id, 'Whiskey Two', [miller])).toMatchObject({ ok: true })
+    await (c.api.aiDraftMission as () => Promise<unknown>)()
+    await (c.api.aiWriteOpord as () => Promise<unknown>)()
+    expect(c.missions.issue(c.id)).toMatchObject({ ok: true })
+    if (results) expect(c.missions.acceptExport(c.id, c.results())).toMatchObject({ ok: true })
+  }
+  const Page = () => {
+    const guide = useGuide(c.campaign(), c.profile, 'dashboard')
+    return <Home campaign={c.campaign()} profile={c.profile} guide={guide} mode="player" onCampaign={() => {}} onGo={() => {}} />
+  }
+  const open = async (over: HomeApi = {}) => {
+    const shown = await show(<Page />, { ...c.api, ...over })
+    await settle()
+    return shown
+  }
+  const go = (box: HTMLElement) => box.querySelector<HTMLButtonElement>('.home-go')!
+  const comeHome = (box: HTMLElement) => click(box.querySelectorAll<HTMLInputElement>('input[name="next"]')[1]!)
+  const notes = (box: HTMLElement) => box.querySelector<HTMLTextAreaElement>('textarea[placeholder^="e.g. Inserted at first light"]')!
 
   it('looks for debriefs players have sent before it closes the mission', async () => {
-    const c = h.campaign({})
-    const team = c.team('Alpha')
-    c.missions.setWorkingTeam(c.id, team)
-    c.missions.setParty(c.id, team, [c.person('Miller', team)])
-    const { mission } = c.missions.view(c.id)!
-    c.missions.saveDraft(c.id, { ...mission, instructions: [c.objective('The cache')] })
-    expect(c.missions.issue(c.id)).toMatchObject({ ok: true })
+    await inField(true)
     const players: object[] = []
     const asks: unknown[][] = []
     const closing = vi.fn(() => new Promise(() => {}))
-    const api = {
-      mission: () => c.missions.view(c.id),
-      world: () => ({ state: c.world.state(c.id), events: [] }),
-      teamPatches: () => ({}),
-      roster: () => undefined,
-      aiView: () => ({ runs: [], ready: false }),
+    const { box } = await open({
       closeMission: closing,
-      playerDebriefs: (...args: unknown[]) => {
+      playerDebriefs: ((...args: unknown[]) => {
         asks.push(args)
         return { players: [...players], merge: { agreed: {}, differ: [] }, inbox: true, late: [] }
-      }
-    }
-    const { box, calls } = await show(<AfterAction campaign={c.campaigns.get(c.id)!} profile={undefined as never} onCampaign={() => {}} onGo={() => {}} />, api)
+      }) as never
+    })
     // What the app has, then the inbox.
-    expect(asks.map((a) => a[2])).toEqual([false, true])
+    expect(asks.slice(0, 2).map((a) => a[2])).toEqual([false, true])
     expect(box.textContent).toContain('No one has sent a debrief')
     players.push({ person: 1, name: 'PO2 Miller', at: '2026-12-01T10:00:00Z', answers: {} })
-    const before = calls.length
-    await press(button(box, 'Close Cycle 1'))
+    await comeHome(box)
+    await click(go(box))
     expect(box.textContent).toContain('has just come in, so the mission is still open')
     expect(box.textContent).toContain('PO2 Miller')
-    expect(calls.slice(before).map((x) => x.name)).toEqual(['playerDebriefs'])
+    expect(closing).not.toHaveBeenCalled()
     // Nothing more has come: it closes.
-    await press(button(box, 'Close Cycle 1'))
-    expect(calls.slice(before).map((x) => x.name)).toEqual(expect.arrayContaining([expect.stringMatching(/close/i)]))
+    await click(go(box))
+    expect(closing).toHaveBeenCalledTimes(1)
   })
 
   it('leaves the campaign opened since alone when a mission closed in the last one is done', async () => {
-    const c = h.campaign({})
-    const team = c.team('Alpha')
-    c.missions.setWorkingTeam(c.id, team)
-    c.missions.setParty(c.id, team, [c.person('Miller', team)])
-    const { mission } = c.missions.view(c.id)!
-    c.missions.saveDraft(c.id, { ...mission, instructions: [c.objective('The cache')] })
-    expect(c.missions.issue(c.id)).toMatchObject({ ok: true })
-    const first = { ...c.campaigns.get(c.id)!, name: 'First campaign' }
+    await inField(true)
+    const first = { ...c.campaign(), name: 'First campaign' }
     const second = { ...CAMPAIGN, name: 'Second campaign' }
     let finish = (_: unknown) => {}
-    const api = {
+    const { box } = await show(<App />, {
+      ...c.api,
       listCampaigns: () => [first, second],
-      campaignAccess: () => ({ dev: false, player: false }),
-      enterCampaign: () => ({ ok: true }),
-      leaveCampaign: () => undefined,
-      openCampaign: (id: string) => ({ ok: true, campaign: id === first.id ? first : second }),
-      appVersion: () => 'dev',
-      mission: (id: string) => (id === first.id ? c.missions.view(c.id) : undefined),
-      world: () => ({ state: c.world.state(c.id), events: [] }),
-      teamPatches: () => ({}),
-      aiView: () => ({ runs: [], ready: false }),
-      playerDebriefs: () => undefined,
+      openCampaign: ((id: string) => ({ ok: true, campaign: id === first.id ? first : second })) as never,
+      mission: ((id: string) => (id === first.id ? c.view() : undefined)) as never,
       closeMission: () => new Promise((resolve) => (finish = resolve))
-    }
-    const { box } = await show(<App />, api)
+    })
     const openCampaign = async (name: string) => {
       await press([...box.querySelectorAll('tr')].find((r) => r.textContent?.includes(name))!)
-      await press(button(box, 'Open Campaign'))
+      await click(button(box, 'Open Campaign'))
     }
-    await press(box.querySelector('.splash')!)
+    await click(box.querySelector('.splash')!)
     await openCampaign('First campaign')
-    await press(button(box, 'After Action'))
-    await press(button(box, 'Close Cycle 1'))
+    await comeHome(box)
+    await click(go(box))
     await press(button(box, 'Switch Campaign'))
     await openCampaign('Second campaign')
     expect(box.textContent).toContain('Second campaign')
@@ -156,74 +162,47 @@ describe('After Action', () => {
     expect(box.textContent).not.toContain('First campaign')
   })
 
-  it('keeps what was filled in until the day is ended', async () => {
-    const c = h.campaign({})
-    const team = c.team('Alpha')
-    const miller = c.person('Miller', team)
-    c.missions.setWorkingTeam(c.id, team)
-    c.missions.setParty(c.id, team, [miller])
-    const { mission } = c.missions.view(c.id)!
-    c.missions.saveDraft(c.id, { ...mission, instructions: [c.objective('The cache')] })
-    expect(c.missions.issue(c.id)).toMatchObject({ ok: true })
-    const campaign = c.campaigns.get(c.id)!
-    const api = {
-      mission: () => c.missions.view(c.id),
-      world: () => ({ state: c.world.state(c.id), events: [] }),
-      teamPatches: () => ({}),
-      roster: () => undefined,
-      aiView: () => undefined,
-      voidMission: (_id: string, reason: string) => c.missions.voidMission(c.id, reason)
-    }
-    const screen = <AfterAction campaign={campaign} profile={undefined as never} onCampaign={() => {}} onGo={() => {}} />
-    const notes = (box: HTMLElement) => box.querySelector<HTMLTextAreaElement>('textarea[placeholder^="e.g. Inserted at first light"]')!
-
-    let { box } = await show(screen, api)
+  it('keeps what was filled in until the day is ended, and asks about results typed and not saved', async () => {
+    await inField(true)
+    let { box } = await open()
     await type(notes(box), 'Inserted at dawn, seen on the way out.')
-    await type(box.querySelector<HTMLSelectElement>('td select')!, 'wounded')
     // It is kept, so there is nothing to ask about.
     expect(mayLeave()).toBe(true)
     expect(asked).not.toHaveBeenCalled()
-
-    ;({ box } = await show(screen, api))
+    ;({ box } = await open())
     expect(notes(box).value).toBe('Inserted at dawn, seen on the way out.')
-    expect(box.querySelector<HTMLSelectElement>('td select')!.value).toBe('wounded')
 
-    // The results typed in are not kept, so they are asked about.
-    await type(box.querySelector<HTMLTextAreaElement>('textarea.mono')!, '[["RW_EXPORT"')
+    await click(button(box, 'Something Wrong?'))
+    await click(button(box, /^Wrong results/))
+    await type(box.querySelector<HTMLTextAreaElement>('#results')!, '[["RW_EXPORT"')
     expect(mayLeave()).toBe(false)
-    await act(async () => {})
+    await type(box.querySelector<HTMLTextAreaElement>('#results')!, '')
+    await click(button(box, 'Keep the Results There Are'))
 
-    await type(box.querySelector<HTMLInputElement>('details input[placeholder="Why"]')!, 'The server crashed')
-    await press(button(box, 'Abandon'))
-    expect(c.missions.view(c.id)!.mission.status).toBe('draft')
-    expect(localStorage.length).toBe(0)
+    await click(button(box, 'Something Wrong?'))
+    await click(button(box, /^Abandon this session/))
+    await type(box.querySelector<HTMLInputElement>('.home-wrong input')!, 'The server crashed')
+    await click(button(box, 'Abandon It'))
+    expect(c.view().mission.status).toBe('draft')
+    expect(Object.keys(localStorage).filter((k) => k.startsWith('rwbm.afterAction:'))).toEqual([])
   })
 
   it('follows corrected results where the app filled it in, and keeps what the team wrote', async () => {
-    const c = h.campaign({})
-    const team = c.team('Alpha')
-    const miller = c.person('Miller', team)
-    c.missions.setWorkingTeam(c.id, team)
-    c.missions.setParty(c.id, team, [miller])
-    c.missions.saveDraft(c.id, { ...c.missions.view(c.id)!.mission, instructions: [c.objective('The cache')] })
-    expect(c.missions.issue(c.id)).toMatchObject({ ok: true })
+    await inField(true)
     const pasted = (resultsPastedAt: string, killed: number) => {
-      const view = c.missions.view(c.id)!
+      const view = c.view()
       const question = view.debrief!.questions.find((q) => q.prefill === 'enemyKilled')!
-      return { ...view, mission: { ...view.mission, status: 'results' as const }, results: [{ id: 'x', known: false, fields: [] }] as never, resultsPastedAt, debrief: { ...view.debrief!, prefill: { [question.id]: { counts: { [question.counts![0]!.id]: killed } } } } }
+      return { ...view, resultsPastedAt, debrief: { ...view.debrief!, prefill: { [question.id]: { counts: { [question.counts![0]!.id]: killed } } } } }
     }
-    let view = pasted('2026-12-23T10:00:00Z', 3)
-    const api = { mission: () => view, world: () => ({ state: c.world.state(c.id), events: [] }), teamPatches: () => ({}), roster: () => undefined, aiView: () => undefined }
-    const screen = <AfterAction campaign={c.campaigns.get(c.id)!} profile={undefined as never} onCampaign={() => {}} onGo={() => {}} />
     const counts = (box: HTMLElement) => [...box.querySelectorAll<HTMLInputElement>('.debrief-question input.short')]
     const numbers = (box: HTMLElement) => counts(box).map((i) => i.value).filter((v) => v !== '')
-
-    let { box } = await show(screen, api)
+    let view = pasted('2026-12-23T10:00:00Z', 3)
+    let { box } = await open({ mission: () => view })
     expect(numbers(box)).toEqual(['3'])
     const other = counts(box).findIndex((i) => i.value === '')
     await type(counts(box)[other]!, '7')
     view = pasted('2026-12-23T11:00:00Z', 5)
-    ;({ box } = await show(screen, api))
+    ;({ box } = await open({ mission: () => view }))
     expect(numbers(box).sort()).toEqual(['5', '7'])
     expect(counts(box)[other]!.value).toBe('7')
   })

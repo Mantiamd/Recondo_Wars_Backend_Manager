@@ -162,7 +162,7 @@ describe('remains through the mission loop', () => {
       draftCamp()
       service.issue(id, at(1))
       service.acceptExport(id, exportText(1, `${campResult(1)},${remainsResult([body('rm1', 1000)])}`), at(2))
-      // After Action is told how many the game reports left, never where.
+      // the debrief is told how many the game reports left, never where.
       expect(service.view(id)!.fallen).toEqual({ out: [], leftBodies: 1, leftBags: 0, recovered: 0, guess: [] })
       expect(JSON.stringify(service.view(id)!.fallen)).not.toContain('1000')
       expect(service.close(id, { notes: '', hours: 24, people: [{ id: person().id, status: 'KIA', left: { grid: '0452 0873' } }], entities: [] }, at(3))).toMatchObject({ ok: true })
@@ -171,7 +171,7 @@ describe('remains through the mission loop', () => {
       expect(report.values).toMatchObject({ side: 'blufor', belief: 'Remains left in the field: PO2 Miller.', grid: '04520873', map: 'rtbf_tien_giang', status: 'reported' })
       expect(kept().fallen).toEqual([{ person: person().id, map: 'rtbf_tien_giang', mission: 1, grid: '04520873', at: at(3).toISOString(), belief: report.id }])
 
-      // The next mission goes back for him: the game reports one carried home, so After Action ticks him already.
+      // The next mission goes back for him: the game reports one carried home, so the debrief ticks him already.
       draftCamp()
       service.issue(id, at(4))
       expect(service.view(id)!.fallen?.out).toEqual([{ person: person().id, grid: '04520873', mission: 1 }])

@@ -1570,7 +1570,7 @@ export class MissionService {
     return words ? { objective: words } : {}
   }
 
-  // The team's fallen for After Action (MissionView.fallen): nothing when none are out and the game reports none.
+  // The team's fallen for Home's Debrief (MissionView.fallen): nothing when none are out and the game reports none.
   private fallenView(db: DatabaseSync, campaign: CampaignSummary, mission: Mission): Pick<MissionView, 'fallen'> {
     if (campaign.kind === 'single') return {}
     const store = this.remainsStore(db)

@@ -11,7 +11,7 @@ import { parseSqf, writeSqf, type SqfValue } from './sqf/codec'
 // exactly as it was reported.
 //
 // This store is the truth, the game's own rows. It names no one (RW_2 does not know who the dead man was; the team
-// says so on After Action: `fallen` below). The rows, and the grids in them, go to the game master's AI jobs only:
+// says so on Home's Debrief: `fallen` below). The rows, and the grids in them, go to the game master's AI jobs only:
 // never to a player view, a board, the order, the staff or the enemy commander, and no world entity is made from
 // them, since a BLUFOR entity at the true grid would show on the Operations Map. The players see the remains only
 // where the team said they were (user's choice 4).
@@ -227,7 +227,7 @@ export function readRemainsStore(value: string | undefined): RemainsStore {
 
 // --- The team's word ---------------------------------------------------------------------------------------------
 
-// On After Action, a person the team says it left in the field (at a RON or at close): the grid it gives, "" for none.
+// On Home's Debrief, a person the team says it left in the field (at a RON or at close): the grid it gives, "" for none.
 export interface LeftInField {
   grid: string
 }
@@ -239,7 +239,7 @@ export function cleanLeft(value: unknown): LeftInField | undefined {
   return { grid: normalizeGrid(grid ?? '') ?? '' }
 }
 
-// The person ids brought home, as After Action sends them: whole numbers, each once.
+// The person ids brought home, as Home's Debrief sends them: whole numbers, each once.
 export const cleanBroughtHome = (value: unknown): number[] | undefined =>
   Array.isArray(value) && value.every((v) => Number.isInteger(v)) ? [...new Set(value as number[])] : undefined
 
@@ -281,7 +281,7 @@ export function bringHome(store: RemainsStore, map: string, people: readonly num
   return { store: { ...store, fallen }, home }
 }
 
-// Who After Action ticks as brought home before the team says: everyone out on the map, but only when the game
+// Who Home's Debrief ticks as brought home before the team says: everyone out on the map, but only when the game
 // reported at least as many remains recovered as there are out, so it is never a guess between them.
 export const broughtHomeGuess = (out: readonly Fallen[], recovered: number): number[] => (out.length > 0 && recovered >= out.length ? out.map((f) => f.person) : [])
 
@@ -295,7 +295,7 @@ export const fallenBelief = (name: string, grid: string, map: string, source: st
   ...(grid ? { grid, map } : {})
 })
 
-// What the export of a day reports of the team's fallen, for After Action: how many lie in the field from that day,
+// What the export of a day reports of the team's fallen, for Home's Debrief: how many lie in the field from that day,
 // and how many were carried home. Counts and kinds only, never a grid: the team knows what it left, not where the
 // game has it now.
 export function remainsCounts(report: RemainsReport | undefined): { bodies: number; bags: number; recovered: number } {

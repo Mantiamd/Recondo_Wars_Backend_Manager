@@ -12,7 +12,7 @@ import { nameOf, theaterOfMap, type WorldRecord } from '../../shared/world'
 import { LeadMan } from '../BoardView'
 import { IntelBehind } from './Briefing'
 
-// What the S-3 Shop and Home share of getting a mission: the leads on offer, a call-out, the map, and who goes in what
+// The parts of Home's Report In: the leads on offer, a call-out, the map, and who goes in what
 // weather. All of it is what the team itself would know.
 
 // The leads the team may pick from for its next mission, with what stands behind each.

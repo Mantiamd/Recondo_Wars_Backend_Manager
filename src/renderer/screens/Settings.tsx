@@ -160,7 +160,7 @@ export function AiSettings({ onChanged }: { onChanged?: () => void }) {
       <section className="panel">
         <h1>AI connection</h1>
         <p className="muted">
-          The Game Master, the S-3 Shop and the Aggressor can use Claude to plan and write orders. That needs an Anthropic API key,
+          The Game Master, the briefing staff and the Aggressor can use Claude to plan and write orders. That needs an Anthropic API key,
           created at platform.claude.com and billed by Anthropic per use. A Claude.ai chat subscription is separate and
           cannot be used here.
         </p>

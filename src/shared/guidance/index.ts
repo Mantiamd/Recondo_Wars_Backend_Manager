@@ -24,7 +24,7 @@ export interface GuidanceChoice {
   // whose systems every enemy faction in the campaign switches off is not offered (missionTypesFor).
   needsSystems?: string[]
   // A mission type only: one with no lead or tasking behind it (a patrol). It is never offered by the briefing officer
-  // as a lead or tasking; the team chooses it itself in the S-3 Shop, or a single mission is made of it.
+  // as a lead or tasking; the team chooses it itself on Home, or a single mission is made of it.
   noLead?: boolean
   // A mission type only: one that comes only as a call-out (a mortar hunt), never offered as a lead or tasking.
   callOutOnly?: boolean

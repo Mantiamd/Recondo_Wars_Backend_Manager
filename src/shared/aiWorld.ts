@@ -25,7 +25,7 @@ import { onlyOnAStrike } from './strikes'
 
 // The sources the briefing officer's staff may cite. A sensor's reports are filed by the app from what it picked up
 // (sensors.ts), never written by the staff.
-// Never a sensor reading (the app's) or an enabler's report (written by a person on After Action): both are the unit's
+// Never a sensor reading (the app's) or an enabler's report (written by a person on Home's Debrief): both are the unit's
 // own and keep their exact grid for the players (squares.ts), so the staff may not file one.
 // While the campaign chain runs, the sources only a yield files (captured documents, a prisoner's interrogation) are
 // the app's too: a find's yield is what the team brought home, never a report the staff make up (chain.ts).

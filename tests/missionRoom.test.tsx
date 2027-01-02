@@ -1,42 +1,48 @@
 // @vitest-environment happy-dom
 import { afterEach, describe, expect, it } from 'vitest'
-import type { MissionView } from '../src/shared/api'
-import { PATROL } from '../src/shared/guidance'
-import { emptyMission, type Mission } from '../src/shared/mission'
-import { getProfile, type ProfileId } from '../src/shared/profiles'
 import { MissionRoom } from '../src/renderer/screens/MissionRoom'
-import { button, CAMPAIGN, close, press, show, worldOf } from './screenHarness'
+import { homeCampaign, SECRETS } from './homeHarness'
+import { button, close, press, show } from './screenHarness'
 
-// The S-3 Shop: writing the file there accepts the tasking behind the mission, as issuing it on Home does, and the
-// screen says so. A lead was selected before, a call-out answered, and a patrol has neither.
+// The S-3 Shop is for reading: the order, the objective and the last after action report. What is done with a mission
+// is done on Home, so no button is in two places.
 
-afterEach(close)
+let c: ReturnType<typeof homeCampaign>
+afterEach(async () => {
+  await close()
+  c.dispose()
+})
 
-const written = async (profileId: ProfileId, about: Partial<Mission>): Promise<string> => {
-  const campaign = { ...CAMPAIGN, profileId }
-  const mission: Mission = { ...emptyMission(1, 'rtbf_tien_giang'), team: 1, instructions: [{ id: 'generic_1_1' } as never], brief: { title: 'The order', sections: [], directorNotes: '', writtenAt: '' }, ...about }
-  const view: MissionView = { campaign, mission, time: campaign.gameTime, workingTeam: 1, teams: [{ id: 1, name: 'Alpha', where: '' }], activeItems: 1, issues: [], results: [], pastes: 0, folder: 'C:/missions/Night.rtbf_tien_giang' }
-  const world = worldOf({ team: [{ name: 'Alpha', status: 'active' }], person: [] })
-  const { box } = await show(<MissionRoom campaign={campaign} profile={getProfile(profileId)} onCampaign={() => {}} onGo={() => {}} />, {
-    mission: () => view,
-    aiView: () => ({ ready: true, runs: [], proposals: [], cycleLimit: null }),
-    world: () => world,
-    teamPatches: () => ({}),
-    siteSetup: () => undefined,
-    getBriefing: () => ({ ok: true, briefing: { reports: [], missions: [] } }),
-    issueMission: () => ({ ok: true, ...view, mission: { ...mission, status: 'issued' } })
-  })
-  await press(button(box, 'Write rw_import.txt'))
-  expect(box.textContent).toContain('rw_import.txt is written')
-  return box.textContent!
-}
+const words = (box: HTMLElement) => [...box.querySelectorAll('button')].map((b) => b.textContent?.trim())
 
-describe('the S-3 Shop, once the mission is written', () => {
-  it('says that MACV-SOG’s tasking is accepted with it', async () => {
-    expect(await written('sog', {})).toContain('and the tasking is accepted')
-  })
+describe('the S-3 Shop', () => {
+  it('has the order to read at every stage, leads to Home for the rest, and shows nothing of the enemy', async () => {
+    c = homeCampaign({ profileId: 'sog' })
+    const went: string[] = []
+    const open = async () => (await show(<MissionRoom campaign={c.campaign()} profile={c.profile} onGo={(screen) => went.push(screen)} />, c.api)).box
+    const only = (box: HTMLElement, allowed: string[]) => {
+      expect(words(box)).toEqual(allowed)
+      for (const secret of SECRETS) expect(box.innerHTML).not.toContain(secret)
+    }
 
-  it('says nothing of accepting after a lead, a call-out, a patrol or a night out', async () => {
-    for (const [profile, about] of [['seal', {}], ['sog', { callOut: 4 }], ['sog', { missionType: PATROL }], ['sog', { day: 2, firstCycle: 1, cycle: 2 }]] as const) expect(await written(profile, about)).not.toContain('accepted')
+    only(await open(), ['Home'])
+    c.missions.reportIn(c.id, 'RT Ohio', [c.people().find((p) => p.values.name === 'Miller')!.id])
+    await (c.api.aiFindOpportunities as () => Promise<unknown>)()
+    await (c.api.aiDraftMission as () => Promise<unknown>)()
+    await (c.api.aiWriteOpord as () => Promise<unknown>)()
+    let box = await open()
+    expect(box.textContent).toContain('OPERATION NIGHT MARKET')
+    only(box, ['See It on the Map', 'Copy as Text', 'Home'])
+    await press(button(box, 'Home'))
+    expect(went).toEqual(['dashboard'])
+
+    expect(c.missions.issue(c.id)).toMatchObject({ ok: true })
+    expect((await open()).textContent).toContain('is in play')
+    c.missions.acceptExport(c.id, c.results())
+    expect(c.missions.close(c.id, { notes: '', hours: 24, people: [], entities: [] })).toMatchObject({ ok: true })
+    // The last report can be read again after Home has moved on.
+    box = await open()
+    expect(box.textContent).toContain('After action report, cycle 1')
+    only(box, ['Home'])
   })
 })

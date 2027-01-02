@@ -75,7 +75,7 @@ export function CampaignSetup({ campaign, profile, mode, onGo }: Pick<Props, 'ca
     <>
       <section className="panel">
         <h1>Campaign Setup</h1>
-        <p className="muted">Done once, top to bottom. After this you only need the Team Room and After Action.</p>
+        <p className="muted">Done once, top to bottom. After this every mission is run on Home.</p>
       </section>
 
       <Step n={1} title="Connect the AI" done={ai.ready}>

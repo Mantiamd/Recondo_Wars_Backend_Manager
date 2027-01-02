@@ -38,7 +38,7 @@ export function useTeamDebriefs(campaignId: string, mission: number | undefined)
   return { view, check: () => load(true) }
 }
 
-// What players sent from their boards after a mission was closed: shown on After Action until the next one is played.
+// What players sent from their boards after a mission was closed: shown on Home's Debrief until the next one is played.
 export function LateDebriefs({ view }: { view: PlayerDebriefsView | undefined }) {
   if (!view || view.late.length === 0) return null
   return (
@@ -67,7 +67,7 @@ export function LateDebriefs({ view }: { view: PlayerDebriefsView | undefined })
 }
 
 // The debrief answers players sent from their team boards (docs/PLAYER_ACCESS_PROPOSAL.md section 7), above the
-// debrief on After Action. What they agree on goes into the form on its own, for any question still empty there;
+// debrief on Home's Debrief. What they agree on goes into the form on its own, for any question still empty there;
 // where they differ, each answer is shown with a button to take it. Nothing here is the enemy's: it is the team's own
 // account, so it is shown in either mode.
 export function TeamDebriefs({ debriefs, questions, value, onChange }: { debriefs: TeamDebriefsState; questions: DebriefQuestion[]; value: DebriefAnswers; onChange: (a: DebriefAnswers) => void }) {

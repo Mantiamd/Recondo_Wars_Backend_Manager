@@ -209,6 +209,13 @@ export function Launch({ here, redo, onDone }: { here: Here; redo: boolean; onDo
     },
     ...repost,
     {
+      label: BUTTONS.saveCopy,
+      onPress: async () => {
+        const result = await window.rwbm.saveImportCopy(campaign.id)
+        if (result.ok || !result.canceled) setNote({ ok: result.ok, text: result.message ?? 'Saved.' })
+      }
+    },
+    {
       label: 'There are no results to bring in',
       onPress: () => kept.setToday({ noResults: true }),
       ask: { question: 'Debrief without results? The campaign learns nothing of what happened in the game, and the team cannot stay out another day.', yes: 'Debrief Without Them' }

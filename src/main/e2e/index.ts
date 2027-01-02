@@ -66,7 +66,7 @@ interface Options {
   rw2: string
   // The campaign's maps (--maps: a list, or a joined set's id such as mo_cay); `map` is the first, where the world is
   // laid out first and a performance run plays. With several, the world is laid out on each of `worldMaps` and each
-  // mission is put on the next of `missionMaps` in turn (the S-3 Shop's area of operations).
+  // mission is put on the next of `missionMaps` in turn (Home's area of operations).
   map: string
   maps: string[]
   worldMaps: string[]
@@ -680,7 +680,7 @@ async function main(): Promise<number> {
         const ok = row.status === 'rescued' && row.pilotState === 'extracted' && String(row.pilotName ?? '') === String(bl.overrides.pilotName ?? '')
         check(opt.game === 'simulated' ? 'info' : ok ? 'pass' : 'fail', `${bl.id}: the game reports status ${String(row.status ?? '-')}, pilot ${String(row.pilotState ?? '-')}, named ${String(row.pilotName ?? '-')} (want rescued, extracted, ${String(bl.overrides.pilotName ?? '-')}).`)
       }
-      // A single mission stops at its results (its window has no After Action): what came back is listed.
+      // A single mission stops at its results (its window has no debrief): what came back is listed.
       check('info', `The single mission holds ${view.results.length} result row(s), status ${view.mission.status}: ${view.results.filter((r) => r.known).map((r) => `${r.id} ${r.status ?? '-'}`).join(', ')}.`)
       save()
     }
@@ -826,13 +826,13 @@ async function main(): Promise<number> {
       if (missionNo > opt.missions) break
       if (await capReached()) return cap()
       if (day === 1 && (m.instructions.length === 0 || !m.brief)) {
-        // The S-3 Shop has the team and its people chosen before the mission is asked for, so the order is
+        // Home has the team and its people chosen before the mission is asked for, so the order is
         // written for the team that goes.
         if (m.team !== teamId || (m.party ?? []).length === 0) {
           const partySet = await api.setMissionParty(id, teamId, party)
           if (!partySet.ok) return stop(`The party could not be set: ${partySet.message}`)
         }
-        // With several maps the S-3 Shop asks for the area of operations before the mission is planned: each mission
+        // With several maps Home asks for the area of operations before the mission is planned: each mission
         // goes on the next of the mission maps in turn.
         if (opt.maps.length > 1 && m.instructions.length === 0) {
           const aoMap = opt.missionMaps[(missionNo - 1) % opt.missionMaps.length]!
@@ -1364,7 +1364,7 @@ async function main(): Promise<number> {
     s.gameOutcome = results?.outcome
     const rpt = parseRpt(rptText)
     s.rpt = rpt
-    // RW_2's own lines in the host's RPT: the export copies After Action reads, the spawn lines, and the recording.
+    // RW_2's own lines in the host's RPT: the export copies Home's Debrief reads, the spawn lines, and the recording.
     if (opt.game !== 'simulated') {
       for (const c of rptChecks({ rpt: rptText, campaignId: id, cycle: mission.cycle, sent: sentIds, runnerExport: fileExport, recorded: missionHook !== undefined }).checks) check(c.level, c.what, c.detail)
     }
@@ -1620,7 +1620,7 @@ async function main(): Promise<number> {
     }
     const briefing = await api.getBriefing(id)
     if (!briefing.ok) return `briefing not read: ${briefing.message}`
-    // A call-out mission was answered in the S-3 Shop and works to the call-out alone: there is nothing to accept.
+    // A call-out mission was answered on Home and works to the call-out alone: there is nothing to accept.
     if (mission.callOut !== undefined) {
       const callOut = briefing.briefing.missions.find((i) => i.id === mission.callOut)
       check(callOut?.status === 'accepted' ? 'pass' : 'fail', `The mission answers call-out #${mission.callOut} (${callOut?.missionType ?? 'not found'}, ${callOut?.status ?? '?'}).`)

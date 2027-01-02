@@ -1844,7 +1844,7 @@ export class AiService {
             afterNote = 'The follow-on is given, but no task is placed for it yet: run the mission draft again or place one in the Mission Builder, then write the FRAGO. Without a task it is withdrawn when the day goes out.'
           }
         } else if (change.item.callOut) {
-          // A call-out needs no room and replaces nothing: it waits for the team in the S-3 Shop.
+          // A call-out needs no room and replaces nothing: it waits for the team on Home.
           const checked = prepareCallOut(change.item, campaign, this.briefing.get(campaignId).missions, now, this.missions.fallenOn(campaignId))
           if ('problem' in checked) return refuse(checked.problem)
           this.briefing.addMission(campaignId, checked.value)

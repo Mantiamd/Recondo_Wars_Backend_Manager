@@ -78,7 +78,7 @@ describe('a debrief sent from the team boards', () => {
   let sent = 0
   const send = (keys: SignInKeys, payload: unknown, team = 1, sentAt = new Date(Date.UTC(2026, 10, 24, 10, sent++)).toISOString()) => rig.send(keys, 'debrief', payload, { team, sentAt })
 
-  it('waits on After Action for the mission the board has open, one set of answers per player', async () => {
+  it('waits on the debrief for the mission the board has open, one set of answers per player', async () => {
     const { cycle, keys, questions } = await ready()
     const text = questions.find((q) => q.kind === 'text')!
     const choice = questions.find((q) => q.kind === 'choice' && q.choices && q.choices.length > 1)!
@@ -97,7 +97,7 @@ describe('a debrief sent from the team boards', () => {
       ok: true,
       taken: 3,
       dropped: 3,
-      message: '3 debriefs for After Action, 3 dropped (unsigned, repeated, for a campaign not shown, or not readable). From PO2 Miller (2 debriefs), PO3 Jones (1 debrief).'
+      message: '3 debriefs for the mission’s debrief, 3 dropped (unsigned, repeated, for a campaign not shown, or not readable). From PO2 Miller (2 debriefs), PO3 Jones (1 debrief).'
     })
 
     const view = rig.h.service.playerDebriefs(id, cycle)!
@@ -136,7 +136,7 @@ describe('a debrief sent from the team boards', () => {
     const text = questions.find((q) => q.kind === 'text')!
     const answers = (words: string) => ({ mission: cycle, answers: { [text.id]: { text: words } } })
     await send(keys[MILLER]!, answers('In time'))
-    // What After Action asks when it opens and before it closes: the inbox is looked in first.
+    // What the debrief asks when it opens and before it closes: the inbox is looked in first.
     expect(await rig.h.service.freshDebriefs(id, cycle)).toMatchObject({ inbox: true, late: [], players: [{ name: 'PO2 Miller' }] })
     await send(keys[MILLER]!, answers('An afterthought'))
     await send(keys[JONES]!, answers('Sent before it closed'))

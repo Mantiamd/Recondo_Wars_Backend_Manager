@@ -338,7 +338,7 @@ describe('announcing on Publish', () => {
     expect(h.missions.setWorkingTeam(id, 1)).toMatchObject({ ok: true })
     expect(h.missions.saveDraft(id, { ...h.missions.view(id)!.mission, title: 'Eyes on the Bend', concept: 'SECRET-CONCEPT', guidance: 'SECRET-GUIDANCE' })).toMatchObject({ ok: true })
     h.missions.setBrief(id, { title: "PATROL LEADER'S ORDER. OPERATION EYES ON THE BEND.\nSQUAD ALPHA.", sections: [{ heading: '1. SITUATION', body: 'The tax post on the bend.' }], directorNotes: 'SECRET-NOTES', writtenAt: '2026-12-11T10:00:00Z' })
-    // Either mode: the team posts it from the S-3 Shop.
+    // Either mode: the team posts it from Home.
     h.gm.on = false
     const before = discord.length
     // The site is behind the new order: it is published first, so the link opens it.

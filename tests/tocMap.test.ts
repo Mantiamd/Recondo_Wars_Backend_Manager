@@ -266,7 +266,7 @@ describe('the operations map of a campaign', () => {
     expect((await view()).notes.find((n) => n.source === 'task' && !n.area)!.stamp).toBeUndefined()
     expect(missions.close(id, { notes: '', hours: 24, people: [], entities: [] })).toMatchObject({ ok: true })
     const after = await view()
-    expect(after.notes.find((n) => n.source === 'task' && !n.area)).toMatchObject({ stamp: 'DONE', old: true, screen: 'after' })
+    expect(after.notes.find((n) => n.source === 'task' && !n.area)).toMatchObject({ stamp: 'DONE', old: true, screen: 'journal' })
     // The team has been there: a task the game confirmed done is pinned at its exact grid, with no square.
     expect(after.notes.find((n) => n.source === 'task' && !n.area)).toMatchObject({ grid: '04520873', pos: [4525, 8735] })
     expect(after.notes.find((n) => n.source === 'task' && !n.area)!.square).toBeUndefined()

@@ -142,10 +142,11 @@ body {
   border-right: 1px solid var(--line);
   background: var(--panel);
 }
-.sidebar h2 {
-  margin: 14px 6px 4px;
-  padding-bottom: 2px;
+.sidebar summary {
+  margin: 10px 0 4px;
+  padding: 6px 6px 4px;
   border-bottom: 1px solid var(--line);
+  cursor: pointer;
   font-family: var(--font-heading);
   font-size: 11px;
   text-transform: uppercase;
@@ -166,6 +167,41 @@ body {
 }
 .nav:hover {
   background: var(--panel-raised);
+}
+/* Where do I…?: the answers stand in the menu, each with its place under it. */
+.where {
+  display: grid;
+  gap: 4px;
+  margin: 10px 0 4px;
+  padding: 8px 6px;
+  border-top: 1px solid var(--line);
+}
+.where label {
+  font-weight: 600;
+}
+.where input {
+  width: 100%;
+  min-width: 0;
+}
+.where .link {
+  justify-self: start;
+  font-size: 13px;
+}
+.where-hits {
+  max-height: 46vh;
+  overflow-y: auto;
+}
+.where-hits .nav + .nav {
+  border-top: 1px solid var(--line);
+}
+.where-hits small {
+  display: block;
+  color: var(--muted);
+}
+.pointed-out {
+  scroll-margin-top: 16px;
+  outline: 2px solid var(--accent);
+  outline-offset: 4px;
 }
 .nav.active {
   background: var(--accent);
@@ -1330,17 +1366,10 @@ input.home-callsign {
   align-items: center;
   gap: 6px 12px;
   margin-bottom: 14px;
-  padding: 10px 14px;
+  padding: 6px 14px;
   border: 1px solid var(--accent);
   border-left-width: 4px;
   background: var(--panel-raised);
-}
-.next-step .next-detail {
-  flex: 1 1 320px;
-  color: var(--muted);
-}
-.next-step .spacer {
-  flex: 0;
 }
 .guide-steps {
   margin: 0;
@@ -2073,7 +2102,7 @@ button.toc-ruler-tag,
   opacity: 0.4;
 }
 
-/* The team's debrief on After Action: questions grouped in sections, every one optional. */
+/* The team's debrief on Home's Debrief: questions grouped in sections, every one optional. */
 .debrief-form details {
   border-top: 1px solid var(--line);
   padding: 6px 0;
@@ -2143,7 +2172,7 @@ input.short {
   margin-right: 6px;
 }
 
-/* A call-out in the S-3 Shop: an emergency that replaces the planned mission. */
+/* A call-out on Home: an emergency that replaces the planned mission. */
 .callout-card {
   margin: 12px 0;
   padding: 8px 12px;

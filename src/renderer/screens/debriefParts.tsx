@@ -19,7 +19,7 @@ import { TeamPatch } from '../TeamPatch'
 import { useUnsaved } from '../unsaved'
 import { Message } from './playParts'
 
-// What After Action and Home's Debrief share: taking in the results, who was hurt, ending the day either way, and the
+// The parts of Home's Debrief: taking in the results, who was hurt, ending the day either way, and the
 // report that comes of it. They show nothing of what the enemy has or does.
 
 const OUTCOME_CLASS = { done: 'ok', partly: 'warning-text', notDone: 'muted', failed: 'issues error' } as const

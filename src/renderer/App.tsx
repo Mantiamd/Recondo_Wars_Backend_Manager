@@ -5,7 +5,11 @@ import type { CampaignSummary } from '../shared/campaign'
 import { getProfile } from '../shared/profiles'
 import { campaignChanged, NextStepBar, useGuide } from './Guide'
 import { logoFor, MAIN_LOGO } from './logos'
-import { GROUPS, SCREENS, screenLabel, type Mode, isListed } from './navigation'
+import { SCREENS, screenLabel, type Mode } from './navigation'
+import { showHeading } from './showHeading'
+import { Sidebar } from './Sidebar'
+import type { Task } from './whereDoI'
+import type { HomeStep } from '../shared/home'
 import { BriefingMissions, BriefingReports } from './screens/Briefing'
 import { CampaignSelection } from './screens/CampaignSelection'
 import { CampaignWizard } from './screens/CampaignWizard'
@@ -17,7 +21,6 @@ import { MissionExchange } from './screens/MissionExchange'
 import { EnemyAssets } from './screens/EnemyAssets'
 import { AiHistory, Approvals } from './screens/AiScreens'
 import { Operations } from './screens/Operations'
-import { AfterAction } from './screens/AfterAction'
 import { Home } from './screens/Home'
 import { CampaignSetup } from './screens/CampaignSetup'
 import { EndingScreen } from './screens/Ending'
@@ -82,10 +85,16 @@ function Workbench({ attempt }: { attempt: number }) {
   const [version, setVersion] = useState('')
   // The note the operations map opens on, when another screen sent the user there to see one.
   const [mapFocus, setMapFocus] = useState<string>()
+  // What Where do I…? last answered: a step of Home, or a heading on the screen it went to.
+  const [homeAsk, setHomeAsk] = useState<{ step: HomeStep }>()
+  const [pointAt, setPointAt] = useState<{ heading: string }>()
+  useEffect(() => (pointAt ? showHeading(pointAt.heading) : undefined), [pointAt])
   // Going to a screen by its own name; the map then opens on the whole sheet.
   const go = (id: string) => {
     if (id !== screenId && !mayLeave()) return
     setMapFocus(undefined)
+    setHomeAsk(undefined)
+    setPointAt(undefined)
     setScreenId(id)
   }
   const showOnMap = (noteKey: string) => {
@@ -126,6 +135,7 @@ function Workbench({ attempt }: { attempt: number }) {
     setCampaign(opened)
     setMode(openMode)
     setScreenId('dashboard')
+    setHomeAsk(undefined)
     setCreating(undefined)
   }
 
@@ -233,11 +243,23 @@ function Workbench({ attempt }: { attempt: number }) {
     }
   }
 
-  const switchCampaign = () => {
+  const switchCampaign = (page?: 'roster' | 'maps') => {
     if (!mayLeave()) return
+    setCreating(page)
     void window.rwbm.leaveCampaign(campaign.id)
     setUnlock(undefined)
     setCampaign(undefined)
+  }
+
+  // An answer of Where do I…?: the screen, and the step or the heading on it.
+  const goTo = (task: Task) => {
+    if (task.menu) return switchCampaign(task.menu === 'main' ? undefined : task.menu)
+    const id = task.step ? 'dashboard' : task.screen!
+    if (id !== screenId && !mayLeave()) return
+    setMapFocus(undefined)
+    setHomeAsk(task.step ? { step: task.step } : undefined)
+    setPointAt(task.heading ? { heading: task.heading } : undefined)
+    setScreenId(id)
   }
 
   return (
@@ -257,7 +279,7 @@ function Workbench({ attempt }: { attempt: number }) {
         <span className="muted">
           Cycle: {campaign.cycle} · {formatGameTime(campaign.gameTime)}
         </span>
-        <button className="link" onClick={switchCampaign}>
+        <button className="link" onClick={() => switchCampaign()}>
           Switch Campaign
         </button>
         {guide && guide.teams.length > 1 && (
@@ -299,26 +321,7 @@ function Workbench({ attempt }: { attempt: number }) {
         </label>
       </header>
 
-      <nav className="sidebar" aria-label="Screens">
-        {GROUPS.map((group) => (
-          <section key={group}>
-            <h2>{group}</h2>
-            {SCREENS.filter((s) => s.group === group && isListed(s, mode, guide?.ending)).map((s) => (
-              <button
-                key={s.id}
-                className={['nav', s.parent && 'sub', s.id === screen.id && 'active'].filter(Boolean).join(' ')}
-                onClick={() => go(s.id)}
-                aria-current={s.id === screen.id ? 'page' : undefined}
-              >
-                {screenLabel(s, profile)}
-                {s.id === 'approvals' && mode === 'dev' && guide && guide.waiting > 0 ? ` (${guide.waiting})` : ''}
-                {s.id === 'players' && guide?.connections === 'bad' ? ' ⚠' : s.id === 'players' && guide?.connections === 'warn' ? ' •' : ''}
-                {mode === 'player' && s.devOnly ? ' 🔒' : ''}
-              </button>
-            ))}
-          </section>
-        ))}
-      </nav>
+      <Sidebar key={campaign.id} profile={profile} mode={mode} guide={guide} current={found} onGo={go} onTask={goTo} />
 
       <main className="workspace" key={`${guide?.workingTeam ?? 0}:${attempt}`}>
         {screen.id !== 'dashboard' && <NextStepBar guide={guide} profile={profile} screenId={screen.id} onGo={go} />}
@@ -344,15 +347,13 @@ function Workbench({ attempt }: { attempt: number }) {
           ) : screen.id === 'record' ? (
             <CampaignRecordScreen campaign={campaign} />
           ) : screen.id === 'dashboard' ? (
-            <Home campaign={campaign} profile={profile} guide={guide} mode={mode} onCampaign={updateCampaign} onGo={go} />
+            <Home campaign={campaign} profile={profile} guide={guide} mode={mode} ask={homeAsk} onCampaign={updateCampaign} onGo={go} />
           ) : screen.id === 'setup' ? (
             <CampaignSetup campaign={campaign} profile={profile} mode={mode} onGo={go} />
           ) : screen.id === 'ending' ? (
             <EndingScreen campaign={campaign} mode={mode} />
           ) : screen.id === 'otherside' ? (
             <OtherSideScreen campaign={campaign} mode={mode} />
-          ) : screen.id === 'after' ? (
-            <AfterAction campaign={campaign} profile={profile} onCampaign={updateCampaign} onGo={go} />
           ) : screen.id === 'approvals' ? (
             <Approvals campaign={campaign} />
           ) : screen.id === 'ailog' ? (
@@ -360,7 +361,7 @@ function Workbench({ attempt }: { attempt: number }) {
           ) : screen.id === 'operations' ? (
             <Operations campaign={campaign} profile={profile} onCampaign={updateCampaign} />
           ) : screen.id === 'blufor' ? (
-            <MissionRoom campaign={campaign} profile={profile} onCampaign={updateCampaign} onGo={go} />
+            <MissionRoom campaign={campaign} profile={profile} onGo={go} />
           ) : screen.id === 'theaters' ? (
             <TheatersScreen campaign={campaign} />
           ) : screen.id === 'opfor' ? (

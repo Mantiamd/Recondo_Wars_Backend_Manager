@@ -159,7 +159,7 @@ export interface BoardDebrief {
   mission: number
   title: string
   questions: DebriefQuestion[]
-  // The words for what a team can say it destroyed, and how: the same lists as the debrief on After Action.
+  // The words for what a team can say it destroyed, and how: the same lists as the debrief on Home's Debrief.
   things: { id: string; label: string }[]
   hows: { id: string; label: string }[]
 }

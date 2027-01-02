@@ -63,7 +63,7 @@ export function gridWords(grid: string): string {
 }
 
 // Whether an intel report's grid is the unit's own and stays exact: a sensor reading, or an enabler's report (a
-// person supporting the team, written on After Action).
+// person supporting the team, written on Home's Debrief).
 export const reportIsOwn = (source: string, enablers: readonly string[]): boolean => source === 'sensor' || enablers.includes(source)
 
 // An exact grid in words (an AI-written summary or report body) cut to its square, however it is written: "0452 1873",

@@ -363,7 +363,7 @@ export function tocNotes(input: TocSources): { notes: TocNote[]; unplaced: numbe
         when: mission.time ? formatGameTime(mission.time) : over ? `Cycle ${firstCycleOf(mission)}` : 'Not yet gone out',
         where: `Squares ${ao.southWest} to ${String(Number(ao.northEast.slice(0, 2)) - 1).padStart(2, '0')}${String(Number(ao.northEast.slice(2)) - 1).padStart(2, '0')}, ${mapLabel(aoMap)}`,
         facts: [{ label: 'Order', value: title }],
-        screen: over ? 'after' : 'blufor'
+        screen: over ? 'journal' : 'blufor'
       })
     } else if (ao) unplaced++
     for (const instruction of mission.instructions) {
@@ -392,7 +392,7 @@ export function tocNotes(input: TocSources): { notes: TocNote[]; unplaced: numbe
           { label: 'Status', value: over ? 'Mission over, team back at base' : mission.status === 'draft' ? (dayOf(mission) > 1 ? `In the field, day ${dayOf(mission)} being readied` : 'Order issued, team at base') : `Team out, day ${dayOf(mission)}` },
           ...(outcome ? [{ label: 'Result', value: outcome.outcomeText }, ...outcome.details.map((d) => ({ label: 'Confirmed', value: d }))] : [])
         ],
-        screen: over ? 'after' : 'blufor'
+        screen: over ? 'journal' : 'blufor'
       })
     }
   }

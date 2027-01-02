@@ -149,7 +149,7 @@ the server really answers is [to check].
 
 Small lights at the top show the AI, mission folder, server, site and Discord. A red one is a button to where it is fixed.
 
-## 8. The menu [proposed]
+## 8. The menu [built, 1 January 2027]
 
 - **Home** and **Campaign Setup** stand alone. **Team Room** and **Game Master** are closed until opened. No screen is lost.
 - **Where do I…?** is a search box over a plain list of tasks ("add a player", "change the mission folder"). Each answer
@@ -175,7 +175,7 @@ Small lights at the top show the AI, mission folder, server, site and Discord. A
 1. (Built.) **The home page**: strip, bar and four steps, using today's parts, with the callsign and who goes on Report In, and Pack
    the Mission.
 2. (Built.) **Issue the Order** as one press, the tick box, Try Again, and Something Wrong?
-3. **The menu**: closed groups, Where do I…?, and one home for each button.
+3. (Built.) **The menu**: closed groups, Where do I…?, and one home for each button.
 4. **The server sign-in**: Your Server, Load the Server, Get the Results. Trying it on the real server waits for the user's
    word.
 5. **The real test**: someone who has never used the app runs one full cycle on the home page with no help. Whatever they

@@ -9,8 +9,7 @@ import { campaignChanged } from '../Guide'
 import { Busy } from '../Hourglass'
 import { useRuns, type Note } from '../runs'
 
-// What the player's three screens share (decision B19): Campaign Setup, the S-3 Shop (MissionRoom.tsx) where the mission is
-// received and sent to the game, and After Action.
+// What Home, Campaign Setup, the S-3 Shop (MissionRoom.tsx) and the single mission's window share (decision B19).
 
 export interface Props {
   campaign: CampaignSummary
@@ -46,7 +45,7 @@ export const Working = ({ line }: { line: string | undefined }) =>
     </p>
   )
 
-// The mission folder and the Campaign ID check, shared by Campaign Setup and the S-3 Shop.
+// The mission folder and the Campaign ID check, shared by Campaign Setup, Home and the single mission.
 export function MissionFolder({ campaign, mission, reload }: { campaign: CampaignSummary; mission: MissionView; reload: () => Promise<void> }) {
   const [note, setNote] = useState<Note>()
   const map = mission.mission.map
